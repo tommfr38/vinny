@@ -1,0 +1,9 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+wit-component = "0.264"
+image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1,0 +1,1072 @@
+package sunbird:plugin@0.1.0;
+
+interface types {
+  type snowflake = u64;
+
+  type rgb = u32;
+
+  variant icon {
+    mana(string),
+    svg(string),
+    url(string),
+  }
+
+  enum platform {
+    android,
+    ios,
+    windows,
+    linux,
+    macos,
+  }
+
+  record place {
+    channel: option<snowflake>,
+    guild: option<snowflake>,
+  }
+}
+
+interface log {
+  enum level {
+    debug,
+    info,
+    warn,
+    error,
+  }
+
+  write: func(level: level, text: string);
+}
+
+interface ui {
+  use types.{rgb, icon, snowflake, place};
+
+  enum ui-error {
+    not-on-this-platform,
+    not-found-in-this-build,
+    refused,
+    wrong-kind,
+    failed,
+    invalid,
+  }
+
+  resource mounted;
+
+  resource node {
+    create: static func(tag: u32, component: component) -> result<node, ui-error>;
+    update: func(component: component) -> result<_, ui-error>;
+    insert: func(child: borrow<node>, before: option<borrow<node>>);
+    remove: func(child: borrow<node>);
+    set-code-highlight: func(enabled: bool) -> result<_, ui-error>;
+  }
+
+  enum space {
+    none,
+    xs,
+    sm,
+    md,
+    lg,
+    xl,
+  }
+
+  enum align {
+    start,
+    center,
+    end,
+    stretch,
+  }
+
+  record stack {
+    gap: space,
+    align: align,
+    wrap: bool,
+  }
+
+  enum text-style {
+    body,
+    muted,
+    heading,
+    label,
+    code,
+  }
+
+  record text {
+    value: string,
+    style: text-style,
+    color: option<rgb>,
+  }
+
+  enum button-style {
+    primary,
+    secondary,
+    ghost,
+    pill,
+    icon,
+    danger,
+  }
+
+  record button {
+    label: string,
+    icon: option<icon>,
+    style: button-style,
+    active: bool,
+    disabled: bool,
+  }
+
+  enum input-style {
+    plain,
+    search,
+  }
+
+  record input {
+    initial: string,
+    placeholder: string,
+    style: input-style,
+    multiline: bool,
+  }
+
+  record scroll {
+    max-height: option<u32>,
+    columns: u8,
+  }
+
+  record image {
+    url: string,
+    width: u32,
+    height: u32,
+  }
+
+  record toggle {
+    label: string,
+    on: bool,
+  }
+
+  variant component {
+    row(stack),
+    column(stack),
+    text(text),
+    button(button),
+    input(input),
+    scroll(scroll),
+    image(image),
+    icon(icon),
+    toggle(toggle),
+    divider,
+  }
+
+  type argb = u32;
+
+  record frames {
+    svgs: list<string>,
+    frame-ms: u32,
+  }
+
+  variant glyph-art {
+    svg(string),
+    frames(frames),
+  }
+
+  record glyph {
+    art: glyph-art,
+    color: option<argb>,
+    uri: option<string>,
+  }
+
+  record piece {
+    text: string,
+    color: option<argb>,
+    icons: list<glyph>,
+  }
+
+  record rendered {
+    pieces: list<piece>,
+    tint: option<argb>,
+  }
+
+  enum gesture {
+    reply,
+    edit,
+  }
+
+  mount: func(slot: string, root: borrow<node>) -> result<mounted, ui-error>;
+
+  toast: func(text: string);
+
+  resource action;
+
+  enum menu-target {
+    user,
+    channel,
+    guild,
+  }
+
+  record choice {
+    label: string,
+    icon: option<icon>,
+    danger: bool,
+  }
+
+  record message-action {
+    row: choice,
+    priority: s32,
+    conditional: bool,
+    children: list<choice>,
+  }
+
+  type menu-action = message-action;
+
+  open-page: func(title: string, root: borrow<node>) -> result<mounted, ui-error>;
+
+  add-menu-action: func(tag: u32, target: menu-target, action: menu-action) -> result<action, ui-error>;
+
+  resource user-panel {
+    update: func(panel: option<panel>);
+  }
+
+  record panel-progress {
+    value: f32,
+    start: string,
+    end: string,
+  }
+
+  record panel-button {
+    tag: u32,
+    label: string,
+    icon: option<icon>,
+    active: bool,
+  }
+
+  record panel {
+    image: option<string>,
+    title: string,
+    subtitle: string,
+    progress: option<panel-progress>,
+    buttons: list<panel-button>,
+  }
+
+  add-user-panel: func(panel: option<panel>) -> result<user-panel, ui-error>;
+
+  record shortcut {
+    key: string,
+    ctrl: bool,
+    shift: bool,
+    alt: bool,
+  }
+
+  add-shortcut: func(tag: u32, shortcut: shortcut) -> result<mounted, ui-error>;
+
+  add-message-action: func(tag: u32, action: message-action) -> result<action, ui-error>;
+
+  choose: async func(title: option<string>, message: option<string>, options: list<choice>) -> option<u32>;
+
+  resource completions;
+
+  resource gif-action;
+
+  record completion {
+    name: string,
+    insert: string,
+  }
+
+  record picked-gif {
+    url: string,
+    src: option<string>,
+    width: u32,
+    height: u32,
+  }
+
+  add-gif-action: func(tag: u32, row: choice) -> result<gif-action, ui-error>;
+
+  add-completions: func(rows: list<completion>) -> result<completions, ui-error>;
+
+  insert-composer: func(text: string) -> result<_, ui-error>;
+
+  copy: func(text: string);
+
+  notify: func(title: string, body: option<string>, sticky: bool);
+
+  open-url: func(url: string) -> result<_, ui-error>;
+
+  resource decorator {
+    invalidate: func(id: option<snowflake>);
+  }
+
+  decorate: func(tag: u32, where: string, priority: s32) -> result<decorator, ui-error>;
+
+  add-profile-section: func(tag: u32, title: string, priority: s32) -> result<decorator, ui-error>;
+
+  current-place: func() -> place;
+
+  enum picture-shape {
+    circle,
+    square,
+  }
+
+  notify-picture: func(title: string, body: option<string>, sticky: bool, url: string, shape: picture-shape);
+
+  resource profile-tab {
+    show: func(user: snowflake, root: borrow<node>) -> result<mounted, ui-error>;
+  }
+
+  add-profile-tab: func(tag: u32, title: string, priority: s32) -> result<profile-tab, ui-error>;
+
+  enum tap-modifier {
+    ctrl,
+    shift,
+  }
+
+  add-double-tap-with-modifier: func(tag: u32, modifier: option<tap-modifier>) -> result<mounted, ui-error>;
+}
+
+interface tweaks {
+  use ui.{ui-error};
+
+  resource held;
+
+  take: func(tweak: string) -> result<held, ui-error>;
+
+  hide: func(id: string) -> result<held, ui-error>;
+}
+
+interface lifecycle {
+  use types.{snowflake};
+
+  init: async func() -> result<_, string>;
+
+  deferred: async func(tag: u32, id: snowflake);
+}
+
+interface host {
+  use types.{platform, snowflake};
+
+  running-on: func() -> platform;
+
+  current-user: func() -> option<snowflake>;
+
+  defer: func(tag: u32, id: snowflake);
+
+  now: func() -> u64;
+
+  sleep: async func(ms: u32);
+
+  local-offset: func(at: u64) -> option<s32>;
+}
+
+interface storage {
+  enum storage-error {
+    bad-json,
+    disk,
+  }
+
+  get: func(key: string) -> option<string>;
+
+  set: func(key: string, json: string) -> result<_, storage-error>;
+
+  delete: func(key: string);
+
+  keys: func() -> list<string>;
+}
+
+interface settings {
+  use types.{icon};
+
+  variant hold {
+    tweak(string),
+    hide(string),
+  }
+
+  record switch-spec {
+    default: bool,
+    holds: option<hold>,
+  }
+
+  record choice {
+    value: string,
+    label: string,
+  }
+
+  record select {
+    options: list<choice>,
+    default: string,
+  }
+
+  variant kind {
+    switch(switch-spec),
+    text(string),
+    multiline(string),
+    secret(string),
+    select(select),
+    number(f64),
+    button(option<icon>),
+  }
+
+  record spec {
+    key: string,
+    title: string,
+    description: option<string>,
+    kind: kind,
+  }
+
+  variant value {
+    switch(bool),
+    text(string),
+    number(f64),
+    none,
+  }
+
+  define: func(specs: list<spec>);
+
+  get: func(key: string) -> value;
+}
+
+interface json {
+  use types.{snowflake};
+
+  resource value {
+    parse: static func(text: string) -> option<value>;
+    get: func(key: string) -> option<value>;
+    unsigned: func() -> option<u64>;
+    kind: func() -> kind;
+    items: func() -> list<value>;
+    boolean: func() -> option<bool>;
+    text: func() -> option<string>;
+    to-text: func() -> string;
+    fields: func(keys: list<string>) -> list<option<value>>;
+    number: func() -> option<f64>;
+    integer: func() -> option<s64>;
+    set: func(key: string, json: string) -> bool;
+    remove: func(key: string) -> bool;
+    entries: func() -> list<tuple<string, value>>;
+    remove-deep: func(keys: list<string>, keep: option<snowflake>) -> bool;
+    to-pretty-text: func() -> string;
+  }
+
+  enum kind {
+    null,
+    boolean,
+    number,
+    text,
+    array,
+    object,
+  }
+}
+
+interface discord {
+  use types.{snowflake};
+
+  record response {
+    status: u16,
+    body: string,
+  }
+
+  enum method {
+    get,
+    post,
+    put,
+    patch,
+    delete,
+  }
+
+  record pattern {
+    prefix: string,
+    suffix: option<string>,
+  }
+
+  variant endpoint {
+    named(string),
+    path(pattern),
+  }
+
+  record route {
+    method: option<method>,
+    endpoint: endpoint,
+  }
+
+  resource interceptor;
+
+  enum request-error {
+    no-session-yet,
+    bad-path,
+    network,
+  }
+
+  record request {
+    method: method,
+    path: string,
+    endpoint: option<string>,
+    channel: option<snowflake>,
+    guild: option<snowflake>,
+    message: option<snowflake>,
+    user: option<snowflake>,
+    query: list<tuple<string, string>>,
+  }
+
+  get: async func(path: string) -> result<response, request-error>;
+
+  observe: func(tag: u32, route: route) -> interceptor;
+}
+
+interface discord-write {
+  use discord.{route, interceptor, response, request-error};
+  use types.{snowflake};
+
+  enum write-method {
+    post,
+    put,
+    patch,
+    delete,
+  }
+
+  record write {
+    method: write-method,
+    path: string,
+    body: option<string>,
+  }
+
+  send: async func(request: write) -> result<response, request-error>;
+
+  intercept-requests: func(tag: u32, route: route) -> interceptor;
+
+  intercept-responses: func(tag: u32, route: route) -> interceptor;
+
+  command: async func(name: string, args: string) -> result<string, string>;
+
+  authorize: async func(client-id: snowflake, redirect-uri: string, scopes: list<string>) -> result<string, string>;
+}
+
+interface entities {
+  use json.{value};
+  use types.{snowflake};
+
+  resource body {
+    messages: func() -> list<message>;
+    uploads: func() -> list<attachment>;
+    json: func() -> option<value>;
+    text: func() -> option<string>;
+  }
+
+  resource message {
+    attachments: func() -> list<attachment>;
+    channel: func() -> option<snowflake>;
+    author: func() -> option<user>;
+    content: func() -> option<string>;
+    set-content: func(text: string) -> result<_, edit-error>;
+    embeds: func() -> list<embed>;
+    referenced: func() -> option<message>;
+    snapshots: func() -> list<message>;
+    detach: func() -> result<message, edit-error>;
+    id: func() -> option<snowflake>;
+    remove-embeds: func(indices: list<u32>) -> result<_, edit-error>;
+    sticker-items: func() -> list<sticker-item>;
+    set-sticker-items: func(items: list<sticker-item>) -> result<_, edit-error>;
+    json: func() -> value;
+    nonce: func() -> option<string>;
+    guild: func() -> option<snowflake>;
+    %flags: func() -> message-flags;
+    reply-to: func() -> option<snowflake>;
+    reply-ping: func() -> bool;
+    set-reply-ping: func(ping: bool) -> result<_, edit-error>;
+    set-flags: func(value: message-flags) -> result<_, edit-error>;
+    encode-flags: func(value: message-flags) -> u64;
+  }
+
+  resource attachment {
+    filename: func() -> option<string>;
+    set-filename: func(name: string) -> result<_, edit-error>;
+    uploaded-filename: func() -> option<string>;
+    title: func() -> option<string>;
+    clear-title: func() -> result<_, edit-error>;
+    content-type: func() -> option<string>;
+    url: func() -> option<string>;
+    proxy-url: func() -> option<string>;
+    %flags: func() -> attachment-flags;
+    set-flags: func(value: attachment-flags) -> result<_, edit-error>;
+    id: func() -> option<snowflake>;
+  }
+
+  enum edit-error {
+    read-only,
+    too-late,
+  }
+
+  resource channel {
+    id: func() -> option<snowflake>;
+    nsfw: func() -> bool;
+  }
+
+  resource user {
+    id: func() -> option<snowflake>;
+    bot: func() -> bool;
+    username: func() -> option<string>;
+  }
+
+  resource media {
+    url: func() -> option<string>;
+    proxy-url: func() -> option<string>;
+  }
+
+  resource embed {
+    kind: func() -> option<string>;
+    url: func() -> option<string>;
+    image: func() -> option<media>;
+    video: func() -> option<media>;
+    thumbnail: func() -> option<media>;
+    title: func() -> option<string>;
+    set-title: func(title: string) -> result<_, edit-error>;
+    set-thumbnail: func(url: string) -> result<bool, edit-error>;
+  }
+
+  flags attachment-flags {
+    is-clip,
+    is-thumbnail,
+    is-remix,
+    is-spoiler,
+    contains-explicit-media,
+    is-animated,
+    contains-gore-content,
+    contains-self-harm-content,
+  }
+
+  enum sticker-format {
+    png,
+    apng,
+    lottie,
+    gif,
+  }
+
+  record sticker-item {
+    id: snowflake,
+    name: string,
+    format: sticker-format,
+  }
+
+  flags message-flags {
+    crossposted,
+    is-crosspost,
+    suppress-embeds,
+    source-message-deleted,
+    urgent,
+    has-thread,
+    ephemeral,
+    loading,
+    failed-to-mention-some-roles-in-thread,
+    guild-feed-hidden,
+    should-show-link-not-discord-warning,
+    suppress-notifications,
+    is-voice-message,
+    has-snapshot,
+    is-components-v2,
+    sent-by-social-layer-integration,
+    hidden-suspended-user,
+    is-first-booster,
+    is-guild-official,
+  }
+}
+
+interface gateway {
+  use json.{value};
+  use types.{snowflake};
+  use entities.{channel, message};
+
+  resource payload {
+    json: func() -> value;
+    message: func() -> option<message>;
+    channels: func() -> list<channel>;
+    event: func() -> string;
+    content: func() -> option<string>;
+    id: func() -> option<snowflake>;
+    guild: func() -> option<snowflake>;
+    channel: func() -> option<snowflake>;
+  }
+
+  resource subscription;
+
+  record filter {
+    channel: option<snowflake>,
+    guild: option<snowflake>,
+    author: option<snowflake>,
+  }
+
+  enum gateway-error {
+    not-in-this-build,
+    bad-json,
+    too-late,
+    refused,
+  }
+
+  subscribe: func(tag: u32, event: string, filter: filter) -> result<subscription, gateway-error>;
+}
+
+interface stores {
+  variant cell {
+    null,
+    integer(s64),
+    real(f64),
+    text(string),
+    blob(list<u8>),
+  }
+
+  record rows {
+    columns: list<string>,
+    rows: list<list<cell>>,
+  }
+
+  sql: async func(query: string, args: list<string>) -> result<rows, string>;
+}
+
+interface settings-handler {
+  use settings.{value};
+
+  on-change: async func(key: string, value: value);
+
+  on-press: async func(key: string);
+}
+
+interface ui-handler {
+  use types.{snowflake, place};
+  use ui.{rendered, gesture};
+  use entities.{message};
+
+  variant event {
+    press,
+    input(string),
+    submit(string),
+    toggled(bool),
+    dismissed,
+    opened(snowflake),
+  }
+
+  on-event: async func(tag: u32, event: event, place: place);
+
+  render: func(tag: u32, id: snowflake) -> option<rendered>;
+
+  action-visible: func(tag: u32, message: borrow<message>) -> bool;
+
+  on-message-action: async func(tag: u32, child: option<u32>, message: borrow<message>);
+
+  double-tapped: func(tag: u32, message: borrow<message>) -> option<gesture>;
+}
+
+interface account-handler {
+  use types.{snowflake};
+
+  switched: async func(user: snowflake);
+}
+
+interface gateway-handler {
+  use gateway.{payload};
+
+  on-event: async func(tag: u32, payload: borrow<payload>);
+}
+
+interface discord-write-handler {
+  use discord.{request, response};
+  use entities.{body};
+
+  variant request-verdict {
+    keep,
+    drop,
+    replace(string),
+  }
+
+  on-request: func(tag: u32, request: request, body: borrow<body>) -> request-verdict;
+
+  on-response: async func(tag: u32, request: request, status: u16, body: borrow<body>) -> option<response>;
+}
+
+interface menu-handler {
+  use types.{snowflake};
+  use ui.{choice, menu-target};
+
+  menu-action-visible: func(tag: u32, target: menu-target, id: snowflake) -> bool;
+
+  menu-children: func(tag: u32, target: menu-target, id: snowflake) -> list<choice>;
+
+  on-menu-action: async func(tag: u32, child: option<u32>, target: menu-target, id: snowflake);
+}
+
+interface regex {
+  resource pattern {
+    parse: static func(source: string, %flags: pattern-flags) -> result<pattern, string>;
+    find: func(text: string) -> list<found>;
+    replace: func(text: string, replacement: string) -> string;
+  }
+
+  record span {
+    start: u32,
+    end: u32,
+  }
+
+  record found {
+    whole: span,
+    groups: list<option<span>>,
+  }
+
+  flags pattern-flags {
+    global,
+    ignore-case,
+    multiline,
+    dot-all,
+    unicode,
+  }
+}
+
+interface rewrite {
+  use gateway.{filter, subscription, gateway-error, payload};
+  use entities.{message};
+
+  intercept: func(tag: u32, event: string, filter: filter) -> result<subscription, gateway-error>;
+
+  set-content: func(payload: borrow<payload>, text: string) -> result<_, gateway-error>;
+
+  enqueue-update: func(message: borrow<message>) -> result<_, gateway-error>;
+
+  enqueue: func(event: string, json: string) -> result<_, gateway-error>;
+
+  set-raw-json: func(payload: borrow<payload>, json: string) -> result<_, gateway-error>;
+}
+
+interface rewrite-handler {
+  use gateway.{payload};
+
+  enum verdict {
+    keep,
+    drop,
+  }
+
+  on-event: func(tag: u32, payload: borrow<payload>) -> verdict;
+}
+
+interface messages {
+  resource send-hook;
+
+  hook-send: func(tag: u32) -> send-hook;
+
+  resource pick-hook;
+
+  hook-emoji-picks: func(tag: u32) -> pick-hook;
+
+  hook-sticker-picks: func(tag: u32) -> pick-hook;
+}
+
+interface messages-handler {
+  use types.{place, snowflake};
+
+  variant verdict {
+    keep,
+    drop,
+    replace(string),
+  }
+
+  on-send: func(tag: u32, text: string, place: place) -> verdict;
+
+  on-emoji-pick: func(tag: u32, emoji: snowflake, place: place) -> option<string>;
+
+  on-sticker-pick: func(tag: u32, sticker: snowflake, place: place) -> bool;
+}
+
+interface http {
+  use ui.{ui-error};
+
+  enum method {
+    get,
+    head,
+    post,
+    put,
+    patch,
+    delete,
+  }
+
+  record request {
+    method: method,
+    url: string,
+    headers: list<tuple<string, string>>,
+    body: option<list<u8>>,
+  }
+
+  record response {
+    status: u16,
+    headers: list<tuple<string, string>>,
+    body: list<u8>,
+  }
+
+  variant fetch-error {
+    bad-url,
+    timeout,
+    too-large,
+    network(string),
+  }
+
+  require-grant: func();
+
+  fetch: async func(request: request) -> result<response, fetch-error>;
+
+  open-url: func(url: string) -> result<_, ui-error>;
+}
+
+interface appearance {
+  variant look-error {
+    not-on-this-platform,
+    failed(string),
+  }
+
+  record theme {
+    file: string,
+    name: string,
+    description: option<string>,
+    author: option<string>,
+  }
+
+  resource look;
+
+  themes: func() -> result<list<theme>, look-error>;
+
+  apply-theme: func(file: string) -> result<look, look-error>;
+
+  theme-css: func(css: string) -> result<look, look-error>;
+
+  open-themes-folder: func() -> result<_, look-error>;
+
+  enum face {
+    discord,
+    system,
+    imported,
+  }
+
+  fonts: func() -> result<list<string>, look-error>;
+
+  set-fonts: func(main: string, mono: string) -> result<look, look-error>;
+
+  import-font: async func() -> result<bool, look-error>;
+
+  set-face: async func(face: face) -> result<_, look-error>;
+
+  restart: func() -> result<_, look-error>;
+}
+
+interface commands {
+  use types.{icon, snowflake};
+
+  resource command {
+    suggest: func(parameter: string) -> result<_, string>;
+  }
+
+  enum parameter-kind {
+    text,
+    integer,
+    number,
+    boolean,
+    user,
+    channel,
+    role,
+  }
+
+  record parameter {
+    name: string,
+    description: string,
+    kind: parameter-kind,
+    required: bool,
+  }
+
+  variant declare-error {
+    not-on-this-platform,
+    taken,
+    invalid-parameter(string),
+  }
+
+  variant outcome {
+    none,
+    reply(string),
+    send(string),
+  }
+
+  record suggestion {
+    label: string,
+    value: string,
+  }
+
+  variant value {
+    text(string),
+    integer(s64),
+    number(f64),
+    boolean(bool),
+    user(snowflake),
+    channel(snowflake),
+    role(snowflake),
+  }
+
+  record argument {
+    name: string,
+    value: value,
+  }
+
+  declare: func(tag: u32, name: string, description: string, icon: option<icon>, parameters: list<parameter>) -> result<command, declare-error>;
+}
+
+interface gif-handler {
+  use ui.{picked-gif};
+
+  on-gif-action: async func(tag: u32, gif: picked-gif);
+}
+
+interface commands-handler {
+  use types.{place};
+  use commands.{outcome};
+
+  run: async func(tag: u32, args: string, place: place) -> outcome;
+}
+
+interface suggestions-handler {
+  use types.{place};
+  use commands.{argument, suggestion};
+
+  suggest: async func(tag: u32, parameter: string, typed: string, arguments: list<argument>, place: place) -> list<suggestion>;
+}
+
+interface discord-handler {
+  use discord.{request};
+  use entities.{body};
+
+  on-response: async func(tag: u32, request: request, status: u16, body: borrow<body>);
+}
+
+interface native {
+  load: async func(url: string, sha256: string) -> result<u32, string>;
+
+  call: func(library: u32, name: string, arg: list<u8>) -> result<option<list<u8>>, string>;
+}
+
+/// Everything a plugin can import or export, as seen across Sunbird's published plugins.
+world plugin {
+  import types;
+  import log;
+  import ui;
+  import tweaks;
+  import host;
+  import storage;
+  import settings;
+  import json;
+  import discord;
+  import discord-write;
+  import entities;
+  import gateway;
+  import stores;
+  import regex;
+  import rewrite;
+  import messages;
+  import http;
+  import appearance;
+  import commands;
+  import native;
+  export lifecycle;
+  export settings-handler;
+  export ui-handler;
+  export account-handler;
+  export gateway-handler;
+  export discord-write-handler;
+  export menu-handler;
+  export rewrite-handler;
+  export messages-handler;
+  export gif-handler;
+  export commands-handler;
+  export suggestions-handler;
+  export discord-handler;
+}

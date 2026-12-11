@@ -1,0 +1,543 @@
+//! Vinny's plugin runtime. It doesn't depend on Sunbird: everything it needs from
+//! the client goes through [`Host`], so `cargo test` runs it natively.
+//!
+//! Plugins register hooks through [`Ctx`] while starting. The runtime owns every
+//! handle a plugin gets and releases them all when the plugin stops, so plugins
+//! can't leak hooks, decorations or commands.
+
+use serde_json::{Map, Value};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Level { Debug, Info, Warn, Error }
+
+/// Where a decoration is drawn. Names come from Sunbird's own plugins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot { MemberName, AuthorName }
+
+impl Slot {
+    pub fn as_str(self) -> &'static str {
+        match self { Slot::MemberName => "member-name", Slot::AuthorName => "author-name" }
+    }
+}
+
+/// Text drawn next to a name. Colors are 0xAARRGGBB.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decoration { pub text: String, pub color: Option<u32> }
+
+/// Outgoing requests a plugin can intercept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// POST /channels/{id}/typing
+    Typing,
+    /// POST /channels/{id}/messages
+    SendMessage,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuTarget { User, Channel, Guild }
+
+/// What to do with outgoing message text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict { Keep, Drop, Replace(String) }
+
+/// What to do with an intercepted request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RequestVerdict { Keep, Drop, NoReplyPing }
+
+/// The result of a slash command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome { None, Reply(String), Send(String) }
+
+/// Something a handler wants the client to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Effect { Copy(String), Toast(String), InsertComposer(String), OpenUrl(String) }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParamKind { Text, Integer, Number, Boolean, User, Channel, Role }
+
+#[derive(Clone, Debug)]
+pub struct Param { pub name: &'static str, pub description: &'static str, pub kind: ParamKind, pub required: bool }
+
+/// A message, as a message action sees it.
+#[derive(Clone, Debug, Default)]
+pub struct MessageInfo {
+    pub id: Option<u64>,
+    pub channel: Option<u64>,
+    pub guild: Option<u64>,
+    pub author: Option<u64>,
+    pub content: Option<String>,
+    pub json: Option<String>,
+}
+
+/// A host registration (hook, decoration, command...). Dropping it on the host side undoes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Handle(pub u32);
+
+/// What Vinny needs from the client. The real one wraps Sunbird (`sunbird.rs`).
+pub trait Host {
+    fn log(&self, level: Level, text: &str);
+    fn now_ms(&self) -> u64;
+    fn decorate(&mut self, tag: u32, slot: Slot, priority: i32) -> Result<Handle, String>;
+    fn hook_send(&mut self, tag: u32) -> Result<Handle, String>;
+    fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
+    fn command(&mut self, tag: u32, name: &str, description: &str, params: &[Param]) -> Result<Handle, String>;
+    fn menu_action(&mut self, tag: u32, target: MenuTarget, label: &str, children: &[&str]) -> Result<Handle, String>;
+    fn message_action(&mut self, tag: u32, label: &str, children: &[&str]) -> Result<Handle, String>;
+    /// Turns on one of Sunbird's built-in client tweaks (e.g. "no-f1").
+    fn tweak(&mut self, id: &str) -> Result<Handle, String>;
+    fn release(&mut self, handle: Handle);
+}
+
+// ---------------------------------------------------------------- options
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum OptKind {
+    Bool(bool),
+    Text(&'static str),
+    Multiline(&'static str),
+    Number(f64),
+    Select { options: &'static [(&'static str, &'static str)], default: &'static str },
+}
+
+/// A plugin setting, shown in the Vinny menu.
+#[derive(Clone, Debug)]
+pub struct Opt { pub key: &'static str, pub title: &'static str, pub description: &'static str, pub kind: OptKind }
+
+impl Opt {
+    pub fn default_value(&self) -> Value {
+        match &self.kind {
+            OptKind::Bool(b) => Value::Bool(*b),
+            OptKind::Text(s) | OptKind::Multiline(s) => Value::String((*s).into()),
+            OptKind::Number(n) => serde_json::Number::from_f64(*n).map(Value::Number).unwrap_or(Value::Null),
+            OptKind::Select { default, .. } => Value::String((*default).into()),
+        }
+    }
+}
+
+/// A plugin's settings: what the user set, falling back to each option's default.
+#[derive(Clone, Debug, Default)]
+pub struct Config { values: Map<String, Value>, defaults: Map<String, Value> }
+
+impl Config {
+    fn new(opts: &[Opt], saved: Option<&Value>) -> Self {
+        let defaults = opts.iter().map(|o| (o.key.to_string(), o.default_value())).collect();
+        let values = saved.and_then(Value::as_object).cloned().unwrap_or_default();
+        Self { values, defaults }
+    }
+    pub fn get(&self, key: &str) -> Option<&Value> { self.values.get(key).or_else(|| self.defaults.get(key)) }
+    pub fn bool(&self, key: &str) -> bool { self.get(key).and_then(Value::as_bool).unwrap_or(false) }
+    pub fn str(&self, key: &str) -> &str { self.get(key).and_then(Value::as_str).unwrap_or("") }
+    pub fn num(&self, key: &str) -> f64 { self.get(key).and_then(Value::as_f64).unwrap_or(0.0) }
+    pub fn set(&mut self, key: &str, value: Value) { self.values.insert(key.into(), value); }
+    pub fn saved(&self) -> Value { Value::Object(self.values.clone()) }
+}
+
+// ---------------------------------------------------------------- plugins
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Category { Chat, Privacy, Appearance, Utility, Fun }
+
+impl Category {
+    pub fn label(self) -> &'static str {
+        match self {
+            Category::Chat => "Chat",
+            Category::Privacy => "Privacy",
+            Category::Appearance => "Appearance",
+            Category::Utility => "Utility",
+            Category::Fun => "Fun",
+        }
+    }
+}
+
+/// What a plugin is given while it starts.
+pub struct Ctx<'a> {
+    host: &'a mut dyn Host,
+    plugin: usize,
+    name: &'static str,
+    owned: &'a mut Vec<Handle>,
+    pub config: &'a Config,
+}
+
+impl Ctx<'_> {
+    fn tag(&self, local: u16) -> u32 { encode_tag(self.plugin, local) }
+    fn own(&mut self, r: Result<Handle, String>) -> Result<(), String> { r.map(|h| self.owned.push(h)) }
+
+    pub fn log(&self, level: Level, text: &str) { self.host.log(level, &format!("[Vinny:{}] {text}", self.name)); }
+
+    /// Draws decorations in `slot`; Vinny calls [`Plugin::render`] with `local_tag`.
+    pub fn decorate(&mut self, local_tag: u16, slot: Slot, priority: i32) -> Result<(), String> {
+        let r = self.host.decorate(self.tag(local_tag), slot, priority);
+        self.own(r)
+    }
+    /// Sees outgoing message text; Vinny calls [`Plugin::on_send`].
+    pub fn hook_send(&mut self, local_tag: u16) -> Result<(), String> {
+        let r = self.host.hook_send(self.tag(local_tag));
+        self.own(r)
+    }
+    /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
+    pub fn intercept(&mut self, local_tag: u16, route: Route) -> Result<(), String> {
+        let r = self.host.intercept(self.tag(local_tag), route);
+        self.own(r)
+    }
+    /// Adds a slash command; Vinny calls [`Plugin::on_command`].
+    pub fn command(&mut self, local_tag: u16, name: &str, description: &str, params: &[Param]) -> Result<(), String> {
+        let r = self.host.command(self.tag(local_tag), name, description, params);
+        self.own(r)
+    }
+    /// Adds a right-click menu entry; Vinny calls [`Plugin::on_menu`].
+    pub fn menu_action(&mut self, local_tag: u16, target: MenuTarget, label: &str, children: &[&str]) -> Result<(), String> {
+        let r = self.host.menu_action(self.tag(local_tag), target, label, children);
+        self.own(r)
+    }
+    /// Adds a message menu entry; Vinny calls [`Plugin::on_message_action`].
+    pub fn message_action(&mut self, local_tag: u16, label: &str, children: &[&str]) -> Result<(), String> {
+        let r = self.host.message_action(self.tag(local_tag), label, children);
+        self.own(r)
+    }
+    pub fn tweak(&mut self, id: &str) -> Result<(), String> {
+        let r = self.host.tweak(id);
+        self.own(r)
+    }
+}
+
+pub trait Plugin {
+    fn name(&self) -> &'static str;
+    fn description(&self) -> &'static str;
+    fn category(&self) -> Category { Category::Utility }
+    /// The Vencord plugin this ports, if any.
+    fn vencord(&self) -> Option<&'static str> { None }
+    fn enabled_by_default(&self) -> bool { false }
+    fn options(&self) -> Vec<Opt> { Vec::new() }
+
+    fn start(&mut self, ctx: &mut Ctx) -> Result<(), String>;
+    /// Extra cleanup. Hooks registered through `Ctx` are released for you.
+    fn stop(&mut self) {}
+
+    fn render(&self, _tag: u16, _user: u64, _now_ms: u64, _cfg: &Config) -> Option<Decoration> { None }
+    fn on_send(&self, _tag: u16, _text: &str, _cfg: &Config) -> Verdict { Verdict::Keep }
+    fn on_request(&self, _tag: u16, _route: Route, _cfg: &Config) -> RequestVerdict { RequestVerdict::Keep }
+    fn on_command(&self, _tag: u16, _args: &Value, _cfg: &Config) -> Outcome { Outcome::None }
+    fn on_menu(&self, _tag: u16, _child: Option<u32>, _target: MenuTarget, _id: u64, _cfg: &Config) -> Vec<Effect> { Vec::new() }
+    fn on_message_action(&self, _tag: u16, _child: Option<u32>, _msg: &MessageInfo, _cfg: &Config) -> Vec<Effect> { Vec::new() }
+}
+
+// A host tag: plugin index in bits 16..31, the plugin's own tag in 0..15.
+// Bit 31 is reserved for the Vinny menu (see `menu.rs`).
+pub const MENU_TAG_BIT: u32 = 1 << 31;
+pub fn encode_tag(plugin: usize, local: u16) -> u32 { ((plugin as u32) << 16) | local as u32 }
+pub fn decode_tag(tag: u32) -> (usize, u16) { ((tag >> 16) as usize, tag as u16) }
+
+struct Entry {
+    plugin: Box<dyn Plugin>,
+    enabled: bool,
+    running: bool,
+    handles: Vec<Handle>,
+    config: Config,
+}
+
+pub struct Runtime { entries: Vec<Entry> }
+
+/// A plugin as the menu sees it.
+pub struct PluginInfo<'a> {
+    pub name: &'static str,
+    pub description: &'static str,
+    pub category: Category,
+    pub vencord: Option<&'static str>,
+    pub enabled: bool,
+    pub running: bool,
+    pub options: Vec<Opt>,
+    pub config: &'a Config,
+}
+
+impl Runtime {
+    pub fn new(plugins: Vec<Box<dyn Plugin>>) -> Self {
+        let entries = plugins
+            .into_iter()
+            .map(|plugin| {
+                let config = Config::new(&plugin.options(), None);
+                Entry { enabled: plugin.enabled_by_default(), plugin, running: false, handles: Vec::new(), config }
+            })
+            .collect();
+        Self { entries }
+    }
+
+    /// Restores enabled flags and settings saved by [`Runtime::save`].
+    pub fn load(&mut self, saved: &Value) {
+        for e in &mut self.entries {
+            let name = e.plugin.name();
+            if let Some(on) = saved.pointer(&format!("/enabled/{name}")).and_then(Value::as_bool) { e.enabled = on; }
+            e.config = Config::new(&e.plugin.options(), saved.pointer(&format!("/options/{name}")));
+        }
+    }
+
+    pub fn save(&self) -> Value {
+        let mut enabled = Map::new();
+        let mut options = Map::new();
+        for e in &self.entries {
+            enabled.insert(e.plugin.name().into(), Value::Bool(e.enabled));
+            let saved = e.config.saved();
+            if saved.as_object().is_some_and(|m| !m.is_empty()) { options.insert(e.plugin.name().into(), saved); }
+        }
+        serde_json::json!({ "version": 1, "enabled": enabled, "options": options })
+    }
+
+    pub fn plugins(&self) -> impl Iterator<Item = PluginInfo<'_>> {
+        self.entries.iter().map(|e| PluginInfo {
+            name: e.plugin.name(),
+            description: e.plugin.description(),
+            category: e.plugin.category(),
+            vencord: e.plugin.vencord(),
+            enabled: e.enabled,
+            running: e.running,
+            options: e.plugin.options(),
+            config: &e.config,
+        })
+    }
+
+    fn find(&self, name: &str) -> Option<usize> { self.entries.iter().position(|e| e.plugin.name() == name) }
+    pub fn is_running(&self, name: &str) -> bool { self.find(name).is_some_and(|i| self.entries[i].running) }
+
+    /// Starts every enabled plugin (at load).
+    pub fn start_enabled(&mut self, host: &mut dyn Host) {
+        for i in 0..self.entries.len() {
+            if self.entries[i].enabled { self.start_at(host, i); }
+        }
+    }
+
+    /// Turns a plugin on or off and remembers the choice.
+    pub fn set_enabled(&mut self, host: &mut dyn Host, name: &str, on: bool) {
+        let Some(i) = self.find(name) else { return };
+        self.entries[i].enabled = on;
+        if on { self.start_at(host, i) } else { self.stop_at(host, i) }
+    }
+
+    /// Changes a setting. A running plugin restarts so hooks that depend on it are rebuilt.
+    pub fn set_option(&mut self, host: &mut dyn Host, name: &str, key: &str, value: Value) {
+        let Some(i) = self.find(name) else { return };
+        self.entries[i].config.set(key, value);
+        if self.entries[i].running {
+            self.stop_at(host, i);
+            self.start_at(host, i);
+        }
+    }
+
+    fn start_at(&mut self, host: &mut dyn Host, i: usize) {
+        let entry = &mut self.entries[i];
+        if entry.running { return; }
+        let pname = entry.plugin.name();
+        let result = {
+            let mut ctx = Ctx { host: &mut *host, plugin: i, name: pname, owned: &mut entry.handles, config: &entry.config };
+            entry.plugin.start(&mut ctx)
+        };
+        match result {
+            Ok(()) => {
+                entry.running = true;
+                host.log(Level::Info, &format!("[Vinny:core] started {pname}"));
+            }
+            Err(err) => {
+                host.log(Level::Error, &format!("[Vinny:core] {pname} failed to start: {err}"));
+                for h in entry.handles.drain(..) { host.release(h); }
+                entry.plugin.stop();
+            }
+        }
+    }
+
+    fn stop_at(&mut self, host: &mut dyn Host, i: usize) {
+        let entry = &mut self.entries[i];
+        if !entry.running { return; }
+        entry.running = false;
+        for h in entry.handles.drain(..) { host.release(h); }
+        entry.plugin.stop();
+        host.log(Level::Info, &format!("[Vinny:core] stopped {}", entry.plugin.name()));
+    }
+
+    pub fn stop_all(&mut self, host: &mut dyn Host) {
+        for i in 0..self.entries.len() { self.stop_at(host, i); }
+    }
+
+    fn running(&self, tag: u32) -> Option<(&Entry, u16)> {
+        if tag & MENU_TAG_BIT != 0 { return None; }
+        let (i, local) = decode_tag(tag);
+        self.entries.get(i).filter(|e| e.running).map(|e| (e, local))
+    }
+
+    // Dispatch from host callbacks. A stopped plugin's late callbacks are ignored.
+
+    pub fn render(&self, tag: u32, user: u64, now_ms: u64) -> Option<Decoration> {
+        let (e, local) = self.running(tag)?;
+        e.plugin.render(local, user, now_ms, &e.config)
+    }
+
+    pub fn on_send(&self, tag: u32, text: &str) -> Verdict {
+        self.running(tag).map_or(Verdict::Keep, |(e, local)| e.plugin.on_send(local, text, &e.config))
+    }
+
+    pub fn on_request(&self, tag: u32, route: Route) -> RequestVerdict {
+        self.running(tag).map_or(RequestVerdict::Keep, |(e, local)| e.plugin.on_request(local, route, &e.config))
+    }
+
+    pub fn on_command(&self, tag: u32, args: &str) -> Outcome {
+        let args: Value = serde_json::from_str(args).unwrap_or(Value::Null);
+        self.running(tag).map_or(Outcome::None, |(e, local)| e.plugin.on_command(local, &args, &e.config))
+    }
+
+    pub fn on_menu(&self, tag: u32, child: Option<u32>, target: MenuTarget, id: u64) -> Vec<Effect> {
+        self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_menu(local, child, target, id, &e.config))
+    }
+
+    pub fn on_message_action(&self, tag: u32, child: Option<u32>, msg: &MessageInfo) -> Vec<Effect> {
+        self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_message_action(local, child, msg, &e.config))
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::collections::HashSet;
+    use std::rc::Rc;
+
+    /// A host that records registrations, for tests.
+    #[derive(Default)]
+    pub struct FakeHost {
+        pub live: HashSet<Handle>,
+        pub tags: Vec<u32>,
+        pub tweaks: Vec<String>,
+        pub refuse: bool,
+        next: u32,
+    }
+
+    impl FakeHost {
+        fn grant(&mut self, tag: u32) -> Result<Handle, String> {
+            if self.refuse { return Err("not-found-in-this-build".into()); }
+            self.next += 1;
+            self.live.insert(Handle(self.next));
+            self.tags.push(tag);
+            Ok(Handle(self.next))
+        }
+    }
+
+    impl Host for FakeHost {
+        fn log(&self, _: Level, _: &str) {}
+        fn now_ms(&self) -> u64 { 0 }
+        fn decorate(&mut self, tag: u32, _: Slot, _: i32) -> Result<Handle, String> { self.grant(tag) }
+        fn hook_send(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
+        fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
+        fn command(&mut self, tag: u32, _: &str, _: &str, _: &[Param]) -> Result<Handle, String> { self.grant(tag) }
+        fn menu_action(&mut self, tag: u32, _: MenuTarget, _: &str, _: &[&str]) -> Result<Handle, String> { self.grant(tag) }
+        fn message_action(&mut self, tag: u32, _: &str, _: &[&str]) -> Result<Handle, String> { self.grant(tag) }
+        fn tweak(&mut self, id: &str) -> Result<Handle, String> { self.tweaks.push(id.into()); self.grant(0) }
+        fn release(&mut self, h: Handle) { assert!(self.live.remove(&h), "released twice"); }
+    }
+
+    struct Probe { fail: bool, stops: Rc<Cell<u32>> }
+    impl Plugin for Probe {
+        fn name(&self) -> &'static str { if self.fail { "Bad" } else { "Good" } }
+        fn description(&self) -> &'static str { "" }
+        fn options(&self) -> Vec<Opt> { vec![Opt { key: "suffix", title: "", description: "", kind: OptKind::Text("!") }] }
+        fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
+            ctx.decorate(1, Slot::MemberName, 0)?;
+            ctx.hook_send(2)?;
+            if self.fail { Err("boom".into()) } else { Ok(()) }
+        }
+        fn stop(&mut self) { self.stops.set(self.stops.get() + 1); }
+        fn render(&self, tag: u16, user: u64, _: u64, _: &Config) -> Option<Decoration> {
+            Some(Decoration { text: format!("{tag}:{user}"), color: None })
+        }
+        fn on_send(&self, _: u16, text: &str, cfg: &Config) -> Verdict { Verdict::Replace(format!("{text}{}", cfg.str("suffix"))) }
+    }
+
+    fn rt(fail: bool) -> (Runtime, Rc<Cell<u32>>) {
+        let stops = Rc::new(Cell::new(0));
+        (Runtime::new(vec![Box::new(Probe { fail, stops: stops.clone() })]), stops)
+    }
+
+    #[test]
+    fn enable_disable_releases_every_handle_once() {
+        let (mut rt, stops) = rt(false);
+        let mut host = FakeHost::default();
+        rt.set_enabled(&mut host, "Good", true);
+        rt.set_enabled(&mut host, "Good", true);
+        assert_eq!(host.live.len(), 2);
+        rt.set_enabled(&mut host, "Good", false);
+        rt.set_enabled(&mut host, "Good", false);
+        assert!(host.live.is_empty());
+        assert_eq!(stops.get(), 1);
+    }
+
+    #[test]
+    fn failed_start_is_torn_down() {
+        let (mut rt, stops) = rt(true);
+        let mut host = FakeHost::default();
+        rt.set_enabled(&mut host, "Bad", true);
+        assert!(!rt.is_running("Bad"));
+        assert!(host.live.is_empty());
+        assert_eq!(stops.get(), 1);
+    }
+
+    #[test]
+    fn host_refusing_fails_start_cleanly() {
+        let (mut rt, _) = rt(false);
+        let mut host = FakeHost { refuse: true, ..Default::default() };
+        rt.set_enabled(&mut host, "Good", true);
+        assert!(!rt.is_running("Good"));
+    }
+
+    #[test]
+    fn dispatch_routes_by_tag_and_only_while_running() {
+        let (mut rt, _) = rt(false);
+        let mut host = FakeHost::default();
+        rt.set_enabled(&mut host, "Good", true);
+        let (render_tag, send_tag) = (host.tags[0], host.tags[1]);
+        assert_eq!(rt.render(render_tag, 42, 0).unwrap().text, "1:42");
+        assert_eq!(rt.on_send(send_tag, "hi"), Verdict::Replace("hi!".into()));
+        assert!(rt.render(encode_tag(7, 1), 42, 0).is_none(), "unknown plugin");
+        assert!(rt.render(MENU_TAG_BIT | render_tag, 42, 0).is_none(), "menu tags never reach plugins");
+        rt.set_enabled(&mut host, "Good", false);
+        assert!(rt.render(render_tag, 42, 0).is_none());
+        assert_eq!(rt.on_send(send_tag, "hi"), Verdict::Keep);
+    }
+
+    #[test]
+    fn options_default_set_and_restart() {
+        let (mut rt, stops) = rt(false);
+        let mut host = FakeHost::default();
+        rt.set_enabled(&mut host, "Good", true);
+        rt.set_option(&mut host, "Good", "suffix", Value::String("?".into()));
+        assert_eq!(stops.get(), 1, "a running plugin restarts on a settings change");
+        assert_eq!(host.live.len(), 2);
+        let send_tag = *host.tags.last().unwrap();
+        assert_eq!(rt.on_send(send_tag, "hi"), Verdict::Replace("hi?".into()));
+    }
+
+    #[test]
+    fn save_and_load_round_trip() {
+        let (mut rt, _) = rt(false);
+        let mut host = FakeHost::default();
+        rt.set_enabled(&mut host, "Good", true);
+        rt.set_option(&mut host, "Good", "suffix", Value::String("~".into()));
+        let saved = rt.save();
+
+        let (mut fresh, _) = self::rt(false);
+        fresh.load(&saved);
+        let info = fresh.plugins().next().unwrap();
+        assert!(info.enabled);
+        assert_eq!(info.config.str("suffix"), "~");
+        fresh.start_enabled(&mut host);
+        assert!(fresh.is_running("Good"));
+    }
+
+    #[test]
+    fn load_ignores_garbage() {
+        let (mut rt, _) = rt(false);
+        rt.load(&serde_json::json!({ "enabled": { "Good": "yes" }, "options": [] }));
+        let info = rt.plugins().next().unwrap();
+        assert!(!info.enabled);
+        assert_eq!(info.config.str("suffix"), "!");
+    }
+
+    #[test]
+    fn tags_round_trip() {
+        assert_eq!(decode_tag(encode_tag(3, 65535)), (3, 65535));
+    }
+}

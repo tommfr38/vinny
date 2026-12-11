@@ -1,0 +1,26 @@
+package sunbird:plugin@0.1.0;
+
+/// What Vinny uses of Sunbird's plugin interface (see sunbird.wit, recovered from Sunbird's published plugins).
+world vinny {
+  import log;
+  import host;
+  import storage;
+  import settings;
+  import ui;
+  import tweaks;
+  import messages;
+  import discord;
+  import discord-write;
+  import entities;
+  import commands;
+  import appearance;
+  import http;
+
+  export lifecycle;
+  export settings-handler;
+  export ui-handler;
+  export menu-handler;
+  export messages-handler;
+  export discord-write-handler;
+  export commands-handler;
+}
