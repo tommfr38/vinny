@@ -56,6 +56,8 @@ const ROW_SIZE: usize = 0xa8;
 static SLIDE: AtomicU64 = AtomicU64::new(0);
 static CTX_SRC_ID: AtomicU64 = AtomicU64::new(u64::MAX);
 static ROW_ID: AtomicU64 = AtomicU64::new(u64::MAX);
+static DUMPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static LISTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static ICON: AtomicU64 = AtomicU64::new(162);
 
 thread_local! {
@@ -121,6 +123,14 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
     if len > cap || cap > 4096 || ptr == 0 || len > 0 && safe_read(ptr, 8).is_none() { return; }
     let Some(l) = safe_read(label_src, 32) else { return };
     let label: [u64; 4] = std::array::from_fn(|i| u64::from_le_bytes(l[i * 8..i * 8 + 8].try_into().unwrap()));
+    if std::env::var_os("VINNY_MENU_DUMP").is_some() && !LISTED.swap(true, Ordering::Relaxed) {
+        for i in 0..len.min(40) {
+            if let Some(b) = safe_read(ptr + i * ROW_SIZE as u64, ROW_SIZE) {
+                let w: Vec<String> = b.chunks_exact(8).map(|c| format!("{:x}", u64::from_le_bytes(c.try_into().unwrap()))).collect();
+                crate::log(&format!("entry {i}: {}", w.join(" ")));
+            }
+        }
+    }
     let src = CTX_SRC.with(|c| c.get());
     if src == 0 { return; }
 
@@ -136,7 +146,22 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
         lab[1] = text.as_ptr() as u64;
         lab[2] = text.len() as u64;
         let ctx = ctx_fn(src);
-        let row = row_fn(id.as_ptr(), id.len(), &lab, icon, 0, 0, &ctx);
+        let mut row = row_fn(id.as_ptr(), id.len(), &lab, icon, 0, 0, &ctx);
+        // The page the row opens: byte 0xa4 = kind (0 panel, 1 Log Out), 0xa5 = panel.
+        // Never leave Log Out's: research override VINNY_MENU_PAGE="kind,panel".
+        // (Tested: changing these two bytes does NOT change what a click does.)
+        if let Some((kind, panel)) = std::env::var("VINNY_MENU_PAGE").ok().and_then(|v| { let mut p = v.split(','); Some((p.next()?.parse::<u8>().ok()?, p.next()?.parse::<u8>().ok()?)) }) {
+            let bytes = &mut row.0[0xa0 / 8];
+            *bytes = *bytes & !0xffff_0000_0000 | (kind as u64) << 32 | (panel as u64) << 40;
+        }
+        if std::env::var_os("VINNY_MENU_DUMP").is_some() && !DUMPED.swap(true, Ordering::Relaxed) {
+            // Numbers only: which words point into Discord's executable (code/vtables).
+            let words: Vec<String> = row.0.iter().enumerate().map(|(i, &w)| {
+                let rel = w.wrapping_sub(base);
+                if rel < 0x1_0000_0000 { format!("{:#x}:exe+{rel:#x}", i * 8) } else { format!("{:#x}:{w:#x}", i * 8) }
+            }).collect();
+            crate::log(&format!("menu row: {}", words.join(" ")));
+        }
         // `push` moves the row into the list; `ctx` was moved into the row.
         push_fn(list as *mut RowVec, &row);
         std::mem::forget(row);
