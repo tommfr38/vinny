@@ -195,6 +195,10 @@ impl core::Host for SunbirdHost {
         Ok(self.keep(Reg::Interceptor(discord_write::intercept_requests(tag, &route(r)))))
     }
 
+    fn profile_section(&mut self, tag: u32, title: &str, priority: i32) -> Result<Handle, String> {
+        Ok(self.keep(Reg::Decorator(ui::add_profile_section(tag, title, priority).map_err(err)?)))
+    }
+
     fn intercept_responses(&mut self, tag: u32, r: Route) -> Result<Handle, String> {
         Ok(self.keep(Reg::Interceptor(discord_write::intercept_responses(tag, &route(r)))))
     }
@@ -530,6 +534,13 @@ impl State {
     }
 }
 
+/// Queues effects from a sync callback; `deferred(EFFECTS_TAG)` runs them.
+fn queue_later(effects: Vec<Effect>) {
+    if effects.is_empty() { return; }
+    let queued = STATE.with(|s| s.try_borrow_mut().ok().and_then(|mut s| s.as_mut().map(|s| s.later.extend(effects)))).is_some();
+    if queued { host::defer(EFFECTS_TAG, 0); }
+}
+
 /// `host.defer` tag for name lookups.
 const NAMES_TAG: u32 = MENU_TAG_BIT | 0x7fff_fffe;
 /// `host.defer` tag for effects queued by sync callbacks.
@@ -666,13 +677,15 @@ impl settings_handler::Guest for Vinny {
 impl ui_handler::Guest for Vinny {
     fn render(tag: u32, id: u64) -> Option<ui::Rendered> {
         // Hot path, and may arrive re-entrantly: never block or log here.
-        let (d, queued) = STATE.with(|s| {
+        let place = place(ui::current_place());
+        let (d, queued, later) = STATE.with(|s| {
             let s = s.try_borrow().ok()?;
             let rt = &s.as_ref()?.rt;
-            Some((rt.render(tag, id, now_ms()), rt.names.take_queue()))
+            Some((rt.render(tag, id, now_ms(), place), rt.names.take_queue(), rt.take_later()))
         })?;
         // Names this render needed: look them up after it returns.
         for user in queued { host::defer(NAMES_TAG, user); }
+        queue_later(later);
         let d = d?;
         Some(ui::Rendered { pieces: vec![ui::Piece { text: d.text, color: d.color, icons: vec![] }], tint: None })
     }
@@ -792,8 +805,9 @@ impl discord_write_handler::Guest for Vinny {
     async fn on_response(tag: u32, request: discord::Request, status: u16, body: &entities::Body) -> Option<discord::Response> {
         let route = route_of(&request)?;
         let json: serde_json::Value = serde_json::from_str(&body.text()?).ok()?;
-        let new = with_state(|s| s.rt.on_response(tag, route, status, &json)).flatten()?;
-        Some(discord::Response { status, body: new.to_string() })
+        let (new, later) = with_state(|s| (s.rt.on_response(tag, route, status, &json), s.rt.take_later()))?;
+        apply_effects(later).await;
+        Some(discord::Response { status, body: new?.to_string() })
     }
 }
 

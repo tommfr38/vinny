@@ -202,6 +202,8 @@ pub trait Host {
     fn decorate(&mut self, tag: u32, slot: Slot, priority: i32) -> Result<Handle, String>;
     fn hook_send(&mut self, tag: u32) -> Result<Handle, String>;
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
+    /// A section on user profiles, drawn like a decoration (with the profile's user).
+    fn profile_section(&mut self, tag: u32, title: &str, priority: i32) -> Result<Handle, String>;
     /// Responses on `route` go to the plugin, which may rewrite them.
     fn intercept_responses(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     fn command(&mut self, tag: u32, name: &str, description: &str, params: &[Param]) -> Result<Handle, String>;
@@ -309,6 +311,11 @@ impl Ctx<'_> {
         let r = self.host.intercept(self.tag(local_tag), route);
         self.own(r)
     }
+    /// Adds a section to user profiles; Vinny calls [`Plugin::render_at`] for it.
+    pub fn profile_section(&mut self, local_tag: u16, title: &str, priority: i32) -> Result<(), String> {
+        let r = self.host.profile_section(self.tag(local_tag), title, priority);
+        self.own(r)
+    }
     /// Gets responses on `route`; Vinny calls [`Plugin::on_response`].
     pub fn intercept_responses(&mut self, local_tag: u16, route: Route) -> Result<(), String> {
         let r = self.host.intercept_responses(self.tag(local_tag), route);
@@ -364,8 +371,11 @@ pub trait Plugin {
     fn stop(&mut self) {}
 
     fn render(&self, _tag: u16, _user: u64, _now_ms: u64, _cfg: &Config) -> Option<Decoration> { None }
-    /// Like [`Plugin::render`], with the shared name cache; defaults to `render`.
-    fn render_named(&self, tag: u16, user: u64, now_ms: u64, _names: &Names, cfg: &Config) -> Option<Decoration> { self.render(tag, user, now_ms, cfg) }
+    /// Like [`Plugin::render`], with more context; defaults to `render`.
+    fn render_at(&self, tag: u16, user: u64, ctx: &RenderCtx, cfg: &Config) -> Option<Decoration> { self.render(tag, user, ctx.now_ms, cfg) }
+    /// Effects the plugin queued from a sync callback (e.g. redraws after it
+    /// learned something). Vinny runs them soon after.
+    fn take_later(&self) -> Vec<Effect> { Vec::new() }
     fn on_send(&self, _tag: u16, _text: &str, _cfg: &Config) -> Verdict { Verdict::Keep }
     /// Like [`Plugin::on_send`], with the time; defaults to `on_send`.
     fn on_send_at(&self, tag: u16, text: &str, _clock: &Clock, cfg: &Config) -> Verdict { self.on_send(tag, text, cfg) }
@@ -441,6 +451,14 @@ impl Names {
 }
 
 pub struct Runtime { entries: Vec<Entry>, pub names: Names }
+
+/// What a decoration knows when it draws.
+pub struct RenderCtx<'a> {
+    pub now_ms: u64,
+    pub names: &'a Names,
+    /// Where the user is looking (the server, for member lists).
+    pub place: Place,
+}
 
 /// A plugin as the menu sees it.
 pub struct PluginInfo<'a> {
@@ -568,9 +586,14 @@ impl Runtime {
 
     // Dispatch from host callbacks. A stopped plugin's late callbacks are ignored.
 
-    pub fn render(&self, tag: u32, user: u64, now_ms: u64) -> Option<Decoration> {
+    /// Everything running plugins queued with [`Plugin::take_later`].
+    pub fn take_later(&self) -> Vec<Effect> {
+        self.entries.iter().filter(|e| e.running).flat_map(|e| e.plugin.take_later()).collect()
+    }
+
+    pub fn render(&self, tag: u32, user: u64, now_ms: u64, place: Place) -> Option<Decoration> {
         let (e, local) = self.running(tag)?;
-        e.plugin.render_named(local, user, now_ms, &self.names, &e.config)
+        e.plugin.render_at(local, user, &RenderCtx { now_ms, names: &self.names, place }, &e.config)
     }
 
     pub fn on_send(&self, tag: u32, text: &str, clock: &Clock) -> Verdict {
@@ -646,6 +669,7 @@ pub mod tests {
         fn hook_send(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
+        fn profile_section(&mut self, tag: u32, _: &str, _: i32) -> Result<Handle, String> { self.grant(tag) }
         fn command(&mut self, tag: u32, _: &str, _: &str, _: &[Param]) -> Result<Handle, String> { self.grant(tag) }
         fn menu_action(&mut self, tag: u32, _: MenuTarget, _: &str, _: &[&str]) -> Result<Handle, String> { self.grant(tag) }
         fn message_action(&mut self, tag: u32, _: &str, _: &[&str]) -> Result<Handle, String> { self.grant(tag) }
@@ -715,12 +739,12 @@ pub mod tests {
         let mut host = FakeHost::default();
         rt.set_enabled(&mut host, "Good", true);
         let (render_tag, send_tag) = (host.tags[0], host.tags[1]);
-        assert_eq!(rt.render(render_tag, 42, 0).unwrap().text, "1:42");
+        assert_eq!(rt.render(render_tag, 42, 0, Place::default()).unwrap().text, "1:42");
         assert_eq!(rt.on_send(send_tag, "hi", &Clock::fixed(0, &|_| Some(0))), Verdict::Replace("hi!".into()));
-        assert!(rt.render(encode_tag(7, 1), 42, 0).is_none(), "unknown plugin");
-        assert!(rt.render(MENU_TAG_BIT | render_tag, 42, 0).is_none(), "menu tags never reach plugins");
+        assert!(rt.render(encode_tag(7, 1), 42, 0, Place::default()).is_none(), "unknown plugin");
+        assert!(rt.render(MENU_TAG_BIT | render_tag, 42, 0, Place::default()).is_none(), "menu tags never reach plugins");
         rt.set_enabled(&mut host, "Good", false);
-        assert!(rt.render(render_tag, 42, 0).is_none());
+        assert!(rt.render(render_tag, 42, 0, Place::default()).is_none());
         assert_eq!(rt.on_send(send_tag, "hi", &Clock::fixed(0, &|_| Some(0))), Verdict::Keep);
     }
 

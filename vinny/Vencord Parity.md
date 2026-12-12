@@ -5,10 +5,10 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 37 | ported, in Vinny |
+| ✅ Vinny | 41 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
 | 🟦 Sunbird | 10 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
-| 🟨 Next | 10 | possible with today's API, queued |
+| 🟨 Next | 6 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
 
@@ -64,7 +64,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | fixCodeblockGap | 🔒 Blocked | Removes the gap between codeblocks and text below it | needs a hook Phoenix/Sunbird doesn't expose yet |
 | fixImagesQuality | 🔒 Blocked | Also load the original image in Chat. WARNING: Read the caveats above | needs a hook Phoenix/Sunbird doesn't expose yet |
 | fixSpotifyEmbeds | 🔒 Blocked | The volume % to set for spotify embeds. Anything above 10% is veeeery loud | needs a hook Phoenix/Sunbird doesn't expose yet |
-| forceOwnerCrown | 🟨 Next | Force the owner crown next to usernames even if the server is large. | decoration on member list |
+| forceOwnerCrown | ✅ Vinny | Force the owner crown next to usernames even if the server is large. | ported |
 | friendInvites | ✅ Vinny | Create and manage friend invite links via slash commands (/create friend invite, /view fri | slash commands + discord-write.send to /users/@me/invites |
 | fullSearchContext | 🔒 Blocked | Makes the message context menu in message search results have all options you'd expect | needs a hook Phoenix/Sunbird doesn't expose yet |
 | gameActivityToggle | 🟦 Sunbird | Use the old icon style before Discord icon redesign | Sunbird catalog: game-activity-toggle |
@@ -127,7 +127,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | reactErrorDecoder | ⛔ N/A |  | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | readAllNotificationsButton | 🟨 Next | Read all server notifications with a single button click! | command or user-panel button + ack endpoint |
 | relationshipNotifier | ✅ Vinny | Notifies you when a friend, group chat, or server removes you. | (Sunbird also has it) |
-| replaceGoogleSearch | 🟨 Next | Name of the custom search engine | message action + open-url |
+| replaceGoogleSearch | ✅ Vinny | Name of the custom search engine | ported |
 | replyTimestamp | 🔒 Blocked | Shows a timestamp on replied-message previews | needs a hook Phoenix/Sunbird doesn't expose yet |
 | revealAllSpoilers | 🔒 Blocked | Reveal all spoilers in a message by Ctrl-clicking a spoiler, or in the chat with Ctrl+Shif | needs a hook Phoenix/Sunbird doesn't expose yet |
 | reverseImageSearch | ✅ Vinny | Adds ImageSearch to image context menus | (Sunbird also has it) |
@@ -139,7 +139,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | serverListIndicators | 🟦 Sunbird | Mode | Sunbird catalog: server-list-indicators |
 | shikiCodeblocks | ⛔ N/A | Brings vscode-style codeblocks into Discord, powered by Shiki | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | showAllMessageButtons | 🔒 Blocked | Always show all message buttons no matter if you are holding the shift key or not. | needs a hook Phoenix/Sunbird doesn't expose yet |
-| showConnections | 🟨 Next | Icon size (px) | ui.add-profile-section + profile fetch |
+| showConnections | ✅ Vinny | Icon size (px) | ported |
 | showHiddenChannels | 🔒 Blocked | Which hidden channels to show. Other hidden channels only show their name and topic if Dis | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showHiddenThings | 🔒 Blocked | Displays various hidden & moderator-only things regardless of permissions. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showMeYourName | ✅ Vinny | How to display usernames and nicks | ported |
@@ -162,7 +162,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | unindent | ✅ Vinny | Trims leading indentation from codeblocks |  |
 | unlockedAvatarZoom | 🔒 Blocked | Zoom multiplier | needs a hook Phoenix/Sunbird doesn't expose yet |
 | unsuppressEmbeds | ✅ Vinny | Allows you to unsuppress embeds in messages | (Sunbird also has it) |
-| userMessagesPronouns | 🟨 Next | Adds pronouns to chat user messages | author-name decoration + profile fetch via host.defer/lifecycle.deferred |
+| userMessagesPronouns | ✅ Vinny | Adds pronouns to chat user messages | ported |
 | userVoiceShow | 🔒 Blocked | Show a user's Voice Channel indicator in their profile next to the name | needs a hook Phoenix/Sunbird doesn't expose yet |
 | usrbg | 🔒 Blocked | Banner to use if both Nitro and USRBG banners are present | needs a hook Phoenix/Sunbird doesn't expose yet |
 | validReply | 🔒 Blocked |  | needs a hook Phoenix/Sunbird doesn't expose yet |

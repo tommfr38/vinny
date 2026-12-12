@@ -1,7 +1,9 @@
 //! ShowMeYourName (port of Vencord's): shows people's usernames next to their
 //! display names and nicknames, in the member list and on messages.
 
-use crate::core::{Category, Config, Ctx, Decoration, Names, Opt, OptKind, Plugin, Slot, UserNames};
+use crate::core::{Category, Config, Ctx, Decoration, Opt, OptKind, Plugin, RenderCtx, Slot, UserNames};
+#[cfg(test)]
+use crate::core::Names;
 
 const MUTED: u32 = 0xFF94_9BA4;
 
@@ -47,8 +49,8 @@ impl Plugin for ShowMeYourName {
         if ctx.config.bool("messages") { ctx.decorate(0, Slot::AuthorName, 0)?; }
         Ok(())
     }
-    fn render_named(&self, _: u16, user: u64, _: u64, names: &Names, cfg: &Config) -> Option<Decoration> {
-        label(&names.get(user)?, cfg)
+    fn render_at(&self, _: u16, user: u64, ctx: &RenderCtx, cfg: &Config) -> Option<Decoration> {
+        label(&ctx.names.get(user)?, cfg)
     }
 }
 
@@ -88,10 +90,10 @@ mod tests {
     fn queues_unknown_users_once() {
         let names = Names::default();
         let c = cfg(&[]);
-        assert_eq!(ShowMeYourName.render_named(0, 7, 0, &names, &c), None);
-        assert_eq!(ShowMeYourName.render_named(0, 7, 0, &names, &c), None);
+        assert_eq!(ShowMeYourName.render_at(0, 7, &RenderCtx { now_ms: 0, names: &names, place: Default::default() }, &c), None);
+        assert_eq!(ShowMeYourName.render_at(0, 7, &RenderCtx { now_ms: 0, names: &names, place: Default::default() }, &c), None);
         assert_eq!(names.take_queue(), vec![7], "looked up once, not per render");
         names.loaded(7, Some(n("amy", Some("Pixel"), false)));
-        assert_eq!(ShowMeYourName.render_named(0, 7, 0, &names, &c).unwrap().text, "@amy");
+        assert_eq!(ShowMeYourName.render_at(0, 7, &RenderCtx { now_ms: 0, names: &names, place: Default::default() }, &c).unwrap().text, "@amy");
     }
 }
