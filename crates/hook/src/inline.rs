@@ -10,13 +10,13 @@
 
 use std::ptr;
 
-use crate::arm64;
+pub use crate::reloc::relocate;
+use crate::reloc::{BLR_X16, BR_X16};
+#[cfg(test)]
+use crate::reloc::B_12;
 
 const PATCH: usize = 16;
 const LDR_X16_8: u32 = 0x5800_0050; // ldr x16, #8
-const BR_X16: u32 = 0xd61f_0200;
-const BLR_X16: u32 = 0xd63f_0200;
-const B_12: u32 = 0x1400_0003; // b #12 (over an 8-byte literal)
 
 unsafe extern "C" {
     fn mach_task_self() -> u32;
@@ -31,39 +31,6 @@ pub struct Hook {
     saved: [u8; PATCH],
 }
 
-/// The trampoline code for the first 4 instructions of `target` (at address `pc`).
-pub fn relocate(code: &[u32; 4], pc: u64) -> Result<Vec<u32>, String> {
-    let mut out = Vec::new();
-    let lit = |out: &mut Vec<u32>, ldr_reg: u32, value: u64| {
-        out.extend([0x5800_0040 | ldr_reg, B_12, value as u32, (value >> 32) as u32]); // ldr xR, #8; b #12; .quad value
-    };
-    for (i, &insn) in code.iter().enumerate() {
-        let at = pc + i as u64 * 4;
-        if let Some((rd, page)) = arm64::adrp(insn) {
-            lit(&mut out, rd as u32, ((at & !0xfff) as i64 + page) as u64);
-        } else if let Some((rd, off)) = arm64::adr(insn) {
-            lit(&mut out, rd as u32, (at as i64 + off) as u64);
-        } else if let Some((link, off)) = arm64::branch(insn) {
-            lit(&mut out, 16, (at as i64 + off) as u64);
-            out.push(if link { BLR_X16 } else { BR_X16 });
-            if !link { return Ok(out); } // an unconditional branch ends the copied code
-        } else if let Some((rt, wide, off)) = arm64::ldr_literal(insn) {
-            lit(&mut out, rt as u32, (at as i64 + off) as u64);
-            // ldr xt/wt, [xt]
-            out.push(if wide { 0xf940_0000 } else { 0xb940_0000 } | (rt as u32) << 5 | rt as u32);
-        } else if arm64::other_pc_relative(insn) {
-            return Err(format!("can't move instruction {insn:#010x} at +{}", i * 4));
-        } else if insn == 0xd65f_03c0 && i < 3 {
-            return Err("function is shorter than the 16-byte patch".into()); // ret
-        } else {
-            out.push(insn);
-        }
-    }
-    lit(&mut out, 16, pc + PATCH as u64);
-    out.push(BR_X16);
-    Ok(out)
-}
-
 unsafe extern "C" {
     fn mach_vm_remap(target_task: u32, target_address: *mut u64, size: u64, mask: u64, flags: i32, src_task: u32, src_address: u64, copy: i32, cur: *mut i32, max: *mut i32, inherit: u32) -> i32;
 }
@@ -75,7 +42,11 @@ const PAGE: usize = 0x4000;
 /// Writes `bytes` over code at `addr`. The code pages are never unexecutable
 /// (the code doing this may live on them): a patched copy is built elsewhere,
 /// made executable, then remapped over the original in one step.
+/// Patching copies whole pages: two patches at once on one page would undo each other.
+static PATCHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 unsafe fn write_code(addr: usize, bytes: &[u8]) -> Result<(), String> {
+    let _one_at_a_time = PATCHING.lock().unwrap_or_else(|e| e.into_inner());
     let start = addr & !(PAGE - 1);
     let len = (addr + bytes.len() - start + PAGE - 1) & !(PAGE - 1);
     let copy = libc::mmap(ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0);
@@ -113,6 +84,67 @@ pub unsafe fn install(target: usize, replacement: usize) -> Result<Hook, String>
     patch[0..4].copy_from_slice(&LDR_X16_8.to_le_bytes());
     patch[4..8].copy_from_slice(&BR_X16.to_le_bytes());
     patch[8..16].copy_from_slice(&(replacement as u64).to_le_bytes());
+    write_code(target, &patch)?;
+    Ok(Hook { target, original: page as usize, saved })
+}
+
+/// The probe stub: saves argument registers (x0-x8, q0-q7), calls `callback(id)`,
+/// restores them, then jumps to `original`. Signature-agnostic: the hooked
+/// function sees exactly the arguments it was called with.
+pub fn probe_stub(id: u64, callback: u64, original: u64) -> Vec<u32> {
+    let stp_x = |a: u32, b: u32, off: u32| 0xa900_0000 | ((off / 8) & 0x7f) << 15 | b << 10 | 31 << 5 | a;
+    let ldp_x = |a: u32, b: u32, off: u32| 0xa940_0000 | ((off / 8) & 0x7f) << 15 | b << 10 | 31 << 5 | a;
+    let stp_q = |a: u32, b: u32, off: u32| 0xad00_0000 | ((off / 16) & 0x7f) << 15 | b << 10 | 31 << 5 | a;
+    let ldp_q = |a: u32, b: u32, off: u32| 0xad40_0000 | ((off / 16) & 0x7f) << 15 | b << 10 | 31 << 5 | a;
+    const FRAME: u32 = 0xe0; // fp/lr + x0..x8 (80) + q0..q7 (128)
+    let mut c = vec![
+        0xa980_0000 | (((0u32.wrapping_sub(FRAME / 8)) & 0x7f) << 15) | 30 << 10 | 31 << 5 | 29, // stp x29, x30, [sp, #-FRAME]!
+        0x9100_03fd, // mov x29, sp
+        stp_x(0, 1, 0x10), stp_x(2, 3, 0x20), stp_x(4, 5, 0x30), stp_x(6, 7, 0x40),
+        0xf900_0000 | (0x50 / 8) << 10 | 31 << 5 | 8, // str x8, [sp, #0x50]
+        stp_q(0, 1, 0x60), stp_q(2, 3, 0x80), stp_q(4, 5, 0xa0), stp_q(6, 7, 0xc0),
+    ];
+    // ldr x0, =id ; ldr x16, =callback ; blr x16
+    let ldr0 = c.len(); c.push(0); let ldr16 = c.len(); c.push(0); c.push(BLR_X16);
+    c.extend([
+        ldp_q(6, 7, 0xc0), ldp_q(4, 5, 0xa0), ldp_q(2, 3, 0x80), ldp_q(0, 1, 0x60),
+        0xf940_0000 | (0x50 / 8) << 10 | 31 << 5 | 8, // ldr x8, [sp, #0x50]
+        ldp_x(6, 7, 0x40), ldp_x(4, 5, 0x30), ldp_x(2, 3, 0x20), ldp_x(0, 1, 0x10),
+        0xa8c0_0000 | ((FRAME / 8) & 0x7f) << 15 | 30 << 10 | 31 << 5 | 29, // ldp x29, x30, [sp], #FRAME
+    ]);
+    let ldr_orig = c.len(); c.push(0); c.push(BR_X16);
+    if c.len() % 2 == 1 { c.push(0xd503_201f); } // nop: 8-byte align the literals
+    let lits = c.len();
+    for v in [id, callback, original] { c.push(v as u32); c.push((v >> 32) as u32); }
+    let ldr = |at: usize, rt: u32, lit: usize| 0x5800_0000 | (((lits + lit * 2 - at) as u32) & 0x7ffff) << 5 | rt;
+    c[ldr0] = ldr(ldr0, 0, 0);
+    c[ldr16] = ldr(ldr16, 16, 1);
+    c[ldr_orig] = ldr(ldr_orig, 16, 2);
+    c
+}
+
+/// Hooks `target` with a probe: `callback(id)` runs on every call, then the
+/// original continues with untouched arguments.
+///
+/// # Safety
+/// As for [`install`]; `callback` must not unwind.
+pub unsafe fn probe(target: usize, id: u64, callback: extern "C" fn(u64)) -> Result<Hook, String> {
+    let mut saved = [0u8; PATCH];
+    ptr::copy_nonoverlapping(target as *const u8, saved.as_mut_ptr(), PATCH);
+    let code: [u32; 4] = std::array::from_fn(|i| u32::from_le_bytes(saved[i * 4..i * 4 + 4].try_into().unwrap()));
+    let tramp = relocate(&code, target as u64)?;
+    let page = libc::mmap(ptr::null_mut(), 0x4000, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0);
+    if page == libc::MAP_FAILED { return Err("mmap failed".into()); }
+    let stub_at = (tramp.len() * 4 + 15) & !15;
+    let stub = probe_stub(id, callback as usize as u64, page as u64);
+    ptr::copy_nonoverlapping(tramp.as_ptr() as *const u8, page as *mut u8, tramp.len() * 4);
+    ptr::copy_nonoverlapping(stub.as_ptr() as *const u8, (page as usize + stub_at) as *mut u8, stub.len() * 4);
+    if libc::mprotect(page, 0x4000, libc::PROT_READ | libc::PROT_EXEC) != 0 { return Err("mprotect failed".into()); }
+    sys_icache_invalidate(page, 0x4000);
+    let mut patch = [0u8; PATCH];
+    patch[0..4].copy_from_slice(&LDR_X16_8.to_le_bytes());
+    patch[4..8].copy_from_slice(&BR_X16.to_le_bytes());
+    patch[8..16].copy_from_slice(&((page as usize + stub_at) as u64).to_le_bytes());
     write_code(target, &patch)?;
     Ok(Hook { target, original: page as usize, saved })
 }
@@ -158,6 +190,29 @@ mod tests {
         assert_eq!(f(10), before + 1_000_000, "runs Vinny, which runs the original");
         unsafe { hook.remove() }.expect("remove");
         assert_eq!(f(10), before);
+    }
+
+    #[inline(never)]
+    extern "C" fn mixed(a: u64, x: f64, b: u64, y: f64, c: u64, d: u64, e: u64, f: u64, g: u64) -> f64 {
+        let mut acc = black_box(x) * 3.0 + y;
+        for v in [a, b, c, d, e, f, g] { acc = acc * 1.5 + v as f64; }
+        acc
+    }
+
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    extern "C" fn count(id: u64) { CALLS.fetch_add(id as usize, Ordering::SeqCst); }
+
+    #[test]
+    fn probes_keep_every_argument() {
+        let f: extern "C" fn(u64, f64, u64, f64, u64, u64, u64, u64, u64) -> f64 = black_box(mixed);
+        let before = f(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9);
+        let hook = unsafe { probe(mixed as *const () as usize, 7, count) }.expect("probe");
+        assert_eq!(f(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9), before, "same result through the probe");
+        assert_eq!(f(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9), before);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 14, "callback ran twice with id 7");
+        unsafe { hook.remove() }.unwrap();
+        f(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 14, "removed");
     }
 
     #[test]

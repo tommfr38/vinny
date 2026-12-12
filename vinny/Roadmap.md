@@ -40,6 +40,8 @@
 - [x] Launcher + loader back, alongside Sunbird
 - [x] Hook engine: locator (strings → functions) and arm64 inline hooks, tested
 - [x] Loader logs which hook points this Phoenix build has (read-only)
-- [ ] Narrow gateway.dispatch, ops.typing, chat.composer to one function each
-- [ ] First live hook in Phoenix (needs Phoenix access back)
+- [x] Narrow hook points: gateway.apply (+0x79533dc), ops.typing (+0x78d04bc); chat.composer still open
+- [x] First live hooks in Phoenix: counting probes, alongside Sunbird (gateway.apply 30 calls / 30 s)
+- [ ] Read gateway.apply's arguments (event batch layout) to deliver events to Vinny's plugins
+- [ ] More points: composer, message row, server sidebar
 - [ ] Message rendering, server sidebar: unblock the 🔒 plugins

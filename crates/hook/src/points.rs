@@ -9,9 +9,10 @@ pub struct Point { pub name: &'static str, pub strings: &'static [&'static str] 
 
 /// Grown one point at a time, each checked against the Phoenix build on disk.
 pub const POINTS: &[Point] = &[
-    Point { name: "gateway.dispatch", strings: &["MESSAGE_CREATE", "TYPING_START"] },
-    Point { name: "ops.typing", strings: &["crates/client/src/ops/typing.rs"] },
-    Point { name: "chat.composer", strings: &["desktop/discord-desktop-chat/src/chat/composer.rs"] },
+    // Applies each batch of gateway events to the client's state ("panic while applying event").
+    Point { name: "gateway.apply", strings: &["panic while applying event", "dispatch didn't apply"] },
+    // Sends "you're typing" for the composer.
+    Point { name: "ops.typing", strings: &["crates/client/src/ops/typing.rs", "typing failed"] },
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -33,11 +34,37 @@ pub fn find(m: &MachO, refs: &Refs, p: &Point) -> Found {
     }
 }
 
+/// The first 4 instructions of the function at file address `f`.
+fn head(m: &MachO, f: u64) -> Option<[u32; 4]> {
+    let text = m.section("__TEXT", "__text")?;
+    let off = (text.offset + f.checked_sub(text.addr)?) as usize;
+    let b = m.data.get(off..off + 16)?;
+    Some(std::array::from_fn(|i| u32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap())))
+}
+
+/// Whether a function's start can be moved into a trampoline (else hooking it is refused).
+pub fn hookable(m: &MachO, f: u64) -> Result<(), String> {
+    let code = head(m, f).ok_or("outside the code")?;
+    crate::inline_check::relocatable(&code, f)
+}
+
+/// Each point that was found exactly once and is hookable: (index in POINTS, file address).
+pub fn resolve(m: &MachO) -> Vec<(usize, u64)> {
+    let refs = Refs::build(m);
+    POINTS.iter().enumerate().filter_map(|(i, p)| match find(m, &refs, p) {
+        Found::One(f) if hookable(m, f).is_ok() => Some((i, f)),
+        _ => None,
+    }).collect()
+}
+
 /// One line per point, for the loader log and `vinny-locate --survey`.
 pub fn survey(m: &MachO) -> Vec<String> {
     let refs = Refs::build(m);
     POINTS.iter().map(|p| match find(m, &refs, p) {
-        Found::One(f) => format!("{}: found at +{:#x}", p.name, f - m.text_base),
+        Found::One(f) => match hookable(m, f) {
+            Ok(()) => format!("{}: found at +{:#x}, hookable", p.name, f - m.text_base),
+            Err(e) => format!("{}: found at +{:#x}, NOT hookable: {e}", p.name, f - m.text_base),
+        },
         Found::Many(v) => format!("{}: ambiguous ({} functions)", p.name, v.len()),
         Found::None => format!("{}: not found", p.name),
     }).collect()

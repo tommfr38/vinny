@@ -1,4 +1,5 @@
 //! `vinny-locate <binary> <string>...`: which functions in Phoenix use each string.
+//! `vinny-locate <binary> --fn <offset>...`: the strings each function uses.
 //! `vinny-locate <binary> --survey`: which of Vinny's hook points this build has.
 //! Offline: reads the file on disk, so it works without running Discord.
 
@@ -21,6 +22,15 @@ fn main() {
     }
     let t = Instant::now();
     let refs = Refs::build(&m);
+    if needles.first().map(String::as_str) == Some("--fn") {
+        for f in &needles[1..] {
+            let f = m.text_base + u64::from_str_radix(f.trim_start_matches("+").trim_start_matches("0x"), 16).expect("hex offset");
+            let end = m.functions.get(m.functions.partition_point(|&x| x <= f)).copied().unwrap_or(f);
+            println!("function +{:#x} ({} bytes):", f - m.text_base, end - f);
+            for (i, d) in vinny_hook::locate::strings_in(&m, &refs, f) { println!("  +{:#x}  {d}", i - m.text_base); }
+        }
+        return;
+    }
     println!("{} address loads indexed ({:?})", refs.by_target.len(), t.elapsed());
     for n in needles {
         let at = find_bytes(&m, n.as_bytes());

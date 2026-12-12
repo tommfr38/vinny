@@ -143,6 +143,8 @@ fn start() {
     if let Ok(mut p) = LOG_PATH.lock() { *p = Some(dir.join("loader.log")); }
     log(&format!("vinny-loader {} in pid {} ({})", env!("CARGO_PKG_VERSION"), std::process::id(), std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
     if !is_main_process() { return; }
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    if std::env::var_os("VINNY_PROBE").is_some() { install_probes(); }
     let spawned = std::thread::Builder::new().name("vinny".into()).spawn(move || {
         // Find Vinny's own hook points in this Phoenix build (read-only for now).
         if let Ok(exe) = std::env::current_exe() {
@@ -165,6 +167,48 @@ fn start() {
         });
     });
     if let Err(e) = spawned { log(&format!("couldn't start thread: {e}")); }
+}
+
+/// Calls seen at each hook point (index = position in vinny_hook::points::POINTS).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+static PROBE_CALLS: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atomic::AtomicU64::new(0) }; 16];
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+extern "C" fn probe_hit(id: u64) {
+    if let Some(c) = PROBE_CALLS.get(id as usize) { c.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+}
+
+/// VINNY_PROBE=1: before Discord's main() (no other threads yet), put a counting
+/// probe on every hook point found in this build, and log the counts every 30 s.
+/// Proves each point is live without touching what it does.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn install_probes() {
+    unsafe extern "C" { fn _NSGetMachExecuteHeader() -> *const u8; }
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Ok(file) = std::fs::read(&exe) else { return log("probe: can't read the executable") };
+    let m = match vinny_hook::macho::MachO::parse(&file) { Ok(m) => m, Err(e) => return log(&format!("probe: {e}")) };
+    let slide = unsafe { _NSGetMachExecuteHeader() } as u64 - m.text_base;
+    let points = vinny_hook::points::resolve(&m);
+    let mut names = Vec::new();
+    for (i, f) in points {
+        let name = vinny_hook::points::POINTS[i].name;
+        match unsafe { vinny_hook::inline::probe((f + slide) as usize, i as u64, probe_hit) } {
+            Ok(hook) => { std::mem::forget(hook); names.push((i, name)); log(&format!("probe on {name}")); }
+            Err(e) => log(&format!("probe on {name} failed: {e}")),
+        }
+    }
+    drop(file);
+    let _ = std::thread::Builder::new().name("vinny-probes".into()).spawn(move || {
+        let mut last = vec![0u64; names.len()];
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            let now: Vec<u64> = names.iter().map(|(i, _)| PROBE_CALLS[*i].load(std::sync::atomic::Ordering::Relaxed)).collect();
+            if now != last {
+                log(&format!("probe calls: {}", names.iter().zip(&now).map(|((_, n), c)| format!("{n}={c}")).collect::<Vec<_>>().join(" ")));
+                last = now;
+            }
+        }
+    });
 }
 
 extern "C" fn on_load() {

@@ -11,6 +11,7 @@
 //!   vinny            start Discord with Vinny
 //!   vinny --rebuild  rebuild the clone first (after a Discord update it happens on its own)
 //!   vinny --where    print the paths it uses
+//!   vinny --probe    (with --rebuild) count calls at Vinny's own hook points, in loader.log
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -99,6 +100,9 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
     let inserts: Vec<String> = sunbird_library().into_iter().chain([installed.clone()]).map(|p| p.display().to_string()).collect();
     plist(&info, &["-replace", "LSEnvironment.DYLD_INSERT_LIBRARIES", "-string", &inserts.join(":")])?;
     plist(&info, &["-replace", "LSEnvironment.VINNY", "-string", env!("CARGO_PKG_VERSION")])?;
+    // `vinny --probe`: count calls at Vinny's own hook points (see loader.log).
+    if env::args().any(|a| a == "--probe") { plist(&info, &["-replace", "LSEnvironment.VINNY_PROBE", "-string", "1"])?; }
+    else { let _ = plist(&info, &["-remove", "LSEnvironment.VINNY_PROBE"]); }
 
     // Vinny's icon, if `cargo xtask icons` made one.
     let icon = dir.join("Vinny.icns");

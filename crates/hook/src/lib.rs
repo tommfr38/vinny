@@ -10,5 +10,11 @@ pub mod arm64;
 pub mod macho;
 pub mod locate;
 pub mod points;
+
+/// Relocation, without the macOS-only parts, so the locator can check hookability anywhere.
+pub mod inline_check {
+    pub fn relocatable(code: &[u32; 4], pc: u64) -> Result<(), String> { crate::reloc::relocate(code, pc).map(|_| ()) }
+}
+pub mod reloc;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod inline;

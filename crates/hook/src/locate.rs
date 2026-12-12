@@ -122,3 +122,39 @@ mod tests {
         assert!(found.contains(&want), "{found:x?} should contain {want:#x}");
     }
 }
+
+/// What a loaded address points at, for reading: a string preview, or a `&str` in data.
+pub fn describe(m: &MachO, refs: &Refs, addr: u64) -> Option<String> {
+    let read = |a: u64, len: usize| -> Option<&[u8]> {
+        let s = m.sections.iter().find(|s| a >= s.addr && a < s.addr + s.size)?;
+        let off = (s.offset + a - s.addr) as usize;
+        m.data.get(off..off + len.min((s.addr + s.size - a) as usize))
+    };
+    let text = |b: &[u8]| -> Option<String> {
+        let n = b.iter().take_while(|&&c| (0x20..0x7f).contains(&c)).count();
+        (n >= 4).then(|| String::from_utf8_lossy(&b[..n.min(80)]).into_owned())
+    };
+    let sec = m.sections.iter().find(|s| addr >= s.addr && addr < s.addr + s.size)?;
+    if sec.segment == "__TEXT" && sec.name != "__text" { return text(read(addr, 80)?); }
+    if sec.segment.starts_with("__DATA") {
+        // A &str (ptr, len) or a panic Location whose first field is one.
+        let w = read(addr, 16)?;
+        let ptr = u64::from_le_bytes(w[0..8].try_into().ok()?) & 0xf_ffff_ffff;
+        let ptr = if ptr < m.text_base { ptr + m.text_base } else { ptr };
+        let len = u64::from_le_bytes(w[8..16].try_into().ok()?) as usize;
+        if len > 0 && len < 512 { return read(ptr, len).and_then(text).map(|t| format!("&{t:?}")); }
+    }
+    let _ = refs;
+    None
+}
+
+/// Every described address a function loads, in order: (instruction address, description).
+pub fn strings_in(m: &MachO, refs: &Refs, function: u64) -> Vec<(u64, String)> {
+    let end = m.functions.get(m.functions.partition_point(|&f| f <= function)).copied().unwrap_or(function + 0x4000);
+    let mut out: Vec<(u64, String)> = refs.by_target.iter()
+        .flat_map(|(t, insns)| insns.iter().filter(|&&i| i >= function && i < end).map(move |&i| (i, *t)))
+        .filter_map(|(i, t)| describe(m, refs, t).map(|d| (i, d)))
+        .collect();
+    out.sort();
+    out
+}
