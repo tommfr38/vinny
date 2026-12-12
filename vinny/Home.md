@@ -4,6 +4,9 @@ A client mod for **Discord Phoenix**, Discord's new native Rust client. It plays
 
 Logos and branding: the owner is making these. They are not covered here.
 
+## Start here
+- [[Morning Summary 2026-12-13]]: what was built overnight and what to check first
+
 ## Notes
 - [[Research/Vencord]]: what Vencord is and how it works
 - [[Research/Discord Phoenix]]: the new client and why Vencord's tricks don't carry over
