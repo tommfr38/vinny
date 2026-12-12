@@ -12,7 +12,14 @@ pub fn unindent(code: &str) -> String {
         .min()
         .unwrap_or(0);
     if min == 0 { return code; }
-    code.lines().map(|l| if l.len() >= min && l[..min].trim().is_empty() { &l[min..] } else { l.trim_start_matches(' ') }).collect::<Vec<_>>().join("\n")
+    // Strip up to `min` leading spaces per line, char by char (never slice inside a character).
+    code.lines()
+        .map(|l| {
+            let spaces = l.bytes().take(min).take_while(|b| *b == b' ').count();
+            &l[spaces..]
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Unindents every multi-line ``` block, like Vencord's `unindentMsg`.
@@ -65,6 +72,13 @@ mod tests {
     #[test]
     fn tabs_and_blank_lines() {
         assert_eq!(unindent("\tx\n\n\t\ty"), "x\n\n    y");
+    }
+
+    #[test]
+    fn unicode_whitespace_lines_dont_panic() {
+        // A blank line of U+3000 (3 bytes each) used to be sliced mid-character.
+        assert_eq!(unindent("    a\n\u{3000}\u{3000}\n    b"), "a\n\u{3000}\u{3000}\nb");
+        assert_eq!(unindent("  é\n    x"), "é\n  x");
     }
 
     #[test]

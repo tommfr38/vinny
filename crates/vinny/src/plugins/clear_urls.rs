@@ -29,8 +29,9 @@ const PER_SITE: &[(&str, &[&str])] = &[
 ];
 
 fn matches(rule: &str, param: &str) -> bool {
+    // Case-insensitive, like Vencord's /i rules.
     match rule.strip_suffix('*') {
-        Some(prefix) => param.starts_with(prefix),
+        Some(prefix) => param.len() >= prefix.len() && param.is_char_boundary(prefix.len()) && param[..prefix.len()].eq_ignore_ascii_case(prefix),
         None => param.eq_ignore_ascii_case(rule),
     }
 }
@@ -38,7 +39,13 @@ fn matches(rule: &str, param: &str) -> bool {
 fn host_of(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    rest[..end].rsplit('@').next().unwrap_or("")
+    let authority = rest[..end].rsplit('@').next().unwrap_or("");
+    // Drop a port ("youtube.com:443"), but keep IPv6 literals ("[::1]:80") intact enough.
+    match authority.rsplit_once(':') {
+        Some((host, port)) if !host.ends_with(']') && !host.contains(':') && port.bytes().all(|b| b.is_ascii_digit()) => host,
+        Some((host, port)) if host.ends_with(']') && port.bytes().all(|b| b.is_ascii_digit()) => host,
+        _ => authority,
+    }
 }
 
 /// "youtube.com" matches it and its subdomains; "amazon." matches any amazon.<tld>.
@@ -140,6 +147,14 @@ mod tests {
         assert_eq!(clean_message(msg, &[]), "look (https://example.com/), and https://x.com/u/status/1.");
         assert_eq!(clean_message("no links here, httpfoo", &[]), "no links here, httpfoo");
         assert_eq!(clean_message("<https://example.com/?gclid=1>", &[]), "<https://example.com/>");
+    }
+
+    #[test]
+    fn case_and_ports() {
+        assert_eq!(clean_url("https://e.com/?UTM_Source=x&a=1", &[]), "https://e.com/?a=1");
+        assert_eq!(clean_url("https://www.youtube.com:443/watch?v=1&si=x", &[]), "https://www.youtube.com:443/watch?v=1");
+        assert_eq!(clean_url("https://user@youtu.be/x?si=1", &[]), "https://user@youtu.be/x");
+        assert_eq!(clean_url("https://é.com/?ü=1&utm_x=2", &[]), "https://é.com/?ü=1");
     }
 
     #[test]

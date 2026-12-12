@@ -399,6 +399,12 @@ async fn main() -> Result<()> {
     let out = v2.send(hook, "https://e.com/?fbclid=1").await?;
     check!(format!("{out:?}").contains("\"https://e.com/\""), "still cleaning: {out:?}");
 
+    println!("an online theme that isn't cached downloads after init, without blocking it");
+    let mut storage = BTreeMap::new();
+    storage.insert("vinny.themes".to_string(), r#"{"online":["https://e.com/t.css"]}"#.to_string());
+    let v3 = boot(&engine, &component, storage).await?;
+    check!(v3.fake().logs.iter().any(|l| l.contains("couldn't download https://e.com/t.css")), "download attempted (stub fails): {:?}", v3.fake().logs.iter().filter(|l| l.contains("themes")).collect::<Vec<_>>());
+
     let failed = FAILED.with(|f| f.get());
     if failed > 0 { bail!("{failed} check(s) failed"); }
     println!("all harness checks passed");

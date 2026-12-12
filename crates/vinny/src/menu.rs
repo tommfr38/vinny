@@ -233,7 +233,12 @@ impl Menu {
                     options.iter().map(|(value, label)| pill(*label, current.as_str() == Some(value), Action::OptSelect(p.name, opt.key, value))).collect(),
                 )),
                 OptKind::Text(_) | OptKind::Multiline(_) | OptKind::Number(_) => {
-                    let shown = match &current { Value::String(s) => s.clone(), Value::Number(n) => n.to_string(), _ => String::new() };
+                    let shown = match &current {
+                        Value::String(s) => s.clone(),
+                        // 30.0 shows as "30".
+                        Value::Number(n) => match n.as_f64() { Some(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{}", f as i64), _ => n.to_string() },
+                        _ => String::new(),
+                    };
                     let initial = self.draft(p.name, opt.key).cloned().unwrap_or(shown);
                     out.push(View::Input {
                         initial,

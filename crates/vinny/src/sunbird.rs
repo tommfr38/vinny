@@ -386,7 +386,7 @@ impl State {
                     Ok(look) => self.looks.push(look),
                     Err(e) => problems.push(format!("{url}: {e:?}")),
                 },
-                None => problems.push(format!("{url}: not downloaded yet")),
+                None => {} // still downloading; fetch_themes re-applies when it lands
             }
         }
         if self.themes.quick_css_on && !self.themes.quick_css.trim().is_empty() {
@@ -485,6 +485,10 @@ async fn fetch_theme(url: String) -> Result<(), String> {
 async fn fetch_themes(urls: Vec<String>) {
     for url in urls {
         let result = fetch_theme(url.clone()).await;
+        match &result {
+            Ok(()) => write_log(Level::Info, &format!("[Vinny:themes] downloaded {url}")),
+            Err(e) => write_log(Level::Warn, &format!("[Vinny:themes] couldn't download {url}: {e}")),
+        }
         with_state(|s| {
             s.menu.status = Some(match &result {
                 Ok(()) => format!("Downloaded {url}"),
@@ -520,7 +524,8 @@ impl lifecycle::Guest for Vinny {
         write_log(Level::Info, &format!("[Vinny:core] Vinny {} on {:?}: {running} of {total} plugins running", crate::VERSION, host::running_on()));
         STATE.with(|s| *s.borrow_mut() = Some(state));
 
-        if !missing.is_empty() { fetch_themes(missing).await; }
+        // Download missing online themes after init returns, so a slow network doesn't hold up startup.
+        if !missing.is_empty() { drop(wit_bindgen::spawn_local(fetch_themes(missing))); }
         Ok(())
     }
 

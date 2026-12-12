@@ -14,4 +14,4 @@ serde_json = { version = "1", default-features = false, features = ["alloc"] }
 regex-lite = "0.1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wit-bindgen = { version = "0.64", default-features = false, features = ["macros", "realloc", "async"] }
+wit-bindgen = { version = "0.64", default-features = false, features = ["macros", "realloc", "async", "async-spawn"] }
