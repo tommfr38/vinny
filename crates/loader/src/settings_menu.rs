@@ -128,7 +128,7 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
     if std::env::var_os("VINNY_MENU_DUMP").is_some() && !LISTED.swap(true, Ordering::Relaxed) {
         for i in 0..len.min(40) {
             if let Some(b) = safe_read(ptr + i * ROW_SIZE as u64, ROW_SIZE) {
-                let w: Vec<String> = b.chunks_exact(8).map(|c| format!("{:x}", u64::from_le_bytes(c.try_into().unwrap()))).collect();
+                let w: Vec<String> = b.chunks_exact(8).map(|c| format!("{:#x}", u64::from_le_bytes(c.try_into().unwrap()))).collect();
                 crate::log(&format!("entry {i}: {}", w.join(" ")));
             }
         }
@@ -143,6 +143,8 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
     let ctx_fn: CtxFn = std::mem::transmute((base + BUILD.ctx) as usize);
     let push_fn: PushFn = std::mem::transmute((base + BUILD.push) as usize);
     let icon = ICON.load(Ordering::Relaxed) as u32;
+    let heading = plain(2, Some(HEADING));
+    push_fn(list as *mut RowVec, &heading);
     for &(id, text, row_icon) in ROWS {
         let icon = if std::env::var_os("VINNY_MENU_ICON").is_some() { icon } else { row_icon };
         let mut lab = label;
@@ -164,10 +166,80 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
                 if rel < 0x1_0000_0000 { format!("{:#x}:exe+{rel:#x}", i * 8) } else { format!("{:#x}:{w:#x}", i * 8) }
             }).collect();
             crate::log(&format!("menu row: {}", words.join(" ")));
+            let hex = |a: u64, n: usize| vinny_hook::inline::safe_read(a, n * 8).map(|b| b.chunks_exact(8).map(|c| format!("{:#x}", u64::from_le_bytes(c.try_into().unwrap()))).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+            crate::log(&format!("menu click data: {}", hex(row.0[10], 4)));
+            crate::log(&format!("menu click vtable: {}", hex(row.0[11], 6)));
+            crate::log(&format!("menu click vtable rel: {:#x}", row.0[11].wrapping_sub(base)));
         }
+        // Swap Log Out's click handler (a Box<dyn Fn>: data, vtable) for Vinny's.
+        swap_click(&mut row, ROWS.iter().position(|r| r.0 == id).unwrap_or(0));
         // `push` moves the row into the list; `ctx` was moved into the row.
         push_fn(list as *mut RowVec, &row);
         std::mem::forget(row);
         std::mem::forget(ctx);
     }
+    let sep = plain(7, None);
+    push_fn(list as *mut RowVec, &sep);
+    // Like Vencord: the section sits above Billing (else it stays above Log Out).
+    move_above_billing(list, ROWS.len() + 2);
+}
+
+const HEADING: &str = "Vinny Settings";
+
+/// A heading (kind 2, with text) or divider (kind 7): plain data, nothing owned.
+fn plain(kind: u64, text: Option<&'static str>) -> Row {
+    let mut r = Row([0; ROW_SIZE / 8]);
+    r.0[0] = kind;
+    if let Some(t) = text { r.0[1] = 0x18; r.0[2] = t.as_ptr() as u64; r.0[3] = t.len() as u64; }
+    r
+}
+
+/// Which Vinny row was clicked last (index + 1; 0 = none).
+pub static CLICKED: AtomicU64 = AtomicU64::new(0);
+
+unsafe extern "C" fn click_drop(_: *mut u8) {}
+unsafe extern "C" fn click_call(data: *const u8, _: usize, _: usize, _: usize) {
+    let i = data as u64;
+    CLICKED.store(i, Ordering::Relaxed);
+    if let Some(r) = ROWS.get((i as usize).wrapping_sub(1)) { crate::log(&format!("settings: opened {}", r.1)); }
+}
+
+#[repr(C)] struct VTable([*const (); 6]);
+unsafe impl Sync for VTable {}
+/// drop, size, align, call_once, call_mut, call: a zero-sized closure.
+static CLICK_VTABLE: VTable = VTable([
+    click_drop as *const (), std::ptr::null(), 1 as *const (),
+    click_call as *const (), click_call as *const (), click_call as *const (),
+]);
+
+unsafe fn swap_click(row: &mut Row, index: usize) {
+    unsafe extern "C" { fn free(p: *mut std::ffi::c_void); }
+    let (data, vt) = (row.0[10], row.0[11]);
+    let Some(t) = vinny_hook::inline::safe_read(vt, 16) else { return };
+    let drop_fn = u64::from_le_bytes(t[0..8].try_into().unwrap());
+    let size = u64::from_le_bytes(t[8..16].try_into().unwrap());
+    // Free Log Out's handler the way Box<dyn Fn> does: drop it, then free (system malloc).
+    if drop_fn != 0 { let f: unsafe extern "C" fn(*mut u8) = std::mem::transmute(drop_fn as usize); f(data as *mut u8); }
+    if size != 0 { free(data as *mut std::ffi::c_void); }
+    // A zero-sized box: its data pointer only says which row it is.
+    row.0[10] = index as u64 + 1;
+    row.0[11] = &CLICK_VTABLE as *const VTable as u64;
+}
+
+/// Moves the last `n` entries to just before the "Billing" heading.
+unsafe fn move_above_billing(list: u64, n: usize) {
+    use vinny_hook::inline::safe_read;
+    let Some(v) = safe_read(list, 24) else { return };
+    let ptr = u64::from_le_bytes(v[8..16].try_into().unwrap()) as *mut u8;
+    let len = u64::from_le_bytes(v[16..24].try_into().unwrap()) as usize;
+    if ptr.is_null() || len < n { return; }
+    let entry = |i: usize| std::slice::from_raw_parts(ptr.add(i * ROW_SIZE) as *const u64, ROW_SIZE / 8);
+    let at = (0..len - n).find(|&i| {
+        let e = entry(i);
+        e[0] as u32 == 2 && e[3] == 7 && safe_read(e[2], 7).as_deref() == Some(b"Billing")
+    });
+    let Some(at) = at else { return };
+    let block = std::slice::from_raw_parts(ptr.add((len - n) * ROW_SIZE), n * ROW_SIZE).to_vec();
+    std::ptr::copy(ptr.add(at * ROW_SIZE), ptr.add((at + n) * ROW_SIZE), (len - n - at) * ROW_SIZE);
+    std::ptr::copy_nonoverlapping(block.as_ptr(), ptr.add(at * ROW_SIZE), n * ROW_SIZE);
 }
