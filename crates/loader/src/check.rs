@@ -26,7 +26,7 @@ fn main() -> std::process::ExitCode {
     check(fx.iter().any(|e| matches!(e, Effect::Notify { body: Some(b), .. } if b.contains("Amy"))), "RELATIONSHIP_REMOVE → a notification naming Amy");
     check(v.gateway("UNSUBSCRIBED_EVENT", "{}").is_empty(), "events nobody subscribed to are ignored");
 
-    let saved = load_store(&store).get(STORE_PLUGINS).cloned().unwrap_or_default();
+    let saved = load_store(&store).unwrap().0.get(STORE_PLUGINS).cloned().unwrap_or_default();
     check(saved.contains("RelationshipNotifier"), "settings saved to Vinny's own storage");
     let _ = std::fs::remove_dir_all(&dir);
     std::process::ExitCode::from(if ok { 0 } else { 1 })

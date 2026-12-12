@@ -2,7 +2,7 @@
 
 A client mod for **Discord Phoenix** (Discord's native Rust client), written **100% in Rust**. It gets into Phoenix with **its own launcher, loader and hook engine**; no Sunbird needed.
 
-- **Its own menu**: a Vinny page (Sunbird settings → *Open Vinny*, or **Ctrl+Alt+V**) with Plugins (search, categories, per-plugin settings), Themes (theme files, QuickCSS, online themes) and About. No donation page.
+- **Vinny Settings** in a standalone macOS window or the terminal with search, toggles, settings, and native support status. The in-client menu and themes still need Phoenix UI integration.
 - **57 plugins**, 56 of them ports of Vencord's: AccountAge, AlwaysExpandRoles, AnonymiseFileNames, BetterSessions, BiggerStreamPreview, BlurNSFW, CallTimer, ClearURLs, CopyEmojiMarkdown, CopyUserURLs, Dearrow, DisableCallIdle, FakeNitro, ForceOwnerCrown, FriendInvites, GameActivityToggle, GifPaste, GifProviderSwitcher, MemberCount, MessageClickActions, MessageLatency, MessageLogger, MoreQuickReactions, MutualGroupDMs, NewGuildSettings, NoBlockedMessages, NoF1, NoPendingCount, NoProfileThemes, NoReplyMention, NotificationVolume, PermissionsViewer, PlatformIndicators, QuickMention, ReadAllNotificationsButton, RelationshipNotifier, ReplaceGoogleSearch, ReverseImageSearch, SendTimestamps, ServerInfo, ServerListIndicators, ShikiCodeblocks, ShowConnections, ShowMeYourName, ShowTimeoutDuration, SilentMessageToggle, SilentTyping, SpotifyShareCommands, TextReplace, Translate, TypingIndicator, Unindent, UnsuppressEmbeds, UserMessagesPronouns, ValidUser, ViewIcons, ViewRaw. Progress on all 168 of Vencord's plugins is tracked in `vinny/Vencord Parity.md`.
 - **Your branding**: `icons/` are the sources; `cargo xtask icons` removes the black background and writes `icons/out/` plus the small copies embedded in the plugin.
 
@@ -21,7 +21,26 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # xtask also finds it on its 
 cargo xtask test      # core/plugin tests, hook engine tests, native core check
 cargo xtask install   # the loader and the `vinny` launcher → ~/Library/Application Support/Vinny
 ```
-Start Discord with Vinny: `~/Library/Application Support/Vinny/vinny`. Plugins: `vinny plugins`, `vinny enable <name>`, `vinny disable <name>`. Only plugins whose hooks Vinny has built itself can run (3 so far); the rest wait for step 4.
+Start Discord with Vinny: `~/Library/Application Support/Vinny/vinny`.
+
+## Plugin settings
+
+Open the graphical settings window with `target/release/vinny ui` after a release build, or run `"$HOME/Library/Application Support/Vinny/vinny" ui` after installation. Green dots mark available plugins. Switches and choices save immediately. Text and numeric fields have a Save changes button. Reload reads changes made in the terminal.
+
+For the terminal menu, run `cargo run -p vinny-launcher -- menu` from the repo or use `vinny menu` after installing the updated launcher. Enter one command per line. Each command also works directly as `vinny <command>`.
+
+```text
+plugins privacy
+settings RelationshipNotifier
+enable RelationshipNotifier
+set RelationshipNotifier friends off
+reset RelationshipNotifier friends
+quit
+```
+
+Search matches names, categories and descriptions. Use `settings NAME` to see keys, defaults and valid choices. For multiline values, pass a quoted argument to `vinny set` from the shell. The updated loader picks up saved changes within its normal two-second polling cycle.
+
+**On** records your preference. **Available** means the plugin can start on the native host. BetterSessions and RelationshipNotifier are available. NewGuildSettings needs Discord API access. The other 54 plugins need additional hooks. You can configure them in advance.
 
 Start command details: (`--rebuild` after a Discord update, `--probe` to count calls at Vinny's hook points). Logs: `~/Library/Application Support/Vinny/loader.log`.
 
@@ -29,13 +48,12 @@ Vinny is **not** a Sunbird plugin: it gets into Phoenix with its own loader and 
 
 ## Layout
 - `wit/sunbird.wit`: Sunbird's plugin interface (`sunbird:plugin@0.1.0`), recovered by merging the WIT embedded in all 70 of Sunbird's published plugins
-- `wit/vinny.wit`: the subset Vinny imports and exports
 - `crates/vinny/src/core.rs`: plugin runtime behind a `Host` trait (tested natively)
-- `crates/vinny/src/sunbird.rs`: binds the runtime to Sunbird (wasm only)
+- `crates/launcher/src/window.rs` renders Vinny Settings with egui. `settings.rs` handles the terminal menu and shared settings commands.
 - `crates/vinny/src/plugins/`: built-in plugins; register new ones in `mod.rs`
 - `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu and theme settings (pure, tested)
-- `crates/xtask/`: build, componentize, embed the `sunbird:manifest`, check, install, icons
-- `crates/harness/`: runs `dist/vinny.wasm` in wasmtime behind a fake Sunbird and clicks through it
+- `crates/xtask/` runs tests, installs the launcher and loader, and processes icons
+- `crates/loader/src/check.rs` checks gateway delivery outside Discord
 - `vinny/`: Obsidian vault with design notes (start at `Home.md`)
 
 ## Writing a plugin

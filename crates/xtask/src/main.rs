@@ -54,7 +54,7 @@ fn run(mut cmd: Command) -> Result<(), String> {
 fn test() -> Result<(), String> {
     // Core and plugins.
     let mut cmd = cargo();
-    cmd.args(["test", "--package", "vinny"]);
+    cmd.args(["test", "--package", "vinny", "--package", "vinny-launcher"]);
     run(cmd)?;
     // Vinny's own hook engine: locator and inline hooks.
     let mut cmd = cargo();

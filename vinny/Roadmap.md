@@ -42,7 +42,7 @@
 - [x] Loader logs which hook points this Phoenix build has (read-only)
 - [x] Narrow hook points: gateway.apply (+0x79533dc), ops.typing (+0x78d04bc); chat.composer still open
 - [x] First live hooks in Phoenix: counting probes, alongside Sunbird (gateway.apply 30 calls / 30 s)
-- [ ] Read gateway.apply's arguments (event batch layout) to deliver events to Vinny's plugins
+- [x] Read gateway.apply's arguments (event batch layout) to deliver events to Vinny's plugins
 - [ ] More points: composer, message row, server sidebar
 - [ ] Message rendering, server sidebar: unblock the 🔒 plugins
 
@@ -50,4 +50,8 @@
 - [x] Step 1: not a Sunbird plugin; install goes to Vinny's own folder
 - [x] Step 2: no borrowed interface: core + plugins run natively in the loader (D14)
 - [x] Step 3: gateway events from Vinny's own `gateway.apply` hook (x1 = Vec of events; name at words 3-4, JSON at 7-8). Live: 18 events / 30 s, delivered to plugins
-- [ ] Step 4: requests (needs Discord's HTTP client or auth), menu + UI (GPUI render hooks), message send hook. Interim: `vinny plugins/enable/disable` CLI, macOS notifications for Notify/Toast
+- [x] Standalone macOS plugin settings window in the launcher (`vinny ui`)
+- [x] Terminal plugin menu, searchable support status, typed settings and live reload
+- [ ] Step 4a · Open Vinny settings inside Phoenix and verify a saved option after restart. See [[Handoff 2026-12-12]].
+- [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
+- [ ] Step 4c · Connect message-send plugins to the composer.

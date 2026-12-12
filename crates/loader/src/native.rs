@@ -34,10 +34,11 @@ pub struct NativeHost {
     next: u32,
     /// handle → (tag, event)
     subs: HashMap<u32, (u32, String)>,
-    pub logs: Vec<String>,
+    quiet: bool,
 }
 
 impl NativeHost {
+    pub fn probe() -> Self { Self { quiet: true, ..Self::default() } }
     fn grant(&mut self) -> Handle { self.next += 1; Handle(self.next) }
     /// Tags subscribed to `event`.
     pub fn tags_for(&self, event: &str) -> Vec<u32> {
@@ -48,7 +49,10 @@ impl NativeHost {
 }
 
 impl Host for NativeHost {
-    fn log(&self, level: Level, text: &str) { crate::log(&format!("[{level:?}] {text}")); }
+    fn require_requests(&self) -> Result<(), String> { Err("Discord API requests unavailable".into()) }
+    fn log(&self, level: Level, text: &str) {
+        if !self.quiet { crate::log(&format!("[{level:?}] {text}")); }
+    }
     fn now_ms(&self) -> u64 { SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }
     fn subscribe(&mut self, tag: u32, event: &str) -> Result<Handle, String> {
         let h = self.grant();
@@ -72,15 +76,29 @@ impl Host for NativeHost {
 }
 
 /// Vinny's own storage: a JSON object of string values (`~/Library/Application Support/Vinny/storage.json`).
-pub fn load_store(path: &PathBuf) -> BTreeMap<String, String> {
-    std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+pub type Store = BTreeMap<String, String>;
+
+pub fn load_store(path: &std::path::Path) -> Result<(Store, Value), String> {
+    let store: Store = match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| format!("invalid storage.json: {e}"))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Store::new(),
+        Err(e) => return Err(e.to_string()),
+    };
+    let saved: Value = match store.get(STORE_PLUGINS) {
+        Some(text) => serde_json::from_str(text).map_err(|e| format!("invalid plugin settings: {e}"))?,
+        None => serde_json::json!({"version":1,"enabled":{},"options":{}}),
+    };
+    if !saved.is_object() || ["enabled", "options"].iter().any(|k| saved.get(k).is_some_and(|v| !v.is_object()))
+        || saved["options"].as_object().is_some_and(|opts| opts.values().any(|v| !v.is_object())) {
+        return Err("invalid plugin settings structure".into());
+    }
+    Ok((store, saved))
 }
 
-pub fn save_store(path: &PathBuf, store: &BTreeMap<String, String>) {
-    if let Ok(text) = serde_json::to_string_pretty(store) {
-        let tmp = path.with_extension("json.tmp");
-        if std::fs::write(&tmp, text).is_ok() { let _ = std::fs::rename(&tmp, path); }
-    }
+pub fn save_store(path: &std::path::Path, store: &Store) -> std::io::Result<()> {
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&tmp, serde_json::to_vec_pretty(store)?)?;
+    std::fs::rename(tmp, path)
 }
 
 pub struct Vinny {
@@ -94,42 +112,25 @@ pub struct Vinny {
 impl Vinny {
     pub fn boot(store_path: PathBuf) -> Vinny {
         let mut rt = Runtime::new(vinny::plugins::all());
-        let saved = load_store(&store_path).get(STORE_PLUGINS).and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or(Value::Null);
-        rt.load(&saved);
+        let store_seen = std::fs::metadata(&store_path).and_then(|m| m.modified()).ok();
+        match load_store(&store_path) {
+            Ok((_, saved)) => rt.load(&saved),
+            Err(e) => crate::log(&e),
+        }
         let mut host = NativeHost::default();
         rt.start_enabled(&mut host);
-        let store_seen = std::fs::metadata(&store_path).and_then(|m| m.modified()).ok();
-        let mut v = Vinny { rt, host, store_path, store_seen, timers: vec![] };
-        v.save();
-        v
+        Vinny { rt, host, store_path, store_seen, timers: vec![] }
     }
 
-    fn save(&mut self) {
-        let mut store = load_store(&self.store_path);
-        store.insert(STORE_PLUGINS.into(), self.rt.save().to_string());
-        save_store(&self.store_path, &store);
-        self.store_seen = std::fs::metadata(&self.store_path).and_then(|m| m.modified()).ok();
-    }
-
-    /// Settings changed on disk (e.g. `vinny enable <plugin>`): apply them live.
+    /// The launcher owns writes. Never echo a stale snapshot back to disk.
     fn reload_if_changed(&mut self) {
         let now = std::fs::metadata(&self.store_path).and_then(|m| m.modified()).ok();
         if now == self.store_seen { return; }
         self.store_seen = now;
-        let saved = load_store(&self.store_path).get(STORE_PLUGINS).and_then(|t| serde_json::from_str::<Value>(t).ok()).unwrap_or(Value::Null);
-        let names: Vec<&'static str> = self.rt.plugins().map(|p| p.name).collect();
-        for name in names {
-            if let Some(on) = saved.pointer(&format!("/enabled/{name}")).and_then(Value::as_bool) {
-                if self.rt.plugins().any(|p| p.name == name && p.enabled != on) {
-                    crate::log(&format!("{} {name}", if on { "enabling" } else { "disabling" }));
-                    self.rt.set_enabled(&mut self.host, name, on);
-                }
-            }
-            if let Some(opts) = saved.pointer(&format!("/options/{name}")).and_then(Value::as_object) {
-                for (k, v) in opts { self.rt.set_option(&mut self.host, name, k, v.clone()); }
-            }
+        match load_store(&self.store_path) {
+            Ok((_, saved)) => self.rt.reload(&mut self.host, &saved),
+            Err(e) => crate::log(&e),
         }
-        self.save();
     }
 
     /// Delivers one gateway event to the plugins subscribed to it; returns their effects.

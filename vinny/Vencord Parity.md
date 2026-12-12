@@ -2,6 +2,8 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
+> Port counts track core implementations. For native availability, see [[Handoff 2026-12-12]] or run `vinny plugins`. Only BetterSessions and RelationshipNotifier are currently available.
+
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 16 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |

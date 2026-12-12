@@ -278,6 +278,7 @@ pub struct Handle(pub u32);
 
 /// What Vinny needs from the client. The real one wraps Sunbird (`sunbird.rs`).
 pub trait Host {
+    fn require_requests(&self) -> Result<(), String>;
     fn log(&self, level: Level, text: &str);
     fn now_ms(&self) -> u64;
     fn decorate(&mut self, tag: u32, slot: Slot, priority: i32) -> Result<Handle, String>;
@@ -376,6 +377,7 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    pub fn require_requests(&self) -> Result<(), String> { self.host.require_requests() }
     fn tag(&self, local: u16) -> u32 { encode_tag(self.plugin, local) }
     fn own(&mut self, r: Result<Handle, String>) -> Result<(), String> { r.map(|h| self.owned.push(h)) }
 
@@ -600,6 +602,24 @@ impl Runtime {
         }
     }
 
+    /// Apply a complete settings snapshot. Preserve state such as the READY
+    /// cache when only another plugin changed. Restart at most once per edit.
+    pub fn reload(&mut self, host: &mut dyn Host, saved: &Value) {
+        for i in 0..self.entries.len() {
+            let e = &self.entries[i];
+            let name = e.plugin.name();
+            let enabled = saved["enabled"][name].as_bool().unwrap_or_else(|| e.plugin.enabled_by_default());
+            let opts = e.plugin.options();
+            let config = Config::new(&opts, saved["options"].get(name));
+            let changed = opts.iter().any(|o| config.get(o.key) != e.config.get(o.key));
+            let restart = enabled && (changed || !e.enabled);
+            if changed || !enabled { self.stop_at(host, i); }
+            self.entries[i].enabled = enabled;
+            self.entries[i].config = config;
+            if restart { self.start_at(host, i); }
+        }
+    }
+
     pub fn save(&self) -> Value {
         let mut enabled = Map::new();
         let mut options = Map::new();
@@ -793,6 +813,7 @@ pub mod tests {
     }
 
     impl Host for FakeHost {
+        fn require_requests(&self) -> Result<(), String> { Ok(()) }
         fn log(&self, _: Level, _: &str) {}
         fn now_ms(&self) -> u64 { 0 }
         fn decorate(&mut self, tag: u32, _: Slot, _: i32) -> Result<Handle, String> { self.grant(tag) }

@@ -1,11 +1,15 @@
 # Vinny
 
-A client mod for **Discord Phoenix**, Discord's new native Rust client. It plays the role Vencord plays for the old Electron client. For now it targets Phoenix as launched through **Sunbird**.
+A client mod for **Discord Phoenix**, Discord's new native Rust client. It plays the role Vencord plays for the old Electron client. Vinny runs natively with its own launcher and loader.
 
-Logos and branding: the owner is making these. They are not covered here.
+**Installed 2026-12-12** · 2 of 57 plugins are available and enabled (BetterSessions and RelationshipNotifier). Vinny Settings opens in a separate macOS window. The next milestone is a settings page inside Phoenix.
+
+```sh
+"$HOME/Library/Application Support/Vinny/vinny" ui
+```
 
 ## Start here
-- [[Morning Summary 2026-12-13]]: what was built overnight and what to check first
+- [[Handoff 2026-12-12]] covers the native runtime and next steps. The [[Morning Summary 2026-12-13]] describes an earlier Sunbird build.
 
 ## Notes
 - [[Research/Vencord]]: what Vencord is and how it works
@@ -19,4 +23,3 @@ Logos and branding: the owner is making these. They are not covered here.
 - [[Decisions]]: open questions and choices made
 - [[Risks]]: ToS, security, and breakage
 - Log: [[Log/2026-12-12]]
-- [[Handoff 2026-12-12]]: where things stand and what's next

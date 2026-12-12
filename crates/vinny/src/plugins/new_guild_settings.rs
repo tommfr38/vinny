@@ -48,6 +48,7 @@ impl Plugin for NewGuildSettings {
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
+        ctx.require_requests()?;
         ctx.subscribe(0, "READY")?;
         ctx.subscribe(1, "GUILD_CREATE")?;
         ctx.subscribe(2, "GUILD_DELETE")
