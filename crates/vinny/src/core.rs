@@ -93,7 +93,7 @@ pub enum Modifier { Ctrl, Shift }
 
 /// Something a handler wants the client to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Effect { Copy(String), Toast(String), InsertComposer(String), OpenUrl(String) }
+pub enum Effect { Copy(String), Toast(String), InsertComposer(String), OpenUrl(String), Notify { title: String, body: Option<String> } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParamKind { Text, Integer, Number, Boolean, User, Channel, Role }
@@ -130,6 +130,8 @@ pub trait Host {
     fn tweak(&mut self, id: &str) -> Result<Handle, String>;
     /// Double-taps on messages (with `modifier` held, if set) go to the plugin.
     fn double_tap(&mut self, tag: u32, modifier: Option<Modifier>) -> Result<Handle, String>;
+    /// Gateway events named `event` (e.g. "SESSIONS_REPLACE") go to the plugin.
+    fn subscribe(&mut self, tag: u32, event: &str) -> Result<Handle, String>;
     fn release(&mut self, handle: Handle);
 }
 
@@ -243,6 +245,11 @@ impl Ctx<'_> {
         let r = self.host.tweak(id);
         self.own(r)
     }
+    /// Gets gateway events; Vinny calls [`Plugin::on_gateway`] with the event's JSON.
+    pub fn subscribe(&mut self, local_tag: u16, event: &str) -> Result<(), String> {
+        let r = self.host.subscribe(self.tag(local_tag), event);
+        self.own(r)
+    }
     /// Gets double-taps on messages; Vinny calls [`Plugin::on_double_tap`].
     pub fn double_tap(&mut self, local_tag: u16, modifier: Option<Modifier>) -> Result<(), String> {
         let r = self.host.double_tap(self.tag(local_tag), modifier);
@@ -268,6 +275,7 @@ pub trait Plugin {
     fn on_request(&self, _tag: u16, _route: Route, _req: &RequestInfo, _cfg: &Config) -> RequestVerdict { RequestVerdict::Keep }
     fn on_command(&self, _tag: u16, _args: &Value, _place: Place, _cfg: &Config) -> Outcome { Outcome::None }
     fn on_double_tap(&self, _tag: u16, _msg: &MessageInfo, _me: Option<u64>, _cfg: &Config) -> Option<Gesture> { None }
+    fn on_gateway(&self, _tag: u16, _event: &str, _data: &Value, _cfg: &Config) -> Vec<Effect> { Vec::new() }
     fn on_menu(&self, _tag: u16, _child: Option<u32>, _target: MenuTarget, _id: u64, _cfg: &Config) -> Vec<Effect> { Vec::new() }
     fn on_message_action(&self, _tag: u16, _child: Option<u32>, _msg: &MessageInfo, _cfg: &Config) -> Vec<Effect> { Vec::new() }
 }
@@ -432,6 +440,10 @@ impl Runtime {
         self.running(tag).map_or(Outcome::None, |(e, local)| e.plugin.on_command(local, &args, place, &e.config))
     }
 
+    pub fn on_gateway(&self, tag: u32, event: &str, data: &Value) -> Vec<Effect> {
+        self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_gateway(local, event, data, &e.config))
+    }
+
     pub fn on_double_tap(&self, tag: u32, msg: &MessageInfo, me: Option<u64>) -> Option<Gesture> {
         let (e, local) = self.running(tag)?;
         e.plugin.on_double_tap(local, msg, me, &e.config)
@@ -484,6 +496,7 @@ pub mod tests {
         fn message_action(&mut self, tag: u32, _: &str, _: &[&str]) -> Result<Handle, String> { self.grant(tag) }
         fn tweak(&mut self, id: &str) -> Result<Handle, String> { self.tweaks.push(id.into()); self.grant(0) }
         fn double_tap(&mut self, tag: u32, _: Option<Modifier>) -> Result<Handle, String> { self.grant(tag) }
+        fn subscribe(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
         fn release(&mut self, h: Handle) { assert!(self.live.remove(&h), "released twice"); }
     }
 

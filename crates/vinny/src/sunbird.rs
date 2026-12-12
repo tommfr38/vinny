@@ -19,9 +19,9 @@ wit_bindgen::generate!({
 });
 
 use exports::sunbird::plugin::{
-    commands_handler, discord_write_handler, lifecycle, menu_handler, messages_handler, settings_handler, ui_handler,
+    commands_handler, discord_write_handler, gateway_handler, lifecycle, menu_handler, messages_handler, settings_handler, ui_handler,
 };
-use sunbird::plugin::{appearance, commands, discord, discord_write, entities, host, http, log, messages, settings, storage, tweaks, types, ui};
+use sunbird::plugin::{appearance, commands, discord, discord_write, entities, gateway, host, http, log, messages, settings, storage, tweaks, types, ui};
 
 struct Vinny;
 export!(Vinny);
@@ -103,6 +103,7 @@ fn apply_effects(effects: Vec<Effect>) {
             Effect::Toast(t) => ui::toast(&t),
             Effect::InsertComposer(t) => { let _ = ui::insert_composer(&t); }
             Effect::OpenUrl(u) => { let _ = ui::open_url(&u); }
+            Effect::Notify { title, body } => ui::notify(&title, body.as_deref(), true),
         }
     }
 }
@@ -119,6 +120,7 @@ enum Reg {
     Action(ui::Action),
     Held(tweaks::Held),
     Mounted(ui::Mounted),
+    Subscription(gateway::Subscription),
 }
 
 #[derive(Default)]
@@ -184,6 +186,11 @@ impl core::Host for SunbirdHost {
 
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         Ok(self.keep(Reg::Held(tweaks::take(id).map_err(err)?)))
+    }
+
+    fn subscribe(&mut self, tag: u32, event: &str) -> Result<Handle, String> {
+        let filter = gateway::Filter { channel: None, guild: None, author: None };
+        Ok(self.keep(Reg::Subscription(gateway::subscribe(tag, event, filter).map_err(err)?)))
     }
 
     fn double_tap(&mut self, tag: u32, modifier: Option<Modifier>) -> Result<Handle, String> {
@@ -655,6 +662,15 @@ impl discord_write_handler::Guest for Vinny {
     }
 
     async fn on_response(_tag: u32, _request: discord::Request, _status: u16, _body: &entities::Body) -> Option<discord::Response> { None }
+}
+
+impl gateway_handler::Guest for Vinny {
+    async fn on_event(tag: u32, payload: &gateway::Payload) {
+        let event = payload.event();
+        let data: serde_json::Value = serde_json::from_str(&payload.json().to_text()).unwrap_or_default();
+        let effects = with_state(|s| s.rt.on_gateway(tag, &event, &data)).unwrap_or_default();
+        apply_effects(effects);
+    }
 }
 
 impl commands_handler::Guest for Vinny {

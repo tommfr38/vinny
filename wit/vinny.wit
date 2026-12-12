@@ -15,6 +15,7 @@ world vinny {
   import commands;
   import appearance;
   import http;
+  import gateway;
 
   export lifecycle;
   export settings-handler;
@@ -23,4 +24,5 @@ world vinny {
   export messages-handler;
   export discord-write-handler;
   export commands-handler;
+  export gateway-handler;
 }

@@ -21,6 +21,7 @@ const ACTION: u32 = 6;
 const HELD: u32 = 7;
 const LOOK: u32 = 8;
 const COMMAND: u32 = 9;
+const SUBSCRIPTION: u32 = 10;
 
 #[derive(Debug, Clone)]
 struct UiNode { tag: u32, component: String, children: Vec<u32>, parent: Option<u32> }
@@ -40,6 +41,7 @@ struct Fake {
     tweaks: Vec<String>,
     commands: Vec<(u32, String)>,
     double_taps: Vec<u32>,
+    subscriptions: Vec<String>,
     themes_css: Vec<String>,
     toasts: Vec<String>,
     next: u32,
@@ -194,6 +196,14 @@ fn define(linker: &mut Linker<Fake>) -> Result<()> {
         let tag = if let Val::U32(t) = p[0] { t } else { 0 };
         s.data_mut().commands.push((tag, string(&p[1])));
         r[0] = ok(own(&mut s, COMMAND)?);
+        Ok(())
+    })?;
+
+    let mut gw = linker.instance(&format!("{P}gateway{V}"))?;
+    gw.resource("subscription", ResourceType::host_dynamic(SUBSCRIPTION), |mut s, rep| { s.data_mut().live.remove(&rep); Ok(()) })?;
+    gw.func_new("subscribe", |mut s, _, p, r| {
+        s.data_mut().subscriptions.push(string(&p[1]));
+        r[0] = ok(own(&mut s, SUBSCRIPTION)?);
         Ok(())
     })?;
 
@@ -373,13 +383,14 @@ async fn main() -> Result<()> {
     check!(format!("{:?}", r[0]).contains("\"9y\""), "2016 account shows 9y: {:?}", r[0]);
 
     println!("slash commands run, including async Discord requests");
-    for name in ["FriendInvites", "ServerInfo", "MessageClickActions", "AnonymiseFileNames"] {
+    for name in ["FriendInvites", "ServerInfo", "MessageClickActions", "AnonymiseFileNames", "BetterSessions"] {
         let toggle = v.plugin_toggle(name).ok_or_else(|| format_err!("{name} toggle"))?;
         v.event(toggle, Val::Variant("toggled".into(), Some(Box::new(Val::Bool(true))))).await?;
     }
     let names: Vec<String> = v.fake().commands.iter().map(|c| c.1.clone()).collect();
     check!(names == ["create-friend-invite", "view-friend-invites", "revoke-friend-invites", "serverinfo"], "commands declared: {names:?}");
     check!(v.fake().double_taps.len() == 1, "double-tap registered");
+    check!(v.fake().subscriptions == ["SESSIONS_REPLACE"], "BetterSessions subscribed: {:?}", v.fake().subscriptions);
     let in_guild = Val::Record(vec![("channel".into(), Val::Option(Some(Box::new(Val::U64(2))))), ("guild".into(), Val::Option(Some(Box::new(Val::U64(5)))))]);
     let dm = Val::Record(vec![("channel".into(), Val::Option(Some(Box::new(Val::U64(2))))), ("guild".into(), Val::Option(None))]);
     let (tag, _) = v.fake().commands[3].clone();

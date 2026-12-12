@@ -2,6 +2,7 @@
 
 pub mod account_age;
 pub mod anonymise_file_names;
+pub mod better_sessions;
 pub mod clear_urls;
 pub mod copy_user_urls;
 pub mod friend_invites;
@@ -21,6 +22,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
     let mut plugins: Vec<Box<dyn Plugin>> = vec![
         Box::new(account_age::AccountAge),
         Box::new(anonymise_file_names::AnonymiseFileNames),
+        Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
         Box::new(message_click_actions::MessageClickActions),
         Box::new(server_info::ServerInfo),
