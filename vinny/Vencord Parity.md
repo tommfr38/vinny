@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 31 | ported, in Vinny |
+| ✅ Vinny | 32 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 16 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 15 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -92,7 +92,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | musicRichPresence | 🔒 Blocked | The scrobbler backend to use. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | mutedServersActivityBadge | 🔒 Blocked | Keeps the servers activity badge visible even when server is muted. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | mutualGroupDMs | 🟨 Next | Shows mutual group dms in profiles | ui.add-profile-tab + stores |
-| newGuildSettings | 🟦 Sunbird | Mute Guild automatically | Sunbird catalog: new-guild-settings |
+| newGuildSettings | ✅ Vinny | Mute Guild automatically | ported |
 | noBlockedMessages | ✅ Vinny | Completely ignores incoming messages from blocked and ignored (if enabled) users | ported |
 | noDeepLinks | ⛔ N/A | Disables Discord's stupid deep linking feature which tries to force you to use their Deskt | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | noDevtoolsWarning | ⛔ N/A | Disables the 'HOLD UP' banner in the console. As a side effect, also prevents Discord from | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
