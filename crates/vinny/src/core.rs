@@ -91,9 +91,27 @@ pub enum Gesture { Reply, Edit }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Modifier { Ctrl, Shift }
 
+/// What to do with a request's (status, body), for [`Effect::Request`].
+#[derive(Clone, Copy)]
+pub struct ThenFx(pub fn(u16, &str) -> Vec<Effect>);
+
+impl PartialEq for ThenFx { fn eq(&self, _: &Self) -> bool { true } }
+impl Eq for ThenFx {}
+impl std::fmt::Debug for ThenFx {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("ThenFx(..)") }
+}
+
 /// Something a handler wants the client to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Effect { Copy(String), Toast(String), InsertComposer(String), OpenUrl(String), Notify { title: String, body: Option<String>, sticky: bool } }
+pub enum Effect {
+    Copy(String),
+    Toast(String),
+    InsertComposer(String),
+    OpenUrl(String),
+    Notify { title: String, body: Option<String>, sticky: bool },
+    /// Calls Discord's API as the user, then applies `then(status, body)`.
+    Request { method: HttpMethod, path: String, body: Option<String>, then: ThenFx },
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParamKind { Text, Integer, Number, Boolean, User, Channel, Role }

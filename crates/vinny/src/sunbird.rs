@@ -96,9 +96,19 @@ fn message_info(message: &entities::Message) -> MessageInfo {
     }
 }
 
-fn apply_effects(effects: Vec<Effect>) {
-    for e in effects {
+async fn apply_effects(effects: Vec<Effect>) {
+    // A request's follow-up may make another request; cap the chain.
+    let mut queue: std::collections::VecDeque<(Effect, u8)> = effects.into_iter().map(|e| (e, 0)).collect();
+    while let Some((e, depth)) = queue.pop_front() {
         match e {
+            Effect::Request { method, path, body, then } => {
+                if depth >= 4 { ui::toast("Vinny: too many requests in a row"); continue; }
+                let (status, text) = match discord_request(method, path, body).await {
+                    Ok(r) => (r.status, r.body),
+                    Err(e) => { ui::toast(&format!("Request failed: {e}")); continue; }
+                };
+                for (i, next) in (then.0)(status, &text).into_iter().enumerate() { queue.insert(i, (next, depth + 1)); }
+            }
             Effect::Copy(t) => ui::copy(&t),
             Effect::Toast(t) => ui::toast(&t),
             Effect::InsertComposer(t) => { let _ = ui::insert_composer(&t); }
@@ -597,7 +607,7 @@ impl ui_handler::Guest for Vinny {
     async fn on_message_action(tag: u32, child: Option<u32>, message: &entities::Message) {
         let info = message_info(message);
         let effects = with_state(|s| s.rt.on_message_action(tag, child, &info)).unwrap_or_default();
-        apply_effects(effects);
+        apply_effects(effects).await;
     }
 
     fn double_tapped(tag: u32, message: &entities::Message) -> Option<ui::Gesture> {
@@ -618,7 +628,7 @@ impl menu_handler::Guest for Vinny {
 
     async fn on_menu_action(tag: u32, child: Option<u32>, target: ui::MenuTarget, id: u64) {
         let effects = with_state(|s| s.rt.on_menu(tag, child, from_menu_target(target), id)).unwrap_or_default();
-        apply_effects(effects);
+        apply_effects(effects).await;
     }
 }
 
@@ -669,7 +679,7 @@ impl gateway_handler::Guest for Vinny {
         let event = payload.event();
         let data: serde_json::Value = serde_json::from_str(&payload.json().to_text()).unwrap_or_default();
         let effects = with_state(|s| s.rt.on_gateway(tag, &event, &data)).unwrap_or_default();
-        apply_effects(effects);
+        apply_effects(effects).await;
     }
 }
 

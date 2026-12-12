@@ -16,6 +16,7 @@ pub mod silent_typing;
 pub mod text_replace;
 pub mod tweaks;
 pub mod unindent;
+pub mod unsuppress_embeds;
 pub mod view_raw;
 
 use crate::core::Plugin;
@@ -26,6 +27,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(unsuppress_embeds::UnsuppressEmbeds),
         Box::new(relationship_notifier::RelationshipNotifier::default()),
         Box::new(reverse_image_search::ReverseImageSearch),
         Box::new(message_click_actions::MessageClickActions),
