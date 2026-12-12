@@ -10,6 +10,7 @@ pub mod message_click_actions;
 pub mod message_logger;
 pub mod new_guild_settings;
 pub mod no_blocked_messages;
+pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod platform_indicators;
 pub mod quick_mention;
@@ -35,6 +36,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(no_profile_themes::NoProfileThemes),
         Box::new(new_guild_settings::NewGuildSettings::default()),
         Box::new(message_logger::MessageLogger::default()),
         Box::new(no_blocked_messages::NoBlockedMessages::default()),

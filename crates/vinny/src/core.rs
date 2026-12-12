@@ -32,6 +32,10 @@ pub enum Route {
     Typing,
     /// POST /channels/{id}/messages
     SendMessage,
+    /// GET /users/{id}/profile
+    UserProfile,
+    /// GET /channels/{id}/messages (history)
+    ChannelMessages,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,6 +192,8 @@ pub trait Host {
     fn decorate(&mut self, tag: u32, slot: Slot, priority: i32) -> Result<Handle, String>;
     fn hook_send(&mut self, tag: u32) -> Result<Handle, String>;
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
+    /// Responses on `route` go to the plugin, which may rewrite them.
+    fn intercept_responses(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     fn command(&mut self, tag: u32, name: &str, description: &str, params: &[Param]) -> Result<Handle, String>;
     fn menu_action(&mut self, tag: u32, target: MenuTarget, label: &str, children: &[&str]) -> Result<Handle, String>;
     fn message_action(&mut self, tag: u32, label: &str, children: &[&str]) -> Result<Handle, String>;
@@ -293,6 +299,11 @@ impl Ctx<'_> {
         let r = self.host.intercept(self.tag(local_tag), route);
         self.own(r)
     }
+    /// Gets responses on `route`; Vinny calls [`Plugin::on_response`].
+    pub fn intercept_responses(&mut self, local_tag: u16, route: Route) -> Result<(), String> {
+        let r = self.host.intercept_responses(self.tag(local_tag), route);
+        self.own(r)
+    }
     /// Adds a slash command; Vinny calls [`Plugin::on_command`].
     pub fn command(&mut self, local_tag: u16, name: &str, description: &str, params: &[Param]) -> Result<(), String> {
         let r = self.host.command(self.tag(local_tag), name, description, params);
@@ -352,6 +363,8 @@ pub trait Plugin {
     fn on_command(&self, _tag: u16, _args: &Value, _place: Place, _cfg: &Config) -> Outcome { Outcome::None }
     fn on_double_tap(&self, _tag: u16, _msg: &MessageInfo, _me: Option<u64>, _cfg: &Config) -> Option<Gesture> { None }
     fn on_gateway(&self, _tag: u16, _event: &str, _data: &Value, _cfg: &Config) -> Vec<Effect> { Vec::new() }
+    /// A response on an intercepted route; return a new body to replace it.
+    fn on_response(&self, _tag: u16, _route: Route, _status: u16, _body: &Value, _cfg: &Config) -> Option<Value> { None }
     /// An intercepted event; `me` is the current user. Runs synchronously on Discord's event path.
     fn on_rewrite(&self, _tag: u16, _event: &str, _data: &Value, _me: Option<u64>, _cfg: &Config) -> Rewrite { Rewrite::keep() }
     fn on_menu(&self, _tag: u16, _child: Option<u32>, _target: MenuTarget, _id: u64, _cfg: &Config) -> Vec<Effect> { Vec::new() }
@@ -567,6 +580,10 @@ impl Runtime {
         self.running(tag).map_or_else(Rewrite::keep, |(e, local)| e.plugin.on_rewrite(local, event, data, me, &e.config))
     }
 
+    pub fn on_response(&self, tag: u32, route: Route, status: u16, body: &Value) -> Option<Value> {
+        self.running(tag).and_then(|(e, local)| e.plugin.on_response(local, route, status, body, &e.config))
+    }
+
     pub fn on_gateway(&self, tag: u32, event: &str, data: &Value) -> Vec<Effect> {
         self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_gateway(local, event, data, &e.config))
     }
@@ -618,6 +635,7 @@ pub mod tests {
         fn decorate(&mut self, tag: u32, _: Slot, _: i32) -> Result<Handle, String> { self.grant(tag) }
         fn hook_send(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
+        fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn command(&mut self, tag: u32, _: &str, _: &str, _: &[Param]) -> Result<Handle, String> { self.grant(tag) }
         fn menu_action(&mut self, tag: u32, _: MenuTarget, _: &str, _: &[&str]) -> Result<Handle, String> { self.grant(tag) }
         fn message_action(&mut self, tag: u32, _: &str, _: &[&str]) -> Result<Handle, String> { self.grant(tag) }

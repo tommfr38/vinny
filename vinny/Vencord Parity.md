@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 32 | ported, in Vinny |
+| ✅ Vinny | 33 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 15 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 14 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -102,7 +102,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | noMosaic | 🔒 Blocked | Play videos without carousel modal | needs a hook Phoenix/Sunbird doesn't expose yet |
 | noOnboardingDelay | 🔒 Blocked | Skips the slow and annoying onboarding delay | needs a hook Phoenix/Sunbird doesn't expose yet |
 | noPendingCount | ✅ Vinny | Hide incoming friend requests count | ported |
-| noProfileThemes | 🟦 Sunbird | Completely removes Nitro profile themes from everyone but yourself | Sunbird catalog: no-profile-themes |
+| noProfileThemes | ✅ Vinny | Completely removes Nitro profile themes from everyone but yourself | ported |
 | noReplyMention | ✅ Vinny | Behaviour |  |
 | noServerEmojis | 🔒 Blocked | The types of emojis to show in the autocomplete menu. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | noSystemBadge | ⛔ N/A | Disables the taskbar and system tray unread count badge. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |

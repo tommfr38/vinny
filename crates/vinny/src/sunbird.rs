@@ -64,12 +64,23 @@ fn route(r: Route) -> discord::Route {
             method: Some(discord::Method::Post),
             endpoint: discord::Endpoint::Path(discord::Pattern { prefix: "/channels/".into(), suffix: Some("/messages".into()) }),
         },
+        Route::UserProfile => discord::Route {
+            method: Some(discord::Method::Get),
+            endpoint: discord::Endpoint::Path(discord::Pattern { prefix: "/users/".into(), suffix: Some("/profile".into()) }),
+        },
+        Route::ChannelMessages => discord::Route {
+            method: Some(discord::Method::Get),
+            endpoint: discord::Endpoint::Path(discord::Pattern { prefix: "/channels/".into(), suffix: Some("/messages".into()) }),
+        },
     }
 }
 
 fn route_of(req: &discord::Request) -> Option<Route> {
     if req.endpoint.as_deref() == Some("typing") || req.path.ends_with("/typing") { return Some(Route::Typing); }
-    if req.path.starts_with("/channels/") && req.path.ends_with("/messages") { return Some(Route::SendMessage); }
+    let path = req.path.split('?').next().unwrap_or("");
+    let get = req.method == discord::Method::Get;
+    if path.starts_with("/channels/") && path.ends_with("/messages") { return Some(if get { Route::ChannelMessages } else { Route::SendMessage }); }
+    if get && path.starts_with("/users/") && path.ends_with("/profile") { return Some(Route::UserProfile); }
     None
 }
 
@@ -179,6 +190,10 @@ impl core::Host for SunbirdHost {
 
     fn intercept(&mut self, tag: u32, r: Route) -> Result<Handle, String> {
         Ok(self.keep(Reg::Interceptor(discord_write::intercept_requests(tag, &route(r)))))
+    }
+
+    fn intercept_responses(&mut self, tag: u32, r: Route) -> Result<Handle, String> {
+        Ok(self.keep(Reg::Interceptor(discord_write::intercept_responses(tag, &route(r)))))
     }
 
     fn command(&mut self, tag: u32, name: &str, description: &str, params: &[core::Param]) -> Result<Handle, String> {
@@ -763,7 +778,12 @@ impl discord_write_handler::Guest for Vinny {
         }
     }
 
-    async fn on_response(_tag: u32, _request: discord::Request, _status: u16, _body: &entities::Body) -> Option<discord::Response> { None }
+    async fn on_response(tag: u32, request: discord::Request, status: u16, body: &entities::Body) -> Option<discord::Response> {
+        let route = route_of(&request)?;
+        let json: serde_json::Value = serde_json::from_str(&body.text()?).ok()?;
+        let new = with_state(|s| s.rt.on_response(tag, route, status, &json)).flatten()?;
+        Some(discord::Response { status, body: new.to_string() })
+    }
 }
 
 impl gateway_handler::Guest for Vinny {
