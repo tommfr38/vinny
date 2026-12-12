@@ -130,8 +130,32 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
             if let Some(b) = safe_read(ptr + i * ROW_SIZE as u64, ROW_SIZE) {
                 let w: Vec<String> = b.chunks_exact(8).map(|c| format!("{:#x}", u64::from_le_bytes(c.try_into().unwrap()))).collect();
                 crate::log(&format!("entry {i}: {}", w.join(" ")));
+                let e: Vec<u64> = b.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
+                if e[0] == 0 && e[11] != 0 && (e[1] >> 8).to_le_bytes()[..7] == *b"sunbird" {
+                    let fns: Vec<String> = safe_read(e[11], 48).map(|t| t.chunks_exact(8).map(|c| { let v = u64::from_le_bytes(c.try_into().unwrap()); crate::image_offset(v).filter(|_| v > 0x1000).map(|o| format!("lib+{o:#x}")).unwrap_or(format!("{v:#x}")) }).collect()).unwrap_or_default();
+                    let data: Vec<String> = safe_read(e[10], 64).map(|t| t.chunks_exact(8).map(|c| { let v = u64::from_le_bytes(c.try_into().unwrap()); crate::image_offset(v).filter(|_| v > 0x10000).map(|o| format!("img+{o:#x}")).unwrap_or(format!("{v:#x}")) }).collect()).unwrap_or_default();
+                    crate::log(&format!("entry {i} foreign click: {} | {}", fns.join(" "), data.join(" ")));
+                }
+                if e[0] == 0 && e[11] != 0 {
+                    let hx = |a: u64, n: usize| safe_read(a, n * 8).map(|b| b.chunks_exact(8).map(|c| { let v = u64::from_le_bytes(c.try_into().unwrap()); let r = v.wrapping_sub(base); if r < 0x1_0000_0000 { format!("exe+{r:#x}") } else { format!("{v:#x}") } }).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+                    crate::log(&format!("entry {i} click: vt exe+{:#x} [{}] data [{}]", e[11].wrapping_sub(base), hx(e[11], 6), hx(e[10], 12)));
+                }
             }
         }
+    }
+    // Keep a copy of Discord's page-row click handler (shared by every page row).
+    for i in 0..len {
+        let e = std::slice::from_raw_parts((ptr + i * ROW_SIZE as u64) as *const u64, ROW_SIZE / 8);
+        if e[0] != 0 || e[11] == 0 { continue; }
+        let Some(t) = safe_read(e[11], 48) else { continue };
+        let call = u64::from_le_bytes(t[40..48].try_into().unwrap());
+        let size = u64::from_le_bytes(t[8..16].try_into().unwrap()) as usize;
+        if call != base + PAGE_CLICK || size > 0x100 { continue; }
+        if let Some(d) = safe_read(e[10], size) {
+            let mut g = PAGE_HANDLER.lock().unwrap();
+            g.0 = call; g.1.clear(); g.1.extend(d.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())));
+        }
+        break;
     }
     let src = CTX_SRC.with(|c| c.get());
     if src == 0 { return; }
@@ -150,6 +174,8 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
         let mut lab = label;
         lab[1] = text.as_ptr() as u64;
         lab[2] = text.len() as u64;
+        let test_id = std::env::var("VINNY_TEST_ID").ok().filter(|_| id == "vinny-plugins").map(|v| &*Box::leak(v.into_boxed_str()));
+        let id: &str = test_id.unwrap_or(id);
         let ctx = ctx_fn(src);
         let mut row = row_fn(id.as_ptr(), id.len(), &lab, icon, 0, 0, &ctx);
         // The page the row opens: byte 0xa4 = kind (0 panel, 1 Log Out), 0xa5 = panel.
@@ -198,11 +224,21 @@ fn plain(kind: u64, text: Option<&'static str>) -> Row {
 pub static CLICKED: AtomicU64 = AtomicU64::new(0);
 
 unsafe extern "C" fn click_drop(_: *mut u8) {}
-unsafe extern "C" fn click_call(data: *const u8, _: usize, _: usize, _: usize) {
+unsafe extern "C" fn click_call(data: *const u8, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) {
     let i = data as u64;
     CLICKED.store(i, Ordering::Relaxed);
     if let Some(r) = ROWS.get((i as usize).wrapping_sub(1)) { crate::log(&format!("settings: opened {}", r.1)); }
+    // Let Discord's own page-row handler select the page (it reads the clicked row).
+    let (call, copy) = { let g = PAGE_HANDLER.lock().unwrap(); (g.0, g.1.clone()) };
+    if call == 0 || std::env::var_os("VINNY_PAGE_CLICK").is_none() { return; } // research: opens a wrong Discord page
+    type Call = unsafe extern "C" fn(*const u64, u64, u64, u64, u64, u64, u64, u64);
+    let f: Call = std::mem::transmute(call as usize);
+    f(copy.as_ptr(), a1, a2, a3, a4, a5, a6, a7);
 }
+
+/// Discord's page-row click entry (this build) and a copy of its data.
+const PAGE_CLICK: u64 = 0x46150c;
+static PAGE_HANDLER: std::sync::Mutex<(u64, Vec<u64>)> = std::sync::Mutex::new((0, Vec::new()));
 
 #[repr(C)] struct VTable([*const (); 6]);
 unsafe impl Sync for VTable {}

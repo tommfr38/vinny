@@ -163,6 +163,16 @@ fn in_loaded_image(addr: u64) -> bool {
     unsafe { dladdr(addr as *const u8, &mut info) != 0 && !info.fbase.is_null() }
 }
 
+/// `addr` as an offset into the loaded binary that holds it.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub(crate) fn image_offset(addr: u64) -> Option<u64> {
+    #[repr(C)]
+    struct DlInfo { fname: *const i8, fbase: *mut u8, sname: *const i8, saddr: *mut u8 }
+    unsafe extern "C" { fn dladdr(addr: *const u8, info: *mut DlInfo) -> i32; }
+    let mut info = DlInfo { fname: std::ptr::null(), fbase: std::ptr::null_mut(), sname: std::ptr::null(), saddr: std::ptr::null_mut() };
+    (unsafe { dladdr(addr as *const u8, &mut info) } != 0 && !info.fbase.is_null()).then(|| addr - info.fbase as u64)
+}
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn inspect(name: &str, call: u64, regs: &[u64; 9]) {
     use vinny_hook::inline::safe_read;
