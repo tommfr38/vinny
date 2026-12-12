@@ -734,14 +734,14 @@ impl menu_handler::Guest for Vinny {
 }
 
 impl messages_handler::Guest for Vinny {
-    fn on_send(tag: u32, text: String, _place: types::Place) -> messages_handler::Verdict {
+    fn on_send(tag: u32, text: String, at: types::Place) -> messages_handler::Verdict {
         let offset = |at_ms: u64| -> Option<i32> {
             // Units aren't documented: real offsets are within ±14h, so a value
             // beyond ±840 must be seconds rather than minutes.
             let raw = host::local_offset(at_ms)?;
             Some(if raw.abs() > 840 { raw / 60 } else { raw })
         };
-        let clock = core::Clock { now_ms: now_ms(), offset_min: &offset };
+        let clock = core::Clock { now_ms: now_ms(), offset_min: &offset, place: place(at) };
         match with_state(|s| s.rt.on_send(tag, &text, &clock)).unwrap_or(Verdict::Keep) {
             Verdict::Keep => messages_handler::Verdict::Keep,
             Verdict::Drop => messages_handler::Verdict::Drop,

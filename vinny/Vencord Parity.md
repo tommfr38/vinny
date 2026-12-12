@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 36 | ported, in Vinny |
+| ✅ Vinny | 37 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 11 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 10 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -58,7 +58,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | experiments | ⛔ N/A | Enable Access to Experiments & other dev-only features in Discord! | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | expressionManager | 🔒 Blocked | Clone Emotes & Stickers. Adds context menu options to quickly clone, edit, or delete them. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | f8break | ⛔ N/A | Pause the client when you press F8 with DevTools (+ breakpoints) open. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| fakeNitro | 🟦 Sunbird | Allows sending fake emojis (also bypasses missing permission to use custom emojis) | Sunbird catalog: fakeNitro |
+| fakeNitro | ✅ Vinny | Allows sending fake emojis (also bypasses missing permission to use custom emojis) | ported |
 | fakeProfileThemes | 🔒 Blocked | Default color source if both are present | needs a hook Phoenix/Sunbird doesn't expose yet |
 | favEmojiFirst | 🔒 Blocked | Puts your favorite emoji first in the emoji autocomplete. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | fixCodeblockGap | 🔒 Blocked | Removes the gap between codeblocks and text below it | needs a hook Phoenix/Sunbird doesn't expose yet |

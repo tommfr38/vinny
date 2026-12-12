@@ -107,11 +107,13 @@ pub enum Modifier { Ctrl, Shift }
 pub struct Clock<'a> {
     pub now_ms: u64,
     pub offset_min: &'a dyn Fn(u64) -> Option<i32>,
+    /// Where the message is being sent.
+    pub place: Place,
 }
 
 impl Clock<'_> {
     /// A fixed clock: `now_ms` in a zone `offset_min` from UTC (for tests).
-    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min } }
+    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min, place: Place::default() } }
 }
 
 /// What a plugin does with an intercepted gateway event (before Discord sees it).
