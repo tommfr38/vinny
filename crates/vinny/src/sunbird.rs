@@ -125,6 +125,15 @@ async fn apply_effects(effects: Vec<Effect>) {
                 }).collect()).collect();
                 if depth < 4 { for (i, next) in (then.0)(rows).into_iter().enumerate() { queue.insert(i, (next, depth + 1)); } }
             }
+            Effect::Refresh => refresh_all(),
+            Effect::ShowImage { title, url } => {
+                if let Ok(root) = ui::Node::create(NO_ACTION, &ui::Component::Column(stack(false, ui::Align::Center))) {
+                    if let Ok(img) = ui::Node::create(NO_ACTION, &ui::Component::Image(ui::Image { url, width: 960, height: 540 })) {
+                        root.insert(&img, None);
+                        if let Ok(page) = ui::open_page(&title, &root) { with_state(|s| s.image_page = Some((page, root, img))); }
+                    }
+                }
+            }
             Effect::Delay { ms, then } => {
                 // Wait without blocking the rest of the queue.
                 if depth < 8 { drop(wit_bindgen::spawn_local(async move { host::sleep(ms).await; Box::pin(apply_effects(then)).await })); }
@@ -169,6 +178,9 @@ enum Reg {
     Action(ui::Action),
     Held(tweaks::Held),
     Mounted(ui::Mounted),
+    /// A plugin's slot: its root node (refilled on refresh), the nodes inside, and the mount.
+    Mount { tag: u32, root: ui::Node, nodes: Vec<ui::Node>, _mounted: ui::Mounted },
+    Panel { tag: u32, panel: ui::UserPanel },
     Subscription(gateway::Subscription),
 }
 
@@ -207,6 +219,16 @@ impl core::Host for SunbirdHost {
 
     fn intercept(&mut self, tag: u32, r: Route) -> Result<Handle, String> {
         Ok(self.keep(Reg::Interceptor(discord_write::intercept_requests(tag, &route(r)))))
+    }
+
+    fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String> {
+        let root = ui::Node::create(NO_ACTION, &ui::Component::Row(stack(false, ui::Align::Center))).map_err(err)?;
+        let mounted = ui::mount(slot, &root).map_err(err)?;
+        Ok(self.keep(Reg::Mount { tag, root, nodes: vec![], _mounted: mounted }))
+    }
+
+    fn user_panel(&mut self, tag: u32) -> Result<Handle, String> {
+        Ok(self.keep(Reg::Panel { tag, panel: ui::add_user_panel(None).map_err(err)? }))
     }
 
     fn profile_section(&mut self, tag: u32, title: &str, priority: i32) -> Result<Handle, String> {
@@ -426,6 +448,8 @@ struct State {
     _shortcut: Option<ui::Mounted>,
     /// Effects queued from sync callbacks, run by the next `deferred(EFFECTS_TAG)`.
     later: Vec<Effect>,
+    /// An open image page (stream preview) and its nodes.
+    image_page: Option<(ui::Mounted, ui::Node, ui::Node)>,
 }
 
 thread_local! {
@@ -548,6 +572,86 @@ impl State {
     }
 }
 
+/// Builds a plugin widget's nodes under `parent`, keeping them alive in `out`.
+fn build_widget(parent: &ui::Node, w: &core::Widget, out: &mut Vec<ui::Node>) {
+    let (tag, component) = match w {
+        core::Widget::Text(t) => (NO_ACTION, ui::Component::Text(ui::Text { value: t.clone(), style: ui::TextStyle::Body, color: None })),
+        core::Widget::Muted(t) => (NO_ACTION, ui::Component::Text(ui::Text { value: t.clone(), style: ui::TextStyle::Muted, color: None })),
+        core::Widget::Button { tag, label, active } => (*tag, ui::Component::Button(ui::Button { label: label.clone(), icon: None, style: ui::ButtonStyle::Icon, active: *active, disabled: false })),
+        core::Widget::Image { url, width, height } => (NO_ACTION, ui::Component::Image(ui::Image { url: url.clone(), width: *width, height: *height })),
+        core::Widget::Row(_) => (NO_ACTION, ui::Component::Row(stack(false, ui::Align::Center))),
+        core::Widget::Column(_) => (NO_ACTION, ui::Component::Column(stack(false, ui::Align::Stretch))),
+    };
+    let Ok(node) = ui::Node::create(tag, &component) else { return };
+    parent.insert(&node, None);
+    if let core::Widget::Row(children) | core::Widget::Column(children) = w {
+        for c in children { build_widget(&node, c, out); }
+    }
+    out.push(node);
+}
+
+fn to_panel(p: core::Panel) -> ui::Panel {
+    ui::Panel {
+        image: p.image,
+        title: p.title,
+        subtitle: p.subtitle,
+        progress: None,
+        buttons: p.buttons.into_iter().map(|(tag, label, active)| ui::PanelButton { tag: tag as u32, label, icon: None, active }).collect(),
+    }
+}
+
+impl State {
+    /// Redraws every mounted widget and panel. Returns true if a panel is ticking.
+    fn refresh_mounts(&mut self) -> bool {
+        let now = now_ms();
+        let mut ticking = false;
+        let State { rt, host, .. } = self;
+        for reg in host.regs.values_mut() {
+            match reg {
+                Reg::Mount { tag, root, nodes, .. } => {
+                    // build_widget pushes children before their parent: the last node is root's child.
+                    if let Some(top) = nodes.last() { root.remove(top); }
+                    nodes.clear();
+                    if let Some(w) = rt.widget(*tag) { build_widget(root, &w, nodes); }
+                }
+                Reg::Panel { tag, panel } => {
+                    let p = rt.panel(*tag, now);
+                    ticking |= p.as_ref().is_some_and(|p| p.ticking);
+                    // Panel buttons carry the plugin's global prefix.
+                    let base = *tag & !0xffff;
+                    let built = p.map(|p| to_panel_global(p, base));
+                    panel.update(built.as_ref());
+                }
+                _ => {}
+            }
+        }
+        ticking
+    }
+}
+
+fn to_panel_global(p: core::Panel, base: u32) -> ui::Panel {
+    let mut out = to_panel(p);
+    for b in &mut out.buttons { b.tag = base | (b.tag & 0xffff); }
+    out
+}
+
+thread_local! { static TICKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// Refreshes mounts; while a panel is ticking, does it again every second.
+fn refresh_all() {
+    let (ticking, later) = with_state(|s| (s.refresh_mounts(), s.rt.take_later())).unwrap_or_default();
+    queue_later(later);
+    if ticking && !TICKING.with(|t| t.replace(true)) {
+        drop(wit_bindgen::spawn_local(async {
+            loop {
+                host::sleep(1000).await;
+                if !with_state(State::refresh_mounts).unwrap_or(false) { break; }
+            }
+            TICKING.with(|t| t.set(false));
+        }));
+    }
+}
+
 /// Queues effects from a sync callback; `deferred(EFFECTS_TAG)` runs them.
 fn queue_later(effects: Vec<Effect>) {
     if effects.is_empty() { return; }
@@ -659,13 +763,14 @@ impl lifecycle::Guest for Vinny {
         }]);
 
         let shortcut = ui::add_shortcut(SHORTCUT_TAG, &ui::Shortcut { key: "v".into(), ctrl: true, shift: false, alt: true }).ok();
-        let mut state = State { rt, host: SunbirdHost::default(), menu: Menu::default(), themes, page: None, looks: Vec::new(), _shortcut: shortcut, later: Vec::new() };
+        let mut state = State { rt, host: SunbirdHost::default(), menu: Menu::default(), themes, page: None, looks: Vec::new(), _shortcut: shortcut, later: Vec::new(), image_page: None };
         state.rt.start_enabled(&mut state.host);
         state.apply_themes();
         let (running, total) = (state.rt.plugins().filter(|p| p.running).count(), state.rt.plugins().count());
         write_log(Level::Info, &format!("[Vinny:core] Vinny {} on {:?}: {running} of {total} plugins running", crate::VERSION, host::running_on()));
         STATE.with(|s| *s.borrow_mut() = Some(state));
 
+        refresh_all();
         // Download missing online themes after init returns, so a slow network doesn't hold up startup.
         if !missing.is_empty() { drop(wit_bindgen::spawn_local(fetch_themes(missing))); }
         Ok(())
@@ -709,6 +814,14 @@ impl ui_handler::Guest for Vinny {
             with_state(State::open_menu);
             return;
         }
+        // A plugin's widget or panel button.
+        if tag & MENU_TAG_BIT == 0 {
+            if matches!(event, ui_handler::Event::Press) {
+                let effects = with_state(|s| s.rt.on_widget(tag)).unwrap_or_default();
+                apply_effects(effects).await;
+            }
+            return;
+        }
         let event = match event {
             ui_handler::Event::Press => menu::Event::Press,
             ui_handler::Event::Input(s) => menu::Event::Input(s),
@@ -727,6 +840,8 @@ impl ui_handler::Guest for Vinny {
             s.run_outcomes(outcomes)
         })
         .unwrap_or_default();
+        // A plugin may have been turned on or off, or its settings changed.
+        refresh_all();
         if !fetch.is_empty() { fetch_themes(fetch).await; }
     }
 

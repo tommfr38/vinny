@@ -177,6 +177,43 @@ impl std::fmt::Debug for RowsFx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("RowsFx(..)") }
 }
 
+/// A small piece of UI a plugin mounts into one of Discord's slots.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Widget {
+    Text(String),
+    Muted(String),
+    /// Pressing it calls [`Plugin::on_widget`] with `tag` (the plugin's local tag;
+    /// Vinny makes it global before it reaches Sunbird).
+    Button { tag: u32, label: String, active: bool },
+    Image { url: String, width: u32, height: u32 },
+    Row(Vec<Widget>),
+    Column(Vec<Widget>),
+}
+
+impl Widget {
+    /// Turns local button tags into global ones for the plugin whose tags start at `base`.
+    pub fn globalize(self, base: u32) -> Widget {
+        match self {
+            Widget::Button { tag, label, active } => Widget::Button { tag: base | (tag & 0xffff), label, active },
+            Widget::Row(c) => Widget::Row(c.into_iter().map(|w| w.globalize(base)).collect()),
+            Widget::Column(c) => Widget::Column(c.into_iter().map(|w| w.globalize(base)).collect()),
+            w => w,
+        }
+    }
+}
+
+/// The user panel (above your account controls), e.g. a call timer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panel {
+    pub title: String,
+    pub subtitle: String,
+    pub image: Option<String>,
+    /// (tag, label, active): pressing calls [`Plugin::on_widget`].
+    pub buttons: Vec<(u16, String, bool)>,
+    /// Redraw every second while shown (timers).
+    pub ticking: bool,
+}
+
 /// Pads a snowflake the way Discord's local cache keys it.
 pub fn cache_key(id: u64) -> String { format!("{id:020}") }
 
@@ -194,6 +231,10 @@ pub enum Effect {
     /// Queries Discord's local cache (read-only SQLite), then applies `then(rows)`.
     /// Rows are empty if the query fails.
     Sql { query: String, args: Vec<String>, then: RowsFx },
+    /// Redraws every mounted widget and panel.
+    Refresh,
+    /// Opens a page showing an image (e.g. a stream preview).
+    ShowImage { title: String, url: String },
     /// Runs `then` after `ms` milliseconds (e.g. to redraw when something expires).
     Delay { ms: u32, then: Vec<Effect> },
     /// Hands Discord a gateway event (e.g. a MESSAGE_UPDATE with new embeds).
@@ -232,6 +273,10 @@ pub trait Host {
     fn decorate(&mut self, tag: u32, slot: Slot, priority: i32) -> Result<Handle, String>;
     fn hook_send(&mut self, tag: u32) -> Result<Handle, String>;
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
+    /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
+    fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
+    /// The user panel, filled with [`Plugin::panel`].
+    fn user_panel(&mut self, tag: u32) -> Result<Handle, String>;
     /// A section on user profiles, drawn like a decoration (with the profile's user).
     fn profile_section(&mut self, tag: u32, title: &str, priority: i32) -> Result<Handle, String>;
     /// Responses on `route` go to the plugin, which may rewrite them.
@@ -341,6 +386,17 @@ impl Ctx<'_> {
         let r = self.host.intercept(self.tag(local_tag), route);
         self.own(r)
     }
+    /// Mounts UI into a Discord slot; Vinny draws [`Plugin::widget`] there and
+    /// redraws it on [`Effect::Refresh`].
+    pub fn mount(&mut self, local_tag: u16, slot: &str) -> Result<(), String> {
+        let r = self.host.mount(self.tag(local_tag), slot);
+        self.own(r)
+    }
+    /// Takes the user panel; Vinny draws [`Plugin::panel`] there.
+    pub fn user_panel(&mut self, local_tag: u16) -> Result<(), String> {
+        let r = self.host.user_panel(self.tag(local_tag));
+        self.own(r)
+    }
     /// Adds a section to user profiles; Vinny calls [`Plugin::render_at`] for it.
     pub fn profile_section(&mut self, local_tag: u16, title: &str, priority: i32) -> Result<(), String> {
         let r = self.host.profile_section(self.tag(local_tag), title, priority);
@@ -406,6 +462,12 @@ pub trait Plugin {
     /// Effects the plugin queued from a sync callback (e.g. redraws after it
     /// learned something). Vinny runs them soon after.
     fn take_later(&self) -> Vec<Effect> { Vec::new() }
+    /// What to show in a slot mounted with [`Ctx::mount`] (`tag` is the mount's local tag).
+    fn widget(&self, _tag: u16, _cfg: &Config) -> Option<Widget> { None }
+    /// What to show in the user panel taken with [`Ctx::user_panel`].
+    fn panel(&self, _tag: u16, _now_ms: u64, _cfg: &Config) -> Option<Panel> { None }
+    /// A button in a widget or panel was pressed.
+    fn on_widget(&self, _tag: u16, _cfg: &Config) -> Vec<Effect> { Vec::new() }
     fn on_send(&self, _tag: u16, _text: &str, _cfg: &Config) -> Verdict { Verdict::Keep }
     /// Like [`Plugin::on_send`], with the time; defaults to `on_send`.
     fn on_send_at(&self, tag: u16, text: &str, _clock: &Clock, cfg: &Config) -> Verdict { self.on_send(tag, text, cfg) }
@@ -618,6 +680,20 @@ impl Runtime {
 
     // Dispatch from host callbacks. A stopped plugin's late callbacks are ignored.
 
+    pub fn widget(&self, tag: u32) -> Option<Widget> {
+        let (e, local) = self.running(tag)?;
+        Some(e.plugin.widget(local, &e.config)?.globalize(tag & !0xffff))
+    }
+
+    pub fn panel(&self, tag: u32, now_ms: u64) -> Option<Panel> {
+        let (e, local) = self.running(tag)?;
+        e.plugin.panel(local, now_ms, &e.config)
+    }
+
+    pub fn on_widget(&self, tag: u32) -> Vec<Effect> {
+        self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_widget(local, &e.config))
+    }
+
     /// Everything running plugins queued with [`Plugin::take_later`].
     pub fn take_later(&self) -> Vec<Effect> {
         self.entries.iter().filter(|e| e.running).flat_map(|e| e.plugin.take_later()).collect()
@@ -701,6 +777,8 @@ pub mod tests {
         fn hook_send(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
+        fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
+        fn user_panel(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
         fn profile_section(&mut self, tag: u32, _: &str, _: i32) -> Result<Handle, String> { self.grant(tag) }
         fn command(&mut self, tag: u32, _: &str, _: &str, _: &[Param]) -> Result<Handle, String> { self.grant(tag) }
         fn menu_action(&mut self, tag: u32, _: MenuTarget, _: &str, _: &[&str]) -> Result<Handle, String> { self.grant(tag) }

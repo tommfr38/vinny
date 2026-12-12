@@ -3,13 +3,16 @@
 pub mod account_age;
 pub mod anonymise_file_names;
 pub mod better_sessions;
+pub mod bigger_stream_preview;
 pub mod blur_nsfw;
+pub mod call_timer;
 pub mod clear_urls;
 pub mod copy_user_urls;
 pub mod dearrow;
 pub mod fake_nitro;
 pub mod force_owner_crown;
 pub mod friend_invites;
+pub mod game_activity_toggle;
 pub mod member_count;
 pub mod message_click_actions;
 pub mod message_latency;
@@ -29,6 +32,7 @@ pub mod replace_google_search;
 pub mod reverse_image_search;
 pub mod send_timestamps;
 pub mod server_info;
+pub mod server_list_indicators;
 pub mod show_connections;
 pub mod show_me_your_name;
 pub mod show_timeout_duration;
@@ -52,6 +56,10 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(bigger_stream_preview::BiggerStreamPreview::default()),
+        Box::new(call_timer::CallTimer::default()),
+        Box::new(game_activity_toggle::GameActivityToggle::default()),
+        Box::new(server_list_indicators::ServerListIndicators::default()),
         Box::new(permissions_viewer::PermissionsViewer::default()),
         Box::new(member_count::MemberCount::default()),
         Box::new(message_latency::MessageLatency::default()),

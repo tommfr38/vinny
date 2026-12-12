@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 48 | ported, in Vinny |
+| ✅ Vinny | 52 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 5 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 1 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 4 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -32,9 +32,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | betterSettings | 🔒 Blocked | Disable the crossfade animation | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterUploadButton | 🔒 Blocked | Upload with a single click, open menu with right click | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterYoutubeEmbeds | 🔒 Blocked | Restore videos blocked from displaying in Discord, for example by UMG | needs a hook Phoenix/Sunbird doesn't expose yet |
-| biggerStreamPreview | 🟦 Sunbird | This plugin allows you to enlarge stream previews | Sunbird catalog: bigger-stream-preview |
+| biggerStreamPreview | ✅ Vinny | This plugin allows you to enlarge stream previews | ported |
 | blurNsfw | ✅ Vinny | Blur Amount (in pixels) | ported |
-| callTimer | 🟦 Sunbird | The timer format. This can be any valid moment.js format | Sunbird catalog: call-timer |
+| callTimer | ✅ Vinny | The timer format. This can be any valid moment.js format | ported |
 | characterCounter | 🔒 Blocked | Enable yellow/red colouring as you get closer to the character limit | needs a hook Phoenix/Sunbird doesn't expose yet |
 | clearURLs | ✅ Vinny | Automatically removes tracking elements from URLs you send |  |
 | clientTheme | 🔒 Blocked | Recreation of the old client theme experiment. Add a color to your Discord client theme | needs a hook Phoenix/Sunbird doesn't expose yet |
@@ -67,7 +67,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | forceOwnerCrown | ✅ Vinny | Force the owner crown next to usernames even if the server is large. | ported |
 | friendInvites | ✅ Vinny | Create and manage friend invite links via slash commands (/create friend invite, /view fri | slash commands + discord-write.send to /users/@me/invites |
 | fullSearchContext | 🔒 Blocked | Makes the message context menu in message search results have all options you'd expect | needs a hook Phoenix/Sunbird doesn't expose yet |
-| gameActivityToggle | 🟦 Sunbird | Use the old icon style before Discord icon redesign | Sunbird catalog: game-activity-toggle |
+| gameActivityToggle | ✅ Vinny | Use the old icon style before Discord icon redesign | ported |
 | gifPaste | ✅ Vinny | Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly  |  |
 | gifProviderSwitcher | 🟦 Sunbird | The provider to use. You can also change this directly in the GIF picker | Sunbird catalog: gif-provider-switcher |
 | greetStickerPicker | 🔒 Blocked | Choose the greet mode | needs a hook Phoenix/Sunbird doesn't expose yet |
@@ -136,7 +136,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | secretRingTone | 🔒 Blocked | Only play the Snow Halation Theme | needs a hook Phoenix/Sunbird doesn't expose yet |
 | sendTimestamps | ✅ Vinny | Replace timestamps in message contents | ported |
 | serverInfo | ✅ Vinny | Allows you to view info about a server | slash command + discord.get guild → reply |
-| serverListIndicators | 🟦 Sunbird | Mode | Sunbird catalog: server-list-indicators |
+| serverListIndicators | ✅ Vinny | Mode | ported |
 | shikiCodeblocks | ⛔ N/A | Brings vscode-style codeblocks into Discord, powered by Shiki | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | showAllMessageButtons | 🔒 Blocked | Always show all message buttons no matter if you are holding the shift key or not. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showConnections | ✅ Vinny | Icon size (px) | ported |
