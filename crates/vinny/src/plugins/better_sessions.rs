@@ -50,7 +50,7 @@ impl Plugin for BetterSessions {
         ctx.subscribe(0, EVENT)
     }
     fn stop(&mut self) { *self.known.borrow_mut() = None; }
-    fn on_gateway(&self, _: u16, event: &str, data: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, data: &Value, cfg: &Config) -> Vec<Effect> {
         if event != EVENT { return vec![]; }
         let now = sessions(data);
         let mut known = self.known.borrow_mut();
@@ -61,7 +61,11 @@ impl Plugin for BetterSessions {
         let mut out = Vec::new();
         for (id, what) in now {
             if seen.insert(id) {
-                out.push(Effect::Notify { title: "New login to your account".into(), body: Some(format!("A session started from {what}. If this wasn't you, change your password.")) });
+                out.push(Effect::Notify {
+                    title: "New login to your account".into(),
+                    body: Some(format!("A session started from {what}. If this wasn't you, change your password.")),
+                    sticky: cfg.bool("sticky"),
+                });
             }
         }
         out
@@ -85,6 +89,7 @@ mod tests {
         assert_eq!(fx.len(), 1);
         assert!(matches!(&fx[0], Effect::Notify { body: Some(b), .. } if b.contains("mobile on android")));
         assert!(p.on_gateway(0, EVENT, &json!([s("b", "mobile", "android")]), &cfg).is_empty(), "no repeat");
+        assert!(matches!(&fx[0], Effect::Notify { sticky: false, .. }), "follows the setting (unset = false here)");
     }
 
     #[test]

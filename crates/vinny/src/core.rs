@@ -93,7 +93,7 @@ pub enum Modifier { Ctrl, Shift }
 
 /// Something a handler wants the client to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Effect { Copy(String), Toast(String), InsertComposer(String), OpenUrl(String), Notify { title: String, body: Option<String> } }
+pub enum Effect { Copy(String), Toast(String), InsertComposer(String), OpenUrl(String), Notify { title: String, body: Option<String>, sticky: bool } }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParamKind { Text, Integer, Number, Boolean, User, Channel, Role }

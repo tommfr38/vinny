@@ -5,10 +5,10 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 16 | ported, in Vinny |
+| ✅ Vinny | 17 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
 | 🟦 Sunbird | 30 | Sunbird's own catalog already has it (Vinny doesn't duplicate it yet) |
-| 🟨 Next | 11 | possible with today's API, queued |
+| 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
 
@@ -28,7 +28,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | betterRoleContext | 🔒 Blocked | File format to use when viewing role icons | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterRoleDot | 🔒 Blocked | Show both role dot and coloured names | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterSearch | 🔒 Blocked | Allows you to use channel message search options that aren't normally available | needs a hook Phoenix/Sunbird doesn't expose yet |
-| betterSessions | 🟨 Next | Check for new sessions in the background, and display notifications when they are detected | gateway SESSIONS_REPLACE + notify |
+| betterSessions | ✅ Vinny | Check for new sessions in the background, and display notifications when they are detected | new-session notifications (renaming sessions needs a settings-page hook) |
 | betterSettings | 🔒 Blocked | Disable the crossfade animation | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterUploadButton | 🔒 Blocked | Upload with a single click, open menu with right click | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterYoutubeEmbeds | 🔒 Blocked | Restore videos blocked from displaying in Discord, for example by UMG | needs a hook Phoenix/Sunbird doesn't expose yet |

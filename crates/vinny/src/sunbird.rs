@@ -103,7 +103,7 @@ fn apply_effects(effects: Vec<Effect>) {
             Effect::Toast(t) => ui::toast(&t),
             Effect::InsertComposer(t) => { let _ = ui::insert_composer(&t); }
             Effect::OpenUrl(u) => { let _ = ui::open_url(&u); }
-            Effect::Notify { title, body } => ui::notify(&title, body.as_deref(), true),
+            Effect::Notify { title, body, sticky } => ui::notify(&title, body.as_deref(), sticky),
         }
     }
 }
