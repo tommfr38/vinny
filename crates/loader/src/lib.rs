@@ -93,7 +93,23 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
         let regs = unsafe { *regs };
         let _ = std::panic::catch_unwind(|| find_marker(id, &regs, marker.as_bytes()));
     }
-    if id >= 100 { return; }
+    if id >= 100 {
+        // Research: each distinct caller of a raw hook, once (offsets and small numbers only).
+        if std::env::var_os("VINNY_PROBE_LR").is_some() {
+            let lr = unsafe { *(regs as *const u64).sub(1) };
+            static SEEN: std::sync::Mutex<Vec<(u64, u64, u64)>> = std::sync::Mutex::new(Vec::new());
+            let x0 = unsafe { (*regs)[0] };
+            let page = vinny_hook::inline::safe_read(x0, 2).map_or(0xffff, |b| u16::from_le_bytes([b[0], b[1]]) as u64);
+            let key = (id, lr, page);
+            let mut seen = SEEN.lock().unwrap();
+            if seen.len() < 400 && !seen.contains(&key) {
+                seen.push(key);
+                let base = RAW_BASE.load(std::sync::atomic::Ordering::Relaxed);
+                log(&format!("raw {id} from exe+{:#x} page {page:#06x} n={n}", lr.wrapping_sub(base)));
+            }
+        }
+        return;
+    }
     if n < 4 && INSPECT.load(std::sync::atomic::Ordering::Relaxed) {
         let regs = unsafe { *regs };
         let name = vinny_hook::points::POINTS.get(id as usize).map_or("?", |p| p.name);
@@ -101,6 +117,8 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
     }
 }
 
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+static RAW_BASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 static MARKER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -244,6 +262,7 @@ fn install_hooks() {
     if let Ok(list) = std::env::var("VINNY_PROBE_ADDRS") {
         let offs: Vec<u64> = list.split(',').filter_map(|a| u64::from_str_radix(a.trim().trim_start_matches("0x"), 16).ok()).collect();
         if let Ok(mut r) = RAW.lock() { *r = offs.clone(); }
+        RAW_BASE.store(m.text_base + slide, std::sync::atomic::Ordering::Relaxed);
         for (k, off) in offs.into_iter().enumerate() {
             let f = m.text_base + off;
             if let Err(e) = vinny_hook::points::hookable(&m, f) { log(&format!("raw +{off:#x} not hookable: {e}")); continue; }
