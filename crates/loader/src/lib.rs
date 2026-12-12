@@ -14,6 +14,8 @@ pub mod native;
 pub mod scrub;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod settings_menu;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod settings_page;
 
 pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
@@ -255,7 +257,13 @@ fn install_hooks() {
     for p in vinny_hook::points::POINTS.iter().filter(|p| !names.iter().any(|(_, n)| *n == p.name)) { log(&format!("hook point {} not found in this Phoenix build", p.name)); }
     // Vinny's rows in Discord's settings sidebar (probe ids 14 and 15).
     match settings_menu::install(&m, slide, (14, 15), probe_hit) {
-        Ok(()) => log("hooked settings menu rows"),
+        Ok(()) => {
+            log("hooked settings menu rows");
+            match settings_page::install(&m, slide) {
+                Ok(()) => log("hooked settings page content"),
+                Err(e) => log(&format!("settings page off: {e}")),
+            }
+        }
         Err(e) => log(&format!("settings menu rows off: {e}")),
     }
     if let Ok(m) = std::env::var("VINNY_PROBE_MATCH") { if m.len() >= 6 { let _ = MARKER.set(m); } }

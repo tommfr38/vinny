@@ -58,3 +58,6 @@ Step 2 ("own plugin interface") done by removing the interface: Vinny's core and
 
 ## D15: The log can't hold personal data (2026-12-12)
 Every log line passes through `crates/loader/src/scrub.rs` before it's written: emails, phone numbers (also spaced), long digit runs (Discord IDs), token-like strings, URL queries, and the home folder path / macOS user name are replaced. Plugin messages (which can name people) never go to the log file, only stderr. Inspect mode shows only text that is part of Discord's own binary; anything from memory (your data) is logged as its length only. loader.log is 0600 and capped at 512 KB.
+
+## D16: Vinny's settings pages ride on a hidden Discord page (2026-12-12)
+Only a few settings pages go through a renderer Vinny can intercept. So a Vinny row switches Discord to the staff-only "Phoenix Dev" page (24) and Vinny replaces its content. Sunbird's pages appear to work the same way. Cost: the title needs its own override.

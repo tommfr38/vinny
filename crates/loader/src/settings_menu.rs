@@ -41,7 +41,7 @@ const BUILD: Build = Build {
 /// Rows, in Vencord's order (Cloud and Donate left out): id, label, icon.
 /// Discord's icon numbers are the alphabetical order of its icon names
 /// (DoorExit, Log Out's icon, is 162).
-const ROWS: &[(&str, &str, u32)] = &[
+pub(crate) const ROWS: &[(&str, &str, u32)] = &[
     ("vinny-settings", "Vinny", 547),          // Settings (gear)
     ("vinny-plugins", "Plugins", 506),         // PuzzlePiece
     ("vinny-themes", "Themes", 431),           // PaintbrushThick
@@ -68,7 +68,7 @@ thread_local! {
     static INSIDE: Cell<bool> = const { Cell::new(false) };
 }
 
-fn fnv(b: &[u8]) -> u64 { b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3)) }
+pub(crate) fn fnv(b: &[u8]) -> u64 { b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3)) }
 
 /// The hash of Log Out's section in this build (for `BUILD.check`).
 pub fn section_hash(m: &vinny_hook::macho::MachO) -> Option<u64> {
@@ -143,19 +143,13 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
             }
         }
     }
-    // Keep a copy of Discord's page-row click handler (shared by every page row).
+    // Clicking any other row closes Vinny's page. While it is open, only
+    // Vinny's row is highlighted.
+    let open = CLICKED.load(Ordering::Relaxed);
     for i in 0..len {
-        let e = std::slice::from_raw_parts((ptr + i * ROW_SIZE as u64) as *const u64, ROW_SIZE / 8);
-        if e[0] != 0 || e[11] == 0 { continue; }
-        let Some(t) = safe_read(e[11], 48) else { continue };
-        let call = u64::from_le_bytes(t[40..48].try_into().unwrap());
-        let size = u64::from_le_bytes(t[8..16].try_into().unwrap()) as usize;
-        if call != base + PAGE_CLICK || size > 0x100 { continue; }
-        if let Some(d) = safe_read(e[10], size) {
-            let mut g = PAGE_HANDLER.lock().unwrap();
-            g.0 = call; g.1.clear(); g.1.extend(d.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())));
-        }
-        break;
+        let row = (ptr + i * ROW_SIZE as u64) as *mut Row;
+        if open != 0 { unhighlight(row); }
+        wrap_click(row);
     }
     let src = CTX_SRC.with(|c| c.get());
     if src == 0 { return; }
@@ -169,7 +163,7 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
     let icon = ICON.load(Ordering::Relaxed) as u32;
     let heading = plain(2, Some(HEADING));
     push_fn(list as *mut RowVec, &heading);
-    for &(id, text, row_icon) in ROWS {
+    for (index, &(id, text, row_icon)) in ROWS.iter().enumerate() {
         let icon = if std::env::var_os("VINNY_MENU_ICON").is_some() { icon } else { row_icon };
         let mut lab = label;
         lab[1] = text.as_ptr() as u64;
@@ -177,7 +171,8 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
         let test_id = std::env::var("VINNY_TEST_ID").ok().filter(|_| id == "vinny-plugins").map(|v| &*Box::leak(v.into_boxed_str()));
         let id: &str = test_id.unwrap_or(id);
         let ctx = ctx_fn(src);
-        let mut row = row_fn(id.as_ptr(), id.len(), &lab, icon, 0, 0, &ctx);
+        let selected = (open == index as u64 + 1) as u32;
+        let mut row = row_fn(id.as_ptr(), id.len(), &lab, icon, selected, 0, &ctx);
         // The page the row opens: byte 0xa4 = kind (0 panel, 1 Log Out), 0xa5 = panel.
         // Never leave Log Out's: research override VINNY_MENU_PAGE="kind,panel".
         // (Tested: changing these two bytes does NOT change what a click does.)
@@ -198,7 +193,7 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
             crate::log(&format!("menu click vtable rel: {:#x}", row.0[11].wrapping_sub(base)));
         }
         // Swap Log Out's click handler (a Box<dyn Fn>: data, vtable) for Vinny's.
-        swap_click(&mut row, ROWS.iter().position(|r| r.0 == id).unwrap_or(0));
+        swap_click(&mut row, index);
         // `push` moves the row into the list; `ctx` was moved into the row.
         push_fn(list as *mut RowVec, &row);
         std::mem::forget(row);
@@ -224,21 +219,13 @@ fn plain(kind: u64, text: Option<&'static str>) -> Row {
 pub static CLICKED: AtomicU64 = AtomicU64::new(0);
 
 unsafe extern "C" fn click_drop(_: *mut u8) {}
-unsafe extern "C" fn click_call(data: *const u8, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) {
+/// A click on a Vinny row. Arguments after `data` are gpui's (event, window, app).
+unsafe extern "C-unwind" fn click_call(data: *const u8, a1: u64, a2: u64, a3: u64) {
     let i = data as u64;
     CLICKED.store(i, Ordering::Relaxed);
     if let Some(r) = ROWS.get((i as usize).wrapping_sub(1)) { crate::log(&format!("settings: opened {}", r.1)); }
-    // Let Discord's own page-row handler select the page (it reads the clicked row).
-    let (call, copy) = { let g = PAGE_HANDLER.lock().unwrap(); (g.0, g.1.clone()) };
-    if call == 0 || std::env::var_os("VINNY_PAGE_CLICK").is_none() { return; } // research: opens a wrong Discord page
-    type Call = unsafe extern "C" fn(*const u64, u64, u64, u64, u64, u64, u64, u64);
-    let f: Call = std::mem::transmute(call as usize);
-    f(copy.as_ptr(), a1, a2, a3, a4, a5, a6, a7);
+    crate::settings_page::open([a1, a2, a3]);
 }
-
-/// Discord's page-row click entry (this build) and a copy of its data.
-const PAGE_CLICK: u64 = 0x46150c;
-static PAGE_HANDLER: std::sync::Mutex<(u64, Vec<u64>)> = std::sync::Mutex::new((0, Vec::new()));
 
 #[repr(C)] struct VTable([*const (); 6]);
 unsafe impl Sync for VTable {}
@@ -249,17 +236,76 @@ static CLICK_VTABLE: VTable = VTable([
 ]);
 
 unsafe fn swap_click(row: &mut Row, index: usize) {
-    unsafe extern "C" { fn free(p: *mut std::ffi::c_void); }
     let (data, vt) = (row.0[10], row.0[11]);
-    let Some(t) = vinny_hook::inline::safe_read(vt, 16) else { return };
-    let drop_fn = u64::from_le_bytes(t[0..8].try_into().unwrap());
-    let size = u64::from_le_bytes(t[8..16].try_into().unwrap());
-    // Free Log Out's handler the way Box<dyn Fn> does: drop it, then free (system malloc).
-    if drop_fn != 0 { let f: unsafe extern "C" fn(*mut u8) = std::mem::transmute(drop_fn as usize); f(data as *mut u8); }
-    if size != 0 { free(data as *mut std::ffi::c_void); }
-    // A zero-sized box: its data pointer only says which row it is.
+    if vinny_hook::inline::safe_read(vt, 16).is_none() { return; }
+    // Free Log Out's handler.
+    drop_box_contents(data, vt as *const u64);
+    // A zero-sized box: its data pointer only says which row it is (1-based).
     row.0[10] = index as u64 + 1;
     row.0[11] = &CLICK_VTABLE as *const VTable as u64;
+}
+
+/// What a wrapped row's click box holds: Discord's (or Sunbird's) own handler.
+#[repr(C)] struct Wrapped { data: u64, vtable: u64 }
+
+type Click = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64, u64, u64);
+
+unsafe extern "C-unwind" fn wrap_call(this: *const Wrapped, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) {
+    let was_open = CLICKED.swap(0, Ordering::Relaxed);
+    let Wrapped { data, vtable } = this.read();
+    let call: Click = std::mem::transmute(*(vtable as *const u64).add(5) as usize);
+    call(data, a1, a2, a3, a4, a5, a6, a7);
+    // Discord doesn't redraw for a click on the page it already shows.
+    if was_open != 0 { crate::settings_page::redraw([a1, a2, a3]); }
+}
+
+/// Drops the wrapped handler. The `Wrapped` box itself is freed by its owner.
+unsafe extern "C-unwind" fn wrap_drop(this: *mut Wrapped) {
+    let Wrapped { data, vtable } = this.read();
+    drop_box_contents(data, vtable as *const u64);
+}
+
+/// Frees what a Box<dyn Fn> owns the way Rust does: drop it, then free (system malloc).
+unsafe fn drop_box_contents(data: u64, vtable: *const u64) {
+    let (drop_fn, size) = (*vtable, *vtable.add(1));
+    if drop_fn != 0 { let f: unsafe extern "C-unwind" fn(u64) = std::mem::transmute(drop_fn as usize); f(data); }
+    if size != 0 { libc_free(data as *mut std::ffi::c_void); }
+}
+
+unsafe extern "C" {
+    #[link_name = "free"] fn libc_free(p: *mut std::ffi::c_void);
+    #[link_name = "malloc"] fn libc_malloc(n: usize) -> *mut std::ffi::c_void;
+}
+
+static WRAP_VTABLE: VTable = VTable([
+    wrap_drop as *const (), 16 as *const (), 8 as *const (),
+    wrap_call as *const (), wrap_call as *const (), wrap_call as *const (),
+]);
+
+/// Puts Vinny's wrapper around a row's click handler, so a click on it closes
+/// Vinny's page first. Only item rows (kind 0) with a handler that looks like a
+/// Box<dyn Fn> are touched.
+unsafe fn wrap_click(row: *mut Row) {
+    use vinny_hook::inline::safe_read;
+    let e = (*row).0;
+    let (kind, data, vt) = (e[0], e[10], e[11]);
+    if kind != 0 || vt == 0 || vt % 8 != 0 || data == 0 { return; }
+    if vt == &WRAP_VTABLE as *const VTable as u64 || vt == &CLICK_VTABLE as *const VTable as u64 { return; }
+    let Some(t) = safe_read(vt, 48) else { return };
+    let w = |i: usize| u64::from_le_bytes(t[i * 8..i * 8 + 8].try_into().unwrap());
+    let (size, align, call) = (w(1), w(2), w(5));
+    if size > 0x1000 || !align.is_power_of_two() || align > 16 || crate::image_offset(call).is_none() { return; }
+    let boxed = libc_malloc(16) as *mut Wrapped;
+    if boxed.is_null() { return; }
+    boxed.write(Wrapped { data, vtable: vt });
+    (*row).0[10] = boxed as u64;
+    (*row).0[11] = &WRAP_VTABLE as *const VTable as u64;
+}
+
+/// Turns off a row's highlight: byte 0xa2 of an item row is "selected".
+unsafe fn unhighlight(row: *mut Row) {
+    if (*row).0[0] != 0 || (*row).0[11] == 0 { return; }
+    (*row).0[0xa0 / 8] &= !(0xff << 16);
 }
 
 /// Moves the last `n` entries to just before the "Billing" heading.
@@ -278,4 +324,45 @@ unsafe fn move_above_billing(list: u64, n: usize) {
     let block = std::slice::from_raw_parts(ptr.add((len - n) * ROW_SIZE), n * ROW_SIZE).to_vec();
     std::ptr::copy(ptr.add(at * ROW_SIZE), ptr.add((at + n) * ROW_SIZE), (len - n - at) * ROW_SIZE);
     std::ptr::copy_nonoverlapping(block.as_ptr(), ptr.add(at * ROW_SIZE), n * ROW_SIZE);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[test]
+    fn unhighlight_clears_only_the_selected_byte_of_item_rows() {
+        let mut row = Row([0; ROW_SIZE / 8]);
+        row.0[11] = 1;
+        row.0[0xa0 / 8] = 0x0102_0301_00a2; // icon 0x00a2, selected, red, page bytes
+        unsafe { unhighlight(&mut row) };
+        assert_eq!(row.0[0xa0 / 8], 0x0102_0300_00a2);
+        let mut heading = plain(2, Some("x"));
+        heading.0[0xa0 / 8] = 0x0001_0000;
+        unsafe { unhighlight(&mut heading) };
+        assert_eq!(heading.0[0xa0 / 8], 0x0001_0000, "not an item row");
+    }
+
+    #[test]
+    fn a_wrapped_row_still_clicks_closes_vinnys_page_and_frees() {
+        let token = Arc::new(AtomicU64::new(0));
+        let seen = token.clone();
+        let handler: Box<dyn Fn()> = Box::new(move || { seen.fetch_add(1, Ordering::SeqCst); });
+        let [data, vt]: [u64; 2] = unsafe { std::mem::transmute(handler) };
+        let mut row = Row([0; ROW_SIZE / 8]);
+        row.0[10] = data;
+        row.0[11] = vt;
+        unsafe { wrap_click(&mut row) };
+        assert_eq!(row.0[11], &WRAP_VTABLE as *const VTable as u64, "wrapped");
+        unsafe { wrap_click(&mut row) };
+        CLICKED.store(3, Ordering::SeqCst);
+        // Call and drop it the way Discord does: as a Box<dyn Fn>.
+        let wrapped: Box<dyn Fn()> = unsafe { std::mem::transmute([row.0[10], row.0[11]]) };
+        wrapped();
+        assert_eq!(CLICKED.load(Ordering::SeqCst), 0);
+        assert_eq!(token.load(Ordering::SeqCst), 1, "the original handler ran");
+        drop(wrapped);
+        assert_eq!(Arc::strong_count(&token), 1, "the original handler was dropped");
+    }
 }

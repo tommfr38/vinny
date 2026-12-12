@@ -88,6 +88,33 @@ pub unsafe fn install(target: usize, replacement: usize) -> Result<Hook, String>
     Ok(Hook { target, original: page as usize, saved })
 }
 
+/// Another hooker's patch, as Sunbird's writes it: `nop; ldr x17, #8; br x17`,
+/// then the address it jumps to.
+const FOREIGN: [u32; 3] = [0xd503_201f, 0x5800_0051, 0xd61f_0220];
+const FOREIGN_QUAD: usize = 12;
+
+/// Where `code` (a function's first 20 bytes or more) jumps, if another hooker
+/// patched it that way.
+pub fn foreign_detour(code: &[u8]) -> Option<u64> {
+    let head: Vec<u8> = FOREIGN.iter().flat_map(|i| i.to_le_bytes()).collect();
+    let quad = code.get(FOREIGN_QUAD..FOREIGN_QUAD + 8)?;
+    code.starts_with(&head).then(|| u64::from_le_bytes(quad.try_into().unwrap()))
+}
+
+/// Hooks a function another hooker patched first, by taking over its jump.
+/// Returns where it went: that hooker's replacement, which ends in the original
+/// function. Call it (as the original's type) as the original.
+///
+/// # Safety
+/// `target` must be a function with at least 20 readable bytes, `replacement`
+/// must have its signature, and no thread may be running it while this patches.
+pub unsafe fn chain(target: usize, replacement: usize) -> Result<usize, String> {
+    let code = std::slice::from_raw_parts(target as *const u8, FOREIGN_QUAD + 8);
+    let next = foreign_detour(code).ok_or("patched in a way Vinny doesn't know")?;
+    write_code(target + FOREIGN_QUAD, &(replacement as u64).to_le_bytes())?;
+    Ok(next as usize)
+}
+
 /// The probe stub: saves argument registers (x0-x8, q0-q7), calls
 /// `callback(id, regs)` (`regs[0..9]` = x0..x8 as the hooked function got them),
 /// restores them, then jumps to `original`. Signature-agnostic: the hooked
@@ -192,6 +219,35 @@ mod tests {
         assert_eq!(f(10), before + 1_000_000, "runs Vinny, which runs the original");
         unsafe { hook.remove() }.expect("remove");
         assert_eq!(f(10), before);
+    }
+
+    #[inline(never)]
+    extern "C" fn taken(n: u64) -> u64 {
+        let mut acc = 3u64;
+        for i in 0..black_box(n) { acc = acc.wrapping_mul(33).wrapping_add(i); }
+        black_box(acc)
+    }
+
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    extern "C" fn theirs(n: u64) -> u64 { n + 1 }
+    extern "C" fn ours(n: u64) -> u64 {
+        let next: extern "C" fn(u64) -> u64 = unsafe { std::mem::transmute(NEXT.load(Ordering::SeqCst)) };
+        next(n) + 1000
+    }
+
+    #[test]
+    fn chains_in_front_of_another_hook() {
+        let f: extern "C" fn(u64) -> u64 = black_box(taken);
+        let at = taken as *const () as usize;
+        assert!(unsafe { chain(at, ours as *const () as usize) }.is_err(), "not patched by anyone");
+        let mut patch: Vec<u8> = FOREIGN.iter().flat_map(|i| i.to_le_bytes()).collect();
+        patch.extend((theirs as *const () as u64).to_le_bytes());
+        unsafe { write_code(at, &patch) }.expect("the other hook");
+        assert_eq!(f(5), 6);
+        let next = unsafe { chain(at, ours as *const () as usize) }.expect("chain");
+        assert_eq!(next, theirs as *const () as usize);
+        NEXT.store(next, Ordering::SeqCst);
+        assert_eq!(f(5), 1006, "Vinny runs, then theirs");
     }
 
     #[inline(never)]

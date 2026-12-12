@@ -54,7 +54,7 @@ fn run(mut cmd: Command) -> Result<(), String> {
 fn test() -> Result<(), String> {
     // Core and plugins.
     let mut cmd = cargo();
-    cmd.args(["test", "--package", "vinny", "--package", "vinny-launcher"]);
+    cmd.args(["test", "--package", "vinny", "--package", "vinny-launcher", "--package", "vinny-loader"]);
     run(cmd)?;
     // Vinny's own hook engine: locator and inline hooks.
     let mut cmd = cargo();
@@ -79,6 +79,8 @@ fn install() -> Result<(), String> {
     // Vinny now runs natively inside the loader: an old vinny.wasm is no longer used.
     let _ = fs::remove_file(vinny.join("vinny.wasm"));
     for (from, to) in [(target.join("libvinny_loader.dylib"), "libvinny_loader.dylib"), (target.join("vinny"), "vinny")] {
+        // Writing into a library a running Discord has loaded can kill it: replace the file.
+        let _ = fs::remove_file(vinny.join(to));
         fs::copy(&from, vinny.join(to)).map_err(|e| format!("{}: {e}", from.display()))?;
         println!("installed {}", vinny.join(to).display());
     }
