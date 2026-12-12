@@ -19,6 +19,7 @@ pub mod silent_message_toggle;
 pub mod silent_typing;
 pub mod text_replace;
 pub mod tweaks;
+pub mod translate;
 pub mod unindent;
 pub mod unsuppress_embeds;
 pub mod view_raw;
@@ -31,6 +32,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(translate::Translate),
         Box::new(platform_indicators::PlatformIndicators::default()),
         Box::new(silent_message_toggle::SilentMessageToggle),
         Box::new(show_me_your_name::ShowMeYourName),

@@ -102,6 +102,16 @@ async fn apply_effects(effects: Vec<Effect>) {
     while let Some((e, depth)) = queue.pop_front() {
         match e {
             Effect::Redraw(user) => { with_state(|s| s.host.invalidate_opt(user)); }
+            Effect::Fetch { url, then } => {
+                if depth >= 4 { continue; }
+                http::require_grant();
+                let request = http::Request { method: http::Method::Get, url, headers: vec![], body: None };
+                let (status, text) = match http::fetch(request).await {
+                    Ok(r) => (r.status, String::from_utf8_lossy(&r.body).into_owned()),
+                    Err(e) => { ui::toast(&format!("Request failed: {e:?}")); continue; }
+                };
+                for (i, next) in (then.0)(status, &text).into_iter().enumerate() { queue.insert(i, (next, depth + 1)); }
+            }
             Effect::Request { method, path, body, then } => {
                 if depth >= 4 { ui::toast("Vinny: too many requests in a row"); continue; }
                 let (status, text) = match discord_request(method, path, body).await {

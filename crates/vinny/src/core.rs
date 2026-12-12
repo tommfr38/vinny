@@ -128,6 +128,9 @@ pub enum Effect {
     InsertComposer(String),
     OpenUrl(String),
     Notify { title: String, body: Option<String>, sticky: bool },
+    /// GETs an outside https URL (Sunbird asks the user for the http permission
+    /// once), then applies `then(status, body)`.
+    Fetch { url: String, then: ThenFx },
     /// Redraws decorations for one user, or for everyone.
     Redraw(Option<u64>),
     /// Calls Discord's API as the user, then applies `then(status, body)`.

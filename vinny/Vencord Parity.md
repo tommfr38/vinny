@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 28 | ported, in Vinny |
+| ✅ Vinny | 29 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 19 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 18 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -156,7 +156,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | superReactionTweaks | 🔒 Blocked | Reaction picker will default to Super Reactions | needs a hook Phoenix/Sunbird doesn't expose yet |
 | textReplace | ✅ Vinny | Rules for replacing text using string matching. |  |
 | themeAttributes | ⛔ N/A | Adds data attributes to various elements for theming purposes | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| translate | 🟦 Sunbird | Translate messages with Google Translate, DeepL or Kagi. | Sunbird catalog: translate |
+| translate | ✅ Vinny | Translate messages with Google Translate, DeepL or Kagi. | ported |
 | typingIndicator | 🟦 Sunbird | Whether to show the typing indicator for the currently selected channel | Sunbird catalog: typing-indicator |
 | typingTweaks | 🔒 Blocked | Show avatars in the typing indicator | needs a hook Phoenix/Sunbird doesn't expose yet |
 | unindent | ✅ Vinny | Trims leading indentation from codeblocks |  |
