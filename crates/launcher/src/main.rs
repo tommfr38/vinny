@@ -69,7 +69,7 @@ fn executable(app: &Path) -> String {
 fn stamp(app: &Path) -> String {
     let exe = app.join("Contents/MacOS").join(executable(app));
     let build = fs::metadata(&exe).map(|m| format!("{:?} {}", m.modified().ok(), m.len())).unwrap_or_default();
-    format!("{build}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}", sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok(), env::var("VINNY_PROBE_DUMP").ok(), env::var("VINNY_MENU_DUMP").ok(), env::var("VINNY_MENU_PAGE").ok())
+    format!("{build}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}", signing_identity(), sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok(), env::var("VINNY_PROBE_DUMP").ok(), env::var("VINNY_MENU_DUMP").ok(), env::var("VINNY_MENU_PAGE").ok())
 }
 
 /// `--inspect`, `--probe`, or nothing.
@@ -130,7 +130,10 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
     }
 
     // Ad hoc, without --options runtime: no hardened runtime, so dyld honors the insert.
-    run(Command::new("/usr/bin/codesign").args(["--force", "--sign", "-"]).arg(&tmp))?;
+    // A stable identity (Developer ID) keeps keychain access across rebuilds;
+    // ad hoc changes identity every build, so macOS asks for the password again.
+    let identity = signing_identity().unwrap_or_else(|| "-".into());
+    run(Command::new("/usr/bin/codesign").args(["--force", "--sign", &identity]).arg(&tmp))?;
 
     let clone = clone_path();
     let _ = fs::remove_dir_all(&clone);
@@ -174,4 +177,12 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE }
     }
+}
+
+/// The SHA-1 of the first "Developer ID Application" signing identity, if any.
+fn signing_identity() -> Option<String> {
+    let out = Command::new("/usr/bin/security").args(["find-identity", "-v", "-p", "codesigning"]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines()
+        .find(|l| l.contains("\"Developer ID Application:"))
+        .and_then(|l| l.split_whitespace().nth(1).map(str::to_owned))
 }
