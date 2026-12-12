@@ -7,7 +7,7 @@
 //! fail with "not on Vinny's own hooks yet", so those plugins report that and
 //! stay off, and effects that need Discord's UI are logged and skipped.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -20,7 +20,180 @@ pub const STORE_PLUGINS: &str = "vinny.plugins";
 const NOT_YET: &str = "not on Vinny's own hooks yet";
 
 /// Work for the vinny thread.
-pub enum Work { Gateway(Vec<(String, String)>) }
+pub enum Work {
+    Gateway(Vec<(String, String)>),
+    /// Save that a plugin is on or off, and apply it.
+    SetEnabled(&'static str, bool),
+    /// Save one of a plugin's on/off settings, and apply it.
+    SetSetting(&'static str, &'static str, bool),
+}
+
+/// One of a plugin's settings, as its popup shows it.
+#[derive(Clone, Copy)]
+pub struct Setting {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    /// The id of its switch.
+    pub id: &'static str,
+    /// The saved choice, if it is an on/off setting; other kinds can't be
+    /// changed here yet.
+    pub value: Option<bool>,
+    applied: Option<bool>,
+    default: Option<bool>,
+}
+
+/// A plugin as the settings page shows it.
+#[derive(Clone)]
+pub struct PluginRow {
+    pub name: &'static str,
+    /// The id of its switch.
+    pub id: &'static str,
+    pub settings: Vec<Setting>,
+    /// Its category, shown as a tag.
+    pub tag: &'static str,
+    pub description: &'static str,
+    /// The saved choice.
+    pub enabled: bool,
+    /// Whether it can run at all on Vinny's hooks so far.
+    pub works: bool,
+    /// The choice that is in effect: what Discord started with, or what the
+    /// launcher has applied since.
+    applied: bool,
+}
+
+#[cfg(test)]
+impl PluginRow {
+    pub fn sample(name: &'static str, description: &'static str, tag: &'static str, works: bool, enabled: bool) -> Self {
+        PluginRow { name, id: "", settings: vec![], tag, description, enabled, works, applied: enabled }
+    }
+}
+
+/// What the settings page shows, published by the vinny thread: every plugin,
+/// by name. The order never changes.
+static SHOWN: Mutex<Vec<PluginRow>> = Mutex::new(Vec::new());
+
+fn shown() -> std::sync::MutexGuard<'static, Vec<PluginRow>> {
+    SHOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn plugins() -> Vec<PluginRow> {
+    shown().clone()
+}
+
+/// Whether a choice made on the page is waiting for a restart.
+pub fn restart_needed(rows: &[PluginRow]) -> bool {
+    rows.iter().any(|r| r.enabled != r.applied || r.settings.iter().any(|s| s.value != s.applied))
+}
+
+/// The nth plugin's switch was flipped: shows it at once and has the vinny
+/// thread save it. Returns its name and new state, or nothing if it can't run.
+pub fn toggle_plugin(index: usize) -> Option<(&'static str, bool)> {
+    let (name, on) = {
+        let mut rows = shown();
+        let row = rows.get_mut(index).filter(|r| r.works)?;
+        row.enabled = !row.enabled;
+        (row.name, row.enabled)
+    };
+    send(Work::SetEnabled(name, on));
+    Some((name, on))
+}
+
+/// The nth plugin's kth setting was switched. Returns the plugin, the setting
+/// and its new state.
+pub fn toggle_setting(index: usize, k: usize) -> Option<(&'static str, &'static str, bool)> {
+    let (name, key, on) = {
+        let mut rows = shown();
+        let row = rows.get_mut(index).filter(|r| r.works)?;
+        let name = row.name;
+        let setting = row.settings.get_mut(k)?;
+        let on = !setting.value?;
+        setting.value = Some(on);
+        (name, setting.key, on)
+    };
+    send(Work::SetSetting(name, key, on));
+    Some((name, key, on))
+}
+
+/// The rows of the settings page, with everything but the choices made once.
+fn describe(rt: &Runtime) -> Vec<PluginRow> {
+    let leak = |s: String| &*Box::leak(s.into_boxed_str());
+    let mut probe = Runtime::new(vinny::plugins::all());
+    let mut host = NativeHost::probe();
+    let mut rows: Vec<PluginRow> = rt.plugins().map(|p| {
+        probe.set_enabled(&mut host, p.name, true);
+        let settings = p.options.iter().map(|o| {
+            let value = p.config.get(o.key).and_then(Value::as_bool);
+            let default = o.default_value().as_bool();
+            Setting { key: o.key, title: o.title, description: o.description, id: leak(format!("vinny-setting-{}-{}", p.name, o.key)), value, applied: value, default }
+        }).collect();
+        PluginRow { name: p.name, id: leak(format!("vinny-plugin-{}", p.name)), settings, tag: p.category.label(), description: p.description, enabled: p.enabled, works: probe.is_running(p.name), applied: p.enabled }
+    }).collect();
+    rows.sort_by_key(|r| r.name.to_lowercase());
+    rows
+}
+
+/// What was switched on the page since Discord started: (plugin, "") for the
+/// plugin itself, else (plugin, setting).
+type Held = BTreeSet<(&'static str, &'static str)>;
+
+/// Takes the choices on disk into the rows. Those made on the page (`held`)
+/// wait for a restart, so `saved` is given back with them as they were applied.
+fn refresh(rows: &mut [PluginRow], saved: &mut Value, held: &Held) {
+    for row in rows {
+        if let Some(on) = saved["enabled"][row.name].as_bool() { row.enabled = on; }
+        if held.contains(&(row.name, "")) {
+            saved["enabled"][row.name] = row.applied.into();
+        } else {
+            row.applied = row.enabled;
+        }
+        for s in &mut row.settings {
+            s.value = saved["options"][row.name][s.key].as_bool().or(s.default);
+            match s.applied {
+                Some(applied) if held.contains(&(row.name, s.key)) => saved["options"][row.name][s.key] = applied.into(),
+                _ => s.applied = s.value,
+            }
+        }
+    }
+}
+
+/// Quits Discord and opens it again, so held-back choices take effect.
+pub fn restart() {
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    unsafe extern "C" { fn kill(pid: i32, signal: i32) -> i32; }
+    const SIGTERM: i32 = 15;
+    let Some(app) = std::env::current_exe().ok().and_then(|e| e.ancestors().nth(3).map(PathBuf::from)) else { return };
+    let pid = std::process::id();
+    // A shell of its own waits for this process to go, then opens the app.
+    let script = "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.2; done; /bin/sleep 1; /usr/bin/open -a \"$2\"";
+    let waiter = std::process::Command::new("/bin/sh")
+        .args(["-c", script, "sh", &pid.to_string()])
+        .arg(app)
+        .env_remove("DYLD_INSERT_LIBRARIES")
+        .process_group(0)
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .spawn();
+    match waiter {
+        Ok(_) => unsafe { kill(pid as i32, SIGTERM); },
+        Err(e) => crate::log(&format!("couldn't restart: {e}")),
+    }
+}
+
+/// Saves one plugin's on/off choice. Takes the same lock as the launcher, so
+/// neither loses the other's change.
+pub fn write_enabled(path: &std::path::Path, name: &str, on: bool) -> Result<(), String> {
+    write_choice(path, |saved| saved["enabled"][name] = on.into())
+}
+
+fn write_choice(path: &std::path::Path, change: impl FnOnce(&mut Value)) -> Result<(), String> {
+    let lock = std::fs::File::create(path.with_file_name("settings.lock")).map_err(|e| e.to_string())?;
+    lock.lock().map_err(|e| e.to_string())?;
+    let (mut store, mut saved) = load_store(path)?;
+    change(&mut saved);
+    store.insert(STORE_PLUGINS.into(), saved.to_string());
+    save_store(path, &store).map_err(|e| e.to_string())
+}
 
 static TX: OnceLock<Mutex<Sender<Work>>> = OnceLock::new();
 
@@ -108,6 +281,7 @@ pub struct Vinny {
     pub host: NativeHost,
     store_path: PathBuf,
     store_seen: Option<SystemTime>,
+    held: Held,
     timers: Vec<(Instant, Vec<Effect>)>,
 }
 
@@ -121,16 +295,33 @@ impl Vinny {
         }
         let mut host = NativeHost::default();
         rt.start_enabled(&mut host);
-        Vinny { rt, host, store_path, store_seen, timers: vec![] }
+        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![] }
     }
 
-    /// The launcher owns writes. Never echo a stale snapshot back to disk.
+    /// Writes only ever change one choice in what is on disk (`write_enabled`).
+    /// Never echo a stale snapshot back.
     fn reload_if_changed(&mut self) {
         let now = std::fs::metadata(&self.store_path).and_then(|m| m.modified()).ok();
         if now == self.store_seen { return; }
         self.store_seen = now;
+        self.reload();
+    }
+
+    /// If a choice couldn't be saved, shows what is on disk again.
+    fn saved(&mut self, wrote: Result<(), String>) {
+        if let Err(e) = wrote {
+            crate::log(&format!("couldn't save settings: {e}"));
+            self.reload();
+        }
+    }
+
+    /// Shows what is on disk and applies it, except what waits for a restart.
+    fn reload(&mut self) {
         match load_store(&self.store_path) {
-            Ok((_, saved)) => self.rt.reload(&mut self.host, &saved),
+            Ok((_, mut saved)) => {
+                refresh(&mut shown(), &mut saved, &self.held);
+                self.rt.reload(&mut self.host, &saved);
+            }
             Err(e) => crate::log(&e),
         }
     }
@@ -184,6 +375,16 @@ impl Vinny {
                         self.apply(fx);
                     }
                 }
+                Ok(Work::SetEnabled(name, on)) => {
+                    self.held.insert((name, ""));
+                    let wrote = write_enabled(&self.store_path, name, on);
+                    self.saved(wrote);
+                }
+                Ok(Work::SetSetting(name, key, on)) => {
+                    self.held.insert((name, key));
+                    let wrote = write_choice(&self.store_path, |saved| saved["options"][name][key] = on.into());
+                    self.saved(wrote);
+                }
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -201,6 +402,8 @@ pub fn start(store_path: PathBuf) {
     let _ = TX.set(Mutex::new(tx));
     let spawned = std::thread::Builder::new().name("vinny".into()).spawn(move || {
         let v = Vinny::boot(store_path);
+        let rows = describe(&v.rt);
+        *shown() = rows;
         let (running, total) = (v.rt.plugins().filter(|p| p.running).count(), v.rt.plugins().count());
         crate::log(&format!("Vinny {} running natively on its own hooks: {running} of {total} plugins started", vinny::VERSION));
         v.run(rx);
@@ -237,5 +440,60 @@ fn fetch(url: &str) -> (u16, String) {
         Ok(r) => (r.status(), r.into_string().unwrap_or_default()),
         Err(ureq::Error::Status(code, r)) => (code, r.into_string().unwrap_or_default()),
         Err(e) => { crate::log(&format!("fetch {url}: {e}")); (0, String::new()) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_lists_every_plugin_by_name() {
+        let rows = describe(&Runtime::new(vinny::plugins::all()));
+        assert_eq!(rows.len(), vinny::plugins::all().len());
+        assert!(rows.windows(2).all(|w| w[0].name.to_lowercase() <= w[1].name.to_lowercase()));
+        assert!(rows.iter().any(|r| r.works) && rows.iter().any(|r| !r.works));
+        assert!(rows.iter().all(|r| ["Appearance", "Chat", "Fun", "Privacy", "Utility"].contains(&r.tag)), "the tag filter knows every tag");
+        assert!(!restart_needed(&rows));
+    }
+
+    #[test]
+    fn a_page_choice_waits_for_a_restart_and_a_launcher_one_does_not() {
+        let mut rows = describe(&Runtime::new(vinny::plugins::all()));
+        let (a, b) = (rows[0].name, rows[1].name);
+        let mut saved = serde_json::json!({"enabled": {a: true, b: true}});
+        refresh(&mut rows, &mut saved, &BTreeSet::from([(a, "")]));
+        assert_eq!(saved["enabled"][a], false, "held back from the runtime");
+        assert_eq!(saved["enabled"][b], true);
+        assert!(rows[0].enabled && restart_needed(&rows));
+        let mut saved = serde_json::json!({"enabled": {a: false, b: true}});
+        refresh(&mut rows, &mut saved, &BTreeSet::from([(a, "")]));
+        assert!(!restart_needed(&rows), "switched back");
+    }
+
+    #[test]
+    fn a_setting_switched_on_the_page_waits_for_a_restart_too() {
+        let mut rows = describe(&Runtime::new(vinny::plugins::all()));
+        let at = rows.iter().position(|r| r.name == "RelationshipNotifier").unwrap();
+        assert_eq!(rows[at].settings[0].value, Some(true), "its default");
+        let mut saved = serde_json::json!({"options": {"RelationshipNotifier": {"friends": false}}});
+        refresh(&mut rows, &mut saved, &BTreeSet::from([("RelationshipNotifier", "friends")]));
+        assert_eq!(saved["options"]["RelationshipNotifier"]["friends"], true, "held back from the runtime");
+        assert_eq!(rows[at].settings[0].value, Some(false));
+        assert!(restart_needed(&rows));
+    }
+
+    #[test]
+    fn saving_one_choice_keeps_the_rest() {
+        let dir = std::env::temp_dir().join(format!("vinny-write-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("storage.json");
+        write_enabled(&path, "BetterSessions", true).unwrap();
+        write_enabled(&path, "SilentTyping", true).unwrap();
+        write_enabled(&path, "BetterSessions", false).unwrap();
+        let (_, saved) = load_store(&path).unwrap();
+        assert_eq!(saved["enabled"]["BetterSessions"], false);
+        assert_eq!(saved["enabled"]["SilentTyping"], true);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -61,3 +61,6 @@ Every log line passes through `crates/loader/src/scrub.rs` before it's written: 
 
 ## D16: Vinny's settings pages ride on a hidden Discord page (2026-12-12)
 Only a few settings pages go through a renderer Vinny can intercept. So a Vinny row switches Discord to the staff-only "Phoenix Dev" page (24) and Vinny replaces its content. Sunbird's pages appear to work the same way. Cost: the title needs its own override.
+
+## D17: Choices made on the Plugins page wait for a restart (owner, 2026-12-12)
+Like Vencord: a switch is saved at once but applied when Discord restarts, and the page shows "Restart required!". Changes made with the `vinny` command still apply live.

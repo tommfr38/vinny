@@ -43,7 +43,7 @@ impl Plugin for BetterSessions {
     fn category(&self) -> Category { Category::Privacy }
     fn vencord(&self) -> Option<&'static str> { Some("betterSessions") }
     fn options(&self) -> Vec<Opt> {
-        vec![Opt { key: "sticky", title: "Keep the notification until dismissed", description: "", kind: OptKind::Bool(true) }]
+        vec![Opt { key: "sticky", title: "Keep the notification until dismissed", description: "Leave it on screen until you close it", kind: OptKind::Bool(true) }]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
         *self.known.borrow_mut() = None; // the first update after starting is the baseline

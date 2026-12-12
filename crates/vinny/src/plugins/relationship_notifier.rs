@@ -44,9 +44,9 @@ impl Plugin for RelationshipNotifier {
     fn vencord(&self) -> Option<&'static str> { Some("relationshipNotifier") }
     fn options(&self) -> Vec<Opt> {
         vec![
-            Opt { key: "friends", title: "Friend removals", description: "", kind: OptKind::Bool(true) },
-            Opt { key: "friendRequestCancels", title: "Cancelled friend requests", description: "", kind: OptKind::Bool(true) },
-            Opt { key: "servers", title: "Server removals", description: "Kicked, banned, or the server was deleted", kind: OptKind::Bool(true) },
+            Opt { key: "friends", title: "Friends", description: "Notify when a friend removes you", kind: OptKind::Bool(true) },
+            Opt { key: "friendRequestCancels", title: "Friend Request Cancels", description: "Notify when a friend request is cancelled", kind: OptKind::Bool(true) },
+            Opt { key: "servers", title: "Servers", description: "Notify when removed from a server", kind: OptKind::Bool(true) },
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
