@@ -152,28 +152,25 @@ fn test() -> Result<(), String> {
 fn install(built: &Path) -> Result<(), String> {
     check(built)?;
     let home = env::var_os("HOME").map(PathBuf::from).ok_or("HOME is unset")?;
-    // Vinny's own loader (vinny-launcher) reads it from here.
-    if env::consts::OS == "macos" {
-        let vinny = home.join("Library/Application Support/Vinny");
-        fs::create_dir_all(&vinny).map_err(|e| e.to_string())?;
-        fs::copy(built, vinny.join("vinny.wasm")).map_err(|e| e.to_string())?;
-        println!("installed {}", vinny.join("vinny.wasm").display());
+    if env::consts::OS != "macos" { return Err("Vinny's own loader is macOS-only for now".into()); }
+    // Vinny runs on its own loader, not as a Sunbird plugin (Decision D13).
+    let mut cmd = cargo();
+    cmd.args(["build", "--release", "--package", "vinny-loader", "--package", "vinny-launcher"]);
+    run(cmd)?;
+    let vinny = home.join("Library/Application Support/Vinny");
+    fs::create_dir_all(&vinny).map_err(|e| e.to_string())?;
+    let target = root().join("target/release");
+    for (from, to) in [(built.to_path_buf(), "vinny.wasm"), (target.join("libvinny_loader.dylib"), "libvinny_loader.dylib"), (target.join("vinny"), "vinny")] {
+        fs::copy(&from, vinny.join(to)).map_err(|e| format!("{}: {e}", from.display()))?;
+        println!("installed {}", vinny.join(to).display());
     }
-    let data = env::var_os("LIBDISCORD_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| match env::consts::OS {
-        "macos" => home.join("Library/Application Support/libdiscord"),
-        "windows" => PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("libdiscord"),
-        _ => home.join(".local/share/libdiscord"),
-    });
-    if !data.join("sunbird").is_dir() {
-        return Err(format!("Sunbird isn't set up at {}. Install Sunbird and open it once.", data.display()));
+    // An older Vinny was a Sunbird plugin: take it out so Sunbird doesn't run it.
+    let data = env::var_os("LIBDISCORD_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| home.join("Library/Application Support/libdiscord"));
+    for old in ["vinny.wasm", "vinny.js"] {
+        let p = data.join("sunbird/plugins").join(old);
+        if fs::remove_file(&p).is_ok() { println!("removed {} (Vinny is no longer a Sunbird plugin)", p.display()); }
     }
-    let dir = data.join("sunbird/plugins");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let dest = dir.join("vinny.wasm");
-    fs::copy(built, &dest).map_err(|e| e.to_string())?;
-    // The old TypeScript build would load alongside it.
-    let _ = fs::remove_file(dir.join("vinny.js"));
-    println!("installed {}\nIn Discord: Sunbird menu → Reload All Plugins (or restart Sunbird).", dest.display());
+    println!("Start Discord with Vinny: \"{}\"", vinny.join("vinny").display());
     Ok(())
 }
 

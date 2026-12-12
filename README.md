@@ -1,6 +1,6 @@
 # Vinny
 
-A client mod for **Discord Phoenix** (Discord's native Rust client), written **100% in Rust**. For now it runs on **Sunbird**: Vinny compiles to one Sunbird WebAssembly plugin (`dist/vinny.wasm`).
+A client mod for **Discord Phoenix** (Discord's native Rust client), written **100% in Rust**. It gets into Phoenix with **its own launcher, loader and hook engine**; no Sunbird needed.
 
 - **Its own menu**: a Vinny page (Sunbird settings → *Open Vinny*, or **Ctrl+Alt+V**) with Plugins (search, categories, per-plugin settings), Themes (theme files, QuickCSS, online themes) and About. No donation page.
 - **57 plugins**, 56 of them ports of Vencord's: AccountAge, AlwaysExpandRoles, AnonymiseFileNames, BetterSessions, BiggerStreamPreview, BlurNSFW, CallTimer, ClearURLs, CopyEmojiMarkdown, CopyUserURLs, Dearrow, DisableCallIdle, FakeNitro, ForceOwnerCrown, FriendInvites, GameActivityToggle, GifPaste, GifProviderSwitcher, MemberCount, MessageClickActions, MessageLatency, MessageLogger, MoreQuickReactions, MutualGroupDMs, NewGuildSettings, NoBlockedMessages, NoF1, NoPendingCount, NoProfileThemes, NoReplyMention, NotificationVolume, PermissionsViewer, PlatformIndicators, QuickMention, ReadAllNotificationsButton, RelationshipNotifier, ReplaceGoogleSearch, ReverseImageSearch, SendTimestamps, ServerInfo, ServerListIndicators, ShikiCodeblocks, ShowConnections, ShowMeYourName, ShowTimeoutDuration, SilentMessageToggle, SilentTyping, SpotifyShareCommands, TextReplace, Translate, TypingIndicator, Unindent, UnsuppressEmbeds, UserMessagesPronouns, ValidUser, ViewIcons, ViewRaw. Progress on all 168 of Vencord's plugins is tracked in `vinny/Vencord Parity.md`.
@@ -20,9 +20,11 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"                  # xtask also f
 ```sh
 cargo xtask test      # unit tests, build + check the component, run it in the harness
 cargo xtask build     # dist/vinny.wasm
-cargo xtask install   # copy into Sunbird's plugins folder
+cargo xtask install   # vinny.wasm, the loader and the `vinny` launcher → ~/Library/Application Support/Vinny
 ```
-Then in Discord: Sunbird menu → **Reload All Plugins**. Logs appear in Sunbird DevTools (Cmd+Shift+X).
+Start Discord with Vinny: `~/Library/Application Support/Vinny/vinny` (`--rebuild` after a Discord update, `--probe` to count calls at Vinny's hook points). Logs: `~/Library/Application Support/Vinny/loader.log`.
+
+Vinny is **not** a Sunbird plugin: it gets into Phoenix with its own loader and hooks (`crates/launcher`, `crates/loader`, `crates/hook`). Its features are being moved onto those hooks one at a time; see `vinny/Roadmap.md`.
 
 ## Layout
 - `wit/sunbird.wit`: Sunbird's plugin interface (`sunbird:plugin@0.1.0`), recovered by merging the WIT embedded in all 70 of Sunbird's published plugins

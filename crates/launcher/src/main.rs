@@ -101,7 +101,8 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
     plist(&info, &["-replace", "LSEnvironment.DYLD_INSERT_LIBRARIES", "-string", &inserts.join(":")])?;
     plist(&info, &["-replace", "LSEnvironment.VINNY", "-string", env!("CARGO_PKG_VERSION")])?;
     // `vinny --probe`: count calls at Vinny's own hook points (see loader.log).
-    if env::args().any(|a| a == "--probe") { plist(&info, &["-replace", "LSEnvironment.VINNY_PROBE", "-string", "1"])?; }
+    if env::args().any(|a| a == "--inspect") { plist(&info, &["-replace", "LSEnvironment.VINNY_PROBE", "-string", "inspect"])?; }
+    else if env::args().any(|a| a == "--probe") { plist(&info, &["-replace", "LSEnvironment.VINNY_PROBE", "-string", "1"])?; }
     else { let _ = plist(&info, &["-remove", "LSEnvironment.VINNY_PROBE"]); }
 
     // Vinny's icon, if `cargo xtask icons` made one.

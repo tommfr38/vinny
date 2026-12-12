@@ -174,8 +174,48 @@ fn start() {
 static PROBE_CALLS: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-extern "C" fn probe_hit(id: u64) {
-    if let Some(c) = PROBE_CALLS.get(id as usize) { c.fetch_add(1, std::sync::atomic::Ordering::Relaxed); }
+extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
+    let Some(c) = PROBE_CALLS.get(id as usize) else { return };
+    let n = c.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // VINNY_PROBE=inspect: describe the arguments of the first few calls.
+    if n < 4 && INSPECT.load(std::sync::atomic::Ordering::Relaxed) {
+        let regs = unsafe { *regs };
+        let name = vinny_hook::points::POINTS.get(id as usize).map_or("?", |p| p.name);
+        let _ = std::panic::catch_unwind(|| inspect(name, n, &regs));
+    }
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+static INSPECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Logs where readable text sits behind each argument register, following
+/// pointers two levels deep: how Vinny learns a hook point's argument layout.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn inspect(name: &str, call: u64, regs: &[u64; 9]) {
+    use vinny_hook::inline::safe_read;
+    fn text_at(addr: u64) -> Option<String> {
+        let b = safe_read(addr, 48)?;
+        let n = b.iter().take_while(|&&c| (0x20..0x7f).contains(&c)).count();
+        if n < 5 { return None; }
+        let t = String::from_utf8_lossy(&b[..n]).into_owned();
+        // Never log personal data: only the first 24 chars, and nothing that looks like an email, phone or token.
+        let private = t.contains('@') || t.starts_with('+') || t.chars().filter(|c| c.is_ascii_digit()).count() > 8 && !t.contains('"');
+        Some(if private { "<redacted>".into() } else { t.chars().take(24).collect() })
+    }
+    let mut lines = vec![format!("inspect {name} call {call}: x0..x8 = {}", regs.iter().map(|r| format!("{r:#x}")).collect::<Vec<_>>().join(" "))];
+    for (ri, &r) in regs.iter().enumerate() {
+        let Some(level1) = safe_read(r, 256) else { continue };
+        for (o1, w) in level1.chunks_exact(8).enumerate() {
+            let p1 = u64::from_le_bytes(w.try_into().unwrap());
+            if let Some(t) = text_at(p1) { lines.push(format!("  x{ri}+{:#x} -> {t:?}", o1 * 8)); continue; }
+            let Some(level2) = safe_read(p1, 128) else { continue };
+            for (o2, w2) in level2.chunks_exact(8).enumerate() {
+                let p2 = u64::from_le_bytes(w2.try_into().unwrap());
+                if let Some(t) = text_at(p2) { lines.push(format!("  x{ri}+{:#x} -> +{:#x} -> {t:?}", o1 * 8, o2 * 8)); }
+            }
+        }
+    }
+    for l in lines.iter().take(80) { log(l); }
 }
 
 /// VINNY_PROBE=1: before Discord's main() (no other threads yet), put a counting
@@ -188,6 +228,7 @@ fn install_probes() {
     let Ok(file) = std::fs::read(&exe) else { return log("probe: can't read the executable") };
     let m = match vinny_hook::macho::MachO::parse(&file) { Ok(m) => m, Err(e) => return log(&format!("probe: {e}")) };
     let slide = unsafe { _NSGetMachExecuteHeader() } as u64 - m.text_base;
+    if std::env::var("VINNY_PROBE").as_deref() == Ok("inspect") { INSPECT.store(true, std::sync::atomic::Ordering::Relaxed); }
     let points = vinny_hook::points::resolve(&m);
     let mut names = Vec::new();
     for (i, f) in points {

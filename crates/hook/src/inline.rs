@@ -88,7 +88,8 @@ pub unsafe fn install(target: usize, replacement: usize) -> Result<Hook, String>
     Ok(Hook { target, original: page as usize, saved })
 }
 
-/// The probe stub: saves argument registers (x0-x8, q0-q7), calls `callback(id)`,
+/// The probe stub: saves argument registers (x0-x8, q0-q7), calls
+/// `callback(id, regs)` (`regs[0..9]` = x0..x8 as the hooked function got them),
 /// restores them, then jumps to `original`. Signature-agnostic: the hooked
 /// function sees exactly the arguments it was called with.
 pub fn probe_stub(id: u64, callback: u64, original: u64) -> Vec<u32> {
@@ -104,7 +105,8 @@ pub fn probe_stub(id: u64, callback: u64, original: u64) -> Vec<u32> {
         0xf900_0000 | (0x50 / 8) << 10 | 31 << 5 | 8, // str x8, [sp, #0x50]
         stp_q(0, 1, 0x60), stp_q(2, 3, 0x80), stp_q(4, 5, 0xa0), stp_q(6, 7, 0xc0),
     ];
-    // ldr x0, =id ; ldr x16, =callback ; blr x16
+    // x1 = sp+0x10 (the saved x0..x8) ; ldr x0, =id ; ldr x16, =callback ; blr x16
+    c.push(0x9100_43e1); // add x1, sp, #0x10
     let ldr0 = c.len(); c.push(0); let ldr16 = c.len(); c.push(0); c.push(BLR_X16);
     c.extend([
         ldp_q(6, 7, 0xc0), ldp_q(4, 5, 0xa0), ldp_q(2, 3, 0x80), ldp_q(0, 1, 0x60),
@@ -123,12 +125,12 @@ pub fn probe_stub(id: u64, callback: u64, original: u64) -> Vec<u32> {
     c
 }
 
-/// Hooks `target` with a probe: `callback(id)` runs on every call, then the
+/// Hooks `target` with a probe: `callback(id, regs)` runs on every call, then the
 /// original continues with untouched arguments.
 ///
 /// # Safety
 /// As for [`install`]; `callback` must not unwind.
-pub unsafe fn probe(target: usize, id: u64, callback: extern "C" fn(u64)) -> Result<Hook, String> {
+pub unsafe fn probe(target: usize, id: u64, callback: extern "C" fn(u64, *const [u64; 9])) -> Result<Hook, String> {
     let mut saved = [0u8; PATCH];
     ptr::copy_nonoverlapping(target as *const u8, saved.as_mut_ptr(), PATCH);
     let code: [u32; 4] = std::array::from_fn(|i| u32::from_le_bytes(saved[i * 4..i * 4 + 4].try_into().unwrap()));
@@ -200,7 +202,11 @@ mod tests {
     }
 
     static CALLS: AtomicUsize = AtomicUsize::new(0);
-    extern "C" fn count(id: u64) { CALLS.fetch_add(id as usize, Ordering::SeqCst); }
+    static SEEN_A: AtomicUsize = AtomicUsize::new(0);
+    extern "C" fn count(id: u64, regs: *const [u64; 9]) {
+        CALLS.fetch_add(id as usize, Ordering::SeqCst);
+        SEEN_A.store(unsafe { (*regs)[0] } as usize, Ordering::SeqCst);
+    }
 
     #[test]
     fn probes_keep_every_argument() {
@@ -210,6 +216,7 @@ mod tests {
         assert_eq!(f(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9), before, "same result through the probe");
         assert_eq!(f(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9), before);
         assert_eq!(CALLS.load(Ordering::SeqCst), 14, "callback ran twice with id 7");
+        assert_eq!(SEEN_A.load(Ordering::SeqCst), 1, "callback sees the arguments (x0 = a)");
         unsafe { hook.remove() }.unwrap();
         f(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9);
         assert_eq!(CALLS.load(Ordering::SeqCst), 14, "removed");
@@ -226,4 +233,14 @@ mod tests {
         assert_eq!(&t[11..16], &[0x5800_0050, B_12, 0x0000_1000, 0x1, BR_X16], "back to target+16");
         assert!(relocate(&[0x5400_0040, 0, 0, 0], 0).is_err(), "b.cond refused");
     }
+}
+
+/// Reads memory that may not be mapped: `None` instead of a crash.
+pub fn safe_read(addr: u64, len: usize) -> Option<Vec<u8>> {
+    unsafe extern "C" { fn mach_vm_read_overwrite(task: u32, addr: u64, size: u64, data: u64, out: *mut u64) -> i32; }
+    if addr < 0x1000 || len == 0 { return None; }
+    let mut buf = vec![0u8; len];
+    let mut got = 0u64;
+    let kr = unsafe { mach_vm_read_overwrite(mach_task_self(), addr, len as u64, buf.as_mut_ptr() as u64, &mut got) };
+    (kr == 0 && got as usize == len).then_some(buf)
 }

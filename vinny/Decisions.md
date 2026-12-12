@@ -49,3 +49,6 @@ Supersedes D11's "Sunbird stays the loader". Vinny can't rely on anyone else: on
 - `crates/launcher` + `crates/loader` restored from git (commit 4bfda79).
 - `crates/hook` (`vinny-hook`): Mach-O reader with LC_FUNCTION_STARTS, string→function locator (ADRP+ADD loads and `&str` pointers in data, e.g. Rust panic locations), arm64 inline hooks (patched page copy remapped over the original, so code never becomes non-executable), hook-point table (`points.rs`).
 - Stages: (1) engine ✅ (2) narrow each hook point to one function and hook it read-only, verify in Phoenix (3) move Vinny's `Host` onto own hooks one feature at a time, unblocking 🔒 plugins (4) drop Sunbird.
+
+## D13: Vinny is not a Sunbird plugin (owner, 2026-12-12)
+"Alongside Sunbird" means both can be loaded in the same Discord process, never Vinny running inside Sunbird. `cargo xtask install` no longer copies `vinny.wasm` into Sunbird's plugins folder (and removes an old copy); it installs Vinny's own launcher + loader + `vinny.wasm` into `~/Library/Application Support/Vinny`. Until each feature is rebuilt on Vinny's own hooks, it's off, not borrowed from Sunbird. Order: (1) stop being a Sunbird plugin ✅ (2) own plugin interface `vinny:host` (3) gateway events from the own `gateway.apply` hook (4) requests, menu, UI, each on own hook points.

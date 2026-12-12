@@ -45,3 +45,9 @@
 - [ ] Read gateway.apply's arguments (event batch layout) to deliver events to Vinny's plugins
 - [ ] More points: composer, message row, server sidebar
 - [ ] Message rendering, server sidebar: unblock the 🔒 plugins
+
+## Independent of Sunbird (D13)
+- [x] Step 1: not a Sunbird plugin; install goes to Vinny's own folder
+- [ ] Step 2: own plugin interface (`vinny:host`) instead of `sunbird:plugin`
+- [ ] Step 3: gateway events from Vinny's own `gateway.apply` hook (event name at +0x18, JSON at +0x38 of the event in x1+0x8)
+- [ ] Step 4: requests, menu, UI on own hook points
