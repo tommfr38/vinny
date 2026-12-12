@@ -56,7 +56,7 @@
 - [ ] Step 4a-2 · Vinny pages in the settings content area. See [[Handoff Settings Pages]].
   - [x] Content hook: a Vinny row shows its own (placeholder) page, highlighted
   - [x] Page title shows the row's name
-  - [ ] Discord's UI builders (div, text, switch, button, modal, input)
+  - [ ] Discord's UI builders (div, text, settings row and button run; switch, modal, input untried)
   - [ ] The six pages; then remove the `vinny ui` window
 - [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
 - [ ] Step 4c · Connect message-send plugins to the composer.

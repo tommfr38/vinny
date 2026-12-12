@@ -7,8 +7,9 @@
 //! 1. Clicking a Vinny row switches Discord to a hidden section page, with
 //!    Discord's own page setter (which also redraws).
 //! 2. The small function wrapping the section renderer is hooked: while a Vinny
-//!    row is selected, the element it returns is swapped for Vinny's. So far
-//!    that is one line of text, made with Discord's "string to element" builder.
+//!    row is selected, the element it returns is swapped for Vinny's, built from
+//!    Discord's own UI pieces (see `ui`). So far: a line of text and a settings
+//!    row with a test button.
 //!
 //! The wrapper is hooked rather than the renderer because Sunbird hooks the
 //! renderer for its own pages; this way the two chain.
@@ -22,14 +23,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use crate::settings_menu::{fnv, CLICKED, ROWS};
+use crate::ui;
 
 /// Offsets from the start of Discord's executable (build 2026-12-12).
 struct Build {
     /// Wraps the section renderer: (id, &args) -> element in x8. args[0] is the
     /// settings view's state.
     content: u64,
-    /// A SharedString (`[0x18, ptr, len]` for static text) -> element in x8.
-    text: u64,
     /// The state byte naming the Discord page on screen.
     page_at: u64,
     /// A page drawn by the section renderer that has no row of its own
@@ -45,14 +45,13 @@ struct Build {
     /// gpui `App::notify(app, id_low, id_high)`: redraw the view with this id.
     notify: u64,
     /// (start, end, FNV-1a) of the code these addresses were read from: the
-    /// wrapper, the renderer, the text builder, the sidebar wrapper, the page
+    /// wrapper, the renderer, the text builder (used by `ui`), the sidebar wrapper, the page
     /// setter, notify and the page name.
     check: [(u64, u64, u64); 7],
 }
 
 const BUILD: Build = Build {
     content: 0x41f548,
-    text: 0x67cded0,
     page_at: 0x63d,
     section_page: 24,
     sidebar: 0x454204,
@@ -82,21 +81,20 @@ const PLACEHOLDERS: [&str; 6] = [
 
 /// A Discord element (`AnyElement`): 32 bytes, so returned through x8.
 #[repr(C)]
-pub struct Element([u64; 4]);
+pub struct Element(pub(crate) [u64; 4]);
 
 /// gpui's `SharedString`: 24 bytes, so returned through x8.
 #[repr(C)]
 pub struct Name([u64; 3]);
 
 /// A `SharedString` of text that is never freed.
-fn static_string(text: &'static str) -> Name {
+pub(crate) fn static_string(text: &'static str) -> Name {
     Name([0x18, text.as_ptr() as u64, text.len() as u64])
 }
 
 /// The page is in x0; x1-x3 are only passed through.
 type Title = unsafe extern "C-unwind" fn(u64, u64, u64, u64) -> Name;
 type Content = unsafe extern "C-unwind" fn(u64, *const u64) -> Element;
-type Text = unsafe extern "C-unwind" fn(*const Name) -> Element;
 type SetPage = unsafe extern "C-unwind" fn(u64, u32, *const Context);
 type Notify = unsafe extern "C-unwind" fn(u64, u32, u32);
 
@@ -110,7 +108,8 @@ struct View { state: u64, app: u64, handle: [u64; 4] }
 
 static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 static TITLE: AtomicU64 = AtomicU64::new(0);
-static TEXT: AtomicU64 = AtomicU64::new(0);
+/// The test button's state.
+static TEST_ON: AtomicBool = AtomicBool::new(false);
 static SET_PAGE: AtomicU64 = AtomicU64::new(0);
 static NOTIFY: AtomicU64 = AtomicU64::new(0);
 static LOG: AtomicBool = AtomicBool::new(false);
@@ -204,8 +203,36 @@ unsafe extern "C-unwind" fn content(id: u64, args: *const u64) -> Element {
     let element = original(id, args);
     let Some(text) = open_row(*args).and_then(|row| PLACEHOLDERS.get(row)) else { return element };
     release(&element);
-    let make: Text = std::mem::transmute(TEXT.load(Ordering::Relaxed) as usize);
-    make(&static_string(text))
+    page(text)
+}
+
+/// The button on the placeholder pages.
+pub(crate) const TEST_BUTTON: u64 = 1;
+
+pub(crate) fn test_is_on() -> bool {
+    TEST_ON.load(Ordering::Relaxed)
+}
+
+/// Vinny's page, so far the same shape on every row.
+unsafe fn page(line: &'static str) -> Element {
+    if !ui::enabled() { return ui::text(line); }
+    let (state, label) = if test_is_on() {
+        ("On. The click reached Vinny.", "Turn off")
+    } else {
+        ("Off. Click to check that Vinny's buttons work.", "Turn on")
+    };
+    let mut column = ui::column(16.0);
+    ui::add_text(&mut column, line);
+    let button = ui::button("vinny-test", label, TEST_BUTTON);
+    ui::finish(ui::add_row(column, "Test button", state, button))
+}
+
+/// A button on Vinny's page was clicked, with gpui's click arguments.
+pub(crate) fn button_clicked(action: u64, args: [u64; 3]) {
+    if action != TEST_BUTTON { return; }
+    let on = !TEST_ON.fetch_xor(true, Ordering::Relaxed);
+    crate::log(&format!("settings: test button {}", if on { "on" } else { "off" }));
+    redraw(args);
 }
 
 unsafe extern "C-unwind" fn title(page: u64, a1: u64, a2: u64, a3: u64) -> Name {
@@ -280,7 +307,13 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         }
     }
     let at = |f: u64| m.text_base + f + slide;
-    TEXT.store(at(BUILD.text), Ordering::Relaxed);
+    // Text is built through `ui` whether or not the other builders are there.
+    ui::set_base(m.text_base + slide);
+    if ui::CHECK.iter().all(|&(a, b, want)| code(a, b).map(fnv) == Some(want)) {
+        ui::enable_builders();
+    } else {
+        crate::log("settings page: Discord's UI builders differ on this build; plain text only");
+    }
     LOG.store(std::env::var_os("VINNY_PAGE_LOG").is_some(), Ordering::Relaxed);
     // Before Discord's main(), so nothing is running them, and ORIGINAL is set
     // before the first call.

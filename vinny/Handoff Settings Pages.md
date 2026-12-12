@@ -11,7 +11,9 @@ Start the next session here. Goal: each Vinny row opens a Vinny page in Discord'
 
 **Title works** (night): the owner tested it live. loader.log says `hooked settings page title (in front of Sunbird's hook)`.
 
-**Next:** the UI builders, then the pages.
+**UI builders:** `crates/loader/src/ui.rs` (text, column, settings row with a button) runs in Discord: each placeholder page has a "Test button" row, and its clicks reach Vinny (owner + log, no crash). How it looks (spacing, position) isn't confirmed yet. The crash handler is now skipped.
+
+**Next:** check the look, then the pages (switch, modal and input builders are still untried).
 
 ## How it works
 Discord draws most settings pages with their own functions, and a few "section" pages with one shared renderer. A Vinny page is a section page wearing Vinny's content.
@@ -25,9 +27,6 @@ Discord draws most settings pages with their own functions, and a few "section" 
 - Every other row's click is wrapped so it closes Vinny's page first; while Vinny's page is open their highlight byte is cleared.
 - Each address is guarded by a hash of the code (`BUILD.check`). On another Discord build the pages stay off.
 
-## Loose end
-- The loader also loads into Discord's crash handler (same binary) and starts the plugins there. Skip that process.
-
 ## Next steps
 1. **Title** (done): `+0x50a8a98` (page in x0 → `SharedString` in x8). Sunbird patches it first, so Vinny chains in front (`vinny_hook::inline::chain`).
 2. **UI builders** (piece 2). Addresses below. For each: read the arguments, try it in Discord. Text, div and button come first.
@@ -38,6 +37,18 @@ Discord draws most settings pages with their own functions, and a few "section" 
 - Sunbird patches `+0x50a8a98` (page name), `+0x43f8cd8` (header), `+0x359058` (section renderer) and `+0x36aea0` (row push). Don't hook these plainly.
 - Its patch is 20 bytes: `nop; ldr x17, #8; br x17; .quad thunk`. The thunk shifts x0-x6 up one, moves x8 (the output pointer) to x0 and jumps to Sunbird's Rust function. Swapping the quad and calling the old value keeps both hooks working.
 - Sunbird uses page 24 too.
+
+## How the builders are called (read from the code, this build)
+| what | arguments → result |
+|---|---|
+| `div_new` | → `Div` (136 bytes, x8) |
+| `div_flex_col` `+0x68b1bb4` / gap `+0x5eb5b00` | `&Div` (+ f32 in s0) → new `Div` |
+| `div_push_any` | `&mut div.children` (at `0x40`), `&AnyElement` |
+| `div_child_div` / `div_into_any` | `&Div, &Div` → `Div` / `&Div` → `AnyElement` |
+| `button_new` | id ptr, id len, `&SharedString` label → `Button` (816 bytes; variant byte `0x32c`) |
+| `action_row` | `&title, &description, &Button` → `Div` (Discord's row with a button) |
+
+`Button.on_click` at `0x2c0` is an `Option<Rc<dyn Fn>>`; Vinny writes its own. `button_on_click` `+0x2c2f94` is compiled for one Discord closure, so don't call it. Discord's own use of the row: `+0x4beed0` (upload logs).
 
 ## UI builder addresses (this build)
 From Sunbird's own `~/Library/Application Support/libdiscord/sunbird/locators.json`, converted with `offset = value - base + 0x8600`. Three are confirmed (`str_into_any`, the page setter, `entity_downgrade`); the rest are **unchecked**. Vinny must hash-check any it uses.

@@ -16,6 +16,8 @@ pub mod scrub;
 pub mod settings_menu;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod settings_page;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod ui;
 
 pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
@@ -52,12 +54,15 @@ pub fn log(line: &str) {
     }
 }
 
-/// True in Discord's main process (not CEF helpers, which inherit the insert).
+/// True in Discord's main process: not the CEF helpers or the crash handler,
+/// which inherit the insert. The crash handler is Discord's own executable run
+/// under another name.
 fn is_main_process() -> bool {
     if std::env::var_os("VINNY").is_none() { return false; }
     let exe = std::env::current_exe().unwrap_or_default();
     let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    !name.contains("Helper") && exe.parent().is_some_and(|p| p.ends_with("Contents/MacOS"))
+    let called = std::env::args().next().unwrap_or_default();
+    !name.contains("Helper") && !called.contains("Crash Handler") && exe.parent().is_some_and(|p| p.ends_with("Contents/MacOS"))
 }
 
 fn start() {
