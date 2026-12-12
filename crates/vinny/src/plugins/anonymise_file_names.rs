@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn renames_every_upload() {
-        let req = RequestInfo { upload_names: vec!["a.png".into(), "b.txt".into()], now_ms: 1 };
+        let req = RequestInfo { upload_names: vec!["a.png".into(), "b.txt".into()], now_ms: 1, ..Default::default() };
         let RequestVerdict::RenameUploads(names) = AnonymiseFileNames.on_request(0, Route::SendMessage, &req, &cfg("consistent")) else { panic!() };
         assert_eq!(names, [Some("image.png".into()), Some("image.txt".into())]);
         assert_eq!(AnonymiseFileNames.on_request(0, Route::SendMessage, &RequestInfo::default(), &cfg("random")), RequestVerdict::Keep);

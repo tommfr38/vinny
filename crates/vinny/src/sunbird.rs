@@ -715,10 +715,20 @@ impl discord_write_handler::Guest for Vinny {
     fn on_request(tag: u32, request: discord::Request, body: &entities::Body) -> discord_write_handler::RequestVerdict {
         let Some(route) = route_of(&request) else { return discord_write_handler::RequestVerdict::Keep };
         let uploads = if route == Route::SendMessage { body.uploads() } else { vec![] };
-        let info = RequestInfo { upload_names: uploads.iter().map(|u| u.filename().unwrap_or_default()).collect(), now_ms: now_ms() };
+        let messages = if route == Route::SendMessage { body.messages() } else { vec![] };
+        let content = messages.first().and_then(|m| m.content());
+        let info = RequestInfo { upload_names: uploads.iter().map(|u| u.filename().unwrap_or_default()).collect(), now_ms: now_ms(), content };
         match with_state(|s| s.rt.on_request(tag, route, &info)).unwrap_or(RequestVerdict::Keep) {
             RequestVerdict::Keep => discord_write_handler::RequestVerdict::Keep,
             RequestVerdict::Drop => discord_write_handler::RequestVerdict::Drop,
+            RequestVerdict::Silent { content } => {
+                for m in &messages {
+                    let flags = m.flags() | entities::MessageFlags::SUPPRESS_NOTIFICATIONS;
+                    if let Err(e) = m.set_flags(flags) { write_log(Level::Warn, &format!("[Vinny:core] couldn't send silently: {e:?}")); }
+                    if let Some(text) = &content { let _ = m.set_content(text); }
+                }
+                discord_write_handler::RequestVerdict::Keep
+            }
             RequestVerdict::NoReplyPing => {
                 for m in body.messages() {
                     if m.reply_to().is_some() { let _ = m.set_reply_ping(false); }

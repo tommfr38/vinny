@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 26 | ported, in Vinny |
+| ✅ Vinny | 27 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 21 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 20 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -144,7 +144,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | showHiddenThings | 🔒 Blocked | Displays various hidden & moderator-only things regardless of permissions. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showMeYourName | ✅ Vinny | How to display usernames and nicks | ported |
 | showTimeoutDuration | 🟦 Sunbird | How to display the timeout duration | Sunbird catalog: show-timeout-duration |
-| silentMessageToggle | 🟦 Sunbird | Whether to persist the state of the silent message toggle when changing channels | Sunbird catalog: silent-message-toggle |
+| silentMessageToggle | ✅ Vinny | Whether to persist the state of the silent message toggle when changing channels | ported |
 | silentTyping | ✅ Vinny | Show an icon for toggling the plugin |  |
 | sortFriendRequests | 🔒 Blocked | Show dates on friend requests | needs a hook Phoenix/Sunbird doesn't expose yet |
 | spotifyControls | 🔒 Blocked | Show controls on hover | needs a hook Phoenix/Sunbird doesn't expose yet |

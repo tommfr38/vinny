@@ -49,11 +49,18 @@ pub enum RequestVerdict {
     NoReplyPing,
     /// New names for the request's uploads, in order (`None` keeps a name).
     RenameUploads(Vec<Option<String>>),
+    /// Send without notifying anyone; `content` replaces the text if set.
+    Silent { content: Option<String> },
 }
 
 /// An intercepted request, as a plugin sees it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RequestInfo { pub upload_names: Vec<String>, pub now_ms: u64 }
+pub struct RequestInfo {
+    pub upload_names: Vec<String>,
+    pub now_ms: u64,
+    /// The message text being sent (SendMessage only).
+    pub content: Option<String>,
+}
 
 /// Where something happened.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
