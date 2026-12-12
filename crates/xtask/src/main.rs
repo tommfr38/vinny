@@ -138,12 +138,23 @@ fn test() -> Result<(), String> {
     // Run the real component in wasmtime behind a fake Sunbird.
     let mut cmd = cargo();
     cmd.args(["run", "--quiet", "--package", "harness", "--"]).arg(&path);
+    run(cmd)?;
+    // And under Vinny's own loader host (no Sunbird).
+    let mut cmd = cargo();
+    cmd.args(["run", "--quiet", "--release", "--package", "vinny-loader", "--bin", "vinny-loader-check", "--"]).arg(&path);
     run(cmd)
 }
 
 fn install(built: &Path) -> Result<(), String> {
     check(built)?;
     let home = env::var_os("HOME").map(PathBuf::from).ok_or("HOME is unset")?;
+    // Vinny's own loader (vinny-launcher) reads it from here.
+    if env::consts::OS == "macos" {
+        let vinny = home.join("Library/Application Support/Vinny");
+        fs::create_dir_all(&vinny).map_err(|e| e.to_string())?;
+        fs::copy(built, vinny.join("vinny.wasm")).map_err(|e| e.to_string())?;
+        println!("installed {}", vinny.join("vinny.wasm").display());
+    }
     let data = env::var_os("LIBDISCORD_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| match env::consts::OS {
         "macos" => home.join("Library/Application Support/libdiscord"),
         "windows" => PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("libdiscord"),

@@ -35,7 +35,7 @@
 
 ## Independence from Sunbird (D11)
 - [x] Own launcher + injected loader (verified loading inside Phoenix)
-- [ ] Loader hosts wasmtime and runs `vinny.wasm`
+- [x] Loader hosts wasmtime and runs `vinny.wasm` (stage 2: real log/storage/now/platform; other imports are inert defaults; verified outside Discord with `vinny-loader-check`)
 - [ ] Signature scanner + per-build locators for stripped Phoenix
 - [ ] Own hooks: HTTP/REST, gateway events, message send, UI/settings
 - [ ] Port the 30 plugins that only Sunbird's catalog has today
