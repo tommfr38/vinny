@@ -13,6 +13,10 @@ pub const POINTS: &[Point] = &[
     Point { name: "gateway.apply", strings: &["panic while applying event", "dispatch didn't apply"] },
     // Sends "you're typing" for the composer.
     Point { name: "ops.typing", strings: &["crates/client/src/ops/typing.rs", "typing failed"] },
+    // Draws the user settings sidebar (each entry is a heading or an item).
+    Point { name: "settings.sidebar", strings: &["user-settings-sidebar-scroller", "settings-side-item"] },
+    // Draws one sidebar heading ("USER SETTINGS", ...).
+    Point { name: "settings.heading", strings: &["settings-side-heading"] },
 ];
 
 #[derive(Debug, PartialEq, Eq)]
