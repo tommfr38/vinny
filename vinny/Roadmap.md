@@ -32,3 +32,10 @@
 - [ ] Hooking + signature scanner + `locators/` per build
 - [ ] CI that pulls new Phoenix builds and reports broken hooks
 - [ ] macOS launcher, then Windows injector
+
+## Independence from Sunbird (D11)
+- [x] Own launcher + injected loader (verified loading inside Phoenix)
+- [ ] Loader hosts wasmtime and runs `vinny.wasm`
+- [ ] Signature scanner + per-build locators for stripped Phoenix
+- [ ] Own hooks: HTTP/REST, gateway events, message send, UI/settings
+- [ ] Port the 30 plugins that only Sunbird's catalog has today

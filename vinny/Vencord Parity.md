@@ -7,7 +7,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
 | ✅ Vinny | 17 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 30 | Sunbird's own catalog already has it (Vinny doesn't duplicate it yet) |
+| 🟦 Sunbird | 30 | only Sunbird's catalog has it: **to port** (Vinny must not depend on Sunbird, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).

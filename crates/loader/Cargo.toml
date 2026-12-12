@@ -1,0 +1,9 @@
+[package]
+name = "vinny-loader"
+description = "Injected into Discord Phoenix; hosts Vinny's plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
