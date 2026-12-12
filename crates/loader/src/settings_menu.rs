@@ -38,14 +38,16 @@ const BUILD: Build = Build {
     check: (0x36f3b8, 0x36f4c8, 0x9bf11d1f61b70ec2),
 };
 
-/// Rows, in Vencord's order (Cloud and Donate left out).
-const ROWS: &[(&str, &str)] = &[
-    ("vinny-settings", "Vinny"),
-    ("vinny-plugins", "Plugins"),
-    ("vinny-themes", "Themes"),
-    ("vinny-updater", "Updater"),
-    ("vinny-backup", "Backup & Restore"),
-    ("vinny-patch-helper", "Patch Helper"),
+/// Rows, in Vencord's order (Cloud and Donate left out): id, label, icon.
+/// Discord's icon numbers are the alphabetical order of its icon names
+/// (DoorExit, Log Out's icon, is 162).
+const ROWS: &[(&str, &str, u32)] = &[
+    ("vinny-settings", "Vinny", 547),          // Settings (gear)
+    ("vinny-plugins", "Plugins", 506),         // PuzzlePiece
+    ("vinny-themes", "Themes", 431),           // PaintbrushThick
+    ("vinny-updater", "Updater", 166),         // Download
+    ("vinny-backup", "Backup & Restore", 524), // Refresh
+    ("vinny-patch-helper", "Patch Helper", 696), // Wrench
 ];
 
 const ROW_SIZE: usize = 0xa8;
@@ -141,7 +143,8 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
     let ctx_fn: CtxFn = std::mem::transmute((base + BUILD.ctx) as usize);
     let push_fn: PushFn = std::mem::transmute((base + BUILD.push) as usize);
     let icon = ICON.load(Ordering::Relaxed) as u32;
-    for (id, text) in ROWS {
+    for &(id, text, row_icon) in ROWS {
+        let icon = if std::env::var_os("VINNY_MENU_ICON").is_some() { icon } else { row_icon };
         let mut lab = label;
         lab[1] = text.as_ptr() as u64;
         lab[2] = text.len() as u64;
