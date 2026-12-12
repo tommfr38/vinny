@@ -5,10 +5,10 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 41 | ported, in Vinny |
+| ✅ Vinny | 43 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
 | 🟦 Sunbird | 10 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
-| 🟨 Next | 6 | possible with today's API, queued |
+| 🟨 Next | 4 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
 
@@ -91,7 +91,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | moreQuickReactions | ✅ Vinny | Number of reactions (0-42) | ported |
 | musicRichPresence | 🔒 Blocked | The scrobbler backend to use. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | mutedServersActivityBadge | 🔒 Blocked | Keeps the servers activity badge visible even when server is muted. | needs a hook Phoenix/Sunbird doesn't expose yet |
-| mutualGroupDMs | 🟨 Next | Shows mutual group dms in profiles | ui.add-profile-tab + stores |
+| mutualGroupDMs | ✅ Vinny | Shows mutual group dms in profiles | ported |
 | newGuildSettings | ✅ Vinny | Mute Guild automatically | ported |
 | noBlockedMessages | ✅ Vinny | Completely ignores incoming messages from blocked and ignored (if enabled) users | ported |
 | noDeepLinks | ⛔ N/A | Disables Discord's stupid deep linking feature which tries to force you to use their Deskt | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
@@ -125,7 +125,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | quickMention | ✅ Vinny | Adds a quick mention button to the message actions bar |  |
 | quickReply | 🔒 Blocked | Ping reply by default | needs a hook Phoenix/Sunbird doesn't expose yet |
 | reactErrorDecoder | ⛔ N/A |  | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| readAllNotificationsButton | 🟨 Next | Read all server notifications with a single button click! | command or user-panel button + ack endpoint |
+| readAllNotificationsButton | ✅ Vinny | Read all server notifications with a single button click! | ported |
 | relationshipNotifier | ✅ Vinny | Notifies you when a friend, group chat, or server removes you. | (Sunbird also has it) |
 | replaceGoogleSearch | ✅ Vinny | Name of the custom search engine | ported |
 | replyTimestamp | 🔒 Blocked | Shows a timestamp on replied-message previews | needs a hook Phoenix/Sunbird doesn't expose yet |

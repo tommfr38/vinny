@@ -12,6 +12,7 @@ pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod message_click_actions;
 pub mod message_logger;
+pub mod mutual_group_dms;
 pub mod new_guild_settings;
 pub mod no_blocked_messages;
 pub mod no_profile_themes;
@@ -19,6 +20,7 @@ pub mod no_reply_mention;
 pub mod platform_indicators;
 pub mod profiles;
 pub mod quick_mention;
+pub mod read_all_notifications;
 pub mod relationship_notifier;
 pub mod replace_google_search;
 pub mod reverse_image_search;
@@ -45,6 +47,8 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(mutual_group_dms::MutualGroupDms::default()),
+        Box::new(read_all_notifications::ReadAllNotifications::default()),
         Box::new(force_owner_crown::ForceOwnerCrown::default()),
         Box::new(replace_google_search::ReplaceGoogleSearch),
         Box::new(show_connections::ShowConnections::default()),
