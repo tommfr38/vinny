@@ -12,6 +12,8 @@ use std::sync::Mutex;
 pub mod gateway;
 pub mod native;
 pub mod scrub;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub mod settings_menu;
 
 pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
@@ -76,6 +78,7 @@ static PROBE_CALLS: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::ato
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
+    if settings_menu::hit(id, unsafe { &*regs }) { return; }
     let n = PROBE_CALLS.get(id as usize).map_or(0, |c| c.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     // Gateway events go to Vinny's plugins.
     if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "gateway.apply") {
@@ -119,7 +122,16 @@ fn find_marker(id: u64, regs: &[u64; 9], marker: &[u8]) {
     let words = |a: u64, n: usize| safe_read(a, n * 8).map(|b| b.chunks_exact(8).map(|w| u64::from_le_bytes(w.try_into().unwrap())).collect::<Vec<_>>()).unwrap_or_default();
     let mut hits = 0;
     for (ri, &r) in regs.iter().enumerate() {
-        if let Some(o) = at(r) { log(&format!("marker: {name} x{ri} -> text at +{o:#x}")); hits += 1; }
+        if let Some(o) = at(r) {
+        log(&format!("marker: {name} x{ri} -> text at +{o:#x}")); hits += 1;
+        // Numbers only (pointers, lengths, flags): the layout of the other arguments.
+        if ri == 0 && std::env::var_os("VINNY_PROBE_DUMP").is_some() {
+            for (k, n) in [(2usize, 8usize), (6, 6), (8, 4)] {
+                log(&format!("dump: {name} *x{k} = {}", words(regs[k], n).iter().map(|w| format!("{w:#x}")).collect::<Vec<_>>().join(" ")));
+            }
+            log(&format!("dump: {name} regs = {}", regs.iter().map(|w| format!("{w:#x}")).collect::<Vec<_>>().join(" ")));
+        }
+    }
         for (o1, p1) in words(r, 16).into_iter().enumerate() {
             if let Some(o) = at(p1) { log(&format!("marker: {name} x{ri}+{:#x} -> text at +{o:#x}", o1 * 8)); hits += 1; continue; }
             for (o2, p2) in words(p1, 8).into_iter().enumerate() {
@@ -213,6 +225,11 @@ fn install_hooks() {
         }
     }
     for p in vinny_hook::points::POINTS.iter().filter(|p| !names.iter().any(|(_, n)| *n == p.name)) { log(&format!("hook point {} not found in this Phoenix build", p.name)); }
+    // Vinny's rows in Discord's settings sidebar (probe ids 14 and 15).
+    match settings_menu::install(&m, slide, (14, 15), probe_hit) {
+        Ok(()) => log("hooked settings menu rows"),
+        Err(e) => log(&format!("settings menu rows off: {e}")),
+    }
     if let Ok(m) = std::env::var("VINNY_PROBE_MATCH") { if m.len() >= 6 { let _ = MARKER.set(m); } }
     if let Ok(list) = std::env::var("VINNY_PROBE_ADDRS") {
         let offs: Vec<u64> = list.split(',').filter_map(|a| u64::from_str_radix(a.trim().trim_start_matches("0x"), 16).ok()).collect();

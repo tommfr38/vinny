@@ -69,7 +69,7 @@ fn executable(app: &Path) -> String {
 fn stamp(app: &Path) -> String {
     let exe = app.join("Contents/MacOS").join(executable(app));
     let build = fs::metadata(&exe).map(|m| format!("{:?} {}", m.modified().ok(), m.len())).unwrap_or_default();
-    format!("{build}|{:?}|{}|{:?}|{:?}", sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok())
+    format!("{build}|{:?}|{}|{:?}|{:?}|{:?}", sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok(), env::var("VINNY_PROBE_DUMP").ok())
 }
 
 /// `--inspect`, `--probe`, or nothing.
@@ -114,7 +114,7 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
         mode => plist(&info, &["-replace", "LSEnvironment.VINNY_PROBE", "-string", mode])?,
     }
     // Research only: hook raw offsets / find a marker word (see vinny-loader).
-    for key in ["VINNY_PROBE_ADDRS", "VINNY_PROBE_MATCH"] {
+    for key in ["VINNY_PROBE_ADDRS", "VINNY_PROBE_MATCH", "VINNY_PROBE_DUMP"] {
         match env::var(key) {
             Ok(v) => plist(&info, &["-replace", &format!("LSEnvironment.{key}"), "-string", &v])?,
             Err(_) => { let _ = plist(&info, &["-remove", &format!("LSEnvironment.{key}")]); }
