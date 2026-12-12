@@ -16,6 +16,7 @@ world vinny {
   import appearance;
   import http;
   import gateway;
+  import stores;
 
   export lifecycle;
   export settings-handler;

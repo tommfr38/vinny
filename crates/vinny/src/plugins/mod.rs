@@ -13,6 +13,7 @@ pub mod relationship_notifier;
 pub mod reverse_image_search;
 pub mod send_timestamps;
 pub mod server_info;
+pub mod show_me_your_name;
 pub mod silent_typing;
 pub mod text_replace;
 pub mod tweaks;
@@ -28,6 +29,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(show_me_your_name::ShowMeYourName),
         Box::new(send_timestamps::SendTimestamps),
         Box::new(unsuppress_embeds::UnsuppressEmbeds),
         Box::new(relationship_notifier::RelationshipNotifier::default()),

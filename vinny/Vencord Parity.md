@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 20 | ported, in Vinny |
+| ✅ Vinny | 22 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 27 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 25 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -134,7 +134,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | reviewDB | 🔒 Blocked | Review other users (Adds a new settings to profiles) | needs a hook Phoenix/Sunbird doesn't expose yet |
 | roleColorEverywhere | 🔒 Blocked | Show role colors in chat mentions (including in the message box) | needs a hook Phoenix/Sunbird doesn't expose yet |
 | secretRingTone | 🔒 Blocked | Only play the Snow Halation Theme | needs a hook Phoenix/Sunbird doesn't expose yet |
-| sendTimestamps | 🟦 Sunbird | Replace timestamps in message contents | Sunbird catalog: send-timestamps |
+| sendTimestamps | ✅ Vinny | Replace timestamps in message contents | ported |
 | serverInfo | ✅ Vinny | Allows you to view info about a server | slash command + discord.get guild → reply |
 | serverListIndicators | 🟦 Sunbird | Mode | Sunbird catalog: server-list-indicators |
 | shikiCodeblocks | ⛔ N/A | Brings vscode-style codeblocks into Discord, powered by Shiki | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
@@ -142,7 +142,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | showConnections | 🟨 Next | Icon size (px) | ui.add-profile-section + profile fetch |
 | showHiddenChannels | 🔒 Blocked | Which hidden channels to show. Other hidden channels only show their name and topic if Dis | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showHiddenThings | 🔒 Blocked | Displays various hidden & moderator-only things regardless of permissions. | needs a hook Phoenix/Sunbird doesn't expose yet |
-| showMeYourName | 🟦 Sunbird | How to display usernames and nicks | Sunbird catalog: show-me-your-name |
+| showMeYourName | ✅ Vinny | How to display usernames and nicks | ported |
 | showTimeoutDuration | 🟦 Sunbird | How to display the timeout duration | Sunbird catalog: show-timeout-duration |
 | silentMessageToggle | 🟦 Sunbird | Whether to persist the state of the silent message toggle when changing channels | Sunbird catalog: silent-message-toggle |
 | silentTyping | ✅ Vinny | Show an icon for toggling the plugin |  |

@@ -5,6 +5,7 @@
 //! handle a plugin gets and releases them all when the plugin stops, so plugins
 //! can't leak hooks, decorations or commands.
 
+use std::collections::HashMap;
 use serde_json::{Map, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,7 +196,7 @@ impl Opt {
 pub struct Config { values: Map<String, Value>, defaults: Map<String, Value> }
 
 impl Config {
-    fn new(opts: &[Opt], saved: Option<&Value>) -> Self {
+    pub fn new(opts: &[Opt], saved: Option<&Value>) -> Self {
         let defaults = opts.iter().map(|o| (o.key.to_string(), o.default_value())).collect();
         let values = saved.and_then(Value::as_object).cloned().unwrap_or_default();
         Self { values, defaults }
@@ -300,6 +301,8 @@ pub trait Plugin {
     fn stop(&mut self) {}
 
     fn render(&self, _tag: u16, _user: u64, _now_ms: u64, _cfg: &Config) -> Option<Decoration> { None }
+    /// Like [`Plugin::render`], with the shared name cache; defaults to `render`.
+    fn render_named(&self, tag: u16, user: u64, now_ms: u64, _names: &Names, cfg: &Config) -> Option<Decoration> { self.render(tag, user, now_ms, cfg) }
     fn on_send(&self, _tag: u16, _text: &str, _cfg: &Config) -> Verdict { Verdict::Keep }
     /// Like [`Plugin::on_send`], with the time; defaults to `on_send`.
     fn on_send_at(&self, tag: u16, text: &str, _clock: &Clock, cfg: &Config) -> Verdict { self.on_send(tag, text, cfg) }
@@ -325,7 +328,52 @@ struct Entry {
     config: Config,
 }
 
-pub struct Runtime { entries: Vec<Entry> }
+/// What Discord's local cache knows about a user's names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UserNames {
+    pub username: String,
+    pub global_name: Option<String>,
+    /// Has a nickname in at least one server.
+    pub nicknamed: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum NameEntry { Loading, Known(UserNames), Missing }
+
+/// A shared cache of user names. Lookups are async (Discord's SQLite cache), but
+/// decorations render synchronously, so a miss queues the user and renders without
+/// names; the host loads them and redraws that user.
+#[derive(Default)]
+pub struct Names {
+    entries: std::cell::RefCell<HashMap<u64, NameEntry>>,
+    queue: std::cell::RefCell<Vec<u64>>,
+}
+
+impl Names {
+    /// The names, or `None` (queuing a lookup the first time).
+    pub fn get(&self, user: u64) -> Option<UserNames> {
+        let mut entries = self.entries.borrow_mut();
+        match entries.get(&user) {
+            Some(NameEntry::Known(n)) => Some(n.clone()),
+            Some(_) => None,
+            None => {
+                if entries.len() >= 20_000 { entries.clear(); }
+                entries.insert(user, NameEntry::Loading);
+                self.queue.borrow_mut().push(user);
+                None
+            }
+        }
+    }
+    /// Users waiting for a lookup.
+    pub fn take_queue(&self) -> Vec<u64> { std::mem::take(&mut *self.queue.borrow_mut()) }
+    pub fn loaded(&self, user: u64, names: Option<UserNames>) {
+        self.entries.borrow_mut().insert(user, names.map_or(NameEntry::Missing, NameEntry::Known));
+    }
+    /// Forget a user (e.g. they changed their name), so the next render looks again.
+    pub fn forget(&self, user: u64) { self.entries.borrow_mut().remove(&user); }
+}
+
+pub struct Runtime { entries: Vec<Entry>, pub names: Names }
 
 /// A plugin as the menu sees it.
 pub struct PluginInfo<'a> {
@@ -348,7 +396,7 @@ impl Runtime {
                 Entry { enabled: plugin.enabled_by_default(), plugin, running: false, handles: Vec::new(), config }
             })
             .collect();
-        Self { entries }
+        Self { entries, names: Names::default() }
     }
 
     /// Restores enabled flags and settings saved by [`Runtime::save`].
@@ -455,7 +503,7 @@ impl Runtime {
 
     pub fn render(&self, tag: u32, user: u64, now_ms: u64) -> Option<Decoration> {
         let (e, local) = self.running(tag)?;
-        e.plugin.render(local, user, now_ms, &e.config)
+        e.plugin.render_named(local, user, now_ms, &self.names, &e.config)
     }
 
     pub fn on_send(&self, tag: u32, text: &str, clock: &Clock) -> Verdict {

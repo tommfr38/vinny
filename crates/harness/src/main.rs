@@ -42,6 +42,9 @@ struct Fake {
     commands: Vec<(u32, String)>,
     double_taps: Vec<u32>,
     subscriptions: Vec<String>,
+    deferred: Vec<(u32, u64)>,
+    invalidated: Vec<Option<u64>>,
+    queries: Vec<String>,
     themes_css: Vec<String>,
     toasts: Vec<String>,
     next: u32,
@@ -88,6 +91,22 @@ fn define(linker: &mut Linker<Fake>) -> Result<()> {
 
     let mut host = linker.instance(&format!("{P}host{V}"))?;
     host.func_new("now", |_, _, _, r| { r[0] = Val::U64(1_765_500_000_000); Ok(()) })?;
+    host.func_new("defer", |mut s, _, p, _| {
+        if let (Val::U32(t), Val::U64(id)) = (&p[0], &p[1]) { s.data_mut().deferred.push((*t, *id)); }
+        Ok(())
+    })?;
+
+    // Discord's local cache: user 42 is "amy", display name "Pixel"; nobody has a nickname.
+    let mut stores = linker.instance(&format!("{P}stores{V}"))?;
+    stores.func_new_concurrent("sql", |a, _, p, r| {
+        let q = string(&p[0]);
+        a.with(|mut s| s.data_mut().queries.push(q.clone()));
+        let rows = if q.contains("FROM users") && matches!(&p[1], Val::List(args) if args.first().map(string).as_deref() == Some("00000000000000000042")) {
+            vec![Val::List(vec![Val::Variant("text".into(), Some(Box::new(Val::String("amy".into())))), Val::Variant("text".into(), Some(Box::new(Val::String("Pixel".into()))))])]
+        } else { vec![] };
+        r[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![("columns".into(), Val::List(vec![])), ("rows".into(), Val::List(rows))])))));
+        Box::pin(async { Ok(()) })
+    })?;
 
     let mut storage = linker.instance(&format!("{P}storage{V}"))?;
     storage.func_new("get", |s, _, p, r| {
@@ -150,6 +169,12 @@ fn define(linker: &mut Linker<Fake>) -> Result<()> {
         let tag = if let Val::U32(t) = p[0] { t } else { 0 };
         s.data_mut().decorations.push((tag, string(&p[1])));
         r[0] = ok(own(&mut s, DECORATOR)?);
+        Ok(())
+    })?;
+    ui.func_new("[method]decorator.invalidate", |mut s, _, p, _| {
+        rep_of(&mut s, &p[0])?; // release the borrowed handle
+        let id = if let Val::Option(Some(v)) = &p[1] { if let Val::U64(id) = **v { Some(id) } else { None } } else { None };
+        s.data_mut().invalidated.push(id);
         Ok(())
     })?;
     for name in ["add-menu-action", "add-message-action"] {
@@ -381,6 +406,21 @@ async fn main() -> Result<()> {
     check!(slot == "member-name", "decorates the member list");
     let r = v.call("ui-handler", "render", vec![Val::U32(tag), Val::U64(175928847299117063)]).await?;
     check!(format!("{:?}", r[0]).contains("\"9y\""), "2016 account shows 9y: {:?}", r[0]);
+
+    println!("ShowMeYourName: render queues a lookup, the deferred SQL fills the cache, the user redraws");
+    let toggle = v.plugin_toggle("ShowMeYourName").ok_or_else(|| format_err!("ShowMeYourName toggle"))?;
+    v.event(toggle, Val::Variant("toggled".into(), Some(Box::new(Val::Bool(true))))).await?;
+    let (tag, _) = v.fake().decorations.last().cloned().ok_or_else(|| format_err!("decoration"))?;
+    let r = v.call("ui-handler", "render", vec![Val::U32(tag), Val::U64(42)]).await?;
+    check!(matches!(r[0], Val::Option(None)), "nothing before the name is known: {:?}", r[0]);
+    let deferred = v.fake().deferred.clone();
+    check!(deferred.len() == 1 && deferred[0].1 == 42, "one lookup deferred: {deferred:?}");
+    v.call("ui-handler", "render", vec![Val::U32(tag), Val::U64(42)]).await?;
+    check!(v.fake().deferred.len() == 1, "not deferred again while loading");
+    v.call("lifecycle", "deferred", vec![Val::U32(deferred[0].0), Val::U64(42)]).await?;
+    check!(v.fake().invalidated.contains(&Some(42)), "user 42 redrawn: {:?}", v.fake().invalidated);
+    let r = v.call("ui-handler", "render", vec![Val::U32(tag), Val::U64(42)]).await?;
+    check!(format!("{:?}", r[0]).contains("\"@amy\""), "shows @amy: {:?}", r[0]);
 
     println!("slash commands run, including async Discord requests");
     for name in ["FriendInvites", "ServerInfo", "MessageClickActions", "AnonymiseFileNames", "BetterSessions"] {

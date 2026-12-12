@@ -21,7 +21,7 @@ wit_bindgen::generate!({
 use exports::sunbird::plugin::{
     commands_handler, discord_write_handler, gateway_handler, lifecycle, menu_handler, messages_handler, settings_handler, ui_handler,
 };
-use sunbird::plugin::{appearance, commands, discord, discord_write, entities, gateway, host, http, log, messages, settings, storage, tweaks, types, ui};
+use sunbird::plugin::{appearance, commands, discord, discord_write, entities, gateway, host, http, log, messages, settings, storage, stores, tweaks, types, ui};
 
 struct Vinny;
 export!(Vinny);
@@ -137,6 +137,13 @@ enum Reg {
 struct SunbirdHost { regs: HashMap<u32, Reg>, next: u32 }
 
 impl SunbirdHost {
+    /// Redraws `user` in every decoration.
+    fn invalidate(&self, user: u64) {
+        for reg in self.regs.values() {
+            if let Reg::Decorator(d) = reg { d.invalidate(Some(user)); }
+        }
+    }
+
     fn keep(&mut self, reg: Reg) -> Handle {
         self.next += 1;
         self.regs.insert(self.next, reg);
@@ -486,6 +493,48 @@ impl State {
     }
 }
 
+/// `host.defer` tag for name lookups.
+const NAMES_TAG: u32 = MENU_TAG_BIT | 0x7fff_fffe;
+
+fn pad(id: u64) -> String { format!("{id:020}") }
+
+fn text_cell(c: Option<&stores::Cell>) -> Option<String> {
+    match c { Some(stores::Cell::Text(t)) if !t.is_empty() => Some(t.clone()), _ => None }
+}
+
+/// One user's names from Discord's local cache (`None` if it isn't cached).
+async fn query_names(user: u64) -> Option<core::UserNames> {
+    let rows = stores::sql(
+        "SELECT json_extract(CAST(v AS TEXT), '$.username'), json_extract(CAST(v AS TEXT), '$.global_name') FROM users WHERE k = ? LIMIT 1".into(),
+        vec![pad(user)],
+    ).await.ok()?;
+    let row = rows.rows.first()?;
+    let username = text_cell(row.first())?;
+    let global_name = text_cell(row.get(1));
+    // Member keys are the guild id then the user id, both padded to 20 digits.
+    let nicknamed = stores::sql(
+        "SELECT 1 FROM members WHERE substr(k, 22) = ? AND json_extract(CAST(v AS TEXT), '$.nick') IS NOT NULL LIMIT 1".into(),
+        vec![pad(user)],
+    ).await.is_ok_and(|r| !r.rows.is_empty());
+    Some(core::UserNames { username, global_name, nicknamed })
+}
+
+/// Loads a user's names into the cache (retrying while Discord hasn't cached the
+/// user yet), then redraws them.
+async fn load_names(user: u64) {
+    let mut names = query_names(user).await;
+    for wait in [3_000, 10_000, 30_000] {
+        if names.is_some() { break; }
+        host::sleep(wait).await;
+        names = query_names(user).await;
+    }
+    let found = names.is_some();
+    with_state(|s| {
+        s.rt.names.loaded(user, names);
+        if found { s.host.invalidate(user); }
+    });
+}
+
 /// Calls Discord's API as the user.
 async fn discord_request(method: HttpMethod, path: String, body: Option<String>) -> Result<discord::Response, String> {
     let write = |m| discord_write::Write { method: m, path: path.clone(), body: body.clone() };
@@ -558,7 +607,9 @@ impl lifecycle::Guest for Vinny {
         Ok(())
     }
 
-    async fn deferred(_tag: u32, _id: u64) {}
+    async fn deferred(tag: u32, id: u64) {
+        if tag == NAMES_TAG { load_names(id).await; }
+    }
 }
 
 impl settings_handler::Guest for Vinny {
@@ -572,7 +623,14 @@ impl settings_handler::Guest for Vinny {
 impl ui_handler::Guest for Vinny {
     fn render(tag: u32, id: u64) -> Option<ui::Rendered> {
         // Hot path, and may arrive re-entrantly: never block or log here.
-        let d = STATE.with(|s| s.try_borrow().ok()?.as_ref()?.rt.render(tag, id, now_ms()))?;
+        let (d, queued) = STATE.with(|s| {
+            let s = s.try_borrow().ok()?;
+            let rt = &s.as_ref()?.rt;
+            Some((rt.render(tag, id, now_ms()), rt.names.take_queue()))
+        })?;
+        // Names this render needed: look them up after it returns.
+        for user in queued { host::defer(NAMES_TAG, user); }
+        let d = d?;
         Some(ui::Rendered { pieces: vec![ui::Piece { text: d.text, color: d.color, icons: vec![] }], tint: None })
     }
 
