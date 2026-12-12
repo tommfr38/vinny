@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 17 | ported, in Vinny |
+| ✅ Vinny | 19 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 30 | only Sunbird's catalog has it: **to port** (Vinny must not depend on Sunbird, see D11) |
+| 🟦 Sunbird | 28 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -126,11 +126,11 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | quickReply | 🔒 Blocked | Ping reply by default | needs a hook Phoenix/Sunbird doesn't expose yet |
 | reactErrorDecoder | ⛔ N/A |  | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | readAllNotificationsButton | 🟨 Next | Read all server notifications with a single button click! | command or user-panel button + ack endpoint |
-| relationshipNotifier | 🟦 Sunbird | Notifies you when a friend, group chat, or server removes you. | Sunbird catalog: relationship-notifier |
+| relationshipNotifier | ✅ Vinny | Notifies you when a friend, group chat, or server removes you. | (Sunbird also has it) |
 | replaceGoogleSearch | 🟨 Next | Name of the custom search engine | message action + open-url |
 | replyTimestamp | 🔒 Blocked | Shows a timestamp on replied-message previews | needs a hook Phoenix/Sunbird doesn't expose yet |
 | revealAllSpoilers | 🔒 Blocked | Reveal all spoilers in a message by Ctrl-clicking a spoiler, or in the chat with Ctrl+Shif | needs a hook Phoenix/Sunbird doesn't expose yet |
-| reverseImageSearch | 🟦 Sunbird | Adds ImageSearch to image context menus | Sunbird catalog: reverse-image-search |
+| reverseImageSearch | ✅ Vinny | Adds ImageSearch to image context menus | (Sunbird also has it) |
 | reviewDB | 🔒 Blocked | Review other users (Adds a new settings to profiles) | needs a hook Phoenix/Sunbird doesn't expose yet |
 | roleColorEverywhere | 🔒 Blocked | Show role colors in chat mentions (including in the message box) | needs a hook Phoenix/Sunbird doesn't expose yet |
 | secretRingTone | 🔒 Blocked | Only play the Snow Halation Theme | needs a hook Phoenix/Sunbird doesn't expose yet |

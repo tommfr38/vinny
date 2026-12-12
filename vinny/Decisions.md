@@ -40,9 +40,6 @@ Vencord has 168 plugins. Each is tracked in [[Vencord Parity]]: ported, in Sunbi
 ## D10: Test the real component, not just the logic
 `crates/harness` runs `vinny.wasm` in wasmtime behind a fake Sunbird. It caught two real integration issues during development. It can't prove what Sunbird's real host does (which routes are named what, whether SVG images draw); only Discord can.
 
-## D11: Vinny gets its own loader; Sunbird becomes optional (owner, 2026-12-12)
-"Already in Sunbird's catalog" doesn't count: once Phoenix ships, Discord may not tolerate mods like Sunbird, so Vinny needs full control. Vinny now ships its own injection:
-- `crates/launcher` (`vinny` binary): APFS-clones Phoenix to `~/Library/Application Support/Vinny/Vinny.app`, sets `LSEnvironment.DYLD_INSERT_LIBRARIES`, re-signs it ad hoc without the hardened runtime, then opens it. The original app is untouched and login/data are shared (same bundle id). It rebuilds the clone automatically when Phoenix or the loader changes.
-- `crates/loader` (`libvinny_loader.dylib`): runs from `__mod_init_func` before Discord's `main`. **Verified 2026-12-12**: loaded into Phoenix via `open` and logged to `Vinny/loader.log`.
-- Phoenix is **stripped** (1 exported text symbol), so hooks need byte-signature scanning plus per-build locator files, the same approach as Sunbird's `locators.json`.
-- Plan: (1) ✅ inject; (2) embed wasmtime in the loader and run the same `vinny.wasm` behind Vinny's own implementation of the plugin WIT, so plugins work under either loader; (3) find and hook Phoenix functions (send, HTTP, gateway, UI) one interface at a time; (4) re-implement the 30 "🟦 Sunbird" plugins inside Vinny so nothing depends on Sunbird's catalog.
+## D11: Vinny = Vencord's features + Sunbird as the loader (owner, 2026-12-12)
+Sunbird stays the loader. But Vinny must **not lean on Sunbird's own features**: every Vencord plugin that Sunbird's catalog happens to provide is re-implemented inside Vinny. Goal: be ready on day one when Phoenix is publicly released.
+- (An own injector, `vinny-launcher` + `vinny-loader`, was built and verified by mistake, then removed. It's in git history at commit "Loader runs vinny.wasm…" if it's ever needed.)

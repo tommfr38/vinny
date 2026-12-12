@@ -3,7 +3,7 @@
 A client mod for **Discord Phoenix** (Discord's native Rust client), written **100% in Rust**. For now it runs on **Sunbird**: Vinny compiles to one Sunbird WebAssembly plugin (`dist/vinny.wasm`).
 
 - **Its own menu**: a Vinny page (Sunbird settings → *Open Vinny*, or **Ctrl+Alt+V**) with Plugins (search, categories, per-plugin settings), Themes (theme files, QuickCSS, online themes) and About. No donation page.
-- **18 plugins**, 17 of them ports of Vencord's: AccountAge, AlwaysExpandRoles, AnonymiseFileNames, BetterSessions, ClearURLs, CopyUserURLs, FriendInvites, GifPaste, MessageClickActions, NoF1, NoReplyMention, QuickMention, ServerInfo, SilentTyping, TextReplace, Unindent, ViewIcons, ViewRaw. Progress on all 168 of Vencord's plugins is tracked in `vinny/Vencord Parity.md`.
+- **20 plugins**, 19 of them ports of Vencord's: AccountAge, AlwaysExpandRoles, AnonymiseFileNames, BetterSessions, ClearURLs, CopyUserURLs, FriendInvites, GifPaste, MessageClickActions, NoF1, NoReplyMention, QuickMention, RelationshipNotifier, ReverseImageSearch, ServerInfo, SilentTyping, TextReplace, Unindent, ViewIcons, ViewRaw. Progress on all 168 of Vencord's plugins is tracked in `vinny/Vencord Parity.md`.
 - **Your branding**: `icons/` are the sources; `cargo xtask icons` removes the black background and writes `icons/out/` plus the small copies embedded in the plugin.
 
 > Client mods break Discord's Terms of Service. Phoenix is staff-only and unreleased. Use at your own risk.
