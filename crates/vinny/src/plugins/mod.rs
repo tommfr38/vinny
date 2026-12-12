@@ -7,6 +7,7 @@ pub mod bigger_stream_preview;
 pub mod blur_nsfw;
 pub mod call_timer;
 pub mod clear_urls;
+pub mod copy_emoji_markdown;
 pub mod copy_user_urls;
 pub mod dearrow;
 pub mod fake_nitro;
@@ -39,6 +40,7 @@ pub mod show_me_your_name;
 pub mod show_timeout_duration;
 pub mod silent_message_toggle;
 pub mod silent_typing;
+pub mod spotify_share_commands;
 pub mod text_replace;
 pub mod tweaks;
 pub mod translate;
@@ -57,6 +59,8 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(copy_emoji_markdown::CopyEmojiMarkdown),
+        Box::new(spotify_share_commands::SpotifyShareCommands::default()),
         Box::new(bigger_stream_preview::BiggerStreamPreview::default()),
         Box::new(call_timer::CallTimer::default()),
         Box::new(game_activity_toggle::GameActivityToggle::default()),

@@ -5,10 +5,10 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 53 | ported, in Vinny |
-| 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
+| ✅ Vinny | 55 | ported, in Vinny |
+| 🔒 Blocked | 91 | needs a client hook Phoenix doesn't expose yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
-| 🟨 Next | 4 | possible with today's API, queued |
+| 🟨 Next | 0 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
 
@@ -41,12 +41,12 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | colorSighted | 🔒 Blocked | Removes the colorblind-friendly icons from statuses, just like 2015-2017 Discord | needs a hook Phoenix/Sunbird doesn't expose yet |
 | consoleJanitor | ⛔ N/A | Disables Discords loggers | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | consoleShortcuts | ⛔ N/A | Adds shorter Aliases for many things on the window. Run `shortcutList` for a list. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| copyEmojiMarkdown | 🟨 Next | Copy the raw unicode character instead of :name: for default emojis (👽) | messages.hook-emoji-picks |
+| copyEmojiMarkdown | ✅ Vinny | Copy the raw unicode character instead of :name: for default emojis (👽) | ported |
 | copyFileContents | 🔒 Blocked | Adds a button to text file attachments to copy their contents | needs a hook Phoenix/Sunbird doesn't expose yet |
 | copyUserURLs | ✅ Vinny | Adds a 'Copy User URL' option to the user context menu. |  |
 | crashHandler | ⛔ N/A | Whether to attempt to prevent Discord crashes. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | customCommands | 🔒 Blocked | Whether the response should only be visible to you | needs a hook Phoenix/Sunbird doesn't expose yet |
-| customIdle | 🟨 Next | Minutes before Discord goes idle (0 to disable auto-idle) | gateway presence write |
+| customIdle | 🔒 Blocked | Minutes before Discord goes idle (0 to disable auto-idle) | no idle-timeout tweak and no way to send presence (checked Sunbird WIT and tweak ids, 2026-12-12) |
 | customRPC | 🔒 Blocked | Whether to show the presence | needs a hook Phoenix/Sunbird doesn't expose yet |
 | dearrow | ✅ Vinny | Hides the Dearrow button from YouTube embeds | ported |
 | decor | 🔒 Blocked | Create and use your own custom avatar decorations, or pick your favorite from the presets. | needs a hook Phoenix/Sunbird doesn't expose yet |
@@ -116,7 +116,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | pauseInvitesForever | 🔒 Blocked | Brings back the option to pause invites indefinitely that stupit Discord removed. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | permissionFreeWill | 🔒 Blocked | Disables the client-side restrictions for channel permission management. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | permissionsViewer | ✅ Vinny | The sort method used for defining which role grants an user a certain permission | ported |
-| petpet | 🟨 Next | Adds a /petpet slash command to create headpet gifs from any image | command; GIF encoding in Rust is fine, but sending an upload is unconfirmed |
+| petpet | 🔒 Blocked | Adds a /petpet slash command to create headpet gifs from any image | commands can only reply or send text; there is no way to attach a file (checked 2026-12-12) |
 | pictureInPicture | 🔒 Blocked | Whether to make the PiP video loop or not | needs a hook Phoenix/Sunbird doesn't expose yet |
 | pinDms | 🔒 Blocked | Which order should pinned DMs be displayed in? | needs a hook Phoenix/Sunbird doesn't expose yet |
 | plainFolderIcon | 🔒 Blocked | Dont show the small guild icons in folders | needs a hook Phoenix/Sunbird doesn't expose yet |
@@ -149,7 +149,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | sortFriendRequests | 🔒 Blocked | Show dates on friend requests | needs a hook Phoenix/Sunbird doesn't expose yet |
 | spotifyControls | 🔒 Blocked | Show controls on hover | needs a hook Phoenix/Sunbird doesn't expose yet |
 | spotifyCrack | 🔒 Blocked | Disable Spotify auto-pause | needs a hook Phoenix/Sunbird doesn't expose yet |
-| spotifyShareCommands | 🟨 Next | Share your current Spotify track, album or artist via slash command (/track, /album, /arti | needs Spotify state from the client |
+| spotifyShareCommands | ✅ Vinny | Share your current Spotify track, album or artist via slash command (/track, /album, /arti | ported |
 | startupTimings | ⛔ N/A | Adds Startup Timings to the Settings menu | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | stickerPaste | 🔒 Blocked | Makes picking a sticker in the sticker picker insert it into the chatbox instead of instan | needs a hook Phoenix/Sunbird doesn't expose yet |
 | streamerModeOnStream | 🔒 Blocked | Automatically enables streamer mode when you start streaming in Discord | needs a hook Phoenix/Sunbird doesn't expose yet |
