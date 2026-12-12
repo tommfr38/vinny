@@ -26,3 +26,16 @@ Sunbird already ships about 70 WASM plugins (message-logger, silent-typing, tran
 Vinny is written entirely in Rust. On Sunbird that means one **WebAssembly component** built against Sunbird's `sunbird:plugin@0.1.0` WIT, the same way Sunbird's own catalog is built. This replaced the first TypeScript version. If Vinny gets its own loader later (Phase 3), that's Rust too (a cdylib injected the way Sunbird does it).
 - Supersedes D2 ("TypeScript plugins"). The safety stance still holds: plugins are compiled in, with no native plugins.
 - The build tooling is Rust too (`cargo xtask`), not Node.
+
+## D7: Vinny has its own menu (owner request, 2026-12-12)
+Sunbird's settings for Vinny show one button, **Open Vinny** (with the logo). It opens a full Vinny page (`ui.open-page`) with Plugins, Themes and About tabs. Ctrl+Alt+V also opens it. There is **no donation page** (owner request).
+
+## D8: Branding from `icons/`
+The owner's art has a black background. `cargo xtask icons` removes it (alpha from brightness, un-premultiplied, so edges stay clean and the logo's eyes become cut-outs). Sunbird icons take SVG, so the PNGs are embedded in SVG `<image>` tags. *Unverified whether Phoenix's SVG renderer draws embedded PNGs; if not, the header still says "Vinny" in text.*
+
+## D9: "All of Vencord": port what the API allows, track the rest
+Vencord has 168 plugins. Each is tracked in [[Vencord Parity]]: ported, in Sunbird's catalog, queued, blocked (needs a hook Phoenix doesn't expose), or N/A (web/browser/DevTools/Electron). Vinny doesn't re-port what Sunbird's catalog already ships unless there's a reason to.
+- Where Vencord uses a modal Phoenix can't draw, Vinny adapts: ViewRaw copies, ServerInfo is `/serverinfo`, FriendInvites commands are hyphenated (`/create-friend-invite`).
+
+## D10: Test the real component, not just the logic
+`crates/harness` runs `vinny.wasm` in wasmtime behind a fake Sunbird. It caught two real integration issues during development. It can't prove what Sunbird's real host does (which routes are named what, whether SVG images draw); only Discord can.

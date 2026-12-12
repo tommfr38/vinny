@@ -11,6 +11,7 @@ Logos and branding: the owner is making these. They are not covered here.
 - [[Research/Sunbird API]]: the plugin API we build on
 - [[Architecture]]: how Vinny works
 - [[Code]]: what's in the repo
+- [[Vencord Parity]]: all 168 Vencord plugins and where each one stands
 - [[Roadmap]]: build order
 - [[Decisions]]: open questions and choices made
 - [[Risks]]: ToS, security, and breakage

@@ -14,16 +14,18 @@
 - [x] `definePlugin`, per-plugin switches, logger, start/stop cleanup
 - [x] Build output installs as one Sunbird plugin (`vinny.wasm`). Installed locally 2026-12-12, not yet checked in Discord
 - [x] First plugin: AccountAge
-- [ ] Per-plugin settings (beyond on/off)
+- [x] Per-plugin settings (switch, text, multiline, number, select), edited in the Vinny menu
 - [ ] `cargo xtask dev` that rebuilds and hot-reloads through the DevTools HTTP API
-- [ ] Next plugins once the API is mapped: a local `/vinny` command, then ones Sunbird's catalog doesn't already have
-- [ ] Vinny settings section (through whatever UI hooks Sunbird exposes)
+- [x] 17 plugins (16 Vencord ports); see [[Vencord Parity]] for the rest
+- [ ] Remaining 🟨 queued ports (pronouns, connections, relationship notifier, sessions...)
+- [x] Vinny's own menu page (Plugins / Themes / About), Ctrl+Alt+V, no donation page
 
 ## Phase 2: Product
-- [ ] Themes (JSON tokens) + 2 built-in themes
+- [x] Themes: theme files, QuickCSS, online themes (Sunbird's `appearance` takes CSS, so JSON tokens aren't needed)
+- [ ] Built-in Vinny themes
 - [ ] Updater (GitHub releases)
 - [ ] Website + docs for plugin authors
-- [ ] Branding: logos from the owner
+- [x] Branding: owner's logos, background removed, embedded in the menu and settings button
 
 ## Phase 3: Independence (only if Sunbird limits us)
 - [ ] `vinny-core` Rust dylib: rquickjs runtime + host API

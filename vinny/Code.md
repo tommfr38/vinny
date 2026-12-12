@@ -1,19 +1,25 @@
 # Code
 
-All Rust. The repo is at the root of `vinny-vencord/` (this vault is its `vinny/` folder). See `README.md`.
+All Rust. The repo is the root of `vinny-vencord/` (this vault is its `vinny/` folder). See `README.md`.
 
 ## How it's built
-Rust → `wasm32-unknown-unknown` core module (wit-bindgen 0.64, async exports) → `wit-component` turns it into a **component** → a `sunbird:manifest` custom section is added with `{"description","version","author"}` → `dist/vinny.wasm`. Sunbird loads it from `libdiscord/sunbird/plugins/`.
+Rust → `wasm32-unknown-unknown` (wit-bindgen 0.64, async exports) → `wit-component` turns it into a **component** → a `sunbird:manifest` section is added → `dist/vinny.wasm` (~430 KB). Sunbird loads it from `libdiscord/sunbird/plugins/`.
 
-## Files
-- `wit/sunbird.wit`: Sunbird's full plugin interface, recovered from its plugins ([[Research/Sunbird API]])
-- `wit/vinny.wit`: world `vinny`. Imports log, host, settings, ui. Exports lifecycle, settings-handler, ui-handler.
-- `crates/vinny/src/core.rs`: `Runtime`, `Plugin`, `Ctx`, `Host` trait. Decorations are owned by the runtime and removed on stop, so plugins can't leak them. Host tags are (plugin index << 16 | local tag).
-- `crates/vinny/src/sunbird.rs`: `SunbirdHost` + the exports. One switch setting per plugin. Re-entrant calls are skipped instead of panicking. `host.now` is accepted in seconds or ms.
-- `crates/vinny/src/plugins/account_age.rs`: **AccountAge** in the `member-name` slot ("3y", "5mo"; yellow under 30 days)
-- `crates/xtask`: `cargo xtask build | test | install`. `test` = native unit tests + build + component check (decodes, has manifest, uses only `sunbird:plugin/*`).
+## Layout
+- `wit/sunbird.wit`: Sunbird's full plugin interface (33 interfaces), recovered from its 70 plugins. See [[Research/Sunbird API]].
+- `wit/vinny.wit`: what Vinny imports (log, host, storage, settings, ui, tweaks, messages, discord, discord-write, entities, commands, appearance, http) and exports (lifecycle, settings-handler, ui-handler, menu-handler, messages-handler, discord-write-handler, commands-handler)
+- `crates/vinny/src/core.rs`: `Runtime`, the `Plugin` trait, `Ctx`, and the `Host` trait. Plugins register hooks through `Ctx`; the runtime owns every handle and releases them when the plugin stops. It also handles per-plugin `options()` → `Config`, plus save/load.
+- `crates/vinny/src/menu.rs`: the **Vinny menu** as a pure view tree plus actions. Regions (Body, PluginList, ThemeStatus) let typing rebuild only what changed, so the cursor isn't lost.
+- `crates/vinny/src/themes.rs`: theme files, QuickCSS, online themes (https only; GitHub blob links become raw links)
+- `crates/vinny/src/sunbird.rs`: the only Sunbird-specific file. It covers the host, page renderer, theme application (`appearance`), async commands, upload renaming and gestures.
+- `crates/vinny/src/plugins/`: 17 plugins (see [[Vencord Parity]])
+- `crates/vinny/assets/`: logo and wordmark made by `cargo xtask icons` from `icons/`
+- `crates/xtask`: `build | test | install | icons`
+- `crates/harness`: loads the real `vinny.wasm` in **wasmtime** behind a fake Sunbird and drives it: init, opening the menu, toggles, search, QuickCSS, tweaks, decorations, commands with async requests, restart from storage, background theme download.
 
-## Status
-- 10 unit tests pass; the component builds (77 KB) and passes the check.
-- Its ABI matches Sunbird's own plugins (`[async-lift]` with callbacks).
-- **Not yet loaded in real Discord.**
+## Tests
+`cargo xtask test` = 53 unit tests + build + component check + harness (all passing as of 2026-12-12).
+
+## Entry points in Discord
+- Sunbird settings → Vinny → **Open Vinny** (a button with the Vinny logo)
+- **Ctrl+Alt+V**

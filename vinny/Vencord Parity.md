@@ -5,10 +5,10 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 12 | ported, in Vinny |
+| ✅ Vinny | 16 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 31 | Sunbird's own catalog already has it (Vinny doesn't duplicate it yet) |
-| 🟨 Next | 14 | possible with today's API, queued |
+| 🟦 Sunbird | 30 | Sunbird's own catalog already has it (Vinny doesn't duplicate it yet) |
+| 🟨 Next | 11 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
 
@@ -19,7 +19,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | alwaysAnimate | 🔒 Blocked | Animates anything that can be animated | needs a hook Phoenix/Sunbird doesn't expose yet |
 | alwaysExpandRoles | ✅ Vinny | Always expands the role list in profile popouts |  |
 | alwaysTrust | 🔒 Blocked | Remove the untrusted domain popup when opening links | needs a hook Phoenix/Sunbird doesn't expose yet |
-| anonymiseFileNames | 🟦 Sunbird | Whether to anonymise file names by default | Sunbird catalog: anonymise-file-names |
+| anonymiseFileNames | ✅ Vinny | Whether to anonymise file names by default | (Sunbird also has it) |
 | arRPC | ⛔ N/A | Client plugin for arRPC to enable RPC on Discord Web (experimental) | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | autoDndWhilePlaying | 🔒 Blocked | Status to set while playing a game | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterFolders | 🔒 Blocked | Display servers from folder on dedicated sidebar | needs a hook Phoenix/Sunbird doesn't expose yet |
@@ -65,7 +65,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | fixImagesQuality | 🔒 Blocked | Also load the original image in Chat. WARNING: Read the caveats above | needs a hook Phoenix/Sunbird doesn't expose yet |
 | fixSpotifyEmbeds | 🔒 Blocked | The volume % to set for spotify embeds. Anything above 10% is veeeery loud | needs a hook Phoenix/Sunbird doesn't expose yet |
 | forceOwnerCrown | 🟨 Next | Force the owner crown next to usernames even if the server is large. | decoration on member list |
-| friendInvites | 🟨 Next | Create and manage friend invite links via slash commands (/create friend invite, /view fri | slash commands + discord-write.send to /users/@me/invites |
+| friendInvites | ✅ Vinny | Create and manage friend invite links via slash commands (/create friend invite, /view fri | slash commands + discord-write.send to /users/@me/invites |
 | fullSearchContext | 🔒 Blocked | Makes the message context menu in message search results have all options you'd expect | needs a hook Phoenix/Sunbird doesn't expose yet |
 | gameActivityToggle | 🟦 Sunbird | Use the old icon style before Discord icon redesign | Sunbird catalog: game-activity-toggle |
 | gifPaste | ✅ Vinny | Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly  |  |
@@ -84,7 +84,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | loadingQuotes | 🔒 Blocked | Should this plugin also apply during events with special event themed quotes? (e.g. Hallow | needs a hook Phoenix/Sunbird doesn't expose yet |
 | memberCount | 🟦 Sunbird | Show member count on the server tooltip | Sunbird catalog: member-count |
 | mentionAvatars | 🔒 Blocked | Whether the the @ symbol should be displayed on user mentions | needs a hook Phoenix/Sunbird doesn't expose yet |
-| messageClickActions | 🟨 Next | Enable delete on click while holding backspace | ui.add-double-tap-with-modifier + ui-handler.double-tapped (reply/edit) |
+| messageClickActions | ✅ Vinny | Enable delete on click while holding backspace | ui.add-double-tap-with-modifier + ui-handler.double-tapped (reply/edit) |
 | messageLatency | 🟦 Sunbird | Displays an indicator for messages that took ≥n seconds to send | Sunbird catalog: message-latency |
 | messageLinkEmbeds | 🔒 Blocked | Background color for messages in rich embeds | needs a hook Phoenix/Sunbird doesn't expose yet |
 | messageLogger | 🟦 Sunbird | The style of deleted messages | Sunbird catalog: message-logger |
@@ -135,7 +135,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | roleColorEverywhere | 🔒 Blocked | Show role colors in chat mentions (including in the message box) | needs a hook Phoenix/Sunbird doesn't expose yet |
 | secretRingTone | 🔒 Blocked | Only play the Snow Halation Theme | needs a hook Phoenix/Sunbird doesn't expose yet |
 | sendTimestamps | 🟦 Sunbird | Replace timestamps in message contents | Sunbird catalog: send-timestamps |
-| serverInfo | 🟨 Next | Allows you to view info about a server | slash command + discord.get guild → reply |
+| serverInfo | ✅ Vinny | Allows you to view info about a server | slash command + discord.get guild → reply |
 | serverListIndicators | 🟦 Sunbird | Mode | Sunbird catalog: server-list-indicators |
 | shikiCodeblocks | ⛔ N/A | Brings vscode-style codeblocks into Discord, powered by Shiki | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | showAllMessageButtons | 🔒 Blocked | Always show all message buttons no matter if you are holding the shift key or not. | needs a hook Phoenix/Sunbird doesn't expose yet |
