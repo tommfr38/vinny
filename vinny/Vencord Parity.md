@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 27 | ported, in Vinny |
+| ✅ Vinny | 28 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 20 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 19 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -120,7 +120,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | pictureInPicture | 🔒 Blocked | Whether to make the PiP video loop or not | needs a hook Phoenix/Sunbird doesn't expose yet |
 | pinDms | 🔒 Blocked | Which order should pinned DMs be displayed in? | needs a hook Phoenix/Sunbird doesn't expose yet |
 | plainFolderIcon | 🔒 Blocked | Dont show the small guild icons in folders | needs a hook Phoenix/Sunbird doesn't expose yet |
-| platformIndicators | 🟦 Sunbird | In the member list | Sunbird catalog: platform-indicators |
+| platformIndicators | ✅ Vinny | In the member list | ported |
 | previewMessage | 🔒 Blocked | Lets you preview your message before sending it. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | quickMention | ✅ Vinny | Adds a quick mention button to the message actions bar |  |
 | quickReply | 🔒 Blocked | Ping reply by default | needs a hook Phoenix/Sunbird doesn't expose yet |

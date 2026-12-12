@@ -8,6 +8,7 @@ pub mod copy_user_urls;
 pub mod friend_invites;
 pub mod message_click_actions;
 pub mod no_reply_mention;
+pub mod platform_indicators;
 pub mod quick_mention;
 pub mod relationship_notifier;
 pub mod reverse_image_search;
@@ -30,6 +31,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(platform_indicators::PlatformIndicators::default()),
         Box::new(silent_message_toggle::SilentMessageToggle),
         Box::new(show_me_your_name::ShowMeYourName),
         Box::new(send_timestamps::SendTimestamps),

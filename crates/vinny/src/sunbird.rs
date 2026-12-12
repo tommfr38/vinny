@@ -101,6 +101,7 @@ async fn apply_effects(effects: Vec<Effect>) {
     let mut queue: std::collections::VecDeque<(Effect, u8)> = effects.into_iter().map(|e| (e, 0)).collect();
     while let Some((e, depth)) = queue.pop_front() {
         match e {
+            Effect::Redraw(user) => { with_state(|s| s.host.invalidate_opt(user)); }
             Effect::Request { method, path, body, then } => {
                 if depth >= 4 { ui::toast("Vinny: too many requests in a row"); continue; }
                 let (status, text) = match discord_request(method, path, body).await {
@@ -137,12 +138,13 @@ enum Reg {
 struct SunbirdHost { regs: HashMap<u32, Reg>, next: u32 }
 
 impl SunbirdHost {
-    /// Redraws `user` in every decoration.
-    fn invalidate(&self, user: u64) {
+    /// Redraws `user` (or everyone) in every decoration.
+    fn invalidate_opt(&self, user: Option<u64>) {
         for reg in self.regs.values() {
-            if let Reg::Decorator(d) = reg { d.invalidate(Some(user)); }
+            if let Reg::Decorator(d) = reg { d.invalidate(user); }
         }
     }
+    fn invalidate(&self, user: u64) { self.invalidate_opt(Some(user)) }
 
     fn keep(&mut self, reg: Reg) -> Handle {
         self.next += 1;

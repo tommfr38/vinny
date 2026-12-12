@@ -128,6 +128,8 @@ pub enum Effect {
     InsertComposer(String),
     OpenUrl(String),
     Notify { title: String, body: Option<String>, sticky: bool },
+    /// Redraws decorations for one user, or for everyone.
+    Redraw(Option<u64>),
     /// Calls Discord's API as the user, then applies `then(status, body)`.
     Request { method: HttpMethod, path: String, body: Option<String>, then: ThenFx },
 }
