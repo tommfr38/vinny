@@ -38,7 +38,7 @@ fn split_keep(s: &str) -> Vec<&str> {
 
 fn clean_word(w: &str) -> String {
     // Code addresses (+0x79533dc) are Vinny's own, not personal.
-    if w.starts_with("0x") { return w.to_string(); }
+    if w.trim_start_matches('+').starts_with("0x") { return w.to_string(); }
     let digits = w.chars().filter(|c| c.is_ascii_digit()).count();
     let letters = w.chars().filter(|c| c.is_ascii_alphabetic()).count();
     if w.contains('@') && w.find('@').is_some_and(|i| i > 0 && w[i + 1..].contains('.')) { return "<email>".into(); }
@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn ordinary_lines_are_untouched() {
-        for line in ["hooked gateway.apply at +0x79533dc", "gateway: 33 events seen, 3 delivered to plugins (last 30 s)", "[Info] [Vinny:core] started BetterSessions", "Vinny 0.2.0 running natively on its own hooks: 2 of 57 plugins started"] {
+        for line in ["hooked gateway.apply at +0x79533dc", "hooked settings.heading at +0x412829c", "gateway: 33 events seen, 3 delivered to plugins (last 30 s)", "[Info] [Vinny:core] started BetterSessions", "Vinny 0.2.0 running natively on its own hooks: 2 of 57 plugins started"] {
             assert_eq!(scrub(line), line);
         }
     }
