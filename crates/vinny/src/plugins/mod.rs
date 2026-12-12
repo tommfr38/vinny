@@ -28,6 +28,7 @@ pub mod tweaks;
 pub mod translate;
 pub mod unindent;
 pub mod unsuppress_embeds;
+pub mod valid_user;
 pub mod view_raw;
 
 use crate::core::Plugin;
@@ -38,6 +39,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(valid_user::ValidUser::default()),
         Box::new(dearrow::Dearrow::default()),
         Box::new(blur_nsfw::BlurNsfw::default()),
         Box::new(no_profile_themes::NoProfileThemes),

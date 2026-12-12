@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 35 | ported, in Vinny |
+| ✅ Vinny | 36 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 12 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 11 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -166,7 +166,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | userVoiceShow | 🔒 Blocked | Show a user's Voice Channel indicator in their profile next to the name | needs a hook Phoenix/Sunbird doesn't expose yet |
 | usrbg | 🔒 Blocked | Banner to use if both Nitro and USRBG banners are present | needs a hook Phoenix/Sunbird doesn't expose yet |
 | validReply | 🔒 Blocked |  | needs a hook Phoenix/Sunbird doesn't expose yet |
-| validUser | 🟦 Sunbird | Active Developer | Sunbird catalog: valid-user |
+| validUser | ✅ Vinny | Active Developer | ported |
 | vcDoubleClick | 🔒 Blocked | Join voice chats via double click instead of single click | needs a hook Phoenix/Sunbird doesn't expose yet |
 | vcNarrator | 🔒 Blocked | Announces when users join, leave, or move voice channels via narrator | needs a hook Phoenix/Sunbird doesn't expose yet |
 | vencordToolbox | ⛔ N/A | Show the plugins menu in the toolbox | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
