@@ -136,9 +136,24 @@ async fn apply_effects(effects: Vec<Effect>) {
                 if let Ok(root) = ui::Node::create(NO_ACTION, &ui::Component::Column(stack(false, ui::Align::Center))) {
                     if let Ok(img) = ui::Node::create(NO_ACTION, &ui::Component::Image(ui::Image { url, width: 960, height: 540 })) {
                         root.insert(&img, None);
-                        if let Ok(page) = ui::open_page(&title, &root) { with_state(|s| s.image_page = Some((page, root, img))); }
+                        if let Ok(page) = ui::open_page(&title, &root) { with_state(|s| s.image_page = Some((page, vec![root, img]))); }
                     }
                 }
+            }
+            Effect::ShowCode { title, blocks } => {
+                let Ok(root) = ui::Node::create(NO_ACTION, &ui::Component::Column(stack(false, ui::Align::Stretch))) else { continue };
+                let mut nodes = vec![];
+                for (lang, code) in blocks {
+                    let label = if lang.is_empty() { "code".to_string() } else { lang };
+                    if let Ok(l) = ui::Node::create(NO_ACTION, &ui::Component::Text(ui::Text { value: label, style: ui::TextStyle::Label, color: None })) { root.insert(&l, None); nodes.push(l); }
+                    if let Ok(c) = ui::Node::create(NO_ACTION, &ui::Component::Text(ui::Text { value: code, style: ui::TextStyle::Code, color: None })) {
+                        let _ = c.set_code_highlight(true);
+                        root.insert(&c, None);
+                        nodes.push(c);
+                    }
+                }
+                nodes.insert(0, root);
+                if let Ok(page) = ui::open_page(&title, &nodes[0]) { with_state(|s| s.image_page = Some((page, nodes))); }
             }
             Effect::Delay { ms, then } => {
                 // Wait without blocking the rest of the queue.
@@ -455,7 +470,7 @@ struct State {
     /// Effects queued from sync callbacks, run by the next `deferred(EFFECTS_TAG)`.
     later: Vec<Effect>,
     /// An open image page (stream preview) and its nodes.
-    image_page: Option<(ui::Mounted, ui::Node, ui::Node)>,
+    image_page: Option<(ui::Mounted, Vec<ui::Node>)>,
 }
 
 thread_local! {

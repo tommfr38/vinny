@@ -36,6 +36,7 @@ pub mod send_timestamps;
 pub mod server_info;
 pub mod server_list_indicators;
 pub mod show_connections;
+pub mod shiki_codeblocks;
 pub mod show_me_your_name;
 pub mod show_timeout_duration;
 pub mod silent_message_toggle;
@@ -59,6 +60,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(shiki_codeblocks::ShikiCodeblocks),
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown),
         Box::new(spotify_share_commands::SpotifyShareCommands::default()),
         Box::new(bigger_stream_preview::BiggerStreamPreview::default()),

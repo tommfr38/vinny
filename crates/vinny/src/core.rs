@@ -243,6 +243,8 @@ pub enum Effect {
     SetOwnOption { key: &'static str, value: Value },
     /// Opens a page showing an image (e.g. a stream preview).
     ShowImage { title: String, url: String },
+    /// Opens a page of syntax-highlighted code blocks: (language, code).
+    ShowCode { title: String, blocks: Vec<(String, String)> },
     /// Runs `then` after `ms` milliseconds (e.g. to redraw when something expires).
     Delay { ms: u32, then: Vec<Effect> },
     /// Hands Discord a gateway event (e.g. a MESSAGE_UPDATE with new embeds).

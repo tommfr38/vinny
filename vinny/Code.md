@@ -18,7 +18,7 @@ Rust → `wasm32-unknown-unknown` (wit-bindgen 0.64, async exports) → `wit-com
 - `crates/harness`: loads the real `vinny.wasm` in **wasmtime** behind a fake Sunbird and drives it: init, opening the menu, toggles, search, QuickCSS, tweaks, decorations, commands with async requests, restart from storage, background theme download.
 
 ## Tests
-`cargo xtask test` = 114 unit tests + build + component check + harness (all passing as of 2026-12-12).
+`cargo xtask test` = 115 unit tests + build + component check + harness (all passing as of 2026-12-12).
 
 ## Entry points in Discord
 - Sunbird settings → Vinny → **Open Vinny** (a button with the Vinny logo)

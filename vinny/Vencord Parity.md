@@ -4,9 +4,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 
 | Status | Count | Meaning |
 |---|---|---|
-| ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 55 | ported, in Vinny |
-| 🔒 Blocked | 91 | needs a client hook Phoenix doesn't expose yet |
+| ⛔ N/A | 16 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
+| ✅ Vinny | 56 | ported, in Vinny |
+| 🔒 Blocked | 96 | needs a client hook Phoenix doesn't expose yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -20,7 +20,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | alwaysExpandRoles | ✅ Vinny | Always expands the role list in profile popouts |  |
 | alwaysTrust | 🔒 Blocked | Remove the untrusted domain popup when opening links | needs a hook Phoenix/Sunbird doesn't expose yet |
 | anonymiseFileNames | ✅ Vinny | Whether to anonymise file names by default | (Sunbird also has it) |
-| arRPC | ⛔ N/A | Client plugin for arRPC to enable RPC on Discord Web (experimental) | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
+| arRPC | 🔒 Blocked | Client plugin for arRPC to enable RPC on Discord Web (experimental) | needs a local WebSocket server on port 6463; WASM plugins can't listen on sockets. Unknown whether Phoenix ships its own RPC server |
 | autoDndWhilePlaying | 🔒 Blocked | Status to set while playing a game | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterFolders | 🔒 Blocked | Display servers from folder on dedicated sidebar | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterGifAltText | 🔒 Blocked | Change GIF alt text from simply being 'GIF' to containing the gif tags / filename | needs a hook Phoenix/Sunbird doesn't expose yet |
@@ -51,11 +51,11 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | dearrow | ✅ Vinny | Hides the Dearrow button from YouTube embeds | ported |
 | decor | 🔒 Blocked | Create and use your own custom avatar decorations, or pick your favorite from the presets. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | devCompanion | ⛔ N/A | Whether to notify when Dev Companion has automatically connected. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| directFileDownload | ⛔ N/A | Directly download files from Discord instead of opening them in the browser | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
+| directFileDownload | 🔒 Blocked | Directly download files from Discord instead of opening them in the browser | plugins can't write files outside their own storage; OpenUrl would open the browser, which is what this avoids |
 | disableCallIdle | ✅ Vinny | Disables automatically getting kicked from a DM voice call after 3 minutes and being moved | ported |
 | dontRoundMyTimestamps | 🔒 Blocked | Always rounds relative timestamps down, so 7.6y becomes 7y instead of 8y | needs a hook Phoenix/Sunbird doesn't expose yet |
 | editUsers | 🔒 Blocked | Customize how users appear in your Discord client. | needs a hook Phoenix/Sunbird doesn't expose yet |
-| experiments | ⛔ N/A | Enable Access to Experiments & other dev-only features in Discord! | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
+| experiments | 🔒 Blocked | Enable Access to Experiments & other dev-only features in Discord! | Sunbird unlocks staff features itself (locator `locate::staff`) but gives plugins no switch for it; no tweak id found |
 | expressionManager | 🔒 Blocked | Clone Emotes & Stickers. Adds context menu options to quickly clone, edit, or delete them. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | f8break | ⛔ N/A | Pause the client when you press F8 with DevTools (+ breakpoints) open. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | fakeNitro | ✅ Vinny | Allows sending fake emojis (also bypasses missing permission to use custom emojis) | ported |
@@ -94,11 +94,11 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | mutualGroupDMs | ✅ Vinny | Shows mutual group dms in profiles | ported |
 | newGuildSettings | ✅ Vinny | Mute Guild automatically | ported |
 | noBlockedMessages | ✅ Vinny | Completely ignores incoming messages from blocked and ignored (if enabled) users | ported |
-| noDeepLinks | ⛔ N/A | Disables Discord's stupid deep linking feature which tries to force you to use their Deskt | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
+| noDeepLinks | 🔒 Blocked | Disables Discord's stupid deep linking feature which tries to force you to use their Deskt | no hook on `discord://` links opened from outside |
 | noDevtoolsWarning | ⛔ N/A | Disables the 'HOLD UP' banner in the console. As a side effect, also prevents Discord from | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | noF1 | ✅ Vinny | Disables F1 help bind. |  |
 | noMaskedUrlPaste | 🔒 Blocked | Pasting a link while having text selected will not paste as masked URL | needs a hook Phoenix/Sunbird doesn't expose yet |
-| noMiddleClickPaste | ⛔ N/A | Disable Linux middle-click paste - Linux only | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
+| noMiddleClickPaste | 🔒 Blocked | Disable Linux middle-click paste - Linux only | no input hook for middle-click (Linux primary-selection paste) in Sunbird |
 | noMosaic | 🔒 Blocked | Play videos without carousel modal | needs a hook Phoenix/Sunbird doesn't expose yet |
 | noOnboardingDelay | 🔒 Blocked | Skips the slow and annoying onboarding delay | needs a hook Phoenix/Sunbird doesn't expose yet |
 | noPendingCount | ✅ Vinny | Hide incoming friend requests count | ported |
@@ -137,7 +137,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | sendTimestamps | ✅ Vinny | Replace timestamps in message contents | ported |
 | serverInfo | ✅ Vinny | Allows you to view info about a server | slash command + discord.get guild → reply |
 | serverListIndicators | ✅ Vinny | Mode | ported |
-| shikiCodeblocks | ⛔ N/A | Brings vscode-style codeblocks into Discord, powered by Shiki | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
+| shikiCodeblocks | ✅ Vinny | Brings vscode-style codeblocks into Discord, powered by Shiki | ported (message action opens highlighted code; plugins can't restyle chat) |
 | showAllMessageButtons | 🔒 Blocked | Always show all message buttons no matter if you are holding the shift key or not. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showConnections | ✅ Vinny | Icon size (px) | ported |
 | showHiddenChannels | 🔒 Blocked | Which hidden channels to show. Other hidden channels only show their name and topic if Dis | needs a hook Phoenix/Sunbird doesn't expose yet |
