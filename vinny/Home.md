@@ -19,3 +19,4 @@ Logos and branding: the owner is making these. They are not covered here.
 - [[Decisions]]: open questions and choices made
 - [[Risks]]: ToS, security, and breakage
 - Log: [[Log/2026-12-12]]
+- [[Handoff 2026-12-12]]: where things stand and what's next

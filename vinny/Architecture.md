@@ -1,6 +1,6 @@
 # Vinny architecture
 
-> **Update 2026-12-12:** Vinny is now 100% Rust ([[Decisions]] D6). Read "TypeScript SDK" below as the Rust `core` module and `Plugin` trait. On Sunbird, Vinny is one WebAssembly component (see [[Code]]). The layering is unchanged.
+> **Update 2026-12-12 (latest):** Vinny is 100% native Rust and independent of Sunbird ([[Decisions]] D12–D14). Layers today: `vinny` launcher → `vinny-loader` (injected dylib) → `vinny-hook` (finds and hooks Phoenix functions) → native `Host` → `core` Runtime + plugins. The diagram below is the original plan; read "TypeScript SDK" as the Rust `core`, and "Host adapter" as `crates/loader/src/native.rs`. See [[Code]] and [[Handoff 2026-12-12]].
 
 Goal: what Vencord gives Electron users (curated plugins, themes, a settings tab, safe updates), but for Phoenix. Built in layers so the fragile native part stays small and replaceable.
 
