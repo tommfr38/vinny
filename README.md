@@ -9,11 +9,11 @@ A client mod for **Discord Phoenix** (Discord's native Rust client), written **1
 > Client mods break Discord's Terms of Service. Phoenix is staff-only and unreleased. Use at your own risk.
 
 ## Setup
-Homebrew's Rust has no wasm32 standard library, so the build uses rustup's toolchain:
+Vinny builds with rustup's stable toolchain (macOS on Apple Silicon):
 ```sh
 brew install rustup
-rustup toolchain install stable --target wasm32-unknown-unknown   # rust-toolchain.toml pins this
-export PATH="/opt/homebrew/opt/rustup/bin:$PATH"                  # xtask also finds it on its own
+rustup toolchain install stable                    # rust-toolchain.toml pins this
+export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # xtask also finds it on its own
 ```
 
 ## Develop
