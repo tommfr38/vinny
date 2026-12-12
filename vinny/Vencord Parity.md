@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 47 | ported, in Vinny |
+| ✅ Vinny | 48 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 6 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 5 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 4 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -115,7 +115,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | overrideForumDefaults | 🔒 Blocked | Which layout to use as default | needs a hook Phoenix/Sunbird doesn't expose yet |
 | pauseInvitesForever | 🔒 Blocked | Brings back the option to pause invites indefinitely that stupit Discord removed. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | permissionFreeWill | 🔒 Blocked | Disables the client-side restrictions for channel permission management. | needs a hook Phoenix/Sunbird doesn't expose yet |
-| permissionsViewer | 🟦 Sunbird | The sort method used for defining which role grants an user a certain permission | Sunbird catalog: permissions-viewer |
+| permissionsViewer | ✅ Vinny | The sort method used for defining which role grants an user a certain permission | ported |
 | petpet | 🟨 Next | Adds a /petpet slash command to create headpet gifs from any image | command; GIF encoding in Rust is fine, but sending an upload is unconfirmed |
 | pictureInPicture | 🔒 Blocked | Whether to make the PiP video loop or not | needs a hook Phoenix/Sunbird doesn't expose yet |
 | pinDms | 🔒 Blocked | Which order should pinned DMs be displayed in? | needs a hook Phoenix/Sunbird doesn't expose yet |

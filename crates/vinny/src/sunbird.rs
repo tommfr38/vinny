@@ -115,6 +115,16 @@ async fn apply_effects(effects: Vec<Effect>) {
             Effect::Enqueue { event, data } => {
                 if let Err(e) = rewrite::enqueue(&event, &data.to_string()) { write_log(Level::Warn, &format!("[Vinny:core] couldn't enqueue {event}: {e:?}")); }
             }
+            Effect::Sql { query, args, then } => {
+                let rows = stores::sql(query, args).await.map(|r| r.rows).unwrap_or_default();
+                let rows: Vec<Vec<serde_json::Value>> = rows.into_iter().map(|row| row.into_iter().map(|c| match c {
+                    stores::Cell::Null | stores::Cell::Blob(_) => serde_json::Value::Null,
+                    stores::Cell::Integer(i) => serde_json::Value::from(i),
+                    stores::Cell::Real(f) => serde_json::Value::from(f),
+                    stores::Cell::Text(t) => serde_json::Value::String(t),
+                }).collect()).collect();
+                if depth < 4 { for (i, next) in (then.0)(rows).into_iter().enumerate() { queue.insert(i, (next, depth + 1)); } }
+            }
             Effect::Delay { ms, then } => {
                 // Wait without blocking the rest of the queue.
                 if depth < 8 { drop(wit_bindgen::spawn_local(async move { host::sleep(ms).await; Box::pin(apply_effects(then)).await })); }

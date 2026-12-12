@@ -19,6 +19,7 @@ pub mod new_guild_settings;
 pub mod no_blocked_messages;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
+pub mod permissions_viewer;
 pub mod platform_indicators;
 pub mod profiles;
 pub mod quick_mention;
@@ -51,6 +52,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(permissions_viewer::PermissionsViewer::default()),
         Box::new(member_count::MemberCount::default()),
         Box::new(message_latency::MessageLatency::default()),
         Box::new(show_timeout_duration::ShowTimeoutDuration::default()),

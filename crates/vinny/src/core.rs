@@ -164,6 +164,22 @@ impl std::fmt::Debug for ThenFx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("ThenFx(..)") }
 }
 
+/// What to do with SQL rows (each cell as JSON: null, number or string), for [`Effect::Sql`].
+#[derive(Clone)]
+pub struct RowsFx(pub std::rc::Rc<dyn Fn(Vec<Vec<Value>>) -> Vec<Effect>>);
+
+impl RowsFx {
+    pub fn new(f: impl Fn(Vec<Vec<Value>>) -> Vec<Effect> + 'static) -> Self { Self(std::rc::Rc::new(f)) }
+}
+impl PartialEq for RowsFx { fn eq(&self, _: &Self) -> bool { true } }
+impl Eq for RowsFx {}
+impl std::fmt::Debug for RowsFx {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("RowsFx(..)") }
+}
+
+/// Pads a snowflake the way Discord's local cache keys it.
+pub fn cache_key(id: u64) -> String { format!("{id:020}") }
+
 /// Something a handler wants the client to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Effect {
@@ -175,6 +191,9 @@ pub enum Effect {
     /// GETs an outside https URL (Sunbird asks the user for the http permission
     /// once), then applies `then(status, body)`.
     Fetch { url: String, then: ThenFx },
+    /// Queries Discord's local cache (read-only SQLite), then applies `then(rows)`.
+    /// Rows are empty if the query fails.
+    Sql { query: String, args: Vec<String>, then: RowsFx },
     /// Runs `then` after `ms` milliseconds (e.g. to redraw when something expires).
     Delay { ms: u32, then: Vec<Effect> },
     /// Hands Discord a gateway event (e.g. a MESSAGE_UPDATE with new embeds).
