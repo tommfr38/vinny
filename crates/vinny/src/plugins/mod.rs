@@ -1,10 +1,14 @@
 //! Every built-in plugin. Add new ones to `all()`.
 
 pub mod account_age;
+pub mod anonymise_file_names;
 pub mod clear_urls;
 pub mod copy_user_urls;
+pub mod friend_invites;
+pub mod message_click_actions;
 pub mod no_reply_mention;
 pub mod quick_mention;
+pub mod server_info;
 pub mod silent_typing;
 pub mod text_replace;
 pub mod tweaks;
@@ -16,6 +20,10 @@ use crate::core::Plugin;
 pub fn all() -> Vec<Box<dyn Plugin>> {
     let mut plugins: Vec<Box<dyn Plugin>> = vec![
         Box::new(account_age::AccountAge),
+        Box::new(anonymise_file_names::AnonymiseFileNames),
+        Box::new(friend_invites::FriendInvites),
+        Box::new(message_click_actions::MessageClickActions),
+        Box::new(server_info::ServerInfo),
         Box::new(clear_urls::ClearUrls),
         Box::new(copy_user_urls::CopyUserUrls),
         Box::new(no_reply_mention::NoReplyMention),

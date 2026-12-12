@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::core::{self, Effect, Handle, Level, MenuTarget, MessageInfo, Outcome, ParamKind, RequestVerdict, Route, Runtime, Slot, Verdict, MENU_TAG_BIT};
+use crate::core::{self, Effect, Gesture, Handle, HttpMethod, Level, MenuTarget, MessageInfo, Modifier, Outcome, ParamKind, Place, RequestInfo, RequestVerdict, Route, Runtime, Slot, Verdict, MENU_TAG_BIT};
 use crate::menu::{self, Action, ButtonStyle, Menu, Region, TextStyle, View};
 use crate::themes::{ThemeFile, Themes};
 use crate::util::png_svg;
@@ -83,6 +83,19 @@ fn from_menu_target(t: ui::MenuTarget) -> MenuTarget {
 
 fn choice(label: &str) -> ui::Choice { ui::Choice { label: label.into(), icon: None, danger: false } }
 
+fn place(p: types::Place) -> Place { Place { channel: p.channel, guild: p.guild } }
+
+fn message_info(message: &entities::Message) -> MessageInfo {
+    MessageInfo {
+        id: message.id(),
+        channel: message.channel(),
+        guild: message.guild(),
+        author: message.author().and_then(|u| u.id()),
+        content: message.content(),
+        json: Some(message.json().to_pretty_text()),
+    }
+}
+
 fn apply_effects(effects: Vec<Effect>) {
     for e in effects {
         match e {
@@ -105,6 +118,7 @@ enum Reg {
     Command(commands::Command),
     Action(ui::Action),
     Held(tweaks::Held),
+    Mounted(ui::Mounted),
 }
 
 #[derive(Default)]
@@ -170,6 +184,11 @@ impl core::Host for SunbirdHost {
 
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         Ok(self.keep(Reg::Held(tweaks::take(id).map_err(err)?)))
+    }
+
+    fn double_tap(&mut self, tag: u32, modifier: Option<Modifier>) -> Result<Handle, String> {
+        let modifier = modifier.map(|m| match m { Modifier::Ctrl => ui::TapModifier::Ctrl, Modifier::Shift => ui::TapModifier::Shift });
+        Ok(self.keep(Reg::Mounted(ui::add_double_tap_with_modifier(tag, modifier).map_err(err)?)))
     }
 
     fn release(&mut self, h: Handle) { self.regs.remove(&h.0); }
@@ -438,6 +457,19 @@ impl State {
     }
 }
 
+/// Calls Discord's API as the user.
+async fn discord_request(method: HttpMethod, path: String, body: Option<String>) -> Result<discord::Response, String> {
+    let write = |m| discord_write::Write { method: m, path: path.clone(), body: body.clone() };
+    match method {
+        HttpMethod::Get => discord::get(path.clone()).await,
+        HttpMethod::Post => discord_write::send(write(discord_write::WriteMethod::Post)).await,
+        HttpMethod::Put => discord_write::send(write(discord_write::WriteMethod::Put)).await,
+        HttpMethod::Patch => discord_write::send(write(discord_write::WriteMethod::Patch)).await,
+        HttpMethod::Delete => discord_write::send(write(discord_write::WriteMethod::Delete)).await,
+    }
+    .map_err(err)
+}
+
 /// Downloads a theme's CSS into the cache. Never holds the state across the await.
 async fn fetch_theme(url: String) -> Result<(), String> {
     http::require_grant();
@@ -539,19 +571,20 @@ impl ui_handler::Guest for Vinny {
     fn action_visible(tag: u32, _message: &entities::Message) -> bool { tag & MENU_TAG_BIT == 0 }
 
     async fn on_message_action(tag: u32, child: Option<u32>, message: &entities::Message) {
-        let info = MessageInfo {
-            id: message.id(),
-            channel: message.channel(),
-            guild: message.guild(),
-            author: message.author().and_then(|u| u.id()),
-            content: message.content(),
-            json: Some(message.json().to_pretty_text()),
-        };
+        let info = message_info(message);
         let effects = with_state(|s| s.rt.on_message_action(tag, child, &info)).unwrap_or_default();
         apply_effects(effects);
     }
 
-    fn double_tapped(_tag: u32, _message: &entities::Message) -> Option<ui::Gesture> { None }
+    fn double_tapped(tag: u32, message: &entities::Message) -> Option<ui::Gesture> {
+        if tag & MENU_TAG_BIT != 0 { return None; }
+        let info = message_info(message);
+        let me = host::current_user();
+        match with_state(|s| s.rt.on_double_tap(tag, &info, me)).flatten()? {
+            Gesture::Reply => Some(ui::Gesture::Reply),
+            Gesture::Edit => Some(ui::Gesture::Edit),
+        }
+    }
 }
 
 impl menu_handler::Guest for Vinny {
@@ -582,12 +615,22 @@ impl messages_handler::Guest for Vinny {
 impl discord_write_handler::Guest for Vinny {
     fn on_request(tag: u32, request: discord::Request, body: &entities::Body) -> discord_write_handler::RequestVerdict {
         let Some(route) = route_of(&request) else { return discord_write_handler::RequestVerdict::Keep };
-        match with_state(|s| s.rt.on_request(tag, route)).unwrap_or(RequestVerdict::Keep) {
+        let uploads = if route == Route::SendMessage { body.uploads() } else { vec![] };
+        let info = RequestInfo { upload_names: uploads.iter().map(|u| u.filename().unwrap_or_default()).collect(), now_ms: now_ms() };
+        match with_state(|s| s.rt.on_request(tag, route, &info)).unwrap_or(RequestVerdict::Keep) {
             RequestVerdict::Keep => discord_write_handler::RequestVerdict::Keep,
             RequestVerdict::Drop => discord_write_handler::RequestVerdict::Drop,
             RequestVerdict::NoReplyPing => {
                 for m in body.messages() {
                     if m.reply_to().is_some() { let _ = m.set_reply_ping(false); }
+                }
+                discord_write_handler::RequestVerdict::Keep
+            }
+            RequestVerdict::RenameUploads(names) => {
+                for (upload, name) in uploads.iter().zip(names) {
+                    if let Some(name) = name {
+                        if let Err(e) = upload.set_filename(&name) { write_log(Level::Warn, &format!("[Vinny:core] couldn't rename an upload: {e:?}")); }
+                    }
                 }
                 discord_write_handler::RequestVerdict::Keep
             }
@@ -598,12 +641,24 @@ impl discord_write_handler::Guest for Vinny {
 }
 
 impl commands_handler::Guest for Vinny {
-    async fn run(tag: u32, args: String, _place: types::Place) -> commands::Outcome {
-        match with_state(|s| s.rt.on_command(tag, &args)).unwrap_or(Outcome::None) {
-            Outcome::None => commands::Outcome::None,
-            Outcome::Reply(t) => commands::Outcome::Reply(t),
-            Outcome::Send(t) => commands::Outcome::Send(t),
+    async fn run(tag: u32, args: String, at: types::Place) -> commands::Outcome {
+        let mut outcome = with_state(|s| s.rt.on_command(tag, &args, place(at))).unwrap_or(Outcome::None);
+        // A command may chain requests; cap it so a buggy plugin can't loop forever.
+        for _ in 0..4 {
+            match outcome {
+                Outcome::None => return commands::Outcome::None,
+                Outcome::Reply(t) => return commands::Outcome::Reply(t),
+                Outcome::Send(t) => return commands::Outcome::Send(t),
+                Outcome::Request { method, path, body, then } => {
+                    let (status, text) = match discord_request(method, path, body).await {
+                        Ok(r) => (r.status, r.body),
+                        Err(e) => return commands::Outcome::Reply(format!("Request failed: {e}")),
+                    };
+                    outcome = (then.0)(status, &text);
+                }
+            }
         }
+        commands::Outcome::Reply("Vinny: that command made too many requests.".into())
     }
 }
 

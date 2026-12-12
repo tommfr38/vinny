@@ -20,6 +20,7 @@ const INTERCEPTOR: u32 = 5;
 const ACTION: u32 = 6;
 const HELD: u32 = 7;
 const LOOK: u32 = 8;
+const COMMAND: u32 = 9;
 
 #[derive(Debug, Clone)]
 struct UiNode { tag: u32, component: String, children: Vec<u32>, parent: Option<u32> }
@@ -37,6 +38,8 @@ struct Fake {
     send_hooks: Vec<u32>,
     interceptors: Vec<u32>,
     tweaks: Vec<String>,
+    commands: Vec<(u32, String)>,
+    double_taps: Vec<u32>,
     themes_css: Vec<String>,
     toasts: Vec<String>,
     next: u32,
@@ -150,6 +153,12 @@ fn define(linker: &mut Linker<Fake>) -> Result<()> {
     for name in ["add-menu-action", "add-message-action"] {
         ui.func_new(name, |mut s, _, _, r| { r[0] = ok(own(&mut s, ACTION)?); Ok(()) })?;
     }
+    ui.func_new("add-double-tap-with-modifier", |mut s, _, p, r| {
+        let tag = if let Val::U32(t) = p[0] { t } else { 0 };
+        s.data_mut().double_taps.push(tag);
+        r[0] = ok(own(&mut s, MOUNTED)?);
+        Ok(())
+    })?;
     ui.func_new("toast", |mut s, _, p, _| { s.data_mut().toasts.push(string(&p[0])); Ok(()) })?;
 
     let mut messages = linker.instance(&format!("{P}messages{V}"))?;
@@ -176,6 +185,15 @@ fn define(linker: &mut Linker<Fake>) -> Result<()> {
     tweaks.func_new("take", |mut s, _, p, r| {
         s.data_mut().tweaks.push(string(&p[0]));
         r[0] = ok(own(&mut s, HELD)?);
+        Ok(())
+    })?;
+
+    let mut cmds = linker.instance(&format!("{P}commands{V}"))?;
+    cmds.resource("command", ResourceType::host_dynamic(COMMAND), |mut s, rep| { s.data_mut().live.remove(&rep); Ok(()) })?;
+    cmds.func_new("declare", |mut s, _, p, r| {
+        let tag = if let Val::U32(t) = p[0] { t } else { 0 };
+        s.data_mut().commands.push((tag, string(&p[1])));
+        r[0] = ok(own(&mut s, COMMAND)?);
         Ok(())
     })?;
 
@@ -353,10 +371,29 @@ async fn main() -> Result<()> {
     let r = v.call("ui-handler", "render", vec![Val::U32(tag), Val::U64(175928847299117063)]).await?;
     check!(format!("{:?}", r[0]).contains("\"9y\""), "2016 account shows 9y: {:?}", r[0]);
 
+    println!("slash commands run, including async Discord requests");
+    for name in ["FriendInvites", "ServerInfo", "MessageClickActions", "AnonymiseFileNames"] {
+        let toggle = v.plugin_toggle(name).ok_or_else(|| format_err!("{name} toggle"))?;
+        v.event(toggle, Val::Variant("toggled".into(), Some(Box::new(Val::Bool(true))))).await?;
+    }
+    let names: Vec<String> = v.fake().commands.iter().map(|c| c.1.clone()).collect();
+    check!(names == ["create-friend-invite", "view-friend-invites", "revoke-friend-invites", "serverinfo"], "commands declared: {names:?}");
+    check!(v.fake().double_taps.len() == 1, "double-tap registered");
+    let in_guild = Val::Record(vec![("channel".into(), Val::Option(Some(Box::new(Val::U64(2))))), ("guild".into(), Val::Option(Some(Box::new(Val::U64(5)))))]);
+    let dm = Val::Record(vec![("channel".into(), Val::Option(Some(Box::new(Val::U64(2))))), ("guild".into(), Val::Option(None))]);
+    let (tag, _) = v.fake().commands[3].clone();
+    let r = v.call("commands-handler", "run", vec![Val::U32(tag), Val::String("{}".into()), dm]).await?;
+    check!(format!("{:?}", r[0]).contains("Use this in a server"), "serverinfo outside a server: {:?}", r[0]);
+    let r = v.call("commands-handler", "run", vec![Val::U32(tag), Val::String("{}".into()), in_guild.clone()]).await?;
+    check!(format!("{:?}", r[0]).contains("Couldn't load this server (0)"), "serverinfo fetched (stub answers status 0): {:?}", r[0]);
+    let (tag, _) = v.fake().commands[0].clone();
+    let r = v.call("commands-handler", "run", vec![Val::U32(tag), Val::String("{}".into()), in_guild]).await?;
+    check!(format!("{:?}", r[0]).contains("Discord said no (0)"), "friend invite request made: {:?}", r[0]);
+
     println!("restart: everything comes back from storage");
     let storage = v.fake().storage.clone();
     let mut v2 = boot(&engine, &component, storage).await?;
-    check!(v2.fake().send_hooks.len() == 1 && v2.fake().interceptors.len() == 1, "ClearURLs and SilentTyping restarted");
+    check!(v2.fake().send_hooks.len() == 1 && v2.fake().interceptors.len() == 2 && v2.fake().commands.len() == 4, "every enabled plugin restarted: {} hooks, {} interceptors, {} commands", v2.fake().send_hooks.len(), v2.fake().interceptors.len(), v2.fake().commands.len());
     check!(v2.fake().themes_css.iter().any(|c| c == ":root{--x:1}"), "QuickCSS re-applied");
     let hook = v2.fake().send_hooks[0];
     let out = v2.send(hook, "https://e.com/?fbclid=1").await?;
