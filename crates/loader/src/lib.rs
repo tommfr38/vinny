@@ -76,20 +76,65 @@ static PROBE_CALLS: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::ato
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
-    let Some(c) = PROBE_CALLS.get(id as usize) else { return };
-    let n = c.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let n = PROBE_CALLS.get(id as usize).map_or(0, |c| c.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     // Gateway events go to Vinny's plugins.
     if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "gateway.apply") {
         let events = gateway::read_batch(unsafe { (*regs)[1] });
         if !events.is_empty() { native::send(native::Work::Gateway(events)); }
     }
     // VINNY_PROBE=inspect: describe the arguments of the first few calls.
+    // Research: VINNY_PROBE_ADDRS hooks raw offsets (ids 100+); VINNY_PROBE_MATCH
+    // reports where a marker word sits in the arguments. Only the location is
+    // logged, never the text around it.
+    if let Some(marker) = MARKER.get() {
+        let regs = unsafe { *regs };
+        let _ = std::panic::catch_unwind(|| find_marker(id, &regs, marker.as_bytes()));
+    }
+    if id >= 100 { return; }
     if n < 4 && INSPECT.load(std::sync::atomic::Ordering::Relaxed) {
         let regs = unsafe { *regs };
         let name = vinny_hook::points::POINTS.get(id as usize).map_or("?", |p| p.name);
         let _ = std::panic::catch_unwind(|| inspect(name, n, &regs));
     }
 }
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+static MARKER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+static RAW: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+/// Looks for `marker` behind each argument register, three pointers deep,
+/// skipping Vinny's own copies of it (the setting and the environment).
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn find_marker(id: u64, regs: &[u64; 9], marker: &[u8]) {
+    use vinny_hook::inline::safe_read;
+    let own = |a: u64| {
+        let ours = MARKER.get().map_or(0, |m| m.as_ptr() as u64);
+        let env = unsafe { libc_getenv(c"VINNY_PROBE_MATCH".as_ptr()) } as u64;
+        a == ours || a == env
+    };
+    let at = |a: u64| if own(a) { None } else { safe_read(a, 512).and_then(|b| b.windows(marker.len()).position(|w| w == marker)) };
+    let name = if id >= 100 { RAW.lock().ok().and_then(|r| r.get((id - 100) as usize).map(|o| format!("raw +{o:#x}"))).unwrap_or_default() }
+        else { vinny_hook::points::POINTS.get(id as usize).map_or("?".into(), |p| p.name.to_string()) };
+    let words = |a: u64, n: usize| safe_read(a, n * 8).map(|b| b.chunks_exact(8).map(|w| u64::from_le_bytes(w.try_into().unwrap())).collect::<Vec<_>>()).unwrap_or_default();
+    let mut hits = 0;
+    for (ri, &r) in regs.iter().enumerate() {
+        if let Some(o) = at(r) { log(&format!("marker: {name} x{ri} -> text at +{o:#x}")); hits += 1; }
+        for (o1, p1) in words(r, 16).into_iter().enumerate() {
+            if let Some(o) = at(p1) { log(&format!("marker: {name} x{ri}+{:#x} -> text at +{o:#x}", o1 * 8)); hits += 1; continue; }
+            for (o2, p2) in words(p1, 8).into_iter().enumerate() {
+                if let Some(o) = at(p2) { log(&format!("marker: {name} x{ri}+{:#x} -> +{:#x} -> text at +{o:#x}", o1 * 8, o2 * 8)); hits += 1; continue; }
+                for (o3, p3) in words(p2, 0).into_iter().enumerate() {
+                    if let Some(o) = at(p3) { log(&format!("marker: {name} x{ri}+{:#x} -> +{:#x} -> +{:#x} -> text at +{o:#x}", o1 * 8, o2 * 8, o3 * 8)); hits += 1; }
+                    if hits > 6 { return; }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+unsafe extern "C" { #[link_name = "getenv"] fn libc_getenv(name: *const std::ffi::c_char) -> *const u8; }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 static INSPECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -168,6 +213,19 @@ fn install_hooks() {
         }
     }
     for p in vinny_hook::points::POINTS.iter().filter(|p| !names.iter().any(|(_, n)| *n == p.name)) { log(&format!("hook point {} not found in this Phoenix build", p.name)); }
+    if let Ok(m) = std::env::var("VINNY_PROBE_MATCH") { if m.len() >= 6 { let _ = MARKER.set(m); } }
+    if let Ok(list) = std::env::var("VINNY_PROBE_ADDRS") {
+        let offs: Vec<u64> = list.split(',').filter_map(|a| u64::from_str_radix(a.trim().trim_start_matches("0x"), 16).ok()).collect();
+        if let Ok(mut r) = RAW.lock() { *r = offs.clone(); }
+        for (k, off) in offs.into_iter().enumerate() {
+            let f = m.text_base + off;
+            if let Err(e) = vinny_hook::points::hookable(&m, f) { log(&format!("raw +{off:#x} not hookable: {e}")); continue; }
+            match unsafe { vinny_hook::inline::probe((f + slide) as usize, 100 + k as u64, probe_hit) } {
+                Ok(h) => { std::mem::forget(h); log(&format!("hooked raw +{off:#x}")); }
+                Err(e) => log(&format!("couldn't hook raw +{off:#x}: {e}")),
+            }
+        }
+    }
     drop(file);
     if std::env::var_os("VINNY_PROBE").is_none() { return; }
     let _ = std::thread::Builder::new().name("vinny-probes".into()).spawn(move || {

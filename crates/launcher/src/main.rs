@@ -14,7 +14,7 @@
 //!   vinny menu       interactive plugin settings
 //!   vinny plugins    list plugins (on/off, and which run on Vinny's own hooks yet)
 //!   vinny enable <plugin> / vinny disable <plugin>
-//!   vinny --probe    (with --rebuild) count calls at Vinny's own hook points, in loader.log
+//!   vinny --probe    count calls at Vinny's own hook points, in loader.log
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -64,12 +64,17 @@ fn executable(app: &Path) -> String {
         .unwrap_or_else(|| "Discord".into())
 }
 
-/// Identifies the Phoenix build the clone was made from: executable mtime + size.
+/// Identifies what the clone was made from: the Phoenix build (executable mtime +
+/// size) and the launch settings baked into it. Any change rebuilds the clone.
 fn stamp(app: &Path) -> String {
     let exe = app.join("Contents/MacOS").join(executable(app));
-    fs::metadata(&exe)
-        .map(|m| format!("{:?} {}", m.modified().ok(), m.len()))
-        .unwrap_or_default()
+    let build = fs::metadata(&exe).map(|m| format!("{:?} {}", m.modified().ok(), m.len())).unwrap_or_default();
+    format!("{build}|{:?}|{}|{:?}|{:?}", sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok())
+}
+
+/// `--inspect`, `--probe`, or nothing.
+fn probe_mode() -> &'static str {
+    if env::args().any(|a| a == "--inspect") { "inspect" } else if env::args().any(|a| a == "--probe") { "1" } else { "" }
 }
 
 /// The loader to inject: next to this executable (installed), or in target/ (development).
@@ -104,9 +109,17 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
     plist(&info, &["-replace", "LSEnvironment.DYLD_INSERT_LIBRARIES", "-string", &inserts.join(":")])?;
     plist(&info, &["-replace", "LSEnvironment.VINNY", "-string", env!("CARGO_PKG_VERSION")])?;
     // `vinny --probe`: count calls at Vinny's own hook points (see loader.log).
-    if env::args().any(|a| a == "--inspect") { plist(&info, &["-replace", "LSEnvironment.VINNY_PROBE", "-string", "inspect"])?; }
-    else if env::args().any(|a| a == "--probe") { plist(&info, &["-replace", "LSEnvironment.VINNY_PROBE", "-string", "1"])?; }
-    else { let _ = plist(&info, &["-remove", "LSEnvironment.VINNY_PROBE"]); }
+    match probe_mode() {
+        "" => { let _ = plist(&info, &["-remove", "LSEnvironment.VINNY_PROBE"]); }
+        mode => plist(&info, &["-replace", "LSEnvironment.VINNY_PROBE", "-string", mode])?,
+    }
+    // Research only: hook raw offsets / find a marker word (see vinny-loader).
+    for key in ["VINNY_PROBE_ADDRS", "VINNY_PROBE_MATCH"] {
+        match env::var(key) {
+            Ok(v) => plist(&info, &["-replace", &format!("LSEnvironment.{key}"), "-string", &v])?,
+            Err(_) => { let _ = plist(&info, &["-remove", &format!("LSEnvironment.{key}")]); }
+        }
+    }
 
     // Vinny's icon, if `cargo xtask icons` made one.
     let icon = dir.join("Vinny.icns");
