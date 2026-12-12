@@ -342,6 +342,7 @@ async fn main() -> Result<()> {
     v.event(tab, Val::Variant("press".into(), None)).await?;
     let page = v.page_text();
     check!(page.contains("QuickCSS") && page.contains("Online themes"), "themes tab drawn");
+    check!(!page.contains("Search plugins") && !page.contains("String(\"SilentTyping\")"), "the plugin list is gone from the Themes tab");
     let css_box = v.find("--background-primary").map(|n| v.fake().nodes[&n].tag).ok_or_else(|| format_err!("css box"))?;
     v.event(css_box, Val::Variant("input".into(), Some(Box::new(Val::String(":root{--x:1}".into()))))).await?;
     let save = v.find("Save & Apply").map(|n| v.fake().nodes[&n].tag).ok_or_else(|| format_err!("save button"))?;

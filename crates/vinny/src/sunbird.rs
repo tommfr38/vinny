@@ -276,18 +276,30 @@ impl Page {
         }
     }
 
-    /// Builds `view` and inserts it into `parent`. A `Region`'s container is kept in
-    /// `self.regions` (so it can be refilled later); everything else goes in `out`.
+    /// Builds `view` and inserts it into `parent`, adding what it built to `out`.
+    ///
+    /// A `Region` becomes two nodes: a holder that goes in `out` like any other node,
+    /// and the region's container inside it, kept in `self.regions` so it can be
+    /// refilled later. Rebuilding an outer region detaches the holder, which takes
+    /// the inner region off the screen with it.
     fn build_into(&mut self, parent: &ui::Node, view: &View, region: Region, out: &mut Vec<Owned>) -> Result<(), ui::UiError> {
         let (tag, component) = self.component(view, region);
         let node = ui::Node::create(tag, &component)?;
-        parent.insert(&node, None);
         match view {
             View::Region(r, children) => {
+                let holder = ui::Node::create(NO_ACTION, &ui::Component::Column(stack(false, ui::Align::Stretch)))?;
+                holder.insert(&node, None);
+                parent.insert(&holder, None);
                 let mut built = Vec::new();
                 for child in children { self.build_into(&node, child, *r, &mut built)?; }
+                // Replacing an old entry for this region drops its nodes.
                 self.regions.insert(*r, RegionNodes { container: node, children: built });
+                out.push(Owned { node: holder, children: vec![] });
+                return Ok(());
             }
+            _ => parent.insert(&node, None),
+        }
+        match view {
             View::Column(children) | View::Row(children) | View::Scroll(children) => {
                 let mut built = Vec::new();
                 for child in children { self.build_into(&node, child, region, &mut built)?; }
