@@ -26,7 +26,7 @@ pub fn unsuppress(msg: &MessageInfo) -> Result<Effect, &'static str> {
         method: HttpMethod::Patch,
         path: format!("/channels/{channel}/messages/{id}"),
         body: Some(serde_json::json!({ "flags": flags & !SUPPRESS_EMBEDS }).to_string()),
-        then: ThenFx(done),
+        then: ThenFx::new(done),
     })
 }
 

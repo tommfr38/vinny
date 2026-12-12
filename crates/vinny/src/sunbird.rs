@@ -112,6 +112,9 @@ async fn apply_effects(effects: Vec<Effect>) {
     let mut queue: std::collections::VecDeque<(Effect, u8)> = effects.into_iter().map(|e| (e, 0)).collect();
     while let Some((e, depth)) = queue.pop_front() {
         match e {
+            Effect::Enqueue { event, data } => {
+                if let Err(e) = rewrite::enqueue(&event, &data.to_string()) { write_log(Level::Warn, &format!("[Vinny:core] couldn't enqueue {event}: {e:?}")); }
+            }
             Effect::Redraw(user) => { with_state(|s| s.host.invalidate_opt(user)); }
             Effect::Fetch { url, then } => {
                 if depth >= 4 { continue; }
@@ -403,6 +406,8 @@ struct State {
     page: Option<Page>,
     looks: Vec<appearance::Look>,
     _shortcut: Option<ui::Mounted>,
+    /// Effects queued from sync callbacks, run by the next `deferred(EFFECTS_TAG)`.
+    later: Vec<Effect>,
 }
 
 thread_local! {
@@ -527,6 +532,8 @@ impl State {
 
 /// `host.defer` tag for name lookups.
 const NAMES_TAG: u32 = MENU_TAG_BIT | 0x7fff_fffe;
+/// `host.defer` tag for effects queued by sync callbacks.
+const EFFECTS_TAG: u32 = MENU_TAG_BIT | 0x7fff_fffd;
 
 fn pad(id: u64) -> String { format!("{id:020}") }
 
@@ -627,7 +634,7 @@ impl lifecycle::Guest for Vinny {
         }]);
 
         let shortcut = ui::add_shortcut(SHORTCUT_TAG, &ui::Shortcut { key: "v".into(), ctrl: true, shift: false, alt: true }).ok();
-        let mut state = State { rt, host: SunbirdHost::default(), menu: Menu::default(), themes, page: None, looks: Vec::new(), _shortcut: shortcut };
+        let mut state = State { rt, host: SunbirdHost::default(), menu: Menu::default(), themes, page: None, looks: Vec::new(), _shortcut: shortcut, later: Vec::new() };
         state.rt.start_enabled(&mut state.host);
         state.apply_themes();
         let (running, total) = (state.rt.plugins().filter(|p| p.running).count(), state.rt.plugins().count());
@@ -641,6 +648,10 @@ impl lifecycle::Guest for Vinny {
 
     async fn deferred(tag: u32, id: u64) {
         if tag == NAMES_TAG { load_names(id).await; }
+        if tag == EFFECTS_TAG {
+            let effects = with_state(|s| std::mem::take(&mut s.later)).unwrap_or_default();
+            apply_effects(effects).await;
+        }
     }
 }
 
@@ -800,7 +811,14 @@ impl rewrite_handler::Guest for Vinny {
         let event = payload.event();
         let data: serde_json::Value = serde_json::from_str(&payload.json().to_text()).unwrap_or_default();
         let me = host::current_user();
-        let Some(r) = with_state(|s| s.rt.on_rewrite(tag, &event, &data, me)) else { return rewrite_handler::Verdict::Keep };
+        let Some(r) = with_state(|s| {
+            let mut r = s.rt.on_rewrite(tag, &event, &data, me);
+            let queue = !r.later.is_empty();
+            s.later.append(&mut r.later);
+            (r, queue)
+        }) else { return rewrite_handler::Verdict::Keep };
+        let (r, queue) = r;
+        if queue { host::defer(EFFECTS_TAG, 0); }
         for (name, json) in &r.enqueue {
             if let Err(e) = rewrite::enqueue(name, &json.to_string()) { write_log(Level::Warn, &format!("[Vinny:core] couldn't enqueue {name}: {e:?}")); }
         }

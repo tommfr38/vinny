@@ -75,7 +75,7 @@ impl Plugin for NewGuildSettings {
                     method: HttpMethod::Patch,
                     path: format!("/users/@me/guilds/{id}/settings"),
                     body: Some(body(cfg).to_string()),
-                    then: ThenFx(applied),
+                    then: ThenFx::new(applied),
                 }]
             }
             _ => vec![],

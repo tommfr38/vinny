@@ -113,7 +113,7 @@ impl Plugin for MessageLogger {
                 Rewrite::replace(out)
             }
             "MESSAGE_DELETE" => match s(d, "id").and_then(|id| self.deleted(id, cfg)) {
-                Some(update) => Rewrite { verdict: crate::core::RewriteVerdict::Drop, enqueue: vec![update] },
+                Some(update) => Rewrite { verdict: crate::core::RewriteVerdict::Drop, enqueue: vec![update], ..Rewrite::default() },
                 None => Rewrite::keep(),
             },
             "MESSAGE_DELETE_BULK" => {

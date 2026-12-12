@@ -120,6 +120,8 @@ pub struct Rewrite {
     pub verdict: RewriteVerdict,
     /// Extra events to hand Discord afterwards: (event name, data).
     pub enqueue: Vec<(String, Value)>,
+    /// Async work to run after the event (fetches, then Enqueue...).
+    pub later: Vec<Effect>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -133,13 +135,17 @@ pub enum RewriteVerdict {
 
 impl Rewrite {
     pub fn keep() -> Self { Self::default() }
-    pub fn drop() -> Self { Self { verdict: RewriteVerdict::Drop, enqueue: vec![] } }
-    pub fn replace(v: Value) -> Self { Self { verdict: RewriteVerdict::Replace(v), enqueue: vec![] } }
+    pub fn drop() -> Self { Self { verdict: RewriteVerdict::Drop, ..Self::default() } }
+    pub fn replace(v: Value) -> Self { Self { verdict: RewriteVerdict::Replace(v), ..Self::default() } }
 }
 
 /// What to do with a request's (status, body), for [`Effect::Request`].
-#[derive(Clone, Copy)]
-pub struct ThenFx(pub fn(u16, &str) -> Vec<Effect>);
+#[derive(Clone)]
+pub struct ThenFx(pub std::rc::Rc<dyn Fn(u16, &str) -> Vec<Effect>>);
+
+impl ThenFx {
+    pub fn new(f: impl Fn(u16, &str) -> Vec<Effect> + 'static) -> Self { Self(std::rc::Rc::new(f)) }
+}
 
 impl PartialEq for ThenFx { fn eq(&self, _: &Self) -> bool { true } }
 impl Eq for ThenFx {}
@@ -158,6 +164,8 @@ pub enum Effect {
     /// GETs an outside https URL (Sunbird asks the user for the http permission
     /// once), then applies `then(status, body)`.
     Fetch { url: String, then: ThenFx },
+    /// Hands Discord a gateway event (e.g. a MESSAGE_UPDATE with new embeds).
+    Enqueue { event: String, data: Value },
     /// Redraws decorations for one user, or for everyone.
     Redraw(Option<u64>),
     /// Calls Discord's API as the user, then applies `then(status, body)`.

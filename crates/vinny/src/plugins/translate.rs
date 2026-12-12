@@ -60,7 +60,7 @@ impl Plugin for Translate {
     fn on_message_action(&self, _: u16, _: Option<u32>, msg: &MessageInfo, cfg: &Config) -> Vec<Effect> {
         let Some(text) = msg.content.as_deref().filter(|t| !t.trim().is_empty()) else { return vec![Effect::Toast("Nothing to translate".into())] };
         let target = match cfg.str("target") { "" => "en", t => t };
-        vec![Effect::Fetch { url: url(text, target), then: ThenFx(if cfg.bool("copy") { shown } else { shown_no_copy }) }]
+        vec![Effect::Fetch { url: url(text, target), then: ThenFx::new(if cfg.bool("copy") { shown } else { shown_no_copy }) }]
     }
 }
 

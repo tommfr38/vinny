@@ -6,6 +6,7 @@ pub mod better_sessions;
 pub mod blur_nsfw;
 pub mod clear_urls;
 pub mod copy_user_urls;
+pub mod dearrow;
 pub mod friend_invites;
 pub mod message_click_actions;
 pub mod message_logger;
@@ -37,6 +38,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(dearrow::Dearrow::default()),
         Box::new(blur_nsfw::BlurNsfw::default()),
         Box::new(no_profile_themes::NoProfileThemes),
         Box::new(new_guild_settings::NewGuildSettings::default()),

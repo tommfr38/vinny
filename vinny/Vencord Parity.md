@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 34 | ported, in Vinny |
+| ✅ Vinny | 35 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 13 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 12 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -48,7 +48,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | customCommands | 🔒 Blocked | Whether the response should only be visible to you | needs a hook Phoenix/Sunbird doesn't expose yet |
 | customIdle | 🟨 Next | Minutes before Discord goes idle (0 to disable auto-idle) | gateway presence write |
 | customRPC | 🔒 Blocked | Whether to show the presence | needs a hook Phoenix/Sunbird doesn't expose yet |
-| dearrow | 🟦 Sunbird | Hides the Dearrow button from YouTube embeds | Sunbird catalog: dearrow |
+| dearrow | ✅ Vinny | Hides the Dearrow button from YouTube embeds | ported |
 | decor | 🔒 Blocked | Create and use your own custom avatar decorations, or pick your favorite from the presets. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | devCompanion | ⛔ N/A | Whether to notify when Dev Companion has automatically connected. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | directFileDownload | ⛔ N/A | Directly download files from Discord instead of opening them in the browser | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
