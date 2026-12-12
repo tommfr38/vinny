@@ -35,3 +35,11 @@
 
 ## Own every feature (D11)
 - [ ] Port the 30 Vencord plugins that only Sunbird's catalog has today
+
+## Own hooks (D12)
+- [x] Launcher + loader back, alongside Sunbird
+- [x] Hook engine: locator (strings → functions) and arm64 inline hooks, tested
+- [x] Loader logs which hook points this Phoenix build has (read-only)
+- [ ] Narrow gateway.dispatch, ops.typing, chat.composer to one function each
+- [ ] First live hook in Phoenix (needs Phoenix access back)
+- [ ] Message rendering, server sidebar: unblock the 🔒 plugins

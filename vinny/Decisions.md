@@ -43,3 +43,9 @@ Vencord has 168 plugins. Each is tracked in [[Vencord Parity]]: ported, in Sunbi
 ## D11: Vinny = Vencord's features + Sunbird as the loader (owner, 2026-12-12)
 Sunbird stays the loader. But Vinny must **not lean on Sunbird's own features**: every Vencord plugin that Sunbird's catalog happens to provide is re-implemented inside Vinny. Goal: be ready on day one when Phoenix is publicly released.
 - (An own injector, `vinny-launcher` + `vinny-loader`, was built and verified by mistake, then removed. It's in git history at commit "Loader runs vinny.wasm…" if it's ever needed.)
+
+## D12: Vinny hooks Phoenix itself; Sunbird only alongside (owner, 2026-12-12)
+Supersedes D11's "Sunbird stays the loader". Vinny can't rely on anyone else: once Phoenix is public, Sunbird may not exist. So Vinny has its **own** launcher, loader and hook engine, running **alongside** Sunbird for now (the launcher inserts Sunbird's `libphoenix.dylib` and `libvinny_loader.dylib`; `VINNY_WITHOUT_SUNBIRD=1` runs Vinny alone).
+- `crates/launcher` + `crates/loader` restored from git (commit 4bfda79).
+- `crates/hook` (`vinny-hook`): Mach-O reader with LC_FUNCTION_STARTS, string→function locator (ADRP+ADD loads and `&str` pointers in data, e.g. Rust panic locations), arm64 inline hooks (patched page copy remapped over the original, so code never becomes non-executable), hook-point table (`points.rs`).
+- Stages: (1) engine ✅ (2) narrow each hook point to one function and hook it read-only, verify in Phoenix (3) move Vinny's `Host` onto own hooks one feature at a time, unblocking 🔒 plugins (4) drop Sunbird.

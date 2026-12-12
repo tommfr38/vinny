@@ -1,0 +1,180 @@
+//! vinny-loader: the library vinny-launcher injects into Discord Phoenix.
+//!
+//! On load (before Discord's `main`) it logs one line, then, in Discord's main
+//! process only, starts a background thread that runs `vinny.wasm` in wasmtime
+//! behind Vinny's own implementation of the plugin interface (`wit/vinny.wit`).
+//!
+//! Stage 2 host: real `log` (→ `Vinny/loader.log`), `host.now`, and `storage`
+//! (→ `Vinny/storage.json`). Imports that need Phoenix hooks (UI, messages,
+//! Discord API...) don't exist yet and get wasmtime's default values, so plugins
+//! that need them report they couldn't start. Nothing here may crash Discord.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use wasmtime::component::{Component, Instance, Linker, Val};
+use wasmtime::{Config, Engine, Result, Store, format_err};
+
+const P: &str = "sunbird:plugin/";
+const V: &str = "@0.1.0";
+
+pub fn data_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(Path::new(&home).join("Library/Application Support/Vinny"))
+}
+
+static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Appends a line to the loader log (and stderr). Best-effort.
+pub fn log(line: &str) {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    eprintln!("[vinny-loader] {line}");
+    let path = LOG_PATH.lock().ok().and_then(|p| p.clone()).or_else(|| data_dir().map(|d| d.join("loader.log")));
+    if let Some(path) = path {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+            let _ = writeln!(f, "{secs} {line}");
+        }
+    }
+}
+
+/// What the host keeps between calls.
+pub struct HostState {
+    pub storage_path: PathBuf,
+    pub storage: BTreeMap<String, String>,
+    pub logs: Vec<String>,
+}
+
+impl HostState {
+    fn save(&self) {
+        if let Ok(text) = serde_json::to_string_pretty(&self.storage) {
+            let tmp = self.storage_path.with_extension("json.tmp");
+            if std::fs::write(&tmp, text).is_ok() { let _ = std::fs::rename(&tmp, &self.storage_path); }
+        }
+    }
+}
+
+fn string(v: &Val) -> String { if let Val::String(s) = v { s.clone() } else { format!("{v:?}") } }
+
+fn define(linker: &mut Linker<HostState>) -> Result<()> {
+    let mut l = linker.instance(&format!("{P}log{V}"))?;
+    l.func_new("write", |mut s, _, p, _| {
+        let level = match &p[0] { Val::Enum(e) => e.clone(), v => format!("{v:?}") };
+        let line = format!("[{level}] {}", string(&p[1]));
+        log(&line);
+        s.data_mut().logs.push(line);
+        Ok(())
+    })?;
+
+    let mut h = linker.instance(&format!("{P}host{V}"))?;
+    h.func_new("now", |_, _, _, r| {
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        r[0] = Val::U64(ms);
+        Ok(())
+    })?;
+    h.func_new("running-on", |_, _, _, r| {
+        let os = match std::env::consts::OS { "macos" => "macos", "windows" => "windows", "linux" => "linux", "ios" => "ios", "android" => "android", _ => "macos" };
+        r[0] = Val::Enum(os.into());
+        Ok(())
+    })?;
+
+    let mut st = linker.instance(&format!("{P}storage{V}"))?;
+    st.func_new("get", |s, _, p, r| {
+        r[0] = Val::Option(s.data().storage.get(&string(&p[0])).map(|v| Box::new(Val::String(v.clone()))));
+        Ok(())
+    })?;
+    st.func_new("set", |mut s, _, p, r| {
+        s.data_mut().storage.insert(string(&p[0]), string(&p[1]));
+        s.data().save();
+        r[0] = Val::Result(Ok(None));
+        Ok(())
+    })?;
+    Ok(())
+}
+
+/// A running vinny.wasm.
+pub struct Vinny { pub store: Store<HostState>, pub instance: Instance }
+
+impl Vinny {
+    pub async fn call(&mut self, iface: &str, func: &str, params: Vec<Val>) -> Result<Vec<Val>> {
+        let i = self.instance.get_export_index(&mut self.store, None, &format!("{P}{iface}{V}")).ok_or_else(|| format_err!("no export {iface}"))?;
+        let f = self.instance.get_export_index(&mut self.store, Some(&i), func).ok_or_else(|| format_err!("no export {iface}#{func}"))?;
+        let func = self.instance.get_func(&mut self.store, f).ok_or_else(|| format_err!("{iface}#{func} isn't a function"))?;
+        let mut results = vec![Val::Bool(false); func.ty(&self.store).results().len()];
+        self.store.run_concurrent(async |a| func.call_concurrent(a, &params, &mut results).await).await??;
+        Ok(results)
+    }
+}
+
+/// Loads `wasm`, instantiates it with the Vinny host, and runs `lifecycle.init`.
+pub async fn boot(wasm: &Path, storage_path: PathBuf) -> Result<Vinny> {
+    let mut config = Config::new();
+    config.wasm_component_model_async(true);
+    let engine = Engine::new(&config)?;
+    let component = Component::from_file(&engine, wasm)?;
+    let storage = std::fs::read_to_string(&storage_path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut linker = Linker::new(&engine);
+    define(&mut linker)?;
+    let mut store = Store::new(&engine, HostState { storage_path, storage, logs: vec![] });
+    linker.define_unknown_imports_as_default_values(&mut store, &component)?;
+    let instance = linker.instantiate_async(&mut store, &component).await?;
+    let mut v = Vinny { store, instance };
+    let r = v.call("lifecycle", "init", vec![]).await?;
+    match &r[0] {
+        Val::Result(Ok(_)) => Ok(v),
+        other => Err(format_err!("init failed: {other:?}")),
+    }
+}
+
+/// True in Discord's main process (not CEF helpers, which inherit the insert).
+fn is_main_process() -> bool {
+    if std::env::var_os("VINNY").is_none() { return false; }
+    let exe = std::env::current_exe().unwrap_or_default();
+    let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    !name.contains("Helper") && exe.parent().is_some_and(|p| p.ends_with("Contents/MacOS"))
+}
+
+fn start() {
+    // Only when started by vinny-launcher (it sets VINNY); stay silent anywhere else.
+    if std::env::var_os("VINNY").is_none() { return; }
+    let Some(dir) = data_dir() else { return };
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut p) = LOG_PATH.lock() { *p = Some(dir.join("loader.log")); }
+    log(&format!("vinny-loader {} in pid {} ({})", env!("CARGO_PKG_VERSION"), std::process::id(), std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
+    if !is_main_process() { return; }
+    let spawned = std::thread::Builder::new().name("vinny".into()).spawn(move || {
+        // Find Vinny's own hook points in this Phoenix build (read-only for now).
+        if let Ok(exe) = std::env::current_exe() {
+            match std::fs::read(&exe).map_err(|e| e.to_string()).and_then(|f| { let m = vinny_hook::macho::MachO::parse(&f)?; Ok(vinny_hook::points::survey(&m)) }) {
+                Ok(lines) => for l in lines { log(&format!("hook point {l}")); },
+                Err(e) => log(&format!("couldn't read {}: {e}", exe.display())),
+            }
+        }
+        let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() { Ok(rt) => rt, Err(e) => return log(&format!("no runtime: {e}")) };
+        rt.block_on(async {
+            let wasm = dir.join("vinny.wasm");
+            match boot(&wasm, dir.join("storage.json")).await {
+                Ok(_vinny) => {
+                    log("vinny.wasm running");
+                    // Keep the instance alive for Discord's lifetime; events arrive in stage 3.
+                    std::future::pending::<()>().await;
+                }
+                Err(e) => log(&format!("couldn't run {}: {e:#}", wasm.display())),
+            }
+        });
+    });
+    if let Err(e) = spawned { log(&format!("couldn't start thread: {e}")); }
+}
+
+extern "C" fn on_load() {
+    // Never let a panic cross into Discord (release builds abort on panic, so this
+    // only helps in debug; the code above avoids panicking paths).
+    let _ = std::panic::catch_unwind(start);
+}
+
+// Runs when dyld loads the library, before Discord's main().
+#[cfg(target_os = "macos")]
+#[used]
+#[unsafe(link_section = "__DATA,__mod_init_func")]
+static ON_LOAD: extern "C" fn() = on_load;

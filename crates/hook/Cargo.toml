@@ -1,0 +1,13 @@
+[package]
+name = "vinny-hook"
+description = "Vinny's own hook engine for Discord Phoenix: finds functions in the binary and hooks them (no Sunbird)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+libc = "0.2"
+
+[[bin]]
+name = "vinny-locate"
+path = "src/bin/locate.rs"

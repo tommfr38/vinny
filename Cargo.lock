@@ -1020,6 +1020,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "vinny-hook"
+version = "0.2.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "vinny-launcher"
+version = "0.2.0"
+
+[[package]]
+name = "vinny-loader"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
+ "tokio",
+ "vinny-hook",
+ "wasmtime",
+]
+
+[[package]]
 name = "wasm-encoder"
 version = "0.263.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
