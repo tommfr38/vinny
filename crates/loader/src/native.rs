@@ -51,7 +51,9 @@ impl NativeHost {
 impl Host for NativeHost {
     fn require_requests(&self) -> Result<(), String> { Err("Discord API requests unavailable".into()) }
     fn log(&self, level: Level, text: &str) {
-        if !self.quiet { crate::log(&format!("[{level:?}] {text}")); }
+        // Plugin messages can name people (friends, servers), which no pattern
+        // can reliably spot: they go to stderr only, never the log file.
+        if !self.quiet { eprintln!("[vinny] [{level:?}] {}", crate::scrub::scrub(text)); }
     }
     fn now_ms(&self) -> u64 { SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }
     fn subscribe(&mut self, tag: u32, event: &str) -> Result<Handle, String> {

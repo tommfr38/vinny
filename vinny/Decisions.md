@@ -55,3 +55,6 @@ Supersedes D11's "Sunbird stays the loader". Vinny can't rely on anyone else: on
 
 ## D14: Vinny runs natively, not as WebAssembly (2026-12-12)
 Step 2 ("own plugin interface") done by removing the interface: Vinny's core and plugins are compiled straight into `vinny-loader` and run on a "vinny" thread with a native `Host` (`crates/loader/src/native.rs`). No WIT, no wasm, no Sunbird glue: `sunbird.rs`, `wit/vinny.wit` and the fake-Sunbird harness are gone (`wit/sunbird.wit` stays only as a reference). Host calls without an own hook yet fail with "not on Vinny's own hooks yet", so those plugins stay off. Settings: `~/Library/Application Support/Vinny/storage.json`, edited with `vinny plugins | enable | disable` (applied live).
+
+## D15: The log can't hold personal data (2026-12-12)
+Every log line passes through `crates/loader/src/scrub.rs` before it's written: emails, phone numbers (also spaced), long digit runs (Discord IDs), token-like strings, URL queries, and the home folder path / macOS user name are replaced. Plugin messages (which can name people) never go to the log file, only stderr. Inspect mode shows only text that is part of Discord's own binary; anything from memory (your data) is logged as its length only. loader.log is 0600 and capped at 512 KB.

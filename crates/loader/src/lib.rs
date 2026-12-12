@@ -11,6 +11,7 @@ use std::sync::Mutex;
 
 pub mod gateway;
 pub mod native;
+pub mod scrub;
 
 pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
@@ -19,13 +20,29 @@ pub fn data_dir() -> Option<PathBuf> {
 
 static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// Appends a line to the loader log (and stderr). Best-effort.
+/// The log never grows past this; the older half is dropped.
+const LOG_MAX: u64 = 512 * 1024;
+
+/// Appends a line to the loader log (and stderr). Best-effort. Every line is
+/// scrubbed of personal data first (see `scrub`), and the file is readable by
+/// your macOS account only.
 pub fn log(line: &str) {
+    let line = &scrub::scrub(line);
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     eprintln!("[vinny-loader] {line}");
     let path = LOG_PATH.lock().ok().and_then(|p| p.clone()).or_else(|| data_dir().map(|d| d.join("loader.log")));
     if let Some(path) = path {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        use std::os::unix::fs::OpenOptionsExt;
+        if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_MAX) {
+            if let Ok(old) = std::fs::read_to_string(&path) {
+                let keep = &old[old.len() / 2..];
+                let keep = keep.find('\n').map_or("", |i| &keep[i + 1..]);
+                let _ = std::fs::write(&path, keep);
+            }
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&path) {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600));
             let _ = writeln!(f, "{secs} {line}");
         }
     }
@@ -79,11 +96,27 @@ static INSPECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 
 /// Logs where readable text sits behind each argument register, following
 /// pointers two levels deep: how Vinny learns a hook point's argument layout.
+/// Whether `addr` lies in a loaded binary (its built-in strings), not the heap.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn in_loaded_image(addr: u64) -> bool {
+    #[repr(C)]
+    struct DlInfo { fname: *const i8, fbase: *mut u8, sname: *const i8, saddr: *mut u8 }
+    unsafe extern "C" { fn dladdr(addr: *const u8, info: *mut DlInfo) -> i32; }
+    let mut info = DlInfo { fname: std::ptr::null(), fbase: std::ptr::null_mut(), sname: std::ptr::null(), saddr: std::ptr::null_mut() };
+    unsafe { dladdr(addr as *const u8, &mut info) != 0 && !info.fbase.is_null() }
+}
+
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 fn inspect(name: &str, call: u64, regs: &[u64; 9]) {
     use vinny_hook::inline::safe_read;
     fn text_at(addr: u64) -> Option<String> {
+        // Only text that is part of Discord's (or a library's) own files is shown.
+        // Anything else (heap, stack) can be your data: only its length is logged.
         let b = safe_read(addr, 48)?;
+        if !in_loaded_image(addr) {
+            let n = b.iter().take_while(|&&c| (0x20..0x7f).contains(&c)).count();
+            return (n >= 5).then(|| format!("<your data, {n}+ chars>"));
+        }
         let n = b.iter().take_while(|&&c| (0x20..0x7f).contains(&c)).count();
         if n < 5 { return None; }
         let t = String::from_utf8_lossy(&b[..n]).into_owned();
