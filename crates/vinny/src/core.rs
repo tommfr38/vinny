@@ -91,6 +91,17 @@ pub enum Gesture { Reply, Edit }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Modifier { Ctrl, Shift }
 
+/// The time, and the user's UTC offset (in minutes) at any moment, for send hooks.
+pub struct Clock<'a> {
+    pub now_ms: u64,
+    pub offset_min: &'a dyn Fn(u64) -> Option<i32>,
+}
+
+impl Clock<'_> {
+    /// A fixed clock: `now_ms` in a zone `offset_min` from UTC (for tests).
+    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min } }
+}
+
 /// What to do with a request's (status, body), for [`Effect::Request`].
 #[derive(Clone, Copy)]
 pub struct ThenFx(pub fn(u16, &str) -> Vec<Effect>);
@@ -290,6 +301,8 @@ pub trait Plugin {
 
     fn render(&self, _tag: u16, _user: u64, _now_ms: u64, _cfg: &Config) -> Option<Decoration> { None }
     fn on_send(&self, _tag: u16, _text: &str, _cfg: &Config) -> Verdict { Verdict::Keep }
+    /// Like [`Plugin::on_send`], with the time; defaults to `on_send`.
+    fn on_send_at(&self, tag: u16, text: &str, _clock: &Clock, cfg: &Config) -> Verdict { self.on_send(tag, text, cfg) }
     fn on_request(&self, _tag: u16, _route: Route, _req: &RequestInfo, _cfg: &Config) -> RequestVerdict { RequestVerdict::Keep }
     fn on_command(&self, _tag: u16, _args: &Value, _place: Place, _cfg: &Config) -> Outcome { Outcome::None }
     fn on_double_tap(&self, _tag: u16, _msg: &MessageInfo, _me: Option<u64>, _cfg: &Config) -> Option<Gesture> { None }
@@ -445,8 +458,8 @@ impl Runtime {
         e.plugin.render(local, user, now_ms, &e.config)
     }
 
-    pub fn on_send(&self, tag: u32, text: &str) -> Verdict {
-        self.running(tag).map_or(Verdict::Keep, |(e, local)| e.plugin.on_send(local, text, &e.config))
+    pub fn on_send(&self, tag: u32, text: &str, clock: &Clock) -> Verdict {
+        self.running(tag).map_or(Verdict::Keep, |(e, local)| e.plugin.on_send_at(local, text, clock, &e.config))
     }
 
     pub fn on_request(&self, tag: u32, route: Route, req: &RequestInfo) -> RequestVerdict {
@@ -578,12 +591,12 @@ pub mod tests {
         rt.set_enabled(&mut host, "Good", true);
         let (render_tag, send_tag) = (host.tags[0], host.tags[1]);
         assert_eq!(rt.render(render_tag, 42, 0).unwrap().text, "1:42");
-        assert_eq!(rt.on_send(send_tag, "hi"), Verdict::Replace("hi!".into()));
+        assert_eq!(rt.on_send(send_tag, "hi", &Clock::fixed(0, &|_| Some(0))), Verdict::Replace("hi!".into()));
         assert!(rt.render(encode_tag(7, 1), 42, 0).is_none(), "unknown plugin");
         assert!(rt.render(MENU_TAG_BIT | render_tag, 42, 0).is_none(), "menu tags never reach plugins");
         rt.set_enabled(&mut host, "Good", false);
         assert!(rt.render(render_tag, 42, 0).is_none());
-        assert_eq!(rt.on_send(send_tag, "hi"), Verdict::Keep);
+        assert_eq!(rt.on_send(send_tag, "hi", &Clock::fixed(0, &|_| Some(0))), Verdict::Keep);
     }
 
     #[test]
@@ -595,7 +608,7 @@ pub mod tests {
         assert_eq!(stops.get(), 1, "a running plugin restarts on a settings change");
         assert_eq!(host.live.len(), 2);
         let send_tag = *host.tags.last().unwrap();
-        assert_eq!(rt.on_send(send_tag, "hi"), Verdict::Replace("hi?".into()));
+        assert_eq!(rt.on_send(send_tag, "hi", &Clock::fixed(0, &|_| Some(0))), Verdict::Replace("hi?".into()));
     }
 
     #[test]
