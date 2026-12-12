@@ -11,6 +11,8 @@
 //!   vinny            start Discord with Vinny
 //!   vinny --rebuild  rebuild the clone first (after a Discord update it happens on its own)
 //!   vinny --where    print the paths it uses
+//!   vinny plugins    list plugins (on/off, and which run on Vinny's own hooks yet)
+//!   vinny enable <plugin> / vinny disable <plugin>
 //!   vinny --probe    (with --rebuild) count calls at Vinny's own hook points, in loader.log
 
 use std::path::{Path, PathBuf};
@@ -123,8 +125,51 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// `vinny plugins`, `vinny enable <name>`, `vinny disable <name>`: Vinny's own
+/// settings, outside Discord (a running Discord picks changes up within seconds).
+fn plugins_cmd(args: &[String]) -> Result<(), String> {
+    use vinny_loader::native::{load_store, save_store, NativeHost, STORE_PLUGINS};
+    let path = support().join("storage.json");
+    fs::create_dir_all(support()).map_err(|e| e.to_string())?;
+    let mut store = load_store(&path);
+    let saved: serde_json::Value = store.get(STORE_PLUGINS).and_then(|t| serde_json::from_str(t).ok()).unwrap_or(serde_json::Value::Null);
+    let mut rt = vinny::core::Runtime::new(vinny::plugins::all());
+    rt.load(&saved);
+    match args.first().map(String::as_str) {
+        Some("plugins") => {
+            // Start each plugin against Vinny's native host, to see which run on Vinny's own hooks today.
+            let mut probe = vinny::core::Runtime::new(vinny::plugins::all());
+            let mut host = NativeHost::default();
+            let names: Vec<&'static str> = probe.plugins().map(|p| p.name).collect();
+            for n in &names { probe.set_enabled(&mut host, n, true); }
+            let can: Vec<&str> = probe.plugins().filter(|p| p.running).map(|p| p.name).collect();
+            println!("{:<28} {:<4} {}", "PLUGIN", "ON", "RUNS ON VINNY'S OWN HOOKS");
+            for p in rt.plugins() {
+                println!("{:<28} {:<4} {}", p.name, if p.enabled { "on" } else { "" }, if can.contains(&p.name) { "yes" } else { "not yet" });
+            }
+            println!("\n{} of {} plugins can run on Vinny's own hooks so far.", can.len(), names.len());
+            return Ok(());
+        }
+        Some(verb @ ("enable" | "disable")) => {
+            let want = args.get(1).ok_or(format!("usage: vinny {verb} <plugin>"))?;
+            let name = rt.plugins().map(|p| p.name).find(|n| n.eq_ignore_ascii_case(want)).ok_or(format!("no plugin called {want} (see `vinny plugins`)"))?;
+            // Change only the saved flag; the running Discord starts/stops it.
+            let mut v = rt.save();
+            v["enabled"][name] = serde_json::Value::Bool(verb == "enable");
+            store.insert(STORE_PLUGINS.into(), v.to_string());
+            save_store(&path, &store);
+            println!("{name}: {}", if verb == "enable" { "on" } else { "off" });
+            Ok(())
+        }
+        _ => Err("usage: vinny plugins | vinny enable <plugin> | vinny disable <plugin>".into()),
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
+    if matches!(args.first().map(String::as_str), Some("plugins" | "enable" | "disable")) {
+        return match plugins_cmd(&args) { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE } };
+    }
     let result = (|| -> Result<(), String> {
         let phoenix = find_phoenix().ok_or("Discord Phoenix (\"Discord Development.app\") isn't installed in ~/Applications or /Applications. Set VINNY_PHOENIX to its path.")?;
         let loader = find_loader().ok_or(format!("{LOADER_NAME} not found next to the launcher or in {}", support().display()))?;

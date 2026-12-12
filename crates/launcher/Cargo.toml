@@ -8,3 +8,8 @@ license.workspace = true
 [[bin]]
 name = "vinny"
 path = "src/main.rs"
+
+[dependencies]
+serde_json = "1"
+vinny = { path = "../vinny" }
+vinny-loader = { path = "../loader" }

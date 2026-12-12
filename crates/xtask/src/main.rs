@@ -1,24 +1,21 @@
 //! Vinny's build tool.
 //!
-//!   cargo xtask build     build dist/vinny.wasm (a Sunbird WebAssembly plugin)
-//!   cargo xtask test      unit tests, build + check the component, then run it in the harness
-//!   cargo xtask install   build, then copy into Sunbird's plugins folder
+//!   cargo xtask test      core/plugin tests, hook engine tests, native core check
+//!   cargo xtask install   build the loader and the `vinny` launcher into ~/Library/Application Support/Vinny
 //!   cargo xtask icons     icons/*.png → transparent versions in icons/out and crates/vinny/assets
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::{env, fs};
 
-const TARGET: &str = "wasm32-unknown-unknown";
 
 fn main() -> ExitCode {
     let task = env::args().nth(1).unwrap_or_default();
     let result = match task.as_str() {
-        "build" => build().map(|p| println!("built {}", p.display())),
         "test" => test(),
-        "install" => build().and_then(|p| install(&p)),
+        "install" => install(),
         "icons" => icons(),
-        _ => Err("usage: cargo xtask <build|test|install|icons>".into()),
+        _ => Err("usage: cargo xtask <test|install|icons>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -30,7 +27,7 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap().to_path_buf()
 }
 
-/// `cargo`, preferring rustup's: Homebrew's Rust has no wasm32 standard library.
+/// `cargo`, preferring rustup's toolchain.
 fn cargo() -> Command {
     let rustup = ["/opt/homebrew/opt/rustup/bin", "/usr/local/opt/rustup/bin"]
         .into_iter()
@@ -54,113 +51,34 @@ fn run(mut cmd: Command) -> Result<(), String> {
     status.success().then_some(()).ok_or_else(|| format!("{cmd:?} failed"))
 }
 
-fn build() -> Result<PathBuf, String> {
-    let mut cmd = cargo();
-    cmd.args(["build", "--package", "vinny", "--release", "--target", TARGET]);
-    run(cmd)?;
-
-    let root = root();
-    let core = fs::read(root.join(format!("target/{TARGET}/release/vinny.wasm"))).map_err(|e| e.to_string())?;
-
-    // wit-bindgen embedded the world in the module; turn the module into a component.
-    let mut component = wit_component::ComponentEncoder::default()
-        .module(&core)
-        .map_err(|e| format!("componentize: {e:#}"))?
-        .validate(true)
-        .encode()
-        .map_err(|e| format!("componentize: {e:#}"))?;
-
-    append_custom_section(&mut component, "sunbird:manifest", manifest().as_bytes());
-
-    let out = root.join("dist/vinny.wasm");
-    fs::create_dir_all(out.parent().unwrap()).map_err(|e| e.to_string())?;
-    fs::write(&out, &component).map_err(|e| e.to_string())?;
-    Ok(out)
-}
-
-/// The JSON Sunbird reads from its plugins' `sunbird:manifest` section.
-fn manifest() -> String {
-    let version = env!("CARGO_PKG_VERSION");
-    format!(r#"{{"description":"Vinny: a client mod for Discord Phoenix","version":"{version}","author":"Vinny"}}"#)
-}
-
-fn leb128(mut n: usize, out: &mut Vec<u8>) {
-    loop {
-        let byte = (n & 0x7f) as u8;
-        n >>= 7;
-        if n == 0 { out.push(byte); break; }
-        out.push(byte | 0x80);
-    }
-}
-
-/// Custom sections are id 0: size, then a length-prefixed name, then the payload.
-fn append_custom_section(wasm: &mut Vec<u8>, name: &str, data: &[u8]) {
-    let mut body = Vec::new();
-    leb128(name.len(), &mut body);
-    body.extend_from_slice(name.as_bytes());
-    body.extend_from_slice(data);
-    wasm.push(0);
-    leb128(body.len(), wasm);
-    wasm.extend_from_slice(&body);
-}
-
-/// Checks the built component: it decodes, carries the manifest, and only imports
-/// interfaces from Sunbird's package (anything else would fail to link at load time).
-fn check(path: &Path) -> Result<(), String> {
-    let bytes = fs::read(path).map_err(|e| e.to_string())?;
-    let decoded = wit_component::decode(&bytes).map_err(|e| format!("not a valid component: {e:#}"))?;
-    let wit_component::DecodedWasm::Component(resolve, world) = decoded else {
-        return Err("expected a component, found a WIT package".into());
-    };
-    let world = &resolve.worlds[world];
-    let mut imports = Vec::new();
-    for key in world.imports.keys().chain(world.exports.keys()) {
-        let name = resolve.name_world_key(key);
-        if !name.starts_with("sunbird:plugin/") {
-            return Err(format!("component uses {name}, which Sunbird doesn't provide"));
-        }
-        imports.push(name);
-    }
-    let needle = b"sunbird:manifest";
-    if !bytes.windows(needle.len()).any(|w| w == needle) {
-        return Err("manifest section missing".into());
-    }
-    println!("component OK ({} KB): {}", bytes.len() / 1024, imports.join(", "));
-    Ok(())
-}
-
 fn test() -> Result<(), String> {
+    // Core and plugins.
     let mut cmd = cargo();
     cmd.args(["test", "--package", "vinny"]);
-    run(cmd)?;
-    let path = build()?;
-    check(&path)?;
-    // Run the real component in wasmtime behind a fake Sunbird.
-    let mut cmd = cargo();
-    cmd.args(["run", "--quiet", "--package", "harness", "--"]).arg(&path);
-    run(cmd)?;
-    // And under Vinny's own loader host (no Sunbird).
-    let mut cmd = cargo();
-    cmd.args(["run", "--quiet", "--release", "--package", "vinny-loader", "--bin", "vinny-loader-check", "--"]).arg(&path);
     run(cmd)?;
     // Vinny's own hook engine: locator and inline hooks.
     let mut cmd = cargo();
     cmd.args(["test", "--quiet", "--release", "--package", "vinny-hook"]);
+    run(cmd)?;
+    // Vinny's native core on its own hooks (no Sunbird).
+    let mut cmd = cargo();
+    cmd.args(["run", "--quiet", "--release", "--package", "vinny-loader", "--bin", "vinny-loader-check"]);
     run(cmd)
 }
 
-fn install(built: &Path) -> Result<(), String> {
-    check(built)?;
+fn install() -> Result<(), String> {
     let home = env::var_os("HOME").map(PathBuf::from).ok_or("HOME is unset")?;
     if env::consts::OS != "macos" { return Err("Vinny's own loader is macOS-only for now".into()); }
-    // Vinny runs on its own loader, not as a Sunbird plugin (Decision D13).
+    // Vinny runs natively in its own loader, not as a Sunbird plugin (Decisions D13, D14).
     let mut cmd = cargo();
     cmd.args(["build", "--release", "--package", "vinny-loader", "--package", "vinny-launcher"]);
     run(cmd)?;
     let vinny = home.join("Library/Application Support/Vinny");
     fs::create_dir_all(&vinny).map_err(|e| e.to_string())?;
     let target = root().join("target/release");
-    for (from, to) in [(built.to_path_buf(), "vinny.wasm"), (target.join("libvinny_loader.dylib"), "libvinny_loader.dylib"), (target.join("vinny"), "vinny")] {
+    // Vinny now runs natively inside the loader: an old vinny.wasm is no longer used.
+    let _ = fs::remove_file(vinny.join("vinny.wasm"));
+    for (from, to) in [(target.join("libvinny_loader.dylib"), "libvinny_loader.dylib"), (target.join("vinny"), "vinny")] {
         fs::copy(&from, vinny.join(to)).map_err(|e| format!("{}: {e}", from.display()))?;
         println!("installed {}", vinny.join(to).display());
     }

@@ -18,11 +18,12 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"                  # xtask also f
 
 ## Develop
 ```sh
-cargo xtask test      # unit tests, build + check the component, run it in the harness
-cargo xtask build     # dist/vinny.wasm
-cargo xtask install   # vinny.wasm, the loader and the `vinny` launcher → ~/Library/Application Support/Vinny
+cargo xtask test      # core/plugin tests, hook engine tests, native core check
+cargo xtask install   # the loader and the `vinny` launcher → ~/Library/Application Support/Vinny
 ```
-Start Discord with Vinny: `~/Library/Application Support/Vinny/vinny` (`--rebuild` after a Discord update, `--probe` to count calls at Vinny's hook points). Logs: `~/Library/Application Support/Vinny/loader.log`.
+Start Discord with Vinny: `~/Library/Application Support/Vinny/vinny`. Plugins: `vinny plugins`, `vinny enable <name>`, `vinny disable <name>`. Only plugins whose hooks Vinny has built itself can run (3 so far); the rest wait for step 4.
+
+Start command details: (`--rebuild` after a Discord update, `--probe` to count calls at Vinny's hook points). Logs: `~/Library/Application Support/Vinny/loader.log`.
 
 Vinny is **not** a Sunbird plugin: it gets into Phoenix with its own loader and hooks (`crates/launcher`, `crates/loader`, `crates/hook`). Its features are being moved onto those hooks one at a time; see `vinny/Roadmap.md`.
 

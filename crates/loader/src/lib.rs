@@ -1,24 +1,16 @@
 //! vinny-loader: the library vinny-launcher injects into Discord Phoenix.
 //!
-//! On load (before Discord's `main`) it logs one line, then, in Discord's main
-//! process only, starts a background thread that runs `vinny.wasm` in wasmtime
-//! behind Vinny's own implementation of the plugin interface (`wit/vinny.wit`).
-//!
-//! Stage 2 host: real `log` (→ `Vinny/loader.log`), `host.now`, and `storage`
-//! (→ `Vinny/storage.json`). Imports that need Phoenix hooks (UI, messages,
-//! Discord API...) don't exist yet and get wasmtime's default values, so plugins
-//! that need them report they couldn't start. Nothing here may crash Discord.
+//! On load (before Discord's `main`), in Discord's main process only, it finds
+//! Vinny's hook points in this Phoenix build, hooks them, and starts Vinny's core
+//! and plugins natively on their own thread (`native`). No Sunbird, no
+//! WebAssembly. Nothing here may crash Discord.
 
-use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use wasmtime::component::{Component, Instance, Linker, Val};
-use wasmtime::{Config, Engine, Result, Store, format_err};
-
-const P: &str = "sunbird:plugin/";
-const V: &str = "@0.1.0";
+pub mod gateway;
+pub mod native;
 
 pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
@@ -39,94 +31,6 @@ pub fn log(line: &str) {
     }
 }
 
-/// What the host keeps between calls.
-pub struct HostState {
-    pub storage_path: PathBuf,
-    pub storage: BTreeMap<String, String>,
-    pub logs: Vec<String>,
-}
-
-impl HostState {
-    fn save(&self) {
-        if let Ok(text) = serde_json::to_string_pretty(&self.storage) {
-            let tmp = self.storage_path.with_extension("json.tmp");
-            if std::fs::write(&tmp, text).is_ok() { let _ = std::fs::rename(&tmp, &self.storage_path); }
-        }
-    }
-}
-
-fn string(v: &Val) -> String { if let Val::String(s) = v { s.clone() } else { format!("{v:?}") } }
-
-fn define(linker: &mut Linker<HostState>) -> Result<()> {
-    let mut l = linker.instance(&format!("{P}log{V}"))?;
-    l.func_new("write", |mut s, _, p, _| {
-        let level = match &p[0] { Val::Enum(e) => e.clone(), v => format!("{v:?}") };
-        let line = format!("[{level}] {}", string(&p[1]));
-        log(&line);
-        s.data_mut().logs.push(line);
-        Ok(())
-    })?;
-
-    let mut h = linker.instance(&format!("{P}host{V}"))?;
-    h.func_new("now", |_, _, _, r| {
-        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-        r[0] = Val::U64(ms);
-        Ok(())
-    })?;
-    h.func_new("running-on", |_, _, _, r| {
-        let os = match std::env::consts::OS { "macos" => "macos", "windows" => "windows", "linux" => "linux", "ios" => "ios", "android" => "android", _ => "macos" };
-        r[0] = Val::Enum(os.into());
-        Ok(())
-    })?;
-
-    let mut st = linker.instance(&format!("{P}storage{V}"))?;
-    st.func_new("get", |s, _, p, r| {
-        r[0] = Val::Option(s.data().storage.get(&string(&p[0])).map(|v| Box::new(Val::String(v.clone()))));
-        Ok(())
-    })?;
-    st.func_new("set", |mut s, _, p, r| {
-        s.data_mut().storage.insert(string(&p[0]), string(&p[1]));
-        s.data().save();
-        r[0] = Val::Result(Ok(None));
-        Ok(())
-    })?;
-    Ok(())
-}
-
-/// A running vinny.wasm.
-pub struct Vinny { pub store: Store<HostState>, pub instance: Instance }
-
-impl Vinny {
-    pub async fn call(&mut self, iface: &str, func: &str, params: Vec<Val>) -> Result<Vec<Val>> {
-        let i = self.instance.get_export_index(&mut self.store, None, &format!("{P}{iface}{V}")).ok_or_else(|| format_err!("no export {iface}"))?;
-        let f = self.instance.get_export_index(&mut self.store, Some(&i), func).ok_or_else(|| format_err!("no export {iface}#{func}"))?;
-        let func = self.instance.get_func(&mut self.store, f).ok_or_else(|| format_err!("{iface}#{func} isn't a function"))?;
-        let mut results = vec![Val::Bool(false); func.ty(&self.store).results().len()];
-        self.store.run_concurrent(async |a| func.call_concurrent(a, &params, &mut results).await).await??;
-        Ok(results)
-    }
-}
-
-/// Loads `wasm`, instantiates it with the Vinny host, and runs `lifecycle.init`.
-pub async fn boot(wasm: &Path, storage_path: PathBuf) -> Result<Vinny> {
-    let mut config = Config::new();
-    config.wasm_component_model_async(true);
-    let engine = Engine::new(&config)?;
-    let component = Component::from_file(&engine, wasm)?;
-    let storage = std::fs::read_to_string(&storage_path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
-    let mut linker = Linker::new(&engine);
-    define(&mut linker)?;
-    let mut store = Store::new(&engine, HostState { storage_path, storage, logs: vec![] });
-    linker.define_unknown_imports_as_default_values(&mut store, &component)?;
-    let instance = linker.instantiate_async(&mut store, &component).await?;
-    let mut v = Vinny { store, instance };
-    let r = v.call("lifecycle", "init", vec![]).await?;
-    match &r[0] {
-        Val::Result(Ok(_)) => Ok(v),
-        other => Err(format_err!("init failed: {other:?}")),
-    }
-}
-
 /// True in Discord's main process (not CEF helpers, which inherit the insert).
 fn is_main_process() -> bool {
     if std::env::var_os("VINNY").is_none() { return false; }
@@ -143,30 +47,10 @@ fn start() {
     if let Ok(mut p) = LOG_PATH.lock() { *p = Some(dir.join("loader.log")); }
     log(&format!("vinny-loader {} in pid {} ({})", env!("CARGO_PKG_VERSION"), std::process::id(), std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
     if !is_main_process() { return; }
+    // Vinny's core first (so hooks have somewhere to send work), then the hooks.
+    native::start(dir.join("storage.json"));
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    if std::env::var_os("VINNY_PROBE").is_some() { install_probes(); }
-    let spawned = std::thread::Builder::new().name("vinny".into()).spawn(move || {
-        // Find Vinny's own hook points in this Phoenix build (read-only for now).
-        if let Ok(exe) = std::env::current_exe() {
-            match std::fs::read(&exe).map_err(|e| e.to_string()).and_then(|f| { let m = vinny_hook::macho::MachO::parse(&f)?; Ok(vinny_hook::points::survey(&m)) }) {
-                Ok(lines) => for l in lines { log(&format!("hook point {l}")); },
-                Err(e) => log(&format!("couldn't read {}: {e}", exe.display())),
-            }
-        }
-        let rt = match tokio::runtime::Builder::new_current_thread().enable_all().build() { Ok(rt) => rt, Err(e) => return log(&format!("no runtime: {e}")) };
-        rt.block_on(async {
-            let wasm = dir.join("vinny.wasm");
-            match boot(&wasm, dir.join("storage.json")).await {
-                Ok(_vinny) => {
-                    log("vinny.wasm running");
-                    // Keep the instance alive for Discord's lifetime; events arrive in stage 3.
-                    std::future::pending::<()>().await;
-                }
-                Err(e) => log(&format!("couldn't run {}: {e:#}", wasm.display())),
-            }
-        });
-    });
-    if let Err(e) = spawned { log(&format!("couldn't start thread: {e}")); }
+    install_hooks();
 }
 
 /// Calls seen at each hook point (index = position in vinny_hook::points::POINTS).
@@ -177,6 +61,11 @@ static PROBE_CALLS: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::ato
 extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
     let Some(c) = PROBE_CALLS.get(id as usize) else { return };
     let n = c.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // Gateway events go to Vinny's plugins.
+    if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "gateway.apply") {
+        let events = gateway::read_batch(unsafe { (*regs)[1] });
+        if !events.is_empty() { native::send(native::Work::Gateway(events)); }
+    }
     // VINNY_PROBE=inspect: describe the arguments of the first few calls.
     if n < 4 && INSPECT.load(std::sync::atomic::Ordering::Relaxed) {
         let regs = unsafe { *regs };
@@ -203,6 +92,12 @@ fn inspect(name: &str, call: u64, regs: &[u64; 9]) {
         Some(if private { "<redacted>".into() } else { t.chars().take(24).collect() })
     }
     let mut lines = vec![format!("inspect {name} call {call}: x0..x8 = {}", regs.iter().map(|r| format!("{r:#x}")).collect::<Vec<_>>().join(" "))];
+    let words = |a: u64, n: usize| safe_read(a, n * 8).map(|b| b.chunks_exact(8).map(|w| format!("{:#x}", u64::from_le_bytes(w.try_into().unwrap()))).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    lines.push(format!("  words x1: {}", words(regs[1], 6)));
+    if let Some(b) = safe_read(regs[1] + 8, 8) {
+        let ev = u64::from_le_bytes(b.try_into().unwrap());
+        lines.push(format!("  words *(x1+8): {}", words(ev, 12)));
+    }
     for (ri, &r) in regs.iter().enumerate() {
         let Some(level1) = safe_read(r, 256) else { continue };
         for (o1, w) in level1.chunks_exact(8).enumerate() {
@@ -218,11 +113,12 @@ fn inspect(name: &str, call: u64, regs: &[u64; 9]) {
     for l in lines.iter().take(80) { log(l); }
 }
 
-/// VINNY_PROBE=1: before Discord's main() (no other threads yet), put a counting
-/// probe on every hook point found in this build, and log the counts every 30 s.
-/// Proves each point is live without touching what it does.
+/// Before Discord's main() (no other threads yet): find Vinny's hook points in
+/// this Phoenix build and hook them. The hooks observe (they never change what
+/// Discord does) and pass what they see to Vinny. VINNY_PROBE=1 also logs call
+/// counts every 30 s; VINNY_PROBE=inspect logs argument layouts.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-fn install_probes() {
+fn install_hooks() {
     unsafe extern "C" { fn _NSGetMachExecuteHeader() -> *const u8; }
     let Ok(exe) = std::env::current_exe() else { return };
     let Ok(file) = std::fs::read(&exe) else { return log("probe: can't read the executable") };
@@ -234,11 +130,13 @@ fn install_probes() {
     for (i, f) in points {
         let name = vinny_hook::points::POINTS[i].name;
         match unsafe { vinny_hook::inline::probe((f + slide) as usize, i as u64, probe_hit) } {
-            Ok(hook) => { std::mem::forget(hook); names.push((i, name)); log(&format!("probe on {name}")); }
-            Err(e) => log(&format!("probe on {name} failed: {e}")),
+            Ok(hook) => { std::mem::forget(hook); names.push((i, name)); log(&format!("hooked {name} at +{:#x}", f - m.text_base)); }
+            Err(e) => log(&format!("couldn't hook {name}: {e}")),
         }
     }
+    for p in vinny_hook::points::POINTS.iter().filter(|p| !names.iter().any(|(_, n)| *n == p.name)) { log(&format!("hook point {} not found in this Phoenix build", p.name)); }
     drop(file);
+    if std::env::var_os("VINNY_PROBE").is_none() { return; }
     let _ = std::thread::Builder::new().name("vinny-probes".into()).spawn(move || {
         let mut last = vec![0u64; names.len()];
         loop {

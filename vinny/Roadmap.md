@@ -48,6 +48,6 @@
 
 ## Independent of Sunbird (D13)
 - [x] Step 1: not a Sunbird plugin; install goes to Vinny's own folder
-- [ ] Step 2: own plugin interface (`vinny:host`) instead of `sunbird:plugin`
-- [ ] Step 3: gateway events from Vinny's own `gateway.apply` hook (event name at +0x18, JSON at +0x38 of the event in x1+0x8)
-- [ ] Step 4: requests, menu, UI on own hook points
+- [x] Step 2: no borrowed interface: core + plugins run natively in the loader (D14)
+- [x] Step 3: gateway events from Vinny's own `gateway.apply` hook (x1 = Vec of events; name at words 3-4, JSON at 7-8). Live: 18 events / 30 s, delivered to plugins
+- [ ] Step 4: requests (needs Discord's HTTP client or auth), menu + UI (GPUI render hooks), message send hook. Interim: `vinny plugins/enable/disable` CLI, macOS notifications for Notify/Toast
