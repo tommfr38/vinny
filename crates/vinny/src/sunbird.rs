@@ -19,9 +19,9 @@ wit_bindgen::generate!({
 });
 
 use exports::sunbird::plugin::{
-    commands_handler, discord_write_handler, gateway_handler, lifecycle, menu_handler, messages_handler, settings_handler, ui_handler,
+    commands_handler, discord_write_handler, gateway_handler, lifecycle, rewrite_handler, menu_handler, messages_handler, settings_handler, ui_handler,
 };
-use sunbird::plugin::{appearance, commands, discord, discord_write, entities, gateway, host, http, log, messages, settings, storage, stores, tweaks, types, ui};
+use sunbird::plugin::{appearance, commands, discord, discord_write, entities, gateway, host, rewrite, http, log, messages, settings, storage, stores, tweaks, types, ui};
 
 struct Vinny;
 export!(Vinny);
@@ -220,6 +220,11 @@ impl core::Host for SunbirdHost {
     fn subscribe(&mut self, tag: u32, event: &str) -> Result<Handle, String> {
         let filter = gateway::Filter { channel: None, guild: None, author: None };
         Ok(self.keep(Reg::Subscription(gateway::subscribe(tag, event, filter).map_err(err)?)))
+    }
+
+    fn rewrite(&mut self, tag: u32, event: &str) -> Result<Handle, String> {
+        let filter = gateway::Filter { channel: None, guild: None, author: None };
+        Ok(self.keep(Reg::Subscription(rewrite::intercept(tag, event, filter).map_err(err)?)))
     }
 
     fn double_tap(&mut self, tag: u32, modifier: Option<Modifier>) -> Result<Handle, String> {
@@ -767,6 +772,26 @@ impl gateway_handler::Guest for Vinny {
         let data: serde_json::Value = serde_json::from_str(&payload.json().to_text()).unwrap_or_default();
         let effects = with_state(|s| s.rt.on_gateway(tag, &event, &data)).unwrap_or_default();
         apply_effects(effects).await;
+    }
+}
+
+impl rewrite_handler::Guest for Vinny {
+    fn on_event(tag: u32, payload: &gateway::Payload) -> rewrite_handler::Verdict {
+        let event = payload.event();
+        let data: serde_json::Value = serde_json::from_str(&payload.json().to_text()).unwrap_or_default();
+        let me = host::current_user();
+        let Some(r) = with_state(|s| s.rt.on_rewrite(tag, &event, &data, me)) else { return rewrite_handler::Verdict::Keep };
+        for (name, json) in &r.enqueue {
+            if let Err(e) = rewrite::enqueue(name, &json.to_string()) { write_log(Level::Warn, &format!("[Vinny:core] couldn't enqueue {name}: {e:?}")); }
+        }
+        match r.verdict {
+            core::RewriteVerdict::Keep => rewrite_handler::Verdict::Keep,
+            core::RewriteVerdict::Drop => rewrite_handler::Verdict::Drop,
+            core::RewriteVerdict::Replace(v) => {
+                if let Err(e) = rewrite::set_raw_json(payload, &v.to_string()) { write_log(Level::Warn, &format!("[Vinny:core] couldn't rewrite {event}: {e:?}")); }
+                rewrite_handler::Verdict::Keep
+            }
+        }
     }
 }
 

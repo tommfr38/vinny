@@ -17,6 +17,7 @@ world vinny {
   import http;
   import gateway;
   import stores;
+  import rewrite;
 
   export lifecycle;
   export settings-handler;
@@ -26,4 +27,5 @@ world vinny {
   export discord-write-handler;
   export commands-handler;
   export gateway-handler;
+  export rewrite-handler;
 }

@@ -110,6 +110,29 @@ impl Clock<'_> {
     pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min } }
 }
 
+/// What a plugin does with an intercepted gateway event (before Discord sees it).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rewrite {
+    pub verdict: RewriteVerdict,
+    /// Extra events to hand Discord afterwards: (event name, data).
+    pub enqueue: Vec<(String, Value)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum RewriteVerdict {
+    #[default]
+    Keep,
+    Drop,
+    /// Replace the event's data.
+    Replace(Value),
+}
+
+impl Rewrite {
+    pub fn keep() -> Self { Self::default() }
+    pub fn drop() -> Self { Self { verdict: RewriteVerdict::Drop, enqueue: vec![] } }
+    pub fn replace(v: Value) -> Self { Self { verdict: RewriteVerdict::Replace(v), enqueue: vec![] } }
+}
+
 /// What to do with a request's (status, body), for [`Effect::Request`].
 #[derive(Clone, Copy)]
 pub struct ThenFx(pub fn(u16, &str) -> Vec<Effect>);
@@ -174,6 +197,8 @@ pub trait Host {
     fn double_tap(&mut self, tag: u32, modifier: Option<Modifier>) -> Result<Handle, String>;
     /// Gateway events named `event` (e.g. "SESSIONS_REPLACE") go to the plugin.
     fn subscribe(&mut self, tag: u32, event: &str) -> Result<Handle, String>;
+    /// Gateway events named `event` go to the plugin *before* Discord handles them.
+    fn rewrite(&mut self, tag: u32, event: &str) -> Result<Handle, String>;
     fn release(&mut self, handle: Handle);
 }
 
@@ -292,6 +317,11 @@ impl Ctx<'_> {
         let r = self.host.subscribe(self.tag(local_tag), event);
         self.own(r)
     }
+    /// Intercepts gateway events before Discord sees them; Vinny calls [`Plugin::on_rewrite`].
+    pub fn rewrite(&mut self, local_tag: u16, event: &str) -> Result<(), String> {
+        let r = self.host.rewrite(self.tag(local_tag), event);
+        self.own(r)
+    }
     /// Gets double-taps on messages; Vinny calls [`Plugin::on_double_tap`].
     pub fn double_tap(&mut self, local_tag: u16, modifier: Option<Modifier>) -> Result<(), String> {
         let r = self.host.double_tap(self.tag(local_tag), modifier);
@@ -322,6 +352,8 @@ pub trait Plugin {
     fn on_command(&self, _tag: u16, _args: &Value, _place: Place, _cfg: &Config) -> Outcome { Outcome::None }
     fn on_double_tap(&self, _tag: u16, _msg: &MessageInfo, _me: Option<u64>, _cfg: &Config) -> Option<Gesture> { None }
     fn on_gateway(&self, _tag: u16, _event: &str, _data: &Value, _cfg: &Config) -> Vec<Effect> { Vec::new() }
+    /// An intercepted event; `me` is the current user. Runs synchronously on Discord's event path.
+    fn on_rewrite(&self, _tag: u16, _event: &str, _data: &Value, _me: Option<u64>, _cfg: &Config) -> Rewrite { Rewrite::keep() }
     fn on_menu(&self, _tag: u16, _child: Option<u32>, _target: MenuTarget, _id: u64, _cfg: &Config) -> Vec<Effect> { Vec::new() }
     fn on_message_action(&self, _tag: u16, _child: Option<u32>, _msg: &MessageInfo, _cfg: &Config) -> Vec<Effect> { Vec::new() }
 }
@@ -531,6 +563,10 @@ impl Runtime {
         self.running(tag).map_or(Outcome::None, |(e, local)| e.plugin.on_command(local, &args, place, &e.config))
     }
 
+    pub fn on_rewrite(&self, tag: u32, event: &str, data: &Value, me: Option<u64>) -> Rewrite {
+        self.running(tag).map_or_else(Rewrite::keep, |(e, local)| e.plugin.on_rewrite(local, event, data, me, &e.config))
+    }
+
     pub fn on_gateway(&self, tag: u32, event: &str, data: &Value) -> Vec<Effect> {
         self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_gateway(local, event, data, &e.config))
     }
@@ -588,6 +624,7 @@ pub mod tests {
         fn tweak(&mut self, id: &str) -> Result<Handle, String> { self.tweaks.push(id.into()); self.grant(0) }
         fn double_tap(&mut self, tag: u32, _: Option<Modifier>) -> Result<Handle, String> { self.grant(tag) }
         fn subscribe(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
+        fn rewrite(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
         fn release(&mut self, h: Handle) { assert!(self.live.remove(&h), "released twice"); }
     }
 

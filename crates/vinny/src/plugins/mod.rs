@@ -7,6 +7,8 @@ pub mod clear_urls;
 pub mod copy_user_urls;
 pub mod friend_invites;
 pub mod message_click_actions;
+pub mod message_logger;
+pub mod no_blocked_messages;
 pub mod no_reply_mention;
 pub mod platform_indicators;
 pub mod quick_mention;
@@ -32,6 +34,8 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(message_logger::MessageLogger::default()),
+        Box::new(no_blocked_messages::NoBlockedMessages::default()),
         Box::new(translate::Translate),
         Box::new(platform_indicators::PlatformIndicators::default()),
         Box::new(silent_message_toggle::SilentMessageToggle),
