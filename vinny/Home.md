@@ -23,3 +23,4 @@ A client mod for **Discord Phoenix**, Discord's new native Rust client. It plays
 - [[Decisions]]: open questions and choices made
 - [[Risks]]: ToS, security, and breakage
 - Log: [[Log/2026-12-12]]
+- [[Handoff Settings Pages]] — start here for the in-Discord settings pages

@@ -52,6 +52,7 @@
 - [x] Step 3: gateway events from Vinny's own `gateway.apply` hook (x1 = Vec of events; name at words 3-4, JSON at 7-8). Live: 18 events / 30 s, delivered to plugins
 - [x] Standalone macOS plugin settings window in the launcher (`vinny ui`)
 - [x] Terminal plugin menu, searchable support status, typed settings and live reload
-- [ ] Step 4a · Open Vinny settings inside Phoenix and verify a saved option after restart. See [[Handoff 2026-12-12]].
+- [x] Step 4a-1 · Vinny Settings section in Discord's sidebar (heading, 6 rows, icons, own click)
+- [ ] Step 4a-2 · Vinny pages in the settings content area. See [[Handoff Settings Pages]].
 - [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
 - [ ] Step 4c · Connect message-send plugins to the composer.
