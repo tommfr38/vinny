@@ -68,6 +68,10 @@ fn route(r: Route) -> discord::Route {
             method: Some(discord::Method::Get),
             endpoint: discord::Endpoint::Path(discord::Pattern { prefix: "/users/".into(), suffix: Some("/profile".into()) }),
         },
+        Route::Gifs => discord::Route {
+            method: Some(discord::Method::Get),
+            endpoint: discord::Endpoint::Path(discord::Pattern { prefix: "/gifs/".into(), suffix: None }),
+        },
         Route::ChannelMessages => discord::Route {
             method: Some(discord::Method::Get),
             endpoint: discord::Endpoint::Path(discord::Pattern { prefix: "/channels/".into(), suffix: Some("/messages".into()) }),
@@ -81,6 +85,7 @@ fn route_of(req: &discord::Request) -> Option<Route> {
     let get = req.method == discord::Method::Get;
     if path.starts_with("/channels/") && path.ends_with("/messages") { return Some(if get { Route::ChannelMessages } else { Route::SendMessage }); }
     if get && path.starts_with("/users/") && path.ends_with("/profile") { return Some(Route::UserProfile); }
+    if get && path.starts_with("/gifs/") { return Some(Route::Gifs); }
     None
 }
 
@@ -126,6 +131,7 @@ async fn apply_effects(effects: Vec<Effect>) {
                 if depth < 4 { for (i, next) in (then.0)(rows).into_iter().enumerate() { queue.insert(i, (next, depth + 1)); } }
             }
             Effect::Refresh => refresh_all(),
+            Effect::SetOwnOption { .. } => {}
             Effect::ShowImage { title, url } => {
                 if let Ok(root) = ui::Node::create(NO_ACTION, &ui::Component::Column(stack(false, ui::Align::Center))) {
                     if let Ok(img) = ui::Node::create(NO_ACTION, &ui::Component::Image(ui::Image { url, width: 960, height: 540 })) {
@@ -817,7 +823,12 @@ impl ui_handler::Guest for Vinny {
         // A plugin's widget or panel button.
         if tag & MENU_TAG_BIT == 0 {
             if matches!(event, ui_handler::Event::Press) {
-                let effects = with_state(|s| s.rt.on_widget(tag)).unwrap_or_default();
+                let effects = with_state(|s| {
+                    let fx = s.rt.on_widget(&mut s.host, tag);
+                    s.save_plugins();
+                    fx
+                }).unwrap_or_default();
+                refresh_all();
                 apply_effects(effects).await;
             }
             return;
@@ -933,6 +944,15 @@ impl discord_write_handler::Guest for Vinny {
 
     async fn on_response(tag: u32, request: discord::Request, status: u16, body: &entities::Body) -> Option<discord::Response> {
         let route = route_of(&request)?;
+        if route == Route::Gifs {
+            let path = request.path.split('?').next().unwrap_or("").to_string();
+            let swap = with_state(|s| s.rt.swap_response(tag, route, &path, &request.query)).flatten()?;
+            http::require_grant();
+            let r = http::fetch(http::Request { method: http::Method::Get, url: swap.url, headers: vec![], body: None }).await.ok()?;
+            if r.status != 200 { return None; }
+            let new = (swap.map)(&String::from_utf8_lossy(&r.body))?;
+            return Some(discord::Response { status: 200, body: new.to_string() });
+        }
         let json: serde_json::Value = serde_json::from_str(&body.text()?).ok()?;
         let (new, later) = with_state(|s| (s.rt.on_response(tag, route, status, &json), s.rt.take_later()))?;
         apply_effects(later).await;

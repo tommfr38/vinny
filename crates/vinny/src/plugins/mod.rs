@@ -13,6 +13,7 @@ pub mod fake_nitro;
 pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod game_activity_toggle;
+pub mod gif_provider_switcher;
 pub mod member_count;
 pub mod message_click_actions;
 pub mod message_latency;
@@ -59,6 +60,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(bigger_stream_preview::BiggerStreamPreview::default()),
         Box::new(call_timer::CallTimer::default()),
         Box::new(game_activity_toggle::GameActivityToggle::default()),
+        Box::new(gif_provider_switcher::GifProviderSwitcher),
         Box::new(server_list_indicators::ServerListIndicators::default()),
         Box::new(permissions_viewer::PermissionsViewer::default()),
         Box::new(member_count::MemberCount::default()),

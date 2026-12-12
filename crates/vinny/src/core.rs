@@ -45,7 +45,13 @@ pub enum Route {
     UserProfile,
     /// GET /channels/{id}/messages (history)
     ChannelMessages,
+    /// GET /gifs/... (the GIF picker)
+    Gifs,
 }
+
+/// Replaces a response with one built from another URL, for [`Plugin::swap_response`].
+#[derive(Clone)]
+pub struct Swap { pub url: String, pub map: std::rc::Rc<dyn Fn(&str) -> Option<Value>> }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuTarget { User, Channel, Guild }
@@ -233,6 +239,8 @@ pub enum Effect {
     Sql { query: String, args: Vec<String>, then: RowsFx },
     /// Redraws every mounted widget and panel.
     Refresh,
+    /// Changes one of the emitting plugin's own settings (from a widget button).
+    SetOwnOption { key: &'static str, value: Value },
     /// Opens a page showing an image (e.g. a stream preview).
     ShowImage { title: String, url: String },
     /// Runs `then` after `ms` milliseconds (e.g. to redraw when something expires).
@@ -477,6 +485,9 @@ pub trait Plugin {
     fn on_gateway(&self, _tag: u16, _event: &str, _data: &Value, _cfg: &Config) -> Vec<Effect> { Vec::new() }
     /// A response on an intercepted route; return a new body to replace it.
     fn on_response(&self, _tag: u16, _route: Route, _status: u16, _body: &Value, _cfg: &Config) -> Option<Value> { None }
+    /// An intercepted response (`path` without its query, plus `query`): return a
+    /// URL to fetch instead and how to turn its body into Discord's.
+    fn swap_response(&self, _tag: u16, _route: Route, _path: &str, _query: &[(String, String)], _cfg: &Config) -> Option<Swap> { None }
     /// An intercepted event; `me` is the current user. Runs synchronously on Discord's event path.
     fn on_rewrite(&self, _tag: u16, _event: &str, _data: &Value, _me: Option<u64>, _cfg: &Config) -> Rewrite { Rewrite::keep() }
     fn on_menu(&self, _tag: u16, _child: Option<u32>, _target: MenuTarget, _id: u64, _cfg: &Config) -> Vec<Effect> { Vec::new() }
@@ -690,8 +701,17 @@ impl Runtime {
         e.plugin.panel(local, now_ms, &e.config)
     }
 
-    pub fn on_widget(&self, tag: u32) -> Vec<Effect> {
-        self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_widget(local, &e.config))
+    /// A widget button; own-setting changes are applied here, the rest returned.
+    pub fn on_widget(&mut self, host: &mut dyn Host, tag: u32) -> Vec<Effect> {
+        let Some((e, local)) = self.running(tag) else { return vec![] };
+        let name = e.plugin.name();
+        let (sets, rest): (Vec<_>, Vec<_>) = e.plugin.on_widget(local, &e.config).into_iter().partition(|f| matches!(f, Effect::SetOwnOption { .. }));
+        for f in sets { if let Effect::SetOwnOption { key, value } = f { self.set_option(host, name, key, value); } }
+        rest
+    }
+
+    pub fn swap_response(&self, tag: u32, route: Route, path: &str, query: &[(String, String)]) -> Option<Swap> {
+        self.running(tag).and_then(|(e, local)| e.plugin.swap_response(local, route, path, query, &e.config))
     }
 
     /// Everything running plugins queued with [`Plugin::take_later`].

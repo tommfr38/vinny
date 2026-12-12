@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 52 | ported, in Vinny |
+| ✅ Vinny | 53 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 1 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 4 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -69,7 +69,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | fullSearchContext | 🔒 Blocked | Makes the message context menu in message search results have all options you'd expect | needs a hook Phoenix/Sunbird doesn't expose yet |
 | gameActivityToggle | ✅ Vinny | Use the old icon style before Discord icon redesign | ported |
 | gifPaste | ✅ Vinny | Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly  |  |
-| gifProviderSwitcher | 🟦 Sunbird | The provider to use. You can also change this directly in the GIF picker | Sunbird catalog: gif-provider-switcher |
+| gifProviderSwitcher | ✅ Vinny | The provider to use. You can also change this directly in the GIF picker | ported |
 | greetStickerPicker | 🔒 Blocked | Choose the greet mode | needs a hook Phoenix/Sunbird doesn't expose yet |
 | hideAttachments | 🔒 Blocked | Hide attachments and embeds for individual messages via hover button | needs a hook Phoenix/Sunbird doesn't expose yet |
 | ignoreActivities | 🔒 Blocked | Change the mode of the filter list | needs a hook Phoenix/Sunbird doesn't expose yet |
