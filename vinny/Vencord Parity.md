@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 33 | ported, in Vinny |
+| ✅ Vinny | 34 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 14 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 13 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -33,7 +33,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | betterUploadButton | 🔒 Blocked | Upload with a single click, open menu with right click | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterYoutubeEmbeds | 🔒 Blocked | Restore videos blocked from displaying in Discord, for example by UMG | needs a hook Phoenix/Sunbird doesn't expose yet |
 | biggerStreamPreview | 🟦 Sunbird | This plugin allows you to enlarge stream previews | Sunbird catalog: bigger-stream-preview |
-| blurNsfw | 🟦 Sunbird | Blur Amount (in pixels) | Sunbird catalog: blur-nsfw |
+| blurNsfw | ✅ Vinny | Blur Amount (in pixels) | ported |
 | callTimer | 🟦 Sunbird | The timer format. This can be any valid moment.js format | Sunbird catalog: call-timer |
 | characterCounter | 🔒 Blocked | Enable yellow/red colouring as you get closer to the character limit | needs a hook Phoenix/Sunbird doesn't expose yet |
 | clearURLs | ✅ Vinny | Automatically removes tracking elements from URLs you send |  |
