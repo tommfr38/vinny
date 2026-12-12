@@ -46,6 +46,8 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(view_raw::ViewRaw),
     ];
     plugins.extend(tweaks::all().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));
+    plugins.extend(tweaks::sets().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));
+    plugins.extend(tweaks::numbers().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));
     plugins.sort_by_key(|p| p.name().to_ascii_lowercase());
     plugins
 }

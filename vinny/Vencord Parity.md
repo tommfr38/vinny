@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 22 | ported, in Vinny |
+| ✅ Vinny | 26 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 25 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 21 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 10 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -52,7 +52,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | decor | 🔒 Blocked | Create and use your own custom avatar decorations, or pick your favorite from the presets. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | devCompanion | ⛔ N/A | Whether to notify when Dev Companion has automatically connected. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | directFileDownload | ⛔ N/A | Directly download files from Discord instead of opening them in the browser | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| disableCallIdle | 🟦 Sunbird | Disables automatically getting kicked from a DM voice call after 3 minutes and being moved | Sunbird catalog: disable-call-idle |
+| disableCallIdle | ✅ Vinny | Disables automatically getting kicked from a DM voice call after 3 minutes and being moved | ported |
 | dontRoundMyTimestamps | 🔒 Blocked | Always rounds relative timestamps down, so 7.6y becomes 7y instead of 8y | needs a hook Phoenix/Sunbird doesn't expose yet |
 | editUsers | 🔒 Blocked | Customize how users appear in your Discord client. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | experiments | ⛔ N/A | Enable Access to Experiments & other dev-only features in Discord! | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
@@ -88,7 +88,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | messageLatency | 🟦 Sunbird | Displays an indicator for messages that took ≥n seconds to send | Sunbird catalog: message-latency |
 | messageLinkEmbeds | 🔒 Blocked | Background color for messages in rich embeds | needs a hook Phoenix/Sunbird doesn't expose yet |
 | messageLogger | 🟦 Sunbird | The style of deleted messages | Sunbird catalog: message-logger |
-| moreQuickReactions | 🟦 Sunbird | Number of reactions (0-42) | Sunbird catalog: more-quick-reactions |
+| moreQuickReactions | ✅ Vinny | Number of reactions (0-42) | ported |
 | musicRichPresence | 🔒 Blocked | The scrobbler backend to use. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | mutedServersActivityBadge | 🔒 Blocked | Keeps the servers activity badge visible even when server is muted. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | mutualGroupDMs | 🟨 Next | Shows mutual group dms in profiles | ui.add-profile-tab + stores |
@@ -101,12 +101,12 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | noMiddleClickPaste | ⛔ N/A | Disable Linux middle-click paste - Linux only | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | noMosaic | 🔒 Blocked | Play videos without carousel modal | needs a hook Phoenix/Sunbird doesn't expose yet |
 | noOnboardingDelay | 🔒 Blocked | Skips the slow and annoying onboarding delay | needs a hook Phoenix/Sunbird doesn't expose yet |
-| noPendingCount | 🟦 Sunbird | Hide incoming friend requests count | Sunbird catalog: no-pending-count |
+| noPendingCount | ✅ Vinny | Hide incoming friend requests count | ported |
 | noProfileThemes | 🟦 Sunbird | Completely removes Nitro profile themes from everyone but yourself | Sunbird catalog: no-profile-themes |
 | noReplyMention | ✅ Vinny | Behaviour |  |
 | noServerEmojis | 🔒 Blocked | The types of emojis to show in the autocomplete menu. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | noSystemBadge | ⛔ N/A | Disables the taskbar and system tray unread count badge. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| notificationVolume | 🟦 Sunbird | Notification volume | Sunbird catalog: notification-volume |
+| notificationVolume | ✅ Vinny | Notification volume | ported |
 | noTypingAnimation | 🔒 Blocked | Disables the CPU-intensive typing dots animation | needs a hook Phoenix/Sunbird doesn't expose yet |
 | noUnblockToJump | 🔒 Blocked | Allows you to jump to messages of blocked or ignored users and likely spammers without unb | needs a hook Phoenix/Sunbird doesn't expose yet |
 | oneko | 🔒 Blocked | cat follow mouse (real) | needs a hook Phoenix/Sunbird doesn't expose yet |
