@@ -10,7 +10,9 @@ pub mod dearrow;
 pub mod fake_nitro;
 pub mod force_owner_crown;
 pub mod friend_invites;
+pub mod member_count;
 pub mod message_click_actions;
+pub mod message_latency;
 pub mod message_logger;
 pub mod mutual_group_dms;
 pub mod new_guild_settings;
@@ -28,11 +30,13 @@ pub mod send_timestamps;
 pub mod server_info;
 pub mod show_connections;
 pub mod show_me_your_name;
+pub mod show_timeout_duration;
 pub mod silent_message_toggle;
 pub mod silent_typing;
 pub mod text_replace;
 pub mod tweaks;
 pub mod translate;
+pub mod typing_indicator;
 pub mod unindent;
 pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
@@ -47,6 +51,10 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),
         Box::new(friend_invites::FriendInvites),
+        Box::new(member_count::MemberCount::default()),
+        Box::new(message_latency::MessageLatency::default()),
+        Box::new(show_timeout_duration::ShowTimeoutDuration::default()),
+        Box::new(typing_indicator::TypingIndicator::default()),
         Box::new(mutual_group_dms::MutualGroupDms::default()),
         Box::new(read_all_notifications::ReadAllNotifications::default()),
         Box::new(force_owner_crown::ForceOwnerCrown::default()),

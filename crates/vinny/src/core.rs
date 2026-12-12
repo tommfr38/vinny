@@ -13,11 +13,20 @@ pub enum Level { Debug, Info, Warn, Error }
 
 /// Where a decoration is drawn. Names come from Sunbird's own plugins.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Slot { MemberName, AuthorName }
+/// The id a decoration draws for depends on the slot: a user (MemberName,
+/// AuthorName), a channel (ChannelEnd), a server (ServerTooltip) or a message
+/// (MessageHeader).
+pub enum Slot { MemberName, AuthorName, ChannelEnd, ServerTooltip, MessageHeader }
 
 impl Slot {
     pub fn as_str(self) -> &'static str {
-        match self { Slot::MemberName => "member-name", Slot::AuthorName => "author-name" }
+        match self {
+            Slot::MemberName => "member-name",
+            Slot::AuthorName => "author-name",
+            Slot::ChannelEnd => "channel-end",
+            Slot::ServerTooltip => "server-tooltip",
+            Slot::MessageHeader => "message-header",
+        }
     }
 }
 
@@ -166,6 +175,8 @@ pub enum Effect {
     /// GETs an outside https URL (Sunbird asks the user for the http permission
     /// once), then applies `then(status, body)`.
     Fetch { url: String, then: ThenFx },
+    /// Runs `then` after `ms` milliseconds (e.g. to redraw when something expires).
+    Delay { ms: u32, then: Vec<Effect> },
     /// Hands Discord a gateway event (e.g. a MESSAGE_UPDATE with new embeds).
     Enqueue { event: String, data: Value },
     /// Redraws decorations for one user, or for everyone.
@@ -458,6 +469,8 @@ pub struct RenderCtx<'a> {
     pub names: &'a Names,
     /// Where the user is looking (the server, for member lists).
     pub place: Place,
+    /// The current user.
+    pub me: Option<u64>,
 }
 
 /// A plugin as the menu sees it.
@@ -591,9 +604,9 @@ impl Runtime {
         self.entries.iter().filter(|e| e.running).flat_map(|e| e.plugin.take_later()).collect()
     }
 
-    pub fn render(&self, tag: u32, user: u64, now_ms: u64, place: Place) -> Option<Decoration> {
+    pub fn render(&self, tag: u32, user: u64, now_ms: u64, place: Place, me: Option<u64>) -> Option<Decoration> {
         let (e, local) = self.running(tag)?;
-        e.plugin.render_at(local, user, &RenderCtx { now_ms, names: &self.names, place }, &e.config)
+        e.plugin.render_at(local, user, &RenderCtx { now_ms, names: &self.names, place, me }, &e.config)
     }
 
     pub fn on_send(&self, tag: u32, text: &str, clock: &Clock) -> Verdict {
@@ -739,12 +752,12 @@ pub mod tests {
         let mut host = FakeHost::default();
         rt.set_enabled(&mut host, "Good", true);
         let (render_tag, send_tag) = (host.tags[0], host.tags[1]);
-        assert_eq!(rt.render(render_tag, 42, 0, Place::default()).unwrap().text, "1:42");
+        assert_eq!(rt.render(render_tag, 42, 0, Place::default(), None).unwrap().text, "1:42");
         assert_eq!(rt.on_send(send_tag, "hi", &Clock::fixed(0, &|_| Some(0))), Verdict::Replace("hi!".into()));
-        assert!(rt.render(encode_tag(7, 1), 42, 0, Place::default()).is_none(), "unknown plugin");
-        assert!(rt.render(MENU_TAG_BIT | render_tag, 42, 0, Place::default()).is_none(), "menu tags never reach plugins");
+        assert!(rt.render(encode_tag(7, 1), 42, 0, Place::default(), None).is_none(), "unknown plugin");
+        assert!(rt.render(MENU_TAG_BIT | render_tag, 42, 0, Place::default(), None).is_none(), "menu tags never reach plugins");
         rt.set_enabled(&mut host, "Good", false);
-        assert!(rt.render(render_tag, 42, 0, Place::default()).is_none());
+        assert!(rt.render(render_tag, 42, 0, Place::default(), None).is_none());
         assert_eq!(rt.on_send(send_tag, "hi", &Clock::fixed(0, &|_| Some(0))), Verdict::Keep);
     }
 

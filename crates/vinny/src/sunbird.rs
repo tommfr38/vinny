@@ -115,6 +115,10 @@ async fn apply_effects(effects: Vec<Effect>) {
             Effect::Enqueue { event, data } => {
                 if let Err(e) = rewrite::enqueue(&event, &data.to_string()) { write_log(Level::Warn, &format!("[Vinny:core] couldn't enqueue {event}: {e:?}")); }
             }
+            Effect::Delay { ms, then } => {
+                // Wait without blocking the rest of the queue.
+                if depth < 8 { drop(wit_bindgen::spawn_local(async move { host::sleep(ms).await; Box::pin(apply_effects(then)).await })); }
+            }
             Effect::Redraw(user) => { with_state(|s| s.host.invalidate_opt(user)); }
             Effect::Fetch { url, then } => {
                 if depth >= 4 { continue; }
@@ -681,7 +685,7 @@ impl ui_handler::Guest for Vinny {
         let (d, queued, later) = STATE.with(|s| {
             let s = s.try_borrow().ok()?;
             let rt = &s.as_ref()?.rt;
-            Some((rt.render(tag, id, now_ms(), place), rt.names.take_queue(), rt.take_later()))
+            Some((rt.render(tag, id, now_ms(), place, host::current_user()), rt.names.take_queue(), rt.take_later()))
         })?;
         // Names this render needed: look them up after it returns.
         for user in queued { host::defer(NAMES_TAG, user); }

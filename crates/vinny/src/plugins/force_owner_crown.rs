@@ -60,7 +60,7 @@ mod tests {
         p.on_gateway(0, "READY", &json!({"guilds": [{"id": "1", "properties": {"owner_id": "5"}}]}), &cfg);
         p.on_gateway(0, "GUILD_CREATE", &json!({"id": "2", "owner_id": "6"}), &cfg);
         let names = Names::default();
-        let at = |g| RenderCtx { now_ms: 0, names: &names, place: Place { channel: None, guild: g } };
+        let at = |g| RenderCtx { now_ms: 0, names: &names, place: Place { channel: None, guild: g }, me: None };
         assert_eq!(p.render_at(0, 5, &at(Some(1)), &cfg).unwrap().text, "👑");
         assert!(p.render_at(0, 5, &at(Some(2)), &cfg).is_none(), "owns a different server");
         assert!(p.render_at(0, 6, &at(None), &cfg).is_none(), "DMs");

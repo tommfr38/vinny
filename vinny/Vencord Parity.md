@@ -5,9 +5,9 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 22 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 43 | ported, in Vinny |
+| ✅ Vinny | 47 | ported, in Vinny |
 | 🔒 Blocked | 89 | needs a client hook Phoenix doesn't expose yet |
-| 🟦 Sunbird | 10 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
+| 🟦 Sunbird | 6 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 4 | possible with today's API, queued |
 
 "100% of Vencord" is the goal. The ⛔ rows can't exist on a native client, and the 🔒 rows wait on Sunbird/Phoenix APIs. Re-check this list whenever Sunbird's WIT grows (`wit/sunbird.wit`).
@@ -82,10 +82,10 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | jumpToTop | 🔒 Blocked | Adds a button to jump to the first message in a channel | needs a hook Phoenix/Sunbird doesn't expose yet |
 | keepCurrentChannel | 🔒 Blocked | Attempt to navigate to the channel you were in before switching accounts or loading Discor | needs a hook Phoenix/Sunbird doesn't expose yet |
 | loadingQuotes | 🔒 Blocked | Should this plugin also apply during events with special event themed quotes? (e.g. Hallow | needs a hook Phoenix/Sunbird doesn't expose yet |
-| memberCount | 🟦 Sunbird | Show member count on the server tooltip | Sunbird catalog: member-count |
+| memberCount | ✅ Vinny | Show member count on the server tooltip | ported |
 | mentionAvatars | 🔒 Blocked | Whether the the @ symbol should be displayed on user mentions | needs a hook Phoenix/Sunbird doesn't expose yet |
 | messageClickActions | ✅ Vinny | Enable delete on click while holding backspace | ui.add-double-tap-with-modifier + ui-handler.double-tapped (reply/edit) |
-| messageLatency | 🟦 Sunbird | Displays an indicator for messages that took ≥n seconds to send | Sunbird catalog: message-latency |
+| messageLatency | ✅ Vinny | Displays an indicator for messages that took ≥n seconds to send | ported |
 | messageLinkEmbeds | 🔒 Blocked | Background color for messages in rich embeds | needs a hook Phoenix/Sunbird doesn't expose yet |
 | messageLogger | ✅ Vinny | The style of deleted messages | ported |
 | moreQuickReactions | ✅ Vinny | Number of reactions (0-42) | ported |
@@ -143,7 +143,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | showHiddenChannels | 🔒 Blocked | Which hidden channels to show. Other hidden channels only show their name and topic if Dis | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showHiddenThings | 🔒 Blocked | Displays various hidden & moderator-only things regardless of permissions. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showMeYourName | ✅ Vinny | How to display usernames and nicks | ported |
-| showTimeoutDuration | 🟦 Sunbird | How to display the timeout duration | Sunbird catalog: show-timeout-duration |
+| showTimeoutDuration | ✅ Vinny | How to display the timeout duration | ported |
 | silentMessageToggle | ✅ Vinny | Whether to persist the state of the silent message toggle when changing channels | ported |
 | silentTyping | ✅ Vinny | Show an icon for toggling the plugin |  |
 | sortFriendRequests | 🔒 Blocked | Show dates on friend requests | needs a hook Phoenix/Sunbird doesn't expose yet |
@@ -157,7 +157,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | textReplace | ✅ Vinny | Rules for replacing text using string matching. |  |
 | themeAttributes | ⛔ N/A | Adds data attributes to various elements for theming purposes | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | translate | ✅ Vinny | Translate messages with Google Translate, DeepL or Kagi. | ported |
-| typingIndicator | 🟦 Sunbird | Whether to show the typing indicator for the currently selected channel | Sunbird catalog: typing-indicator |
+| typingIndicator | ✅ Vinny | Whether to show the typing indicator for the currently selected channel | ported |
 | typingTweaks | 🔒 Blocked | Show avatars in the typing indicator | needs a hook Phoenix/Sunbird doesn't expose yet |
 | unindent | ✅ Vinny | Trims leading indentation from codeblocks |  |
 | unlockedAvatarZoom | 🔒 Blocked | Zoom multiplier | needs a hook Phoenix/Sunbird doesn't expose yet |

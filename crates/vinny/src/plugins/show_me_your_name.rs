@@ -90,10 +90,10 @@ mod tests {
     fn queues_unknown_users_once() {
         let names = Names::default();
         let c = cfg(&[]);
-        assert_eq!(ShowMeYourName.render_at(0, 7, &RenderCtx { now_ms: 0, names: &names, place: Default::default() }, &c), None);
-        assert_eq!(ShowMeYourName.render_at(0, 7, &RenderCtx { now_ms: 0, names: &names, place: Default::default() }, &c), None);
+        assert_eq!(ShowMeYourName.render_at(0, 7, &RenderCtx { now_ms: 0, names: &names, place: Default::default(), me: None }, &c), None);
+        assert_eq!(ShowMeYourName.render_at(0, 7, &RenderCtx { now_ms: 0, names: &names, place: Default::default(), me: None }, &c), None);
         assert_eq!(names.take_queue(), vec![7], "looked up once, not per render");
         names.loaded(7, Some(n("amy", Some("Pixel"), false)));
-        assert_eq!(ShowMeYourName.render_at(0, 7, &RenderCtx { now_ms: 0, names: &names, place: Default::default() }, &c).unwrap().text, "@amy");
+        assert_eq!(ShowMeYourName.render_at(0, 7, &RenderCtx { now_ms: 0, names: &names, place: Default::default(), me: None }, &c).unwrap().text, "@amy");
     }
 }
