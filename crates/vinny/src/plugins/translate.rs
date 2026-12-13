@@ -32,7 +32,7 @@ fn shown(status: u16, body: &str) -> Vec<Effect> {
     match (status, parse(body)) {
         (200, Some((text, from))) => vec![
             Effect::Copy(text.clone()),
-            Effect::Notify { title: format!("Translated from {}", lang_name(&from)), body: Some(text), sticky: true },
+            Effect::Notify { title: format!("Translated from {}", lang_name(&from)), body: Some(text), timeout: None },
         ],
         (429, _) => vec![Effect::Toast("Translate is rate limited, try again in a bit".into())],
         (s, _) => vec![Effect::Toast(format!("Couldn't translate ({s})"))],
@@ -78,7 +78,7 @@ mod tests {
     #[test]
     fn shows_result() {
         let body = r#"[[["Hello","Hola",null]],null,"es"]"#;
-        assert_eq!(shown_no_copy(200, body), vec![Effect::Notify { title: "Translated from Spanish".into(), body: Some("Hello".into()), sticky: true }]);
+        assert_eq!(shown_no_copy(200, body), vec![Effect::Notify { title: "Translated from Spanish".into(), body: Some("Hello".into()), timeout: None }]);
         assert_eq!(shown(200, body)[0], Effect::Copy("Hello".into()));
         assert!(matches!(&shown(500, "")[0], Effect::Toast(t) if t.contains("500")));
     }

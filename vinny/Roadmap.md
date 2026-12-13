@@ -76,7 +76,8 @@
 - [ ] Number settings in popups
 - [ ] Next hooks: message row, context menus, request layer, gateway rewriting
 
-## Vinny's own pop-ups (later)
-- [ ] In-Discord toasts/pop-ups drawn by Vinny, like Vencord's: one system for the updater and plugins
-  - [ ] Updater: "A Vinny update is available!" after the automatic check; clicking opens Settings → Updater. With auto-update on: "Vinny updated to X. Restart Discord to use it."
-  - [ ] Plugins: `Effect::Notify` / `Effect::Toast` move from macOS notifications to these
+## Vinny notifications
+- [x] Stack plugin and updater cards in the bottom-right corner of Discord. Use **Updater → Test Notification** for a timed card or **Preview Update** for an available-release card.
+- [x] Show a restart prompt after a successful install or rebuild. The × dismisses it without restarting.
+- [x] Let plugins choose a timeout or keep a card visible until dismissed.
+- [ ] Open the Updater page directly from the available-release card.

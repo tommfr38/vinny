@@ -326,6 +326,8 @@ const UPDATE_AUTO: u64 = 0x43;
 const UPDATE_CHECK_SOURCE: u64 = 0x44;
 const UPDATE_REBUILD: u64 = 0x45;
 const UPDATE_EXPAND: u64 = 0x46;
+const UPDATE_PREVIEW: u64 = 0x47;
+const UPDATE_PREVIEW_AVAILABLE: u64 = 0x48;
 const BACKUP_EXPORT: u64 = 0x50;
 const BACKUP_RESTORE: u64 = 0x51;
 const BACKUP_UNDO: u64 = 0x52;
@@ -857,6 +859,11 @@ fn updater_action(action: u64) -> bool {
     use crate::updater::{self, Options};
     let o = updater::options();
     match action {
+        UPDATE_PREVIEW_AVAILABLE => crate::notifications::update(crate::notifications::Update::Available),
+        UPDATE_PREVIEW => crate::notifications::plugin(
+            "Vinny notifications".into(), Some("This preview closes in 5 seconds.".into()),
+            Some(std::time::Duration::from_secs(5)),
+        ),
         UPDATE_CHECK => updater::check(false),
         UPDATE_NOW => updater::update(),
         UPDATE_CHECK_SOURCE => updater::check_source(),
@@ -896,8 +903,13 @@ unsafe fn updater_page() -> Element {
 
     let mut switches = card(OUTLINE);
     title_sized(&mut switches, "Updater Settings", 16.0);
-    switch_line(&mut switches, "vinny-update-notify", "Automatically check for updates", "When Discord starts, look for a new Vinny release.", o.notify, UPDATE_NOTIFY);
+    switch_line(&mut switches, "vinny-update-notify", "Automatically check for updates", "When Discord starts, let me know if a new Vinny release is available.", o.notify, UPDATE_NOTIFY);
     switch_line(&mut switches, "vinny-update-auto", "Automatically update", "When Discord starts, download and install a new release without asking. It applies at the next restart.", o.auto, UPDATE_AUTO);
+    let mut preview = ui::div();
+    ui::style(&mut preview).flex_row().gap(8.0);
+    ui::add_button(&mut preview, ui::button("vinny-update-preview", "Test Notification", UPDATE_PREVIEW));
+    ui::add_button(&mut preview, ui::button("vinny-update-preview-available", "Preview Update", UPDATE_PREVIEW_AVAILABLE));
+    ui::add_div(&mut switches, preview);
     ui::add_div(&mut page, switches);
 
     heading(&mut page, "Repository");

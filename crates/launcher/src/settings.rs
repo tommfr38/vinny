@@ -235,7 +235,7 @@ mod tests {
         let fx = v.gateway("SESSIONS_REPLACE", r#"[{"session_id":"abc"}]"#);
         assert!(matches!(
             fx.as_slice(),
-            [Effect::Notify { sticky: false, .. }]
+            [Effect::Notify { timeout: Some(_), .. }]
         ));
         edit(&["reset", "BetterSessions", "sticky"]);
         reload(&mut v);

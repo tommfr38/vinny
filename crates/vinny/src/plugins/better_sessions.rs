@@ -64,7 +64,7 @@ impl Plugin for BetterSessions {
                 out.push(Effect::Notify {
                     title: "New login to your account".into(),
                     body: Some(format!("A session started from {what}. If this wasn't you, change your password.")),
-                    sticky: cfg.bool("sticky"),
+                    timeout: (!cfg.bool("sticky")).then_some(std::time::Duration::from_secs(10)),
                 });
             }
         }
@@ -89,7 +89,17 @@ mod tests {
         assert_eq!(fx.len(), 1);
         assert!(matches!(&fx[0], Effect::Notify { body: Some(b), .. } if b.contains("mobile on android")));
         assert!(p.on_gateway(0, EVENT, &json!([s("b", "mobile", "android")]), &cfg).is_empty(), "no repeat");
-        assert!(matches!(&fx[0], Effect::Notify { sticky: false, .. }), "follows the setting (unset = false here)");
+        assert!(matches!(&fx[0], Effect::Notify { timeout: Some(_), .. }), "follows the setting (unset = false here)");
+    }
+
+    #[test]
+    fn sticky_logins_have_no_deadline() {
+        let p = BetterSessions::default();
+        let mut cfg = Config::default();
+        cfg.set("sticky", json!(true));
+        p.on_gateway(0, EVENT, &json!([]), &cfg);
+        let fx = p.on_gateway(0, EVENT, &json!([s("a", "mobile", "ios")]), &cfg);
+        assert!(matches!(fx.as_slice(), [Effect::Notify { timeout: None, .. }]));
     }
 
     #[test]

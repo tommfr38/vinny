@@ -21,7 +21,17 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # xtask also finds it on its 
 cargo xtask test      # core/plugin tests, hook engine tests, native core check
 cargo xtask install   # the loader and the `vinny` launcher → ~/Library/Application Support/Vinny
 ```
-Start Discord with Vinny: `~/Library/Application Support/Vinny/vinny`.
+Start Discord with Vinny using `"$HOME/Library/Application Support/Vinny/vinny"`.
+
+### macOS permissions
+
+Vinny uses its own app ID (`com.tommfr38.vinny`) so macOS can grant it access independently of Discord. To request microphone, camera and screen sharing permissions, quit Vinny and run
+
+```sh
+"$HOME/Library/Application Support/Vinny/vinny" --request-permissions
+```
+
+This requests consent without starting a recording. If you already declined a prompt, open **System Settings → Privacy & Security** and enable **Vinny** under the relevant category. macOS may require you to reopen Vinny after granting screen recording access.
 
 ## Plugin settings
 

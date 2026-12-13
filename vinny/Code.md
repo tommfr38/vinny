@@ -18,7 +18,7 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
 - `crates/launcher`: the `vinny` command, including `menu` (terminal settings in `settings.rs`; the egui `vinny ui` window was removed 2026-12-13). Other commands include start (`--rebuild`, `--probe`, `--inspect`, `--where`), `plugins`, `enable <name>`, `disable <name>`.
 - `crates/vinny/src/core.rs`: `Runtime`, the `Plugin` trait, `Ctx`, the `Host` trait. Host-independent and unit-tested.
 - `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu (pure view tree) and themes. Not shown anywhere yet: the settings pages still show placeholders.
-- `crates/vinny/src/plugins/`: 57 plugins (see [[Vencord Parity]]).
+- `crates/vinny/src/plugins/`: 58 registered plugins, including 57 Vencord ports (see [[Vencord Parity]]).
 - `crates/xtask`: `test | install | icons`.
 - `wit/sunbird.wit`: reference copy of Sunbird's plugin API (not used by the build).
 
@@ -33,11 +33,11 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
 Offsets above are from the Development build; stable's come from the same string finders or from `builds.rs`.
 
 ## Tests
-`cargo xtask test`: 126 core/plugin tests + loader, launcher and hook-engine tests + native loader checks, all passing (2026-12-13).
+See [[Claude Handoff 2026-12-13]] for the latest test results and the macOS permission setup.
 
 ## Running it
 `cargo xtask install`, then `~/Library/Application Support/Vinny/vinny`. Log: `~/Library/Application Support/Vinny/loader.log`. Settings: `storage.json` next to it.
-BetterSessions, RelationshipNotifier, SilentTyping and CustomRPC are available (4 of 57). NewGuildSettings needs Discord API support. Notify and Toast use macOS notifications.
+BetterSessions, RelationshipNotifier, SilentTyping and CustomRPC are available (4 of 58). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
 
 Settings are changed in Discord (Plugins page popups) or with the `vinny` command. The loader polls for changes every two seconds and preserves unrelated plugins’ state.
 

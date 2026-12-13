@@ -47,6 +47,8 @@ impl Plugin for RelationshipNotifier {
             Opt { key: "friends", title: "Friends", description: "Notify when a friend removes you", kind: OptKind::Bool(true) },
             Opt { key: "friendRequestCancels", title: "Friend Request Cancels", description: "Notify when a friend request is cancelled", kind: OptKind::Bool(true) },
             Opt { key: "servers", title: "Servers", description: "Notify when removed from a server", kind: OptKind::Bool(true) },
+            Opt { key: "duration", title: "Notification duration", description: "How long to show each notification",
+                kind: OptKind::Select { options: &[("5", "5 seconds"), ("10", "10 seconds"), ("30", "30 seconds"), ("sticky", "Until dismissed")], default: "5" } },
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
@@ -55,7 +57,13 @@ impl Plugin for RelationshipNotifier {
     }
     fn stop(&mut self) { *self.names.borrow_mut() = Names::default(); }
     fn on_gateway(&self, _: u16, event: &str, d: &Value, cfg: &Config) -> Vec<Effect> {
-        let notify = |title: &str, body: String| vec![Effect::Notify { title: title.into(), body: Some(body), sticky: false }];
+        let timeout = match cfg.str("duration") {
+            "sticky" => None,
+            "10" => Some(std::time::Duration::from_secs(10)),
+            "30" => Some(std::time::Duration::from_secs(30)),
+            _ => Some(std::time::Duration::from_secs(5)),
+        };
+        let notify = |title: &str, body: String| vec![Effect::Notify { title: title.into(), body: Some(body), timeout }];
         match event {
             "READY" => {
                 for r in d.get("relationships").and_then(Value::as_array).into_iter().flatten() { self.remember_relationship(r); }
@@ -98,6 +106,17 @@ mod tests {
     }
     fn body(fx: &[Effect]) -> String {
         match fx.first() { Some(Effect::Notify { body: Some(b), .. }) => b.clone(), other => format!("{other:?}") }
+    }
+
+    #[test]
+    fn notification_duration_is_a_plugin_choice() {
+        let p = RelationshipNotifier::default();
+        let mut cfg = cfg();
+        for (value, seconds) in [("", Some(5)), ("5", Some(5)), ("10", Some(10)), ("30", Some(30)), ("sticky", None)] {
+            cfg.set("duration", json!(value));
+            let fx = p.on_gateway(0, "RELATIONSHIP_REMOVE", &json!({"id":"5","type":1}), &cfg);
+            assert!(matches!(fx.as_slice(), [Effect::Notify { timeout, .. }] if *timeout == seconds.map(std::time::Duration::from_secs)));
+        }
     }
 
     #[test]

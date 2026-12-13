@@ -26,6 +26,9 @@ mod theme;
 mod colours;
 mod ui;
 mod updater;
+mod notifications;
+#[cfg(target_os = "macos")]
+mod permissions;
 mod backup;
 mod patch_helper;
 
@@ -86,6 +89,10 @@ fn start() {
     // Vinny's core first (so hooks have somewhere to send work), then the hooks.
     native::start(dir.join("storage.json"));
     updater::on_start();
+    #[cfg(target_os = "macos")]
+    if std::env::var("VINNY_REQUEST_PERMISSIONS").as_deref() == Ok("1") {
+        permissions::setup();
+    }
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     install_hooks();
 }

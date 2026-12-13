@@ -7,11 +7,12 @@
 //! macOS, like Sunbird's launcher: make an APFS clone of the Phoenix app (no disk
 //! cost), rename it Vinny, set `DYLD_INSERT_LIBRARIES` in its Info.plist, re-sign it
 //! ad hoc *without* the hardened runtime (dyld ignores inserted libraries under it),
-//! then open it. The bundle id stays Discord's, so your login and data carry over.
+//! then open it. Vinny has its own identity for macOS privacy permissions.
 //! The original app is never modified.
 //!
 //!   vinny            start Discord with Vinny
 //!   vinny --rebuild  rebuild the clone first (after a Discord update it happens on its own)
+//!   vinny --request-permissions  after quitting Vinny, ask macOS for microphone, camera and screen sharing
 //!   vinny --where    print the paths it uses
 //!   vinny theme      say what Vinny understands of the themes folder's .css files
 //!                    (or of one file or https link), and log the rest
@@ -27,6 +28,9 @@ use std::process::{Command, ExitCode};
 use std::{env, fs};
 
 const LOADER_NAME: &str = "libvinny_loader.dylib";
+// Keep this stable across rebuilds. Discord's signature and ours differ, so
+// sharing its identifier makes macOS check our app against the wrong grant.
+const BUNDLE_ID: &str = "com.tommfr38.vinny";
 
 fn home() -> PathBuf { PathBuf::from(env::var_os("HOME").unwrap_or_default()) }
 fn support() -> PathBuf { home().join("Library/Application Support/Vinny") }
@@ -90,7 +94,7 @@ fn executable(app: &Path) -> String {
 /// size) and the launch settings baked into it. Any change rebuilds the clone.
 fn stamp(app: &Path) -> String {
     let exe = app.join("Contents/MacOS").join(executable(app));
-    let build = fs::metadata(&exe).map(|m| format!("{:?} {}", m.modified().ok(), m.len())).unwrap_or_default();
+    let build = fs::metadata(&exe).map(|m| format!("{BUNDLE_ID}|{:?} {}", m.modified().ok(), m.len())).unwrap_or_default();
     format!("{build}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", signing_identity(), sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok(), env::var("VINNY_PROBE_DUMP").ok(), env::var("VINNY_MENU_DUMP").ok(), env::var("VINNY_MENU_PAGE").ok(), env::var("VINNY_TEST_ID").ok(), env::var("VINNY_PROBE_LR").ok(), env::var("VINNY_PAGE_LOG").ok())
 }
 
@@ -119,8 +123,12 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
     run(Command::new("/usr/bin/xattr").arg("-cr").arg(&tmp))?;
 
     let info = tmp.join("Contents/Info.plist");
+    plist(&info, &["-replace", "CFBundleIdentifier", "-string", BUNDLE_ID])?;
     plist(&info, &["-replace", "CFBundleName", "-string", "Vinny"])?;
     plist(&info, &["-replace", "CFBundleDisplayName", "-string", "Vinny"])?;
+    plist(&info, &["-replace", "NSMicrophoneUsageDescription", "-string", "Vinny uses your microphone for voice channels and calls."])?;
+    plist(&info, &["-replace", "NSCameraUsageDescription", "-string", "Vinny uses your camera for video calls."])?;
+    plist(&info, &["-replace", "NSScreenCaptureUsageDescription", "-string", "Vinny uses screen recording to share a window or screen in a call."])?;
     if plist(&info, &["-extract", "LSEnvironment", "xml1", "-o", "-"]).is_err() {
         plist(&info, &["-insert", "LSEnvironment", "-xml", "<dict/>"])?;
     }
@@ -155,7 +163,8 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
     // A stable identity (Developer ID) keeps keychain access across rebuilds;
     // ad hoc changes identity every build, so macOS asks for the password again.
     let identity = signing_identity().unwrap_or_else(|| "-".into());
-    run(Command::new("/usr/bin/codesign").args(["--force", "--sign", &identity]).arg(&tmp))?;
+    run(Command::new("/usr/bin/codesign").args(["--force", "--identifier", BUNDLE_ID, "--sign", &identity]).arg(&tmp))?;
+    run(Command::new("/usr/bin/codesign").arg("--verify").arg(&tmp))?;
 
     let clone = clone_path();
     let _ = fs::remove_dir_all(&clone);
@@ -193,7 +202,12 @@ fn main() -> ExitCode {
             println!("building {} ...", clone_path().display());
             rebuild(&phoenix, &loader)?;
         }
-        run(Command::new("/usr/bin/open").arg("-a").arg(clone_path()))?;
+        let mut open = Command::new("/usr/bin/open");
+        open.arg("-a").arg(clone_path());
+        if args.iter().any(|a| a == "--request-permissions") {
+            open.args(["--env", "VINNY_REQUEST_PERMISSIONS=1"]);
+        }
+        run(&mut open)?;
         println!("started Vinny. Loader log: {}", support().join("loader.log").display());
         Ok(())
     })();

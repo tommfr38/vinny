@@ -1,8 +1,10 @@
 # Vinny
 
+**Latest session → [[Claude Handoff 2026-12-13]]** · Screen sharing permissions, in-app notifications, local changes and verification.
+
 A client mod for **Discord Phoenix**, Discord's new native Rust client. It plays the role Vencord plays for the old Electron client. Vinny runs natively with its own launcher and loader.
 
-**As of 2026-12-13** · runs on vanilla Phoenix (stable 687742) with no Sunbird. 4 of 57 plugins work: BetterSessions, RelationshipNotifier, **SilentTyping** (with a keyboard button in the message bar) and **CustomRPC** (your own Rich Presence status, edited in its popup). Discord's settings has a "Vinny Settings" section: Vinny, Plugins, Themes, Updater (signed releases), Backup & Restore and the Patch Helper.
+**As of 2026-12-13** · runs on vanilla Phoenix (stable 687742) with no Sunbird. 4 of 58 registered plugins started: BetterSessions, RelationshipNotifier, **SilentTyping** (with a keyboard button in the message bar) and **CustomRPC** (your own Rich Presence status, edited in its popup). Discord's settings has a "Vinny Settings" section: Vinny, Plugins, Themes, Updater (signed releases), Backup & Restore and the Patch Helper.
 
 ```sh
 "$HOME/Library/Application Support/Vinny/vinny"

@@ -14,6 +14,7 @@
 //! All of it runs on a thread of its own; the page reads the state and asks for
 //! frames while there's news to draw.
 
+use crate::notifications::{self, Update};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -144,6 +145,14 @@ static NEWS: AtomicBool = AtomicBool::new(false);
 
 pub fn state() -> State { STATE.lock().unwrap_or_else(|e| e.into_inner()).clone() }
 
+fn popup(state: &State) -> Option<Update> {
+    match state {
+        State::Updated(_) => Some(Update::Installed),
+        State::Available(_) => Some(Update::Available),
+        _ => None,
+    }
+}
+
 fn set(s: State) {
     crate::log(&format!("updater: {}", match &s {
         State::Idle => "idle".into(),
@@ -162,8 +171,10 @@ fn set(s: State) {
         State::Failed(e) => note(&format!("Failed: {e}")),
         _ => {}
     }
+    let popup = popup(&s);
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = s;
     NEWS.store(true, Ordering::Relaxed);
+    if let Some(update) = popup { notifications::update(update); }
 }
 
 fn busy() -> bool { matches!(state(), State::Checking | State::Updating(_)) }
@@ -298,8 +309,9 @@ fn install_release(release: &Release) -> Result<(), String> {
 pub fn check(then_update: bool) {
     spawn(State::Checking, move || match latest_release() {
         Ok(r) if newer(&r.version, VERSION) => {
-            set(State::Available(r.clone()));
-            if then_update { finish_release(&r) }
+            // Auto-install goes straight into verification. Don't offer a
+            // second install or flash an available card while it is running.
+            if then_update { finish_release(&r); } else { set(State::Available(r)); }
         }
         Ok(_) => set(State::UpToDate),
         Err(e) => set(State::Failed(e)),
@@ -422,6 +434,10 @@ pub fn set_options(o: Options) {
 
 /// At Discord's start: check (and maybe update) as the switches say.
 pub fn on_start() {
+    // One-launch preview for checking the in-app overlay without a release.
+    if std::env::var_os("VINNY_PREVIEW_UPDATE").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        notifications::update(Update::Available);
+    }
     let o = options();
     if o.notify || o.auto { check(o.auto); }
 }
@@ -430,6 +446,18 @@ pub fn on_start() {
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn only_a_finished_install_offers_restart() {
+        let release = Release { version: "0.3.0".into(), notes: String::new(), assets: vec![] };
+        assert_eq!(popup(&State::Available(release)), Some(Update::Available));
+        for state in [State::Idle, State::Checking, State::UpToDate, State::NewCommits(vec![]),
+                      State::Updating("installing".into()), State::Failed("invalid signature".into())] {
+            assert_eq!(popup(&state), None);
+        }
+        assert_eq!(popup(&State::Updated("0.3.0".into())), Some(Update::Installed));
+        assert_eq!(popup(&State::Updated("the source folder's".into())), Some(Update::Installed));
+    }
 
     #[test]
     fn compares_versions() {

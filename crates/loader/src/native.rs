@@ -502,8 +502,8 @@ impl Vinny {
     pub fn apply(&mut self, effects: Vec<Effect>) {
         for e in effects {
             match e {
-                Effect::Notify { title, body, .. } => notify(&title, body.as_deref().unwrap_or("")),
-                Effect::Toast(t) => notify("Vinny", &t),
+                Effect::Notify { title, body, timeout } => crate::notifications::plugin(title, body, timeout),
+                Effect::Toast(t) => crate::notifications::plugin("Vinny".into(), Some(t), Some(Duration::from_secs(3))),
                 Effect::Copy(t) => copy(&t),
                 Effect::OpenUrl(u) if u.starts_with("https://") || u.starts_with("http://") => { let _ = std::process::Command::new("/usr/bin/open").arg(&u).spawn(); }
                 Effect::Fetch { url, then } => {
@@ -621,13 +621,6 @@ fn effect_name(e: &Effect) -> &'static str {
         Effect::SetOwnOption { .. } => "SetOwnOption", Effect::ShowImage { .. } => "ShowImage", Effect::ShowCode { .. } => "ShowCode",
         Effect::Delay { .. } => "Delay", Effect::Enqueue { .. } => "Enqueue", Effect::Redraw(_) => "Redraw", Effect::Request { .. } => "Request",
     }
-}
-
-/// A macOS notification (until Vinny has its own toasts inside Discord).
-pub fn notify(title: &str, body: &str) {
-    let q = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
-    let script = format!("display notification \"{}\" with title \"{}\"", q(body), q(title));
-    let _ = std::process::Command::new("/usr/bin/osascript").args(["-e", &script]).spawn();
 }
 
 fn copy(text: &str) {

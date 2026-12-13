@@ -1,6 +1,6 @@
 # Handoff: plugins on Vinny's own hooks
 
-Start here for plugin work. Vinny runs on vanilla Phoenix (stable 687742) without Sunbird. **4 of 57 plugins work:** BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC. The rest wait on hooks ([[Vencord Parity]]). Day log: [[Log/2026-12-13]].
+Start here for plugin work. Vinny runs on vanilla Phoenix (stable 687742) without Sunbird. See [[Claude Handoff 2026-12-13]] for the latest session. **4 of 58 registered plugins started:** BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC. The rest wait on hooks ([[Vencord Parity]]). Day log: [[Log/2026-12-13]].
 
 ## Loop
 ```sh
@@ -49,6 +49,11 @@ The text-box and style offsets live in the build table (`UiBuild`: `text_replace
 - Discord frees boxes with the system `free`, so Vinny's own boxed styles use `malloc`.
 - Measure UI bugs with lldb before guessing (`rt_watch.py`-style breakpoint watcher: breakpoints on candidate functions, log the first hit with a backtrace).
 - Don't drive the owner's screen while they are using it: clicks land in other windows.
+
+## Notifications
+- Send `Effect::Notify { title, body, timeout }` with `Some(Duration::from_secs(5))` for five seconds or `None` to wait for a click. `Effect::Toast` lasts three seconds. Clicking the card or × dismisses a plugin notification.
+- BetterSessions honours its existing sticky switch and uses ten seconds when off. RelationshipNotifier offers 5, 10 or 30 seconds and Until dismissed.
+- The updater reserves the bottom slot. Only the installed card can restart Discord. Use **Vinny Settings → Updater → Test Notification** for a five-second preview without changing settings.
 
 ## Ideas for the next plugins
 Hooks that would unblock the most 🔒 plugins: the message row (rendering), context menus, the request layer (HTTP), and rewriting gateway events.

@@ -230,7 +230,8 @@ pub enum Effect {
     Toast(String),
     InsertComposer(String),
     OpenUrl(String),
-    Notify { title: String, body: Option<String>, sticky: bool },
+    /// Display for the given duration, or until clicked or dismissed for `None`.
+    Notify { title: String, body: Option<String>, timeout: Option<std::time::Duration> },
     /// GETs an outside https URL (Sunbird asks the user for the http permission
     /// once), then applies `then(status, body)`.
     Fetch { url: String, then: ThenFx },
