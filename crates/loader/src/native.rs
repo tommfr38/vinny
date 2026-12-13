@@ -28,6 +28,8 @@ pub enum Work {
     SetSetting(&'static str, &'static str, bool),
     /// Turn a plugin on or off now, without waiting for a restart.
     Live(&'static str, bool),
+    /// Change one of a plugin's on/off settings now, without waiting for a restart.
+    LiveSetting(&'static str, &'static str, bool),
     /// A request Discord is about to make: the plugins' verdict goes back on `reply`.
     Request(Route, std::sync::mpsc::SyncSender<RequestVerdict>),
 }
@@ -102,6 +104,10 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
     rows.iter().any(|r| r.enabled != r.applied || r.settings.iter().any(|s| s.value != s.applied))
 }
 
+/// Plugins whose hooks follow their switches and settings at once (the rest
+/// wait for a restart).
+const LIVE: &[&str] = &["SilentTyping"];
+
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
 pub fn toggle_plugin(index: usize) -> Option<(&'static str, bool)> {
@@ -109,20 +115,11 @@ pub fn toggle_plugin(index: usize) -> Option<(&'static str, bool)> {
         let mut rows = shown();
         let row = rows.get_mut(index).filter(|r| r.works)?;
         row.enabled = !row.enabled;
+        if LIVE.contains(&row.name) { row.applied = row.enabled; }
         (row.name, row.enabled)
     };
-    send(Work::SetEnabled(name, on));
+    send(if LIVE.contains(&name) { Work::Live(name, on) } else { Work::SetEnabled(name, on) });
     Some((name, on))
-}
-
-/// Turns a plugin on or off at once (for plugins whose hooks follow it live, like
-/// SilentTyping), and saves it.
-pub fn set_live(name: &'static str, on: bool) {
-    if let Some(row) = shown().iter_mut().find(|r| r.name == name && r.works) {
-        row.enabled = on;
-        row.applied = on;
-    } else { return }
-    send(Work::Live(name, on));
 }
 
 /// The nth plugin's kth setting was switched. Returns the plugin, the setting
@@ -135,10 +132,22 @@ pub fn toggle_setting(index: usize, k: usize) -> Option<(&'static str, &'static 
         let setting = row.settings.get_mut(k)?;
         let on = !setting.value?;
         setting.value = Some(on);
+        if LIVE.contains(&name) { setting.applied = Some(on); }
         (name, setting.key, on)
     };
-    send(Work::SetSetting(name, key, on));
+    send(if LIVE.contains(&name) { Work::LiveSetting(name, key, on) } else { Work::SetSetting(name, key, on) });
     Some((name, key, on))
+}
+
+/// Switches the named plugin's named on/off setting, as its switch in the
+/// plugin's popup would. Returns the new state.
+pub fn toggle_named_setting(plugin: &str, key: &str) -> Option<bool> {
+    let (index, k) = {
+        let rows = shown();
+        let index = rows.iter().position(|r| r.name == plugin)?;
+        (index, rows[index].settings.iter().position(|s| s.key == key)?)
+    };
+    toggle_setting(index, k).map(|(_, _, on)| on)
 }
 
 /// The rows of the settings page, with everything but the choices made once.
@@ -435,6 +444,12 @@ impl Vinny {
                     self.rt.set_enabled(&mut self.host, name, on);
                     self.held.remove(&(name, ""));
                     let wrote = write_enabled(&self.store_path, name, on);
+                    self.saved(wrote);
+                }
+                Ok(Work::LiveSetting(name, key, on)) => {
+                    self.rt.set_option(&mut self.host, name, key, on.into());
+                    self.held.remove(&(name, key));
+                    let wrote = write_choice(&self.store_path, |saved| saved["options"][name][key] = on.into());
                     self.saved(wrote);
                 }
                 Ok(Work::SetEnabled(name, on)) => {

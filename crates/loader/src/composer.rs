@@ -31,8 +31,8 @@ unsafe extern "C-unwind" fn lookup(state: u64, kind: u64) -> Found { unsafe {
     let original: unsafe extern "C-unwind" fn(u64, u64) -> Found = std::mem::transmute(LOOKUP.load(Ordering::Relaxed));
     let found = original(state, kind);
     static SEEN: AtomicU64 = AtomicU64::new(0);
-    if SEEN.fetch_add(1, Ordering::Relaxed) < 12 { crate::log(&format!("composer: lookup kind {} -> {}, builders {}, works {}", kind as u8, found.flag as u8, ui::enabled(), silent_typing_works())); }
-    if kind as u8 != 0 || !ui::enabled() || !silent_typing_works() { return found; }
+    if SEEN.fetch_add(1, Ordering::Relaxed) < 12 { crate::log(&format!("composer: lookup kind {} -> {}, builders {}, shown {}", kind as u8, found.flag as u8, ui::enabled(), button_shown())); }
+    if kind as u8 != 0 || !ui::enabled() || !button_shown() { return found; }
     let none = found.flag as u8 == 0xff;
     FIRST.store(if none { 0 } else { found.draw }, Ordering::Relaxed);
     Found { draw: draw as *const () as u64, flag: if none { 0 } else { found.flag } }
@@ -41,7 +41,21 @@ unsafe extern "C-unwind" fn lookup(state: u64, kind: u64) -> Found { unsafe {
 fn silent_typing() -> Option<crate::native::PluginRow> {
     crate::native::plugins().into_iter().find(|r| r.name == "SilentTyping")
 }
-fn silent_typing_works() -> bool { silent_typing().is_some_and(|r| r.works) }
+/// One of SilentTyping's on/off settings as saved (its default until changed).
+fn setting(row: &crate::native::PluginRow, key: &str) -> Option<bool> {
+    row.settings.iter().find(|s| s.key == key).and_then(|s| s.value)
+}
+
+/// The button is there while SilentTyping is on and its "Show the keyboard
+/// button" setting is too.
+fn button_shown() -> bool {
+    silent_typing().is_some_and(|r| r.works && r.enabled && setting(&r, "showIcon") != Some(false))
+}
+
+/// Whether typing is hidden now: the plugin's "Is enabled", the button's state.
+fn hiding() -> bool {
+    silent_typing().is_some_and(|r| r.enabled && setting(&r, "isEnabled") != Some(false))
+}
 
 /// The composer view as it last drew: its window, App and entity id. Measured on
 /// stable 687742: the view function gets the Window in x3 and its Context in x4,
@@ -63,7 +77,7 @@ extern "C" fn view_drawn(_: u64, regs: *const [u64; 9]) {
 }
 
 /// Asks Discord to redraw the message bar, from a click with `args`.
-fn redraw(args: [u64; 3]) {
+pub fn redraw(args: [u64; 3]) {
     let (window, app, id) = (VIEW_WINDOW.load(Ordering::Relaxed), VIEW_APP.load(Ordering::Relaxed), VIEW_ID.load(Ordering::Relaxed));
     // Only with the window and App the click itself was given, so both are live.
     let ok = window != 0 && app != 0 && id != 0 && window != app && args.contains(&window) && args.contains(&app);
@@ -99,7 +113,7 @@ fn themed(name: &str, fallback: ui::Color) -> ui::Color {
 unsafe extern "C-unwind" fn draw(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) -> Element { unsafe {
     let first = FIRST.load(Ordering::Relaxed);
     let theirs = if first != 0 { Some(std::mem::transmute::<u64, Draw>(first)(a0, a1, a2, a3, a4, a5, a6, a7)) } else { None };
-    let on = silent_typing().is_some_and(|r| r.enabled);
+    let on = hiding();
     static SHOWN: AtomicU64 = AtomicU64::new(2);
     if SHOWN.swap(on as u64, Ordering::Relaxed) != on as u64 {
         crate::log(&format!("composer: drawing the button, SilentTyping {}", if on { "on" } else { "off" }));
@@ -146,11 +160,11 @@ unsafe fn add_tip(button: &mut ui::Div, text: &'static str) { unsafe {
     ui::add_div(button, over);
 } }
 
-/// The click: SilentTyping on or off at once.
+/// The click: SilentTyping's "Is enabled" switched, at once.
 pub fn toggle(args: [u64; 3]) {
-    let Some(row) = silent_typing() else { return };
-    crate::native::set_live(row.name, !row.enabled);
-    crate::log(&format!("composer: SilentTyping {}", if row.enabled { "off" } else { "on" }));
+    // Only SilentTyping's "Is enabled": the plugin's own switch is left alone.
+    let Some(on) = crate::native::toggle_named_setting("SilentTyping", "isEnabled") else { return };
+    crate::log(&format!("composer: SilentTyping isEnabled {}", if on { "on" } else { "off" }));
     redraw(args);
 }
 
