@@ -292,6 +292,7 @@ static LOG_OPEN: AtomicBool = AtomicBool::new(false);
 
 /// Whether the Updater page needs frames: the updater has news to draw.
 fn updater_ticking() -> bool { crate::updater::wants_frames() }
+
 /// The colour picker's presses: a group's tab, the main colour, a shade, a
 /// hue of the palette, then the buttons.
 const PICK_GROUP: u64 = 0x400;
@@ -1141,7 +1142,15 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     // gpui's Context starts with the App.
     let app = words::<1>(cx).map(|w| w[0]).filter(|&app| next_frame != 0 && view().is_some_and(|v| v.app == app));
     if open == 0 {
-        if let (Some(app), Some(UPDATER_ROW)) = (app, row) {
+        if let (Some(app), Some(UPDATER_ROW), Some(v)) = (app, row, view()) {
+            // The page is a view of its own, which Discord redraws only when it's
+            // told it changed (a new frame alone repaints its last drawing). Measured:
+            // frames came every second while the page stayed as it was.
+            let notify = NOTIFY.load(Ordering::Relaxed);
+            if notify != 0 {
+                let f: Notify = std::mem::transmute(notify as usize);
+                f(v.app, v.handle[0] as u32, (v.handle[0] >> 32) as u32);
+            }
             let next: NextFrame = std::mem::transmute(next_frame as usize);
             next(window, app);
         }
