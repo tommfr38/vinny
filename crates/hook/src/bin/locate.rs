@@ -91,6 +91,45 @@ fn main() {
     }
     let t = Instant::now();
     let refs = Refs::build(&m);
+    if needles.first().map(String::as_str) == Some("--refs") {
+        // Who uses an address: code that loads it (adrp+add, or bl/b to it) and data that points at it.
+        let targets: Vec<u64> = needles[1..].iter().map(|a| m.text_base + u64::from_str_radix(a.trim_start_matches("0x"), 16).expect("hex offset")).collect();
+        let text = m.section("__TEXT", "__text").unwrap();
+        let code = m.bytes(text);
+        let insn = |i: usize| u32::from_le_bytes(code[i * 4..i * 4 + 4].try_into().unwrap());
+        let n = code.len() / 4;
+        for i in 0..n {
+            let pc = text.addr + i as u64 * 4;
+            let w = insn(i);
+            if w & 0x7c00_0000 == 0x1400_0000 {
+                let off = (((w & 0x03ff_ffff) << 6) as i32 >> 6) as i64 * 4;
+                let t = (pc as i64 + off) as u64;
+                if targets.contains(&t) { println!("{:#x}: {} from +{:#x} (fn +{:#x})", t - m.text_base, if w >> 31 == 1 { "bl" } else { "b" }, pc - m.text_base, m.function_of(pc).unwrap_or(0) - m.text_base); }
+            }
+            if w & 0x9f00_0000 == 0x9000_0000 {
+                let rd = w & 31;
+                let imm = (((w >> 29) & 3) | (((w >> 5) & 0x7ffff) << 2)) as i64;
+                let imm = (imm << 43) >> 43;
+                let base = ((pc & !0xfff) as i64 + (imm << 12)) as u64;
+                for j in i + 1..(i + 6).min(n) {
+                    let a = insn(j);
+                    if a & 0xffc0_0000 == 0x9100_0000 && (a >> 5) & 31 == rd {
+                        let t = base + ((a >> 10) & 0xfff) as u64;
+                        if targets.contains(&t) { println!("{:#x}: loaded at +{:#x} (fn +{:#x})", t - m.text_base, pc - m.text_base, m.function_of(pc).unwrap_or(0) - m.text_base); }
+                        break;
+                    }
+                }
+            }
+        }
+        for s in m.sections.iter().filter(|s| s.segment.starts_with("__DATA")) {
+            for (k, w) in m.bytes(s).chunks_exact(8).enumerate() {
+                let w = u64::from_le_bytes(w.try_into().unwrap()) & 0xf_ffff_ffff;
+                let t = if w < m.text_base { w + m.text_base } else { w };
+                if targets.contains(&t) { println!("{:#x}: in data {}.{} at {:#x}", t - m.text_base, s.segment, s.name, s.addr + k as u64 * 8 - m.text_base); }
+            }
+        }
+        return;
+    }
     if needles.first().map(String::as_str) == Some("--fn") {
         for f in &needles[1..] {
             let f = m.text_base + u64::from_str_radix(f.trim_start_matches("+").trim_start_matches("0x"), 16).expect("hex offset");

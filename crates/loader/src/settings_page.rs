@@ -244,6 +244,23 @@ fn make_search(app: u64, args: [u64; 3]) {
     }
 }
 
+/// Tells Discord an entity changed, so the views showing it are drawn again.
+pub fn notify_entity(app: u64, id: u64) -> bool {
+    let notify = NOTIFY.load(Ordering::Relaxed);
+    if notify == 0 { return false; }
+    // Discord's notify looks the entity up in a hash table of the App's (control
+    // bytes at +0x570, mask at +0x578; measured on stable 687742, where a wrong
+    // pointer crashed there). Only call it if that table is there.
+    let Some(w) = words::<2>(app + 0x570) else { return false };
+    if w[0] == 0 || !(w[1].wrapping_add(1)).is_power_of_two() || vinny_hook::inline::safe_read(w[0], 8).is_none() { return false; }
+    let f: Notify = unsafe { std::mem::transmute(notify as usize) };
+    unsafe { f(app, id as u32, (id >> 32) as u32) };
+    true
+}
+
+/// The window the settings screen last drew in, if any.
+pub fn settings_window() -> u64 { SETTINGS_WINDOW.load(Ordering::Relaxed) }
+
 /// Asks Discord to redraw the settings view. Call only from a click handler,
 /// with its first three arguments.
 pub fn redraw(args: [u64; 3]) {
@@ -1461,6 +1478,8 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
     } else if updater_action(action) {
     } else if backup_action(action) {
     } else if patch_action(action) {
+    } else if action == crate::composer::SILENT_TOGGLE {
+        crate::composer::toggle(args);
     } else if action == TEST_BUTTON {
         let on = !TEST_ON.fetch_xor(true, Ordering::Relaxed);
         crate::log(&format!("settings: test button {}", on_off(on)));

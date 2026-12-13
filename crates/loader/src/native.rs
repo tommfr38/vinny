@@ -26,6 +26,8 @@ pub enum Work {
     SetEnabled(&'static str, bool),
     /// Save one of a plugin's on/off settings, and apply it.
     SetSetting(&'static str, &'static str, bool),
+    /// Turn a plugin on or off now, without waiting for a restart.
+    Live(&'static str, bool),
     /// A request Discord is about to make: the plugins' verdict goes back on `reply`.
     Request(Route, std::sync::mpsc::SyncSender<RequestVerdict>),
 }
@@ -111,6 +113,16 @@ pub fn toggle_plugin(index: usize) -> Option<(&'static str, bool)> {
     };
     send(Work::SetEnabled(name, on));
     Some((name, on))
+}
+
+/// Turns a plugin on or off at once (for plugins whose hooks follow it live, like
+/// SilentTyping), and saves it.
+pub fn set_live(name: &'static str, on: bool) {
+    if let Some(row) = shown().iter_mut().find(|r| r.name == name && r.works) {
+        row.enabled = on;
+        row.applied = on;
+    } else { return }
+    send(Work::Live(name, on));
 }
 
 /// The nth plugin's kth setting was switched. Returns the plugin, the setting
@@ -418,6 +430,12 @@ impl Vinny {
                         .find(|v| *v != RequestVerdict::Keep)
                         .unwrap_or(RequestVerdict::Keep);
                     let _ = reply.try_send(v);
+                }
+                Ok(Work::Live(name, on)) => {
+                    self.rt.set_enabled(&mut self.host, name, on);
+                    self.held.remove(&(name, ""));
+                    let wrote = write_enabled(&self.store_path, name, on);
+                    self.saved(wrote);
                 }
                 Ok(Work::SetEnabled(name, on)) => {
                     self.held.insert((name, ""));

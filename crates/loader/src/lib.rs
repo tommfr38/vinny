@@ -12,6 +12,7 @@ use std::sync::Mutex;
 pub mod builds;
 pub mod gateway;
 mod typing;
+mod composer;
 pub mod native;
 pub mod scrub;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -287,7 +288,10 @@ fn install_hooks() {
         Ok(()) => {
             log("hooked settings menu rows");
             match settings_page::install(&m, slide) {
-                Ok(()) => log("hooked settings page content"),
+                Ok(()) => {
+                    log("hooked settings page content");
+                    if let Err(e) = composer::install(&m, slide) { log(&format!("message bar button off: {e}")); }
+                }
                 Err(e) => log(&format!("settings page off: {e}")),
             }
         }
