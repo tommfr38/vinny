@@ -60,7 +60,9 @@
   - [x] Plugins page: tiles, restart banner, popups, search and filters; sidebar stays put
   - [x] Updater, Backup & Restore, Patch Helper (Find / Match / Check All, colour-coded) pages
   - [x] Text boxes on stable (plugin search, Patch Helper)
-  - [ ] Patch Helper: save a found table to a file Vinny loads (release plan step 1); then remove the `vinny ui` window
+  - [x] Build tables as JSON files: Vinny loads reviewed ones from `builds/` (drafts never load)
+  - [x] Patch Helper: Save Draft Table (moved functions, re-hashed checks, review list, diff against a known table)
+  - [ ] Sign tables and download them through the updater (release plan step 1, second half); then remove the `vinny ui` window
 - [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
 - [ ] Step 4c · Connect message-send plugins to the composer.
 

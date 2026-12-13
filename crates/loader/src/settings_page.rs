@@ -309,6 +309,8 @@ const BACKUP_FOLDER: u64 = 0x53;
 const PATCH_FIND: u64 = 0x60;
 const PATCH_MATCH: u64 = 0x61;
 const PATCH_CHECK_ALL: u64 = 0x62;
+const PATCH_SAVE: u64 = 0x63;
+const PATCH_TABLES: u64 = 0x64;
 /// Whether the Updater's log is open.
 static LOG_OPEN: AtomicBool = AtomicBool::new(false);
 
@@ -984,6 +986,13 @@ fn patch_action(action: u64) -> bool {
         PATCH_FIND => ph::find(typed(&FIND_INPUT)),
         PATCH_MATCH => ph::match_address(typed(&MATCH_INPUT)),
         PATCH_CHECK_ALL => ph::check_all(),
+        PATCH_SAVE => ph::save_table(),
+        PATCH_TABLES => {
+            if let Some(d) = crate::data_dir().map(|d| d.join("builds")) {
+                let _ = std::fs::create_dir_all(&d);
+                let _ = std::process::Command::new("/usr/bin/open").arg(d).spawn();
+            }
+        }
         _ => return false,
     }
     true
@@ -1089,6 +1098,24 @@ unsafe fn patch_page() -> Element {
         }
     }
     ui::add_div(&mut page, all);
+
+    heading(&mut page, "Save Table");
+    let mut save = card(OUTLINE);
+    ui::add_text(&mut save, "Writes what Check All found as a table for this Discord, in Vinny's builds folder.");
+    note(&mut save, "It's saved as a draft: Vinny won't use it until a developer has checked the yellow and red places and the numbers above, and marked it reviewed. A wrong table could crash Discord.");
+    if let State::Saved { path, missing, to_check, known, differs } = &state {
+        ui::add_text(&mut save, keep(&format!("Saved {}: {missing} not found, {to_check} to check.", path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned()))));
+        if let Some(k) = known {
+            note(&mut save, keep(&format!("Vinny already has a table for this Discord ({k}). The draft differs from it in {} places:", differs.len())));
+            for d in differs.iter().take(30) { note(&mut save, keep(d)); }
+        }
+    }
+    let mut b = ui::div();
+    ui::style(&mut b).flex_row().gap(8.0);
+    if !busy { ui::add_button(&mut b, ui::button("vinny-patch-save", "Save Draft Table", PATCH_SAVE)); }
+    ui::add_button(&mut b, ui::button("vinny-patch-tables", "Open Builds Folder", PATCH_TABLES));
+    ui::add_div(&mut save, b);
+    ui::add_div(&mut page, save);
 
     ui::finish(page)
 }

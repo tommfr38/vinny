@@ -271,10 +271,123 @@ pub static BUILDS: [Build; 2] = [
 
 static CHOSEN: AtomicUsize = AtomicUsize::new(usize::MAX);
 
+/// Vinny's own tables, then reviewed ones from `builds/*.json` in its folder.
+fn tables() -> &'static [&'static Build] {
+    static T: std::sync::OnceLock<Vec<&'static Build>> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let mut out: Vec<&'static Build> = BUILDS.iter().collect();
+        if let Some(dir) = crate::data_dir().map(|d| d.join("builds")) {
+            for (path, b) in load_dir(&dir) {
+                if out.iter().any(|o| o.menu.check == b.menu.check) { continue; }
+                crate::log(&format!("builds: loaded {} from {}", b.name, path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned())));
+                out.push(Box::leak(Box::new(b)));
+            }
+        }
+        out
+    })
+}
+
+/// The reviewed tables in `dir`. Drafts (not `"reviewed": true`) and broken
+/// files are skipped with a log line: a draft never switches anything on.
+pub fn load_dir(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Build)> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
+    let mut paths: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    paths.sort();
+    let mut out = Vec::new();
+    for path in paths {
+        let name = path.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned());
+        let parsed = std::fs::read_to_string(&path).map_err(|e| e.to_string())
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).map_err(|e| e.to_string()))
+            .and_then(|v| if v["reviewed"] == true { from_json(&v) } else { Err("a draft (not reviewed yet)".into()) });
+        match parsed {
+            Ok(b) => out.push((path, b)),
+            Err(e) => crate::log(&format!("builds: skipped {name}: {e}")),
+        }
+    }
+    out
+}
+
 /// The table for the running build (the first one until [`choose`] found one).
 pub fn get() -> &'static Build {
-    let i = CHOSEN.load(Ordering::Relaxed);
-    &BUILDS[if i < BUILDS.len() { i } else { 0 }]
+    let t = tables();
+    t.get(CHOSEN.load(Ordering::Relaxed)).copied().unwrap_or(t[0])
+}
+
+// ---- Tables as JSON: numbers as hex text, ranges as [start, end, hash]. ----
+
+use serde_json::{Value, json};
+
+fn h(v: u64) -> Value { Value::String(format!("{v:#x}")) }
+fn t3(t: (u64, u64, u64)) -> Value { json!([h(t.0), h(t.1), h(t.2)]) }
+
+pub fn to_json(b: &Build) -> Value {
+    let (m, p, u) = (&b.menu, &b.page, &b.ui);
+    json!({
+        "format": 1,
+        "name": b.name,
+        "menu": { "row": h(m.row), "ctx": h(m.ctx), "push": h(m.push), "logout_id": h(m.logout_id), "list_from_slot": m.list_from_slot, "check": t3(m.check) },
+        "page": { "content": h(p.content), "page_at": h(p.page_at), "section_page": p.section_page, "sidebar": h(p.sidebar), "title": h(p.title),
+                  "set_page": h(p.set_page), "notify": h(p.notify), "check": p.check.iter().map(|&c| t3(c)).collect::<Vec<_>>(),
+                  "layer": t3(p.layer), "next_frame": t3(p.next_frame), "scroll": t3(p.scroll) },
+        "ui": { "div_new": h(u.div_new), "style_mut": h(u.style_mut), "push": h(u.push), "child_div": h(u.child_div), "child_button": h(u.child_button),
+                "into_any": h(u.into_any), "button_new": h(u.button_new), "row": h(u.row), "switch_new": h(u.switch_new), "switch_into_div": h(u.switch_into_div),
+                "interactivity_mut": h(u.interactivity_mut), "listen": h(u.listen), "hovered": h(u.hovered), "input_new": h(u.input_new), "field_new": h(u.field_new),
+                "field_into_any": h(u.field_into_any), "field_text": h(u.field_text), "img_new": h(u.img_new), "img_into_any": h(u.img_into_any), "svg_new": h(u.svg_new),
+                "svg_path": h(u.svg_path), "svg_into_any": h(u.svg_into_any), "text": h(u.text), "check": u.check.iter().map(|&c| t3(c)).collect::<Vec<_>>(),
+                "hitbox_behavior": h(u.hitbox_behavior as u64), "source": h(u.source as u64), "svg_transform": h(u.svg_transform as u64) },
+        "theme": [t3(b.theme[0]), t3(b.theme[1])],
+        "colour_table": [b.colour_table.0, b.colour_table.1],
+    })
+}
+
+pub fn from_json(v: &Value) -> Result<Build, String> {
+    if v["format"] != 1 { return Err("unknown table format".into()); }
+    fn num(v: &Value, key: &str) -> Result<u64, String> {
+        match v {
+            Value::String(s) => u64::from_str_radix(s.trim_start_matches("0x"), 16).map_err(|_| format!("{key}: not a hex number")),
+            Value::Number(n) => n.as_u64().ok_or(format!("{key}: not a whole number")),
+            _ => Err(format!("{key} is missing")),
+        }
+    }
+    let n = |o: &Value, k: &str| num(&o[k], k);
+    let nz = |o: &Value, k: &str| n(o, k).and_then(|x| if x == 0 { Err(format!("{k} wasn't found (0)")) } else { Ok(x) });
+    let tri = |x: &Value, k: &str| -> Result<(u64, u64, u64), String> {
+        let a = x.as_array().filter(|a| a.len() == 3).ok_or(format!("{k}: needs [start, end, hash]"))?;
+        Ok((num(&a[0], k)?, num(&a[1], k)?, num(&a[2], k)?))
+    };
+    fn many<const N: usize>(x: &Value, k: &str, tri: &dyn Fn(&Value, &str) -> Result<(u64, u64, u64), String>) -> Result<[(u64, u64, u64); N], String> {
+        let a = x.as_array().filter(|a| a.len() == N).ok_or(format!("{k}: needs {N} ranges"))?;
+        let v: Vec<_> = a.iter().map(|e| tri(e, k)).collect::<Result<_, _>>()?;
+        v.try_into().map_err(|_| format!("{k}: needs {N} ranges"))
+    }
+    let (m, p, u) = (&v["menu"], &v["page"], &v["ui"]);
+    let ct = v["colour_table"].as_array().filter(|a| a.len() == 2).ok_or("colour_table: needs [record, size]")?;
+    Ok(Build {
+        name: Box::leak(v["name"].as_str().ok_or("name is missing")?.to_string().into_boxed_str()),
+        menu: MenuBuild {
+            row: nz(m, "row")?, ctx: nz(m, "ctx")?, push: nz(m, "push")?, logout_id: nz(m, "logout_id")?,
+            list_from_slot: m["list_from_slot"].as_i64().ok_or("list_from_slot is missing")?,
+            check: tri(&m["check"], "menu check")?,
+        },
+        page: PageBuild {
+            content: nz(p, "content")?, page_at: nz(p, "page_at")?,
+            section_page: u8::try_from(n(p, "section_page")?).map_err(|_| "section_page too big")?,
+            sidebar: nz(p, "sidebar")?, title: nz(p, "title")?, set_page: nz(p, "set_page")?, notify: nz(p, "notify")?,
+            check: many::<7>(&p["check"], "page check", &tri)?,
+            layer: tri(&p["layer"], "layer")?, next_frame: tri(&p["next_frame"], "next_frame")?, scroll: tri(&p["scroll"], "scroll")?,
+        },
+        ui: UiBuild {
+            div_new: nz(u, "div_new")?, style_mut: nz(u, "style_mut")?, push: nz(u, "push")?, child_div: nz(u, "child_div")?, child_button: nz(u, "child_button")?,
+            into_any: nz(u, "into_any")?, button_new: nz(u, "button_new")?, row: nz(u, "row")?, switch_new: nz(u, "switch_new")?, switch_into_div: nz(u, "switch_into_div")?,
+            interactivity_mut: nz(u, "interactivity_mut")?, listen: nz(u, "listen")?, hovered: nz(u, "hovered")?, input_new: nz(u, "input_new")?, field_new: nz(u, "field_new")?,
+            field_into_any: nz(u, "field_into_any")?, field_text: nz(u, "field_text")?, img_new: nz(u, "img_new")?, img_into_any: nz(u, "img_into_any")?, svg_new: nz(u, "svg_new")?,
+            svg_path: nz(u, "svg_path")?, svg_into_any: nz(u, "svg_into_any")?, text: nz(u, "text")?,
+            check: many::<22>(&u["check"], "ui check", &tri)?,
+            hitbox_behavior: nz(u, "hitbox_behavior")? as usize, source: nz(u, "source")? as usize, svg_transform: nz(u, "svg_transform")? as usize,
+        },
+        theme: many::<2>(&v["theme"], "theme", &tri)?,
+        colour_table: (num(&ct[0], "colour_table")? as usize, num(&ct[1], "colour_table")? as usize),
+    })
 }
 
 /// A function Vinny calls or hooks: what it is for, and its offset.
@@ -340,16 +453,48 @@ pub fn by_hand(b: &Build) -> Vec<(&'static str, String)> {
 }
 
 /// All known tables.
-pub fn all() -> &'static [Build] { &BUILDS }
+pub fn all() -> &'static [&'static Build] { tables() }
 
 /// Picks the table whose Log Out section matches this executable.
 pub fn choose(m: &vinny_hook::macho::MachO) -> Option<&'static Build> {
-    let i = BUILDS.iter().position(|b| crate::settings_menu::section_hash(m, b.menu.check) == Some(b.menu.check.2))?;
+    let t = tables();
+    let i = t.iter().position(|b| crate::settings_menu::section_hash(m, b.menu.check) == Some(b.menu.check.2))?;
     CHOSEN.store(i, Ordering::Relaxed);
-    Some(&BUILDS[i])
+    Some(t[i])
 }
 
 /// The table [`choose`] found for the running Discord, if any.
 pub fn chosen() -> Option<&'static Build> {
-    BUILDS.get(CHOSEN.load(Ordering::Relaxed))
+    tables().get(CHOSEN.load(Ordering::Relaxed)).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_built_in_tables_survive_json() {
+        for b in &BUILDS {
+            let mut v = to_json(b);
+            v["reviewed"] = true.into();
+            let back = from_json(&v).unwrap();
+            assert_eq!(to_json(&back), to_json(b), "{}", b.name);
+        }
+    }
+
+    #[test]
+    fn drafts_and_holes_are_refused() {
+        let mut v = to_json(&BUILDS[1]);
+        v["ui"]["div_new"] = "0x0".into();
+        assert!(from_json(&v).err().unwrap().contains("div_new"));
+        let dir = std::env::temp_dir().join(format!("vinny-builds-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut draft = to_json(&BUILDS[1]);
+        std::fs::write(dir.join("draft.json"), draft.to_string()).unwrap();
+        assert!(load_dir(&dir).is_empty(), "a draft never loads");
+        draft["reviewed"] = true.into();
+        std::fs::write(dir.join("draft.json"), draft.to_string()).unwrap();
+        assert_eq!(load_dir(&dir).len(), 1);
+    }
 }

@@ -44,6 +44,7 @@ pub enum State {
     Found { text: String, functions: Vec<u64>, occurrences: usize },
     Matched(Row),
     Checked { reference: String, rows: Vec<Row>, by_hand: Vec<(&'static str, String)> },
+    Saved { path: PathBuf, missing: usize, to_check: usize, known: Option<&'static str>, differs: Vec<String> },
     Failed(String),
 }
 
@@ -93,7 +94,7 @@ fn installed() -> Vec<PathBuf> {
 
 /// The section hash of `m` against each table: the table that fits it.
 fn table_of(m: &MachO) -> Option<&'static crate::builds::Build> {
-    crate::builds::all().iter().find(|b| crate::settings_menu::section_hash(m, b.menu.check) == Some(b.menu.check.2))
+    crate::builds::all().iter().copied().find(|b| crate::settings_menu::section_hash(m, b.menu.check) == Some(b.menu.check.2))
 }
 
 /// A known build that isn't the running one, for Match and Check All.
@@ -229,5 +230,105 @@ pub fn check_all() {
         crate::log(&format!("patch helper: checked against {}: {} green, {} yellow, {} red", table.name, count(Sure::Green), count(Sure::Yellow), count(Sure::Red)));
         let reference = format!("Discord {} ({})", table.name, Path::new(path).file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned()));
         Ok(State::Checked { reference, rows, by_hand: crate::builds::by_hand(table) })
+    });
+}
+
+/// Every leaf where `a` and `b` differ, as "path: a -> b".
+fn diff(at: &str, a: &serde_json::Value, b: &serde_json::Value, out: &mut Vec<String>) {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => for (k, v) in x { diff(&format!("{at}{}{k}", if at.is_empty() { "" } else { "." }), v, y.get(k).unwrap_or(&Value::Null), out) },
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => for (i, (v, w)) in x.iter().zip(y).enumerate() { diff(&format!("{at}[{i}]"), v, w, out) },
+        _ if a != b => out.push(format!("{at}: {a} -> {b}")),
+        _ => {}
+    }
+}
+
+fn fnv(bytes: &[u8]) -> u64 { bytes.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3)) }
+
+/// A draft table for the running Discord, from the reference build's table and
+/// the matcher: functions moved, check ranges moved and hashed again, numbers
+/// inside Discord's data copied for a developer to check. Saved to
+/// `builds/` with `"reviewed": false`, so Vinny doesn't load it until someone
+/// has checked it and set `"reviewed": true`.
+pub fn save_table() {
+    spawn("Starting", move || {
+        let w = work()?;
+        let (new, old) = (MachO::parse(&w.new)?, MachO::parse(&w.old)?);
+        let table = w.reference.1;
+        let text = new.section("__TEXT", "__text").ok_or("no code in this Discord")?;
+        let (ot, nt) = (old.text_base, new.text_base);
+        let mut red: Vec<String> = Vec::new();
+        let mut yellow: Vec<String> = Vec::new();
+        let names: std::collections::HashMap<u64, &str> = crate::builds::places(table).into_iter().map(|p| (p.at, p.name)).collect();
+        // A function's new offset, 0 if it isn't found (a table with a 0 doesn't load).
+        let mut moved = |at: u64| -> u64 {
+            let name = names.get(&at).copied().unwrap_or("a function");
+            match w.map.get(&(ot + at)) {
+                Some(&g) => {
+                    match judge(&old, ot + at, &new, g).0 { Sure::Green => {}, Sure::Yellow => yellow.push(format!("{name} ({:#x})", g - nt)), Sure::Red => red.push(name.to_string()) }
+                    g - nt
+                }
+                None => { red.push(name.to_string()); 0 }
+            }
+        };
+        // A check range, moved with its function and hashed in this Discord.
+        let range = |c: (u64, u64, u64)| -> (u64, u64, u64) {
+            let Some(f) = old.function_of(ot + c.0) else { return (0, 0, 0) };
+            let Some(&g) = w.map.get(&f) else { return (0, 0, 0) };
+            let size = |m: &MachO, s: u64| vinny_hook::rematch::function_hash(m, s).map_or(0, |k| k.1);
+            let (s, e) = if size(&old, f) == size(&new, g) { (g + (ot + c.0 - f), g + (ot + c.1 - f)) } else { (g, g + size(&new, g)) };
+            let o = (text.offset + s - text.addr) as usize;
+            match new.data.get(o..o + (e - s) as usize) { Some(b) => (s - nt, e - nt, fnv(b)), None => (0, 0, 0) }
+        };
+        use crate::builds::{Build, UiBuild};
+        use crate::settings_menu::MenuBuild;
+        use crate::settings_page::PageBuild;
+        let (m, p, u) = (&table.menu, &table.page, &table.ui);
+        let b = Build {
+            name: "New build (draft)",
+            menu: MenuBuild { row: moved(m.row), ctx: moved(m.ctx), push: moved(m.push), logout_id: m.logout_id, list_from_slot: m.list_from_slot, check: range(m.check) },
+            page: PageBuild {
+                content: moved(p.content), page_at: p.page_at, section_page: p.section_page, sidebar: moved(p.sidebar), title: moved(p.title),
+                set_page: moved(p.set_page), notify: moved(p.notify), check: p.check.map(range), layer: range(p.layer), next_frame: range(p.next_frame), scroll: range(p.scroll),
+            },
+            ui: UiBuild {
+                div_new: moved(u.div_new), style_mut: moved(u.style_mut), push: moved(u.push), child_div: moved(u.child_div), child_button: moved(u.child_button),
+                into_any: moved(u.into_any), button_new: moved(u.button_new), row: moved(u.row), switch_new: moved(u.switch_new), switch_into_div: moved(u.switch_into_div),
+                interactivity_mut: moved(u.interactivity_mut), listen: moved(u.listen), hovered: moved(u.hovered), input_new: moved(u.input_new), field_new: moved(u.field_new),
+                field_into_any: moved(u.field_into_any), field_text: moved(u.field_text), img_new: moved(u.img_new), img_into_any: moved(u.img_into_any), svg_new: moved(u.svg_new),
+                svg_path: moved(u.svg_path), svg_into_any: moved(u.svg_into_any), text: moved(u.text), check: u.check.map(range),
+                hitbox_behavior: u.hitbox_behavior, source: u.source, svg_transform: u.svg_transform,
+            },
+            theme: table.theme.map(range),
+            colour_table: table.colour_table,
+        };
+        let known_table = table_of(&new);
+        let known = known_table.map(|k| k.name);
+        let mut v = crate::builds::to_json(&b);
+        // Against Vinny's own table for this Discord, if it has one: what the draft got wrong.
+        let differs: Vec<String> = known_table.map(|k| {
+            let mut out = Vec::new();
+            diff("", &crate::builds::to_json(k), &v, &mut out);
+            out.retain(|d| !d.starts_with("name"));
+            out
+        }).unwrap_or_default();
+        if known.is_some() { crate::log(&format!("patch helper: the draft differs from Vinny's table in {} places", differs.len())); }
+        v["reviewed"] = false.into();
+        v["review"] = serde_json::json!({
+            "how": "Check each item below in this Discord (lldb, vinny-locate), fix the table, then set \"reviewed\": true and restart Discord. A 0 means not found: Vinny refuses the table until it's filled in.",
+            "reference": table.name,
+            "not_found": red,
+            "changed_inside_check_their_fields": yellow,
+            "differs_from_vinnys_table": differs,
+            "copied_from_the_reference_check_by_hand": crate::builds::by_hand(table).into_iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>(),
+        });
+        let dir = crate::data_dir().ok_or("no home folder")?.join("builds");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(format!("draft-{:016x}.json", b.menu.check.2));
+        std::fs::write(&path, serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).spawn();
+        crate::log(&format!("patch helper: saved a draft table ({} not found, {} to check)", red.len(), yellow.len()));
+        Ok(State::Saved { path, missing: red.len(), to_check: yellow.len(), known, differs })
     });
 }
