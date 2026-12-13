@@ -315,6 +315,12 @@ fn arrow_now() -> (f32, bool) {
 /// arrow part-turned.
 static ARROW_SETTLED: AtomicBool = AtomicBool::new(true);
 
+/// The arrow at a turn of 0 (down) to π (up), clockwise, as a character.
+fn arrow_symbol(turn: f32) -> &'static str {
+    const STEPS: [&str; 5] = ["↓", "↙", "←", "↖", "↑"];
+    STEPS[((turn / std::f32::consts::PI) * 4.0).round().clamp(0.0, 4.0) as usize]
+}
+
 /// Whether the Updater page needs frames: the updater has news, or the arrow
 /// turns or hasn't been drawn at its end yet.
 fn updater_ticking() -> bool { crate::updater::wants_frames() || !ARROW_SETTLED.load(Ordering::Relaxed) }
@@ -908,7 +914,7 @@ unsafe fn updater_page() -> Element {
         let mut toggle = ui::div();
         ui::style(&mut toggle).flex_row().center().gap(4.0).opacity(0.8);
         ui::add_text(&mut toggle, if open { "Collapse" } else { "Expand" });
-        ui::add_icon_turned(&mut toggle, "icons/ChevronSmallDown.svg", 16.0, ICON, turn);
+        ui::add_text(&mut toggle, arrow_symbol(turn));
         ui::on_press(&mut toggle, UPDATE_EXPAND);
         ui::add_div(&mut updates, toggle);
         if open {
@@ -1436,6 +1442,7 @@ mod tests {
         assert_eq!(arrow_turn(false, ARROW_MS), (0.0, false));
         let (mid, moving) = arrow_turn(true, ARROW_MS / 2.0);
         assert!(moving && mid > std::f32::consts::FRAC_PI_2, "eases out: past halfway at half time");
+        assert_eq!([0.0, 0.8, 1.6, 2.4, std::f32::consts::PI].map(arrow_symbol), ["↓", "↙", "←", "↖", "↑"]);
     }
 
     #[test]

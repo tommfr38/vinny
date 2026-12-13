@@ -423,7 +423,9 @@ pub unsafe fn add_icon(parent: &mut Div, file: &'static str, size: f32, color: C
     add_element(parent, into_any(&icon));
 }
 
-/// Like [`add_icon`], turned `radians` clockwise about its centre.
+/// Like [`add_icon`], turned `radians` clockwise about its centre (unused for now:
+/// the Updater arrow is text).
+#[allow(dead_code)]
 pub unsafe fn add_icon_turned(parent: &mut Div, file: &'static str, size: f32, color: Color, radians: f32) {
     let new: unsafe extern "C-unwind" fn() -> Picture = f(a().svg_new);
     let path: unsafe extern "C-unwind" fn(*const Picture, *const u8, usize) -> Picture = f(a().svg_path);
