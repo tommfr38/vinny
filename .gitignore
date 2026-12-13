@@ -2,3 +2,7 @@ target/
 dist/
 .DS_Store
 vinny/.obsidian/workspace*.json
+
+# Obsidian app plugins (third-party code and local settings)
+vinny/.obsidian/plugins/
+vinny/.obsidian/community-plugins.json
