@@ -292,6 +292,10 @@ fn install_hooks() {
                 Ok(()) => {
                     log("hooked settings page content");
                     if let Err(e) = composer::install(&m, slide) { log(&format!("message bar button off: {e}")); }
+                    match rpc::install(&m, slide) {
+                        Ok(()) => log("rpc: Streaming allowed"),
+                        Err(e) => log(&format!("rpc: Streaming off: {e}")),
+                    }
                 }
                 Err(e) => log(&format!("settings page off: {e}")),
             }

@@ -13,6 +13,43 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+/// Lets Discord's Rich Presence check take Streaming (type 1).
+///
+/// The check (in the function that also says "secrets cannot match the party
+/// id") is `one_of("type", &[0, 2, 3, 5])`: a table and a count of 4 loaded
+/// just before the call. The words after the table are 0 and 1 (the next
+/// field's own list), so a count of 6 adds 1 and changes nothing else.
+pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    let refs = vinny_hook::locate::Refs::build(m);
+    let fns = refs.functions_using(m, b"secrets cannot match the party id");
+    let [check] = fns[..] else { return Err(format!("{} activity checks", fns.len())) };
+    let end = m.functions.get(m.functions.partition_point(|&x| x <= check)).copied().ok_or("no end")?;
+    let at = |a: u64, len: usize| -> Option<&[u8]> {
+        let o = a.checked_sub(m.text_base)? as usize;
+        m.data.get(o..o + len)
+    };
+    let word = |a: u64| at(a, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+    const COUNT_4: u32 = 0x5280_0084; // mov w4, #4
+    const COUNT_6: u32 = 0x5280_00c4; // mov w4, #6
+    let mut a = check;
+    while a + 8 < end {
+        // adrp x3 / add x3, x3 / bl / mov w2, #4 ("type") / mov w4, #4
+        let (adrp, add) = (word(a).ok_or("out of range")?, word(a + 4).ok_or("out of range")?);
+        if adrp & 0x9f00_001f == 0x9000_0003 && add & 0xffc0_03ff == 0x9100_0063
+            && word(a + 12) == Some(0x5280_0082) && word(a + 16) == Some(COUNT_4) {
+            let imm = (((adrp >> 29) & 3) | (((adrp >> 5) & 0x7ffff) << 2)) as i64;
+            let table = ((a & !0xfff) as i64 + (((imm << 43) >> 43) << 12)) as u64 + ((add >> 10) & 0xfff) as u64;
+            let values: Vec<u64> = at(table, 48).ok_or("table out of range")?
+                .chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
+            if values == [0, 2, 3, 5, 0, 1] {
+                return unsafe { vinny_hook::inline::patch_word((a + 16 + slide) as usize, COUNT_4, COUNT_6) };
+            }
+        }
+        a += 4;
+    }
+    Err("no [0, 2, 3, 5] type list in the activity check".into())
+}
+
 static TX: OnceLock<Mutex<Sender<Option<Value>>>> = OnceLock::new();
 
 /// Shows `activity` (with "application_id") as the status, or clears it.

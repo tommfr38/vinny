@@ -62,6 +62,17 @@ unsafe fn write_code(addr: usize, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Swaps one instruction for another, if it is still `expect`.
+///
+/// # Safety
+/// `addr` must be an instruction in loaded code, and `new` must do the same
+/// job there apart from what is meant to change.
+pub unsafe fn patch_word(addr: usize, expect: u32, new: u32) -> Result<(), String> {
+    let now = (addr as *const u32).read_unaligned();
+    if now != expect { return Err(format!("found {now:#x}, not {expect:#x}")); }
+    write_code(addr, &new.to_le_bytes())
+}
+
 /// Hooks the function at `target` so it runs `replacement` instead.
 ///
 /// # Safety
