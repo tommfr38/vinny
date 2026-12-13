@@ -72,7 +72,6 @@
 - [x] SilentTyping: Discord's typing task ends without sending; "Is enabled" + "Show the keyboard button"; message bar quick switch
 - [x] CustomRPC: own Rich Presence through Discord's `discord-ipc` socket; popup with filled text boxes, dropdowns, tabs, Reset all; Streaming allowed
 - [x] Plugin popups: text boxes, dropdowns, tabs; LIVE plugins apply at once (D19)
-- [ ] CustomRPC profiles (several presets, Profile name, Delete profile)
 - [ ] Scrolling popups (long ones run past the window)
 - [ ] Number settings in popups
 - [ ] Next hooks: message row, context menus, request layer, gateway rewriting

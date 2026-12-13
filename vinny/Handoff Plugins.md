@@ -29,7 +29,7 @@ A plugin counts as working only once the owner has seen it work in Discord.
 - Needs an Application ID (from discord.com/developers/applications) and an Application Name. Buttons are visible to others only.
 - Streaming: Phoenix's check allows `[0, 2, 3, 5]`. `rpc::install` widens it to `[0, 2, 3, 5, 0, 1]` by patching one count (`mov w4, #4` → `#6`), only if the table and the instruction match ([[Decisions]] D20). Discord shows "Streaming" only with a Twitch or YouTube link.
 - Timestamps: since Discord opened, time of day (since local midnight), custom start/end in ms, or none.
-- **Next:** profiles (several presets, Profile name, Delete profile), like Vencord's.
+- No profiles (several presets): the owner doesn't want them (2026-12-13). One status, with Reset all.
 
 ## Discord functions used (stable 687742)
 | what | offset | notes |
