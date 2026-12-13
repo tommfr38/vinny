@@ -17,3 +17,5 @@ serde_json = "1"
 vinny = { path = "../vinny" }
 vinny-hook = { path = "../hook" }
 ureq = { version = "2", default-features = false, features = ["tls"] }
+ed25519-dalek = "2"
+sha2 = "0.10"

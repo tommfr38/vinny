@@ -15,7 +15,9 @@ fn main() -> ExitCode {
         "test" => test(),
         "install" => install(),
         "icons" => icons(),
-        _ => Err("usage: cargo xtask <test|install|icons>".into()),
+        "keygen" => keygen(),
+        "release" => release(env::args().any(|a| a == "--dry-run")),
+        _ => Err("usage: cargo xtask <test|install|icons|keygen|release [--dry-run]>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -155,5 +157,81 @@ fn icons() -> Result<(), String> {
     let h = 48;
     let w = mark.width() * h / mark.height();
     save(&image::imageops::resize(&mark, w, h, Lanczos3), assets.join("wordmark-48.png"))?;
+    Ok(())
+}
+
+/// Where the release signing key is kept: outside the repo, readable only by you.
+/// VINNY_SIGNING_KEY overrides it.
+fn signing_key_path() -> Result<PathBuf, String> {
+    if let Some(p) = env::var_os("VINNY_SIGNING_KEY") { return Ok(PathBuf::from(p)); }
+    let home = env::var_os("HOME").map(PathBuf::from).ok_or("HOME is unset")?;
+    Ok(home.join(".config/vinny/release-signing.key"))
+}
+
+fn hex(bytes: &[u8]) -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() }
+
+/// Makes the key releases are signed with (once). Prints the public half, which
+/// goes into the loader as `updater::RELEASE_KEY`.
+fn keygen() -> Result<(), String> {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+    let path = signing_key_path()?;
+    if path.exists() { return Err(format!("{} exists already: a new key would make every installed Vinny refuse your updates", path.display())); }
+    let mut seed = [0u8; 32];
+    fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut seed)).map_err(|e| e.to_string())?;
+    let key = ed25519_dalek::SigningKey::from_bytes(&seed);
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    fs::write(&path, hex(&seed)).map_err(|e| e.to_string())?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+    println!("private key: {} (keep it safe and backed up; never commit it)", path.display());
+    println!("public key:  {}", hex(key.verifying_key().as_bytes()));
+    Ok(())
+}
+
+fn load_signing_key() -> Result<ed25519_dalek::SigningKey, String> {
+    let path = signing_key_path()?;
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e} (run `cargo xtask keygen` once)", path.display()))?;
+    let bytes: Vec<u8> = (0..text.trim().len()).step_by(2).filter_map(|i| u8::from_str_radix(text.trim().get(i..i + 2)?, 16).ok()).collect();
+    let seed: [u8; 32] = bytes.try_into().map_err(|_| format!("{}: not a key", path.display()))?;
+    Ok(ed25519_dalek::SigningKey::from_bytes(&seed))
+}
+
+/// The files a release carries, by the name they're installed under.
+const RELEASE_FILES: [&str; 2] = ["libvinny_loader.dylib", "vinny"];
+
+/// Builds Vinny, writes `dist/vinny-release.json` (version, and each file's size
+/// and SHA-256), signs it into `vinny-release.json.sig`, and (without --dry-run)
+/// publishes all of it as GitHub release `v<version>` of the repo's origin.
+fn release(dry_run: bool) -> Result<(), String> {
+    use ed25519_dalek::Signer;
+    use sha2::{Digest, Sha256};
+    let key = load_signing_key()?;
+    let mut cmd = cargo();
+    cmd.args(["build", "--release", "--package", "vinny-loader", "--package", "vinny-launcher"]);
+    run(cmd)?;
+    let version = env!("CARGO_PKG_VERSION");
+    let dist = root().join("dist").join(format!("v{version}"));
+    let _ = fs::remove_dir_all(&dist);
+    fs::create_dir_all(&dist).map_err(|e| e.to_string())?;
+    let mut files = Vec::new();
+    for name in RELEASE_FILES {
+        let bytes = fs::read(root().join("target/release").join(name)).map_err(|e| format!("{name}: {e}"))?;
+        fs::write(dist.join(name), &bytes).map_err(|e| e.to_string())?;
+        files.push(serde_json::json!({ "name": name, "size": bytes.len(), "sha256": hex(&Sha256::digest(&bytes)) }));
+    }
+    let manifest = serde_json::to_vec_pretty(&serde_json::json!({
+        "version": version,
+        "platform": "macos-arm64",
+        "files": files,
+    })).map_err(|e| e.to_string())?;
+    fs::write(dist.join("vinny-release.json"), &manifest).map_err(|e| e.to_string())?;
+    fs::write(dist.join("vinny-release.json.sig"), hex(&key.sign(&manifest).to_bytes())).map_err(|e| e.to_string())?;
+    println!("release v{version} in {}", dist.display());
+    if dry_run { return Ok(()); }
+    let mut gh = Command::new("gh");
+    gh.current_dir(root()).args(["release", "create", &format!("v{version}"), "--title", &format!("Vinny {version}"), "--generate-notes"]);
+    for f in RELEASE_FILES.iter().copied().chain(["vinny-release.json", "vinny-release.json.sig"]) { gh.arg(dist.join(f)); }
+    run(gh)?;
+    println!("published v{version}");
     Ok(())
 }

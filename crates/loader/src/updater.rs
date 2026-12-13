@@ -1,16 +1,43 @@
-//! Vinny's updater, like Vencord's for a copy built from source.
+//! Vinny's updater, like Vencord's.
 //!
-//! `cargo xtask install` writes `source.json`: the folder Vinny was built from
-//! and its commit. Checking compares that commit with the folder's (after a
-//! `git fetch` when the folder has a remote to update from); updating pulls
-//! (with a remote) and runs `cargo xtask install` there, and the new Vinny
-//! starts with Discord's next restart. All of it runs on a thread of its own;
-//! the page reads the state and asks for frames while there's news to draw.
+//! Releases: Vinny asks GitHub for the newest release of [`REPO`] and compares
+//! its version with its own. A release carries `vinny-release.json` (version,
+//! and each file's size and SHA-256), its ed25519 signature
+//! `vinny-release.json.sig`, and the files. Updating downloads the manifest and
+//! the signature, refuses anything not signed by [`RELEASE_KEY`], downloads each
+//! file and checks its hash, and only then replaces Vinny's files; the new Vinny
+//! starts with Discord's next restart. `cargo xtask release` makes such a release.
+//!
+//! A copy built from source (`cargo xtask install` writes `source.json`) can also
+//! be rebuilt from its folder, for development.
+//!
+//! All of it runs on a thread of its own; the page reads the state and asks for
+//! frames while there's news to draw.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+
+/// Where releases come from.
+pub const REPO: &str = "tommfr38/vinny";
+/// The public half of the key releases are signed with (`cargo xtask keygen`).
+pub const RELEASE_KEY: &str = "d4f09fc5b1cff870dc646c138badf3357afbbe843c4b9ffd0d7c868493f995d0";
+/// This Vinny's version.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Which release files fit this machine.
+const PLATFORM: &str = "macos-arm64";
+/// The files a release may replace (anything else in a manifest is refused).
+const FILES: [&str; 2] = ["libvinny_loader.dylib", "vinny"];
+
+/// A release on GitHub.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Release {
+    pub version: String,
+    pub notes: String,
+    /// Download links by file name.
+    pub assets: Vec<(String, String)>,
+}
 
 /// What Vinny was built from (written by `cargo xtask install`).
 #[derive(Clone, Debug, PartialEq)]
@@ -27,12 +54,14 @@ pub enum State {
     Idle,
     Checking,
     UpToDate,
-    /// Newer commits, newest first: (short hash, author, subject).
-    Behind(Vec<(String, String, String)>),
+    /// A newer release.
+    Available(Release),
+    /// Newer commits in the source folder, newest first: (short hash, author, subject).
+    NewCommits(Vec<(String, String, String)>),
     /// The step being done.
-    Updating(&'static str),
+    Updating(String),
     /// Installed: the new Vinny starts with Discord's next restart.
-    Updated,
+    Updated(String),
     Failed(String),
 }
 
@@ -44,13 +73,14 @@ pub fn state() -> State { STATE.lock().unwrap_or_else(|e| e.into_inner()).clone(
 
 fn set(s: State) {
     crate::log(&format!("updater: {}", match &s {
-        State::Behind(c) => format!("{} new commit(s)", c.len()),
-        State::Failed(e) => format!("failed: {e}"),
         State::Idle => "idle".into(),
         State::Checking => "checking".into(),
         State::UpToDate => "up to date".into(),
+        State::Available(r) => format!("version {} is out", r.version),
+        State::NewCommits(c) => format!("{} new commit(s) in the source folder", c.len()),
         State::Updating(step) => format!("updating: {step}"),
-        State::Updated => "updated; the new Vinny starts with Discord's next restart".into(),
+        State::Updated(v) => format!("updated to {v}; it starts with Discord's next restart"),
+        State::Failed(e) => format!("failed: {e}"),
     }));
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = s;
     NEWS.store(true, Ordering::Relaxed);
@@ -65,6 +95,141 @@ pub fn wants_frames() -> bool { busy() || NEWS.load(Ordering::Relaxed) }
 /// The page drew the current state.
 pub fn drawn() { if !busy() { NEWS.store(false, Ordering::Relaxed); } }
 
+/// Runs `job` on the updater's thread, unless one is running.
+fn spawn(first: State, job: impl FnOnce() + Send + 'static) {
+    if busy() { return; }
+    set(first);
+    let _ = std::thread::Builder::new().name("vinny-updater".into()).spawn(job);
+}
+
+// ---- Releases ----
+
+/// "1.2.10" > "1.2.9"; a leading "v" is ignored; missing parts are 0.
+pub fn newer(candidate: &str, current: &str) -> bool {
+    let parts = |v: &str| -> Vec<u64> { v.trim_start_matches('v').split(['.', '-']).map(|p| p.parse().unwrap_or(0)).collect() };
+    let (a, b) = (parts(candidate), parts(current));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        if x != y { return x > y; }
+    }
+    false
+}
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(30)).user_agent(&format!("Vinny/{VERSION}")).build()
+}
+
+/// GitHub's answer for the newest release.
+fn parse_release(text: &str) -> Result<Release, String> {
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("GitHub's answer isn't JSON: {e}"))?;
+    let version = v["tag_name"].as_str().ok_or("the release has no version tag")?.trim_start_matches('v').to_string();
+    let assets = v["assets"].as_array().map(|a| a.iter().filter_map(|x| Some((x["name"].as_str()?.to_string(), x["browser_download_url"].as_str()?.to_string()))).collect()).unwrap_or_default();
+    Ok(Release { version, notes: v["body"].as_str().unwrap_or("").trim().to_string(), assets })
+}
+
+fn latest_release() -> Result<Release, String> {
+    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    match agent().get(&url).set("Accept", "application/vnd.github+json").call() {
+        Ok(r) => parse_release(&r.into_string().map_err(|e| e.to_string())?),
+        // Private repositories answer "not found" to anyone not signed in.
+        Err(ureq::Error::Status(404, _)) => Err(format!("no releases to read at github.com/{REPO} (the repository is private, or has no release yet)")),
+        Err(ureq::Error::Status(403, _)) => Err("GitHub is limiting requests; try again in a while".into()),
+        Err(ureq::Error::Status(code, _)) => Err(format!("GitHub answered {code}")),
+        Err(e) => Err(format!("couldn't reach GitHub: {e}")),
+    }
+}
+
+fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    let r = agent().get(url).call().map_err(|e| format!("download failed: {e}"))?;
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(r.into_reader(), limit), &mut bytes).map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    let s = s.trim();
+    if s.len() % 2 != 0 { return None; }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
+}
+
+fn hex(bytes: &[u8]) -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() }
+
+/// The manifest's files, if `signature` is `key`'s over exactly these bytes and
+/// the manifest is for this version and machine: (name, size, sha256).
+pub fn verify_manifest(manifest: &[u8], signature: &str, key: &str, version: &str) -> Result<Vec<(String, u64, String)>, String> {
+    use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+    let key: [u8; 32] = unhex(key).and_then(|k| k.try_into().ok()).ok_or("Vinny's release key is broken")?;
+    let key = VerifyingKey::from_bytes(&key).map_err(|_| "Vinny's release key is broken")?;
+    let sig: [u8; 64] = unhex(signature).and_then(|s| s.try_into().ok()).ok_or("the release's signature is malformed")?;
+    key.verify(manifest, &Signature::from_bytes(&sig)).map_err(|_| "the release isn't signed by Vinny's key: refused")?;
+    let v: serde_json::Value = serde_json::from_slice(manifest).map_err(|_| "the release's manifest isn't JSON")?;
+    if v["version"].as_str() != Some(version) { return Err("the manifest is for another version: refused".into()); }
+    if v["platform"].as_str() != Some(PLATFORM) { return Err(format!("this release isn't for {PLATFORM}")); }
+    let files: Vec<(String, u64, String)> = v["files"].as_array().ok_or("the manifest lists no files")?.iter()
+        .map(|f| Some((f["name"].as_str()?.to_string(), f["size"].as_u64()?, f["sha256"].as_str()?.to_string())))
+        .collect::<Option<_>>().ok_or("the manifest is malformed")?;
+    if files.is_empty() || files.iter().any(|(n, _, _)| !FILES.contains(&n.as_str())) { return Err("the manifest names files Vinny doesn't replace: refused".into()); }
+    Ok(files)
+}
+
+/// Downloads, checks and installs a release.
+fn install_release(release: &Release) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    let url = |name: &str| release.assets.iter().find(|(n, _)| n == name).map(|(_, u)| u.clone()).ok_or(format!("the release has no {name}"));
+    set(State::Updating("downloading the release's manifest".into()));
+    let manifest = download(&url("vinny-release.json")?, 1 << 20)?;
+    let signature = String::from_utf8(download(&url("vinny-release.json.sig")?, 4096)?).map_err(|_| "the signature isn't text")?;
+    let files = verify_manifest(&manifest, &signature, RELEASE_KEY, &release.version)?;
+    let dir = crate::data_dir().ok_or("no data folder")?;
+    let staging = dir.join("update");
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    for (name, size, sha) in &files {
+        set(State::Updating(format!("downloading {name}")));
+        let bytes = download(&url(name)?, size + 1)?;
+        if bytes.len() as u64 != *size || hex(&Sha256::digest(&bytes)) != *sha { return Err(format!("{name} doesn't match the signed manifest: refused")); }
+        std::fs::write(staging.join(name), bytes).map_err(|e| e.to_string())?;
+    }
+    set(State::Updating("installing".into()));
+    for (name, _, _) in &files {
+        use std::os::unix::fs::PermissionsExt;
+        let to = dir.join(name);
+        // Discord has the old library loaded: replace the file, never write into it.
+        let _ = std::fs::remove_file(&to);
+        std::fs::rename(staging.join(name), &to).map_err(|e| format!("{name}: {e}"))?;
+        let _ = std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755));
+    }
+    let _ = std::fs::remove_dir_all(&staging);
+    Ok(())
+}
+
+/// Looks for a newer release. With `then_update`, installs it too.
+pub fn check(then_update: bool) {
+    spawn(State::Checking, move || match latest_release() {
+        Ok(r) if newer(&r.version, VERSION) => {
+            set(State::Available(r.clone()));
+            if then_update { finish_release(&r) }
+        }
+        Ok(_) => set(State::UpToDate),
+        Err(e) => set(State::Failed(e)),
+    });
+}
+
+fn finish_release(r: &Release) {
+    match install_release(r) {
+        Ok(()) => set(State::Updated(r.version.clone())),
+        Err(e) => set(State::Failed(e)),
+    }
+}
+
+/// Installs the release found by [`check`].
+pub fn update() {
+    let State::Available(r) = state() else { return };
+    spawn(State::Updating("starting".into()), move || finish_release(&r));
+}
+
+// ---- Built from source (development) ----
+
 pub fn source() -> Option<Source> {
     let text = std::fs::read_to_string(crate::data_dir()?.join("source.json")).ok()?;
     parse_source(&text)
@@ -78,6 +243,63 @@ fn parse_source(text: &str) -> Option<Source> {
         local_changes: v["local_changes"].as_bool().unwrap_or(false),
     })
 }
+
+/// git in the source folder, without Vinny's library (the child has no use for it).
+fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("/usr/bin/git").arg("-C").arg(repo).args(args)
+        .env_remove("DYLD_INSERT_LIBRARIES")
+        .output().map_err(|e| format!("git: {e}"))?;
+    if out.status.success() { Ok(String::from_utf8_lossy(&out.stdout).into_owned()) }
+    else { Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim())) }
+}
+
+/// `git log` lines "hash\x1fauthor\x1fsubject" → entries.
+fn parse_log(text: &str) -> Vec<(String, String, String)> {
+    text.lines().filter_map(|l| {
+        let mut p = l.splitn(3, '\u{1f}');
+        Some((p.next()?.to_string(), p.next()?.to_string(), p.next()?.to_string()))
+    }).collect()
+}
+
+/// Commits in the source folder newer than this build (after a fetch).
+pub fn check_source() {
+    spawn(State::Checking, || {
+        let Some(src) = source() else { return set(State::Failed("this Vinny wasn't built from source".into())) };
+        let upstream = git(&src.repo, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok();
+        if upstream && let Err(e) = git(&src.repo, &["fetch", "--quiet"]) { return set(State::Failed(e)); }
+        let range = format!("{}..{}", src.commit, if upstream { "@{u}" } else { "HEAD" });
+        match git(&src.repo, &["log", "--format=%h%x1f%an%x1f%s", &range]) {
+            Ok(log) if log.trim().is_empty() => set(State::UpToDate),
+            Ok(log) => set(State::NewCommits(parse_log(&log))),
+            Err(e) => set(State::Failed(e)),
+        }
+    });
+}
+
+/// Pulls (with a remote) and runs `cargo xtask install` in the source folder.
+pub fn rebuild_from_source() {
+    let Some(src) = source() else { return };
+    spawn(State::Updating("starting".into()), move || {
+        if git(&src.repo, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok() {
+            set(State::Updating("pulling the new commits".into()));
+            if let Err(e) = git(&src.repo, &["pull", "--ff-only", "--quiet"]) { return set(State::Failed(e)); }
+        }
+        set(State::Updating("building Vinny (this takes a minute or two)".into()));
+        let cargo = ["/opt/homebrew/opt/rustup/bin/cargo", "/usr/local/opt/rustup/bin/cargo"].into_iter().map(PathBuf::from).find(|p| p.exists())
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo/bin/cargo")).filter(|p| p.exists()));
+        let Some(cargo) = cargo else { return set(State::Failed("cargo isn't installed (rustup)".into())) };
+        match Command::new(cargo).args(["xtask", "install"]).current_dir(&src.repo).env_remove("DYLD_INSERT_LIBRARIES").env_remove("VINNY").output() {
+            Ok(o) if o.status.success() => set(State::Updated("the source folder's".into())),
+            Ok(o) => {
+                let err = String::from_utf8_lossy(&o.stderr);
+                set(State::Failed(err.lines().rev().find(|l| l.starts_with("error")).unwrap_or("the build failed").to_string()))
+            }
+            Err(e) => set(State::Failed(format!("cargo: {e}"))),
+        }
+    });
+}
+
+// ---- Options ----
 
 /// The two switches, kept in `updater.json`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,80 +318,6 @@ pub fn set_options(o: Options) {
     if let Err(e) = std::fs::write(&p, text) { crate::log(&format!("updater: couldn't save its options: {e}")); }
 }
 
-/// git in the source folder, without Vinny's library (the child has no use for it).
-fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("/usr/bin/git").arg("-C").arg(repo).args(args)
-        .env_remove("DYLD_INSERT_LIBRARIES")
-        .output().map_err(|e| format!("git: {e}"))?;
-    if out.status.success() { Ok(String::from_utf8_lossy(&out.stdout).into_owned()) }
-    else { Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim())) }
-}
-
-/// Whether the source folder follows a branch somewhere else.
-fn has_upstream(repo: &Path) -> bool { git(repo, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok() }
-
-/// `git log` lines "hash\x1fauthor\x1fsubject" → entries.
-fn parse_log(text: &str) -> Vec<(String, String, String)> {
-    text.lines().filter_map(|l| {
-        let mut p = l.splitn(3, '\u{1f}');
-        Some((p.next()?.to_string(), p.next()?.to_string(), p.next()?.to_string()))
-    }).collect()
-}
-
-fn find_new(src: &Source) -> Result<Vec<(String, String, String)>, String> {
-    let upstream = has_upstream(&src.repo);
-    if upstream { git(&src.repo, &["fetch", "--quiet"])?; }
-    let target = if upstream { "@{u}" } else { "HEAD" };
-    let range = format!("{}..{target}", src.commit);
-    Ok(parse_log(&git(&src.repo, &["log", "--format=%h%x1f%an%x1f%s", &range])?))
-}
-
-/// Looks for newer commits, on a thread of its own. With `then_update`, installs them too.
-pub fn check(then_update: bool) {
-    if busy() { return; }
-    set(State::Checking);
-    let _ = std::thread::Builder::new().name("vinny-updater".into()).spawn(move || {
-        let Some(src) = source() else { return set(State::Failed("Vinny doesn't know where it was built from: install it with `cargo xtask install` once".into())) };
-        match find_new(&src) {
-            Ok(new) if new.is_empty() => set(State::UpToDate),
-            Ok(new) if then_update => { set(State::Behind(new)); run_update(&src) }
-            Ok(new) => set(State::Behind(new)),
-            Err(e) => set(State::Failed(e)),
-        }
-    });
-}
-
-/// Pulls (with a remote) and installs, on a thread of its own.
-pub fn update() {
-    if busy() { return; }
-    let Some(src) = source() else { return set(State::Failed("Vinny doesn't know where it was built from".into())) };
-    set(State::Updating("starting"));
-    let _ = std::thread::Builder::new().name("vinny-updater".into()).spawn(move || run_update(&src));
-}
-
-fn run_update(src: &Source) {
-    if has_upstream(&src.repo) {
-        set(State::Updating("pulling the new commits"));
-        if let Err(e) = git(&src.repo, &["pull", "--ff-only", "--quiet"]) { return set(State::Failed(e)); }
-    }
-    set(State::Updating("building Vinny (this takes a minute or two)"));
-    let cargo = ["/opt/homebrew/opt/rustup/bin/cargo", "/usr/local/opt/rustup/bin/cargo"].into_iter().map(PathBuf::from).find(|p| p.exists())
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo/bin/cargo")).filter(|p| p.exists()));
-    let Some(cargo) = cargo else { return set(State::Failed("cargo isn't installed (rustup)".into())) };
-    let out = Command::new(cargo).args(["xtask", "install"]).current_dir(&src.repo)
-        .env_remove("DYLD_INSERT_LIBRARIES").env_remove("VINNY")
-        .output();
-    match out {
-        Ok(o) if o.status.success() => set(State::Updated),
-        Ok(o) => {
-            let err = String::from_utf8_lossy(&o.stderr);
-            let line = err.lines().rev().find(|l| l.starts_with("error")).unwrap_or("the build failed").to_string();
-            set(State::Failed(line))
-        }
-        Err(e) => set(State::Failed(format!("cargo: {e}"))),
-    }
-}
-
 /// At Discord's start: check (and maybe update) as the switches say.
 pub fn on_start() {
     let o = options();
@@ -179,6 +327,52 @@ pub fn on_start() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    #[test]
+    fn compares_versions() {
+        assert!(newer("0.3.0", "0.2.0"));
+        assert!(newer("v1.2.10", "1.2.9"));
+        assert!(newer("1.0", "0.9.9"));
+        assert!(!newer("0.2.0", "0.2.0"));
+        assert!(!newer("0.1.9", "0.2.0"));
+    }
+
+    #[test]
+    fn reads_githubs_release() {
+        let r = parse_release(r#"{"tag_name":"v0.3.0","body":"New stuff","assets":[{"name":"vinny","browser_download_url":"https://x/vinny"}]}"#).unwrap();
+        assert_eq!(r, Release { version: "0.3.0".into(), notes: "New stuff".into(), assets: vec![("vinny".into(), "https://x/vinny".into())] });
+    }
+
+    fn signed(manifest: &str) -> (String, String) {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        (hex(&key.sign(manifest.as_bytes()).to_bytes()), hex(key.verifying_key().as_bytes()))
+    }
+
+    const MANIFEST: &str = r#"{"version":"0.3.0","platform":"macos-arm64","files":[{"name":"vinny","size":3,"sha256":"ab"}]}"#;
+
+    #[test]
+    fn takes_only_what_the_key_signed() {
+        let (sig, key) = signed(MANIFEST);
+        assert_eq!(verify_manifest(MANIFEST.as_bytes(), &sig, &key, "0.3.0").unwrap(), vec![("vinny".into(), 3, "ab".into())]);
+        let tampered = MANIFEST.replace("\"size\":3", "\"size\":4");
+        assert!(verify_manifest(tampered.as_bytes(), &sig, &key, "0.3.0").is_err(), "changed after signing");
+        let (_, other_key) = { let k = SigningKey::from_bytes(&[8; 32]); (0, hex(k.verifying_key().as_bytes())) };
+        assert!(verify_manifest(MANIFEST.as_bytes(), &sig, &other_key, "0.3.0").is_err(), "someone else's key");
+        assert!(verify_manifest(MANIFEST.as_bytes(), &sig, &key, "0.4.0").is_err(), "an old manifest replayed for a newer version");
+    }
+
+    #[test]
+    fn refuses_files_it_shouldnt_replace() {
+        let m = MANIFEST.replace("\"name\":\"vinny\"", "\"name\":\"../../.zshrc\"");
+        let (sig, key) = signed(&m);
+        assert!(verify_manifest(m.as_bytes(), &sig, &key, "0.3.0").is_err());
+    }
+
+    #[test]
+    fn the_release_key_is_well_formed() {
+        assert_eq!(unhex(RELEASE_KEY).map(|k| k.len()), Some(32));
+    }
 
     #[test]
     fn reads_what_install_writes() {
@@ -194,6 +388,22 @@ mod tests {
             ("1d5d67f".into(), "Tomm".into(), "Plugins page: tiles".into()),
             ("9e4d07a".into(), "Tomm".into(), "Settings pages: a | b".into()),
         ]);
-        assert!(parse_log("").is_empty());
+    }
+}
+
+/// `cargo xtask release --dry-run`, then `cargo test -p vinny-loader -- --ignored`:
+/// the loader accepts what the release step signed, with the key built into it.
+#[cfg(test)]
+#[test]
+#[ignore]
+fn accepts_the_built_release() {
+    use sha2::{Digest, Sha256};
+    let dist = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dist").join(format!("v{VERSION}"));
+    let manifest = std::fs::read(dist.join("vinny-release.json")).expect("run `cargo xtask release --dry-run` first");
+    let sig = std::fs::read_to_string(dist.join("vinny-release.json.sig")).unwrap();
+    let files = verify_manifest(&manifest, &sig, RELEASE_KEY, VERSION).unwrap();
+    for (name, size, sha) in files {
+        let bytes = std::fs::read(dist.join(&name)).unwrap();
+        assert_eq!((bytes.len() as u64, hex(&Sha256::digest(&bytes))), (size, sha), "{name}");
     }
 }

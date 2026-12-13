@@ -284,6 +284,8 @@ const UPDATE_CHECK: u64 = 0x40;
 const UPDATE_NOW: u64 = 0x41;
 const UPDATE_NOTIFY: u64 = 0x42;
 const UPDATE_AUTO: u64 = 0x43;
+const UPDATE_CHECK_SOURCE: u64 = 0x44;
+const UPDATE_REBUILD: u64 = 0x45;
 /// The colour picker's presses: a group's tab, the main colour, a shade, a
 /// hue of the palette, then the buttons.
 const PICK_GROUP: u64 = 0x400;
@@ -800,6 +802,8 @@ fn updater_action(action: u64) -> bool {
     match action {
         UPDATE_CHECK => updater::check(false),
         UPDATE_NOW => updater::update(),
+        UPDATE_CHECK_SOURCE => updater::check_source(),
+        UPDATE_REBUILD => updater::rebuild_from_source(),
         UPDATE_NOTIFY => updater::set_options(Options { notify: !o.notify, ..o }),
         UPDATE_AUTO => updater::set_options(Options { auto: !o.auto, ..o }),
         _ => return false,
@@ -832,22 +836,17 @@ unsafe fn updater_page() -> Element {
 
     let mut switches = card(OUTLINE);
     title_sized(&mut switches, "Updater Settings", 16.0);
-    switch_line(&mut switches, "vinny-update-notify", "Automatically check for updates", "When Discord starts, look for new commits in Vinny's source folder.", o.notify, UPDATE_NOTIFY);
-    switch_line(&mut switches, "vinny-update-auto", "Automatically update", "When Discord starts, build and install new commits without asking. They apply at the next restart.", o.auto, UPDATE_AUTO);
+    switch_line(&mut switches, "vinny-update-notify", "Automatically check for updates", "When Discord starts, look for a new Vinny release.", o.notify, UPDATE_NOTIFY);
+    switch_line(&mut switches, "vinny-update-auto", "Automatically update", "When Discord starts, download and install a new release without asking. It applies at the next restart.", o.auto, UPDATE_AUTO);
     ui::add_div(&mut page, switches);
 
     heading(&mut page, "Repository");
     let mut repo = card(OUTLINE);
-    match &source {
-        Some(src) => {
-            let short = &src.commit[..src.commit.len().min(7)];
-            ui::add_text(&mut repo, keep(&format!("Built from {}", src.repo.display())));
-            note(&mut repo, keep(&format!("Commit {short}{}", if src.local_changes { ", with changes that weren't committed" } else { "" })));
-        }
-        None => {
-            ui::add_text(&mut repo, "Vinny doesn't know where it was built from.");
-            note(&mut repo, "Install it once with `cargo xtask install` and the updater can find it.");
-        }
+    ui::add_text(&mut repo, keep(&format!("Vinny {} from github.com/{}", crate::updater::VERSION, crate::updater::REPO)));
+    note(&mut repo, "Updates are checked against Vinny's signature before anything is installed.");
+    if let Some(src) = &source {
+        let short = &src.commit[..src.commit.len().min(7)];
+        note(&mut repo, keep(&format!("Built from source: {} (commit {short}{})", src.repo.display(), if src.local_changes { ", with changes that weren't committed" } else { "" })));
     }
     ui::add_div(&mut page, repo);
 
@@ -857,12 +856,16 @@ unsafe fn updater_page() -> Element {
         State::Idle => ("Not checked yet.", &[]),
         State::Checking => ("Checking for updates…", &[]),
         State::UpToDate => ("Vinny is up to date.", &[]),
-        State::Behind(c) => (keep(&format!("{} new commit{} in the source folder:", c.len(), if c.len() == 1 { "" } else { "s" })), c.as_slice()),
+        State::Available(r) => (keep(&format!("Vinny {} is out (you have {}).", r.version, crate::updater::VERSION)), &[]),
+        State::NewCommits(c) => (keep(&format!("{} new commit{} in the source folder:", c.len(), if c.len() == 1 { "" } else { "s" })), c.as_slice()),
         State::Updating(step) => (keep(&format!("Updating: {step}…")), &[]),
-        State::Updated => ("Updated. Restart Discord to use the new Vinny.", &[]),
+        State::Updated(v) => (keep(&format!("Updated to {v}. Restart Discord to use it.")), &[]),
         State::Failed(e) => (keep(&format!("Couldn't update: {e}")), &[]),
     };
     ui::add_text(&mut updates, line);
+    if let State::Available(r) = &state {
+        for l in r.notes.lines().filter(|l| !l.trim().is_empty()).take(12) { note(&mut updates, keep(l.trim())); }
+    }
     for (hash, author, subject) in commits.iter().take(20) {
         let mut entry = ui::div();
         ui::style(&mut entry).flex_row().gap(8.0);
@@ -878,9 +881,13 @@ unsafe fn updater_page() -> Element {
     let mut buttons = ui::div();
     ui::style(&mut buttons).flex_row().gap(8.0);
     let busy = matches!(state, State::Checking | State::Updating(_));
-    if !busy { ui::add_button(&mut buttons, ui::button("vinny-update-check", "Check for Updates", UPDATE_CHECK)); }
-    if matches!(state, State::Behind(_)) { ui::add_button(&mut buttons, ui::button("vinny-update-now", "Update Now", UPDATE_NOW)); }
-    if matches!(state, State::Updated) { ui::add_button(&mut buttons, ui::danger(ui::button("vinny-update-restart", "Restart", RESTART))); }
+    if !busy {
+        ui::add_button(&mut buttons, ui::button("vinny-update-check", "Check for Updates", UPDATE_CHECK));
+        if source.is_some() { ui::add_button(&mut buttons, ui::button("vinny-update-check-source", "Check Source Folder", UPDATE_CHECK_SOURCE)); }
+    }
+    if matches!(state, State::Available(_)) { ui::add_button(&mut buttons, ui::button("vinny-update-now", "Update Now", UPDATE_NOW)); }
+    if matches!(state, State::NewCommits(_)) { ui::add_button(&mut buttons, ui::button("vinny-update-rebuild", "Rebuild from Source", UPDATE_REBUILD)); }
+    if matches!(state, State::Updated(_)) { ui::add_button(&mut buttons, ui::danger(ui::button("vinny-update-restart", "Restart", RESTART))); }
     ui::add_div(&mut updates, buttons);
     ui::add_div(&mut page, updates);
 
