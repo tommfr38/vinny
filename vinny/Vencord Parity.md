@@ -2,13 +2,13 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> Port counts track core implementations. For native availability, see [[Handoff 2026-12-12]] or run `vinny plugins`. Only BetterSessions and RelationshipNotifier are currently available.
+> Port counts track core implementations. For native availability, see [[Handoff Plugins]] or run `vinny plugins`. Available on Vinny's own hooks (2026-12-13): BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC.
 
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 16 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 56 | ported, in Vinny |
-| 🔒 Blocked | 96 | needs a client hook Phoenix doesn't expose yet |
+| ✅ Vinny | 57 | ported, in Vinny |
+| 🔒 Blocked | 95 | needs a client hook Phoenix doesn't expose yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -49,7 +49,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | crashHandler | ⛔ N/A | Whether to attempt to prevent Discord crashes. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | customCommands | 🔒 Blocked | Whether the response should only be visible to you | needs a hook Phoenix/Sunbird doesn't expose yet |
 | customIdle | 🔒 Blocked | Minutes before Discord goes idle (0 to disable auto-idle) | no idle-timeout tweak and no way to send presence (checked Sunbird WIT and tweak ids, 2026-12-12) |
-| customRPC | 🔒 Blocked | Whether to show the presence | needs a hook Phoenix/Sunbird doesn't expose yet |
+| customRPC | ✅ Vinny | Add a fully customisable Rich Presence (Game status) to your Discord profile | works natively: Discord's own `discord-ipc` socket; all settings incl. Streaming, Reset all. Profiles not yet |
 | dearrow | ✅ Vinny | Hides the Dearrow button from YouTube embeds | ported |
 | decor | 🔒 Blocked | Create and use your own custom avatar decorations, or pick your favorite from the presets. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | devCompanion | ⛔ N/A | Whether to notify when Dev Companion has automatically connected. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
@@ -147,7 +147,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | showMeYourName | ✅ Vinny | How to display usernames and nicks | ported |
 | showTimeoutDuration | ✅ Vinny | How to display the timeout duration | ported |
 | silentMessageToggle | ✅ Vinny | Whether to persist the state of the silent message toggle when changing channels | ported |
-| silentTyping | ✅ Vinny | Show an icon for toggling the plugin |  |
+| silentTyping | ✅ Vinny | Hide that you are typing | works natively (`ops.typing`); message bar keyboard button switches "Is enabled" |
 | sortFriendRequests | 🔒 Blocked | Show dates on friend requests | needs a hook Phoenix/Sunbird doesn't expose yet |
 | spotifyControls | 🔒 Blocked | Show controls on hover | needs a hook Phoenix/Sunbird doesn't expose yet |
 | spotifyCrack | 🔒 Blocked | Disable Spotify auto-pause | needs a hook Phoenix/Sunbird doesn't expose yet |

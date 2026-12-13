@@ -1,6 +1,12 @@
 # Handoff: Vinny settings pages inside Discord
 
-Start the next session here. Goal: each Vinny row opens a Vinny page in Discord's settings, built from Discord's own UI pieces so it looks native (1:1 with the Vencord screenshots: Vinny, Plugins, Themes, Updater, Backup & Restore, Patch Helper; no Cloud, no Donate).
+For plugin work start at [[Handoff Plugins]]. Goal: each Vinny row opens a Vinny page in Discord's settings, built from Discord's own UI pieces so it looks native (1:1 with the Vencord screenshots: Vinny, Plugins, Themes, Updater, Backup & Restore, Patch Helper; no Cloud, no Donate).
+
+## Update 2026-12-13
+- Every page works: Vinny, Plugins, Themes, Updater, Backup & Restore, Patch Helper. Runs on vanilla stable Phoenix, no Sunbird ([[Decisions]] D18), so "in front of Sunbird's hook" below now means "on Discord's own function". Addresses below are from the Development build.
+- Plugin popups now have real controls: Discord text boxes **filled with the saved value** (`replace_text_in_range`), dropdowns for choices, tabs for big plugins, a "Reset everything" row. Details and offsets: [[Handoff Plugins]].
+- Search filtering is confirmed on stable. The sidebar jump fix still holds.
+- Open: popups can't scroll yet; number settings have no control.
 
 ## Where it stands (2026-12-12, night)
 **The Plugins page works** (owner): tiles, red restart banner and restart, cog and info buttons, plugin popup, "Uh Oh!" popup, search and filters. The other pages are still a placeholder line, except the **Vinny** page (installed, not yet checked in Discord).

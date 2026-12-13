@@ -2,6 +2,8 @@
 
 - **Discord ToS**: client mods break Discord's Terms of Service, as they always have for Vencord. Account action is rare but possible. Vinny avoids self-botting, API abuse, and anything that automates the account. Say so plainly in the README.
 - **Staff-gated client**: Phoenix isn't public yet. Running it through unlockers is a grey area beyond normal client mods, and Discord can change or revoke access at any time.
-- **Breakage**: every Phoenix update can move hooked functions. Keep the API layer stable and the hooks few. Rely on Sunbird's locators at first.
+- **Breakage**: every Phoenix update can move hooked functions. Keep the API layer stable and the hooks few. Addresses are per build (`builds/`), found again with the Patch Helper; more string finders are planned.
 - **Security**: a mod loader runs inside an app that holds the user's token. Plugins are compiled in, there are no native plugins, and downloads are signed. The ad-hoc signing without hardened runtime weakens macOS protections for that copy of Discord, and users should be told.
-- **Host dependency**: if Sunbird disappears or changes its API, Phase 1 breaks. That is the reason for the adapter layer and Phase 3.
+- **Host dependency**: gone since 2026-12-13. Vinny runs without Sunbird ([[Decisions]] D18).
+- **Patched instructions**: Vinny changes one instruction in Phoenix's Rich Presence check (Streaming). It's checked before patching ([[Decisions]] D20), but it does let through a type Discord's own check didn't allow.
+- **Rich Presence socket**: CustomRPC talks to Discord's local `discord-ipc` socket like any game would. Only Vinny's own Discord's socket is used (matched by process id).

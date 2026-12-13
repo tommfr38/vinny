@@ -23,11 +23,11 @@
 ## Phase 2: Product
 - [x] Themes: theme files, QuickCSS, online themes (Sunbird's `appearance` takes CSS, so JSON tokens aren't needed)
 - [ ] Built-in Vinny themes
-- [ ] Updater (GitHub releases)
+- [x] Updater (signed GitHub releases, ed25519; can also rebuild from source)
 - [ ] Website + docs for plugin authors
 - [x] Branding: owner's logos, background removed, embedded in the menu and settings button
 
-## Phase 3: Independence (only if Sunbird limits us)
+## Phase 3: Independence (done another way: D12–D14, D18)
 - [ ] `vinny-core` Rust dylib: rquickjs runtime + host API
 - [ ] Hooking + signature scanner + `locators/` per build
 - [ ] CI that pulls new Phoenix builds and reports broken hooks
@@ -63,8 +63,19 @@
   - [x] Build tables as JSON files: Vinny loads reviewed ones from `builds/` (drafts never load)
   - [x] Patch Helper: Save Draft Table (moved functions, re-hashed checks, review list, diff against a known table)
   - [ ] Sign tables and download them through the updater (release plan step 1, second half)
+  - [x] Text boxes can be filled with a value (`replace_text_in_range`), so settings open with what's saved
 - [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
 - [ ] Step 4c · Connect message-send plugins to the composer.
+  - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
+
+## Plugins on own hooks (2026-12-13, see [[Handoff Plugins]])
+- [x] SilentTyping: Discord's typing task ends without sending; "Is enabled" + "Show the keyboard button"; message bar quick switch
+- [x] CustomRPC: own Rich Presence through Discord's `discord-ipc` socket; popup with filled text boxes, dropdowns, tabs, Reset all; Streaming allowed
+- [x] Plugin popups: text boxes, dropdowns, tabs; LIVE plugins apply at once (D19)
+- [ ] CustomRPC profiles (several presets, Profile name, Delete profile)
+- [ ] Scrolling popups (long ones run past the window)
+- [ ] Number settings in popups
+- [ ] Next hooks: message row, context menus, request layer, gateway rewriting
 
 ## Vinny's own pop-ups (later)
 - [ ] In-Discord toasts/pop-ups drawn by Vinny, like Vencord's: one system for the updater and plugins

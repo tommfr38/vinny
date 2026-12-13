@@ -64,3 +64,12 @@ Only a few settings pages go through a renderer Vinny can intercept. So a Vinny 
 
 ## D17: Choices made on the Plugins page wait for a restart (owner, 2026-12-12)
 Like Vencord: a switch is saved at once but applied when Discord restarts, and the page shows "Restart required!". Changes made with the `vinny` command still apply live.
+
+## D18: Vanilla Phoenix, no Sunbird (owner, 2026-12-13)
+Vinny is tested and run on stable Phoenix 687742 alone. Sunbird is no longer loaded, so every hook that used to chain in front of Sunbird's now hooks Discord's own function. Addresses live per build in `builds.rs` (stable and "Development 2026-12-12"), and as reviewed JSON tables in `builds/`. A build Vinny doesn't know runs with its pages off. Release order: signed tables → signed updates → string finders → installer last.
+
+## D19: Some plugins apply their settings live (2026-12-13)
+An exception to D17. Plugins listed in `LIVE` (`native.rs`: SilentTyping, CustomRPC) apply switches, text and choices the moment they change, with no restart banner. They have to cope with being restarted at any time (`Runtime::set_option` restarts them). The rest still wait for a restart.
+
+## D20: Change Discord's code only after checking what is there (2026-12-13)
+When Vinny changes an instruction instead of hooking a function (first case: CustomRPC's Streaming, `mov w4, #4` → `#6` in Phoenix's activity check), it finds the place by strings and data, checks the exact instruction and the data it guards, and does nothing if either differs (`vinny_hook::inline::patch_word` refuses if the instruction isn't the expected one). A failed check is logged ("rpc: Streaming off: …"), never guessed around.
