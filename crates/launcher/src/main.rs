@@ -165,16 +165,9 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
 }
 
 mod settings;
-mod window;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
-    if args.first().is_some_and(|arg| arg == "ui") {
-        return match window::open(support()) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE }
-        };
-    }
     if args.first().is_some_and(|arg| arg == "theme") {
         let chosen = match (args.get(1).map(String::as_str), args.get(2)) {
             (Some("off"), None) => theme_off(),

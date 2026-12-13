@@ -25,7 +25,7 @@ Start Discord with Vinny: `~/Library/Application Support/Vinny/vinny`.
 
 ## Plugin settings
 
-Open the graphical settings window with `target/release/vinny ui` after a release build, or run `"$HOME/Library/Application Support/Vinny/vinny" ui` after installation. Green dots mark available plugins. Switches and choices save immediately. Text and numeric fields have a Save changes button. Reload reads changes made in the terminal.
+Plugin settings are in Discord: Settings → Vinny.
 
 For the terminal menu, run `cargo run -p vinny-launcher -- menu` from the repo or use `vinny menu` after installing the updated launcher. Enter one command per line. Each command also works directly as `vinny <command>`.
 

@@ -50,7 +50,7 @@
 - [x] Step 1: not a Sunbird plugin; install goes to Vinny's own folder
 - [x] Step 2: no borrowed interface: core + plugins run natively in the loader (D14)
 - [x] Step 3: gateway events from Vinny's own `gateway.apply` hook (x1 = Vec of events; name at words 3-4, JSON at 7-8). Live: 18 events / 30 s, delivered to plugins
-- [x] Standalone macOS plugin settings window in the launcher (`vinny ui`)
+- [x] ~~Standalone macOS plugin settings window (`vinny ui`)~~ removed 2026-12-13: settings live in Discord
 - [x] Terminal plugin menu, searchable support status, typed settings and live reload
 - [x] Step 4a-1 · Vinny Settings section in Discord's sidebar (heading, 6 rows, icons, own click)
 - [ ] Step 4a-2 · Vinny pages in the settings content area. See [[Handoff Settings Pages]].
@@ -62,7 +62,7 @@
   - [x] Text boxes on stable (plugin search, Patch Helper)
   - [x] Build tables as JSON files: Vinny loads reviewed ones from `builds/` (drafts never load)
   - [x] Patch Helper: Save Draft Table (moved functions, re-hashed checks, review list, diff against a known table)
-  - [ ] Sign tables and download them through the updater (release plan step 1, second half); then remove the `vinny ui` window
+  - [ ] Sign tables and download them through the updater (release plan step 1, second half)
 - [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
 - [ ] Step 4c · Connect message-send plugins to the composer.
 

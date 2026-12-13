@@ -2,10 +2,10 @@
 
 A client mod for **Discord Phoenix**, Discord's new native Rust client. It plays the role Vencord plays for the old Electron client. Vinny runs natively with its own launcher and loader.
 
-**Installed 2026-12-12** · 2 of 57 plugins are available and enabled (BetterSessions and RelationshipNotifier). Discord's settings now has a "Vinny Settings" section whose rows open placeholder pages; real settings are still in a separate macOS window.
+**Installed 2026-12-12** · 2 of 57 plugins are available and enabled (BetterSessions and RelationshipNotifier). Discord's settings now has a "Vinny Settings" section whose rows open its pages: plugins, themes, updater, backup and the Patch Helper.
 
 ```sh
-"$HOME/Library/Application Support/Vinny/vinny" ui
+"$HOME/Library/Application Support/Vinny/vinny"
 ```
 
 ## Start here
