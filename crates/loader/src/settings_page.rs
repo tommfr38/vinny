@@ -286,6 +286,32 @@ const UPDATE_NOTIFY: u64 = 0x42;
 const UPDATE_AUTO: u64 = 0x43;
 const UPDATE_CHECK_SOURCE: u64 = 0x44;
 const UPDATE_REBUILD: u64 = 0x45;
+const UPDATE_EXPAND: u64 = 0x46;
+/// Whether the Updater's log is open, and since when the arrow turns.
+static LOG_OPEN: AtomicBool = AtomicBool::new(false);
+static ARROW_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
+/// How long the arrow takes to turn.
+const ARROW_MS: f32 = 250.0;
+
+/// The arrow's turn, 0 (down) to π (up), easing out; and whether it's still moving.
+fn arrow_turn(open: bool, ms: f32) -> (f32, bool) {
+    let t = (ms / ARROW_MS).clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+    let done = if open { eased } else { 1.0 - eased };
+    (done * std::f32::consts::PI, t < 1.0)
+}
+
+fn arrow_now() -> (f32, bool) {
+    let open = LOG_OPEN.load(Ordering::Relaxed);
+    let since = *ARROW_SINCE.lock().unwrap_or_else(|e| e.into_inner());
+    match since {
+        Some(at) => arrow_turn(open, at.elapsed().as_secs_f32() * 1000.0),
+        None => (if open { std::f32::consts::PI } else { 0.0 }, false),
+    }
+}
+
+/// Whether the Updater page needs frames: the updater has news, or the arrow turns.
+fn updater_ticking() -> bool { crate::updater::wants_frames() || arrow_now().1 }
 /// The colour picker's presses: a group's tab, the main colour, a shade, a
 /// hue of the palette, then the buttons.
 const PICK_GROUP: u64 = 0x400;
@@ -804,6 +830,10 @@ fn updater_action(action: u64) -> bool {
         UPDATE_NOW => updater::update(),
         UPDATE_CHECK_SOURCE => updater::check_source(),
         UPDATE_REBUILD => updater::rebuild_from_source(),
+        UPDATE_EXPAND => {
+            LOG_OPEN.fetch_xor(true, Ordering::Relaxed);
+            *ARROW_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        }
         UPDATE_NOTIFY => updater::set_options(Options { notify: !o.notify, ..o }),
         UPDATE_AUTO => updater::set_options(Options { auto: !o.auto, ..o }),
         _ => return false,
@@ -863,6 +893,34 @@ unsafe fn updater_page() -> Element {
         State::Failed(e) => (keep(&format!("Couldn't update: {e}")), &[]),
     };
     ui::add_text(&mut updates, line);
+    let log = crate::updater::log_lines();
+    if !log.is_empty() {
+        let open = LOG_OPEN.load(Ordering::Relaxed);
+        let (turn, _) = arrow_now();
+        let mut toggle = ui::div();
+        ui::style(&mut toggle).flex_row().center().gap(4.0).opacity(0.8);
+        ui::add_text(&mut toggle, if open { "Collapse" } else { "Expand" });
+        ui::add_icon_turned(&mut toggle, "icons/ChevronSmallDown.svg", 16.0, ICON, turn);
+        ui::on_press(&mut toggle, UPDATE_EXPAND);
+        ui::add_div(&mut updates, toggle);
+        if open {
+            let mut lines = ui::column(2.0);
+            ui::style(&mut lines).padding(12.0).radius(8.0).background(ui::Color(0.0, 0.0, 0.0, 0.25));
+            let skip = log.len().saturating_sub(40);
+            if skip > 0 { note(&mut lines, keep(&format!("({skip} earlier lines)"))); }
+            for (t, l) in &log[skip..] {
+                let mut row = ui::div();
+                ui::style(&mut row).flex_row().gap(8.0).text_size(13.0);
+                let mut at = ui::div();
+                ui::style(&mut at).opacity(0.5).width(44.0);
+                ui::add_text(&mut at, keep(&format!("{t:5.1}s")));
+                ui::add_div(&mut row, at);
+                ui::add_text(&mut row, keep(l));
+                ui::add_div(&mut lines, row);
+            }
+            ui::add_div(&mut updates, lines);
+        }
+    }
     if let State::Available(r) = &state {
         for l in r.notes.lines().filter(|l| !l.trim().is_empty()).take(12) { note(&mut updates, keep(l.trim())); }
     }
@@ -1087,7 +1145,7 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     let original: Layer = std::mem::transmute(LAYER.load(Ordering::Relaxed) as usize);
     let open = POPUP.load(Ordering::Relaxed);
     // The Updater page keeps drawing while it has news (see `updater::wants_frames`).
-    let ticking = crate::updater::wants_frames();
+    let ticking = updater_ticking();
     if open == 0 && !ticking { return original(state, window, cx); }
     // Whether settings are on screen: see `LAYER_DREW`.
     const UNTOUCHED: u8 = 0xee;
@@ -1361,6 +1419,15 @@ mod tests {
         assert!(!listed(&a, "", 2, 0) && listed(&b, "", 2, 0));
         let fun = 1 << TAGS.iter().position(|&t| t == "Fun").unwrap();
         assert!(!listed(&a, "", 0, fun) && listed(&b, "", 0, fun));
+    }
+
+    #[test]
+    fn the_arrow_turns_half_round_and_back() {
+        assert_eq!(arrow_turn(true, 0.0), (0.0, true));
+        assert_eq!(arrow_turn(true, ARROW_MS), (std::f32::consts::PI, false));
+        assert_eq!(arrow_turn(false, ARROW_MS), (0.0, false));
+        let (mid, moving) = arrow_turn(true, ARROW_MS / 2.0);
+        assert!(moving && mid > std::f32::consts::FRAC_PI_2, "eases out: past halfway at half time");
     }
 
     #[test]

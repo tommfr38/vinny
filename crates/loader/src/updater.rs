@@ -66,6 +66,79 @@ pub enum State {
 }
 
 static STATE: Mutex<State> = Mutex::new(State::Idle);
+/// What the current (or last) job did, for the page's "Expand": (seconds since
+/// it started, line). Progress lines that only update a count replace the last one.
+static LOG: Mutex<Vec<(f32, String)>> = Mutex::new(Vec::new());
+static STARTED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// A step with no output for this long is taken as stuck.
+const SILENCE: std::time::Duration = std::time::Duration::from_secs(120);
+
+pub fn log_lines() -> Vec<(f32, String)> { LOG.lock().unwrap_or_else(|e| e.into_inner()).clone() }
+
+/// Adds a line to the job's log (and the page redraws).
+fn note(line: &str) {
+    let line = line.trim();
+    if line.is_empty() { return; }
+    let t = STARTED.lock().unwrap_or_else(|e| e.into_inner()).map_or(0.0, |s| s.elapsed().as_secs_f32());
+    let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
+    // "Receiving objects:  45% (9/20)" then "...  50% (10/20)": one line that counts up.
+    let key = |l: &str| l.split_once(':').map(|(k, _)| k.to_string());
+    if let (Some(last), Some(k)) = (log.last_mut(), key(line)) {
+        if key(&last.1).as_ref() == Some(&k) && line.contains('%') { *last = (t, line.to_string()); NEWS.store(true, Ordering::Relaxed); return; }
+    }
+    log.push((t, line.to_string()));
+    let excess = log.len().saturating_sub(400);
+    log.drain(..excess);
+    NEWS.store(true, Ordering::Relaxed);
+}
+
+/// Runs a command, putting each line it prints into the log. Stopped if it stays
+/// silent for [`SILENCE`].
+fn run_logged(mut cmd: Command) -> Result<String, String> {
+    use std::io::Read;
+    use std::process::Stdio;
+    let name = cmd.get_program().to_string_lossy().rsplit('/').next().unwrap_or("").to_string();
+    let mut child = cmd.env_remove("DYLD_INSERT_LIBRARIES").env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|e| format!("{name}: {e}"))?;
+    let last = std::sync::Arc::new(Mutex::new(std::time::Instant::now()));
+    let output = std::sync::Arc::new(Mutex::new(String::new()));
+    let mut readers = Vec::new();
+    for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn Read + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn Read + Send>)].into_iter().flatten() {
+        let (last, output) = (last.clone(), output.clone());
+        readers.push(std::thread::spawn(move || {
+            let mut stream = stream;
+            let mut buf = [0u8; 4096];
+            let mut pending = String::new();
+            while let Ok(n) = stream.read(&mut buf) {
+                if n == 0 { break; }
+                *last.lock().unwrap_or_else(|e| e.into_inner()) = std::time::Instant::now();
+                pending.push_str(&String::from_utf8_lossy(&buf[..n]));
+                // git redraws progress with \r; both end a line here.
+                while let Some(i) = pending.find(['\n', '\r']) {
+                    let line: String = pending.drain(..=i).collect();
+                    note(&line);
+                    output.lock().unwrap_or_else(|e| e.into_inner()).push_str(&line);
+                }
+            }
+            note(&pending);
+        }));
+    }
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? { break status; }
+        if last.lock().unwrap_or_else(|e| e.into_inner()).elapsed() > SILENCE {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("{name} printed nothing for {} minutes and was stopped", SILENCE.as_secs() / 60));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    for r in readers { let _ = r.join(); }
+    let out = output.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if status.success() { Ok(out) } else {
+        Err(out.lines().rev().find(|l| l.starts_with("error") || l.starts_with("fatal")).unwrap_or(&format!("{name} failed")).trim().to_string())
+    }
+}
 /// The state changed since the page last drew it.
 static NEWS: AtomicBool = AtomicBool::new(false);
 
@@ -82,6 +155,13 @@ fn set(s: State) {
         State::Updated(v) => format!("updated to {v}; it starts with Discord's next restart"),
         State::Failed(e) => format!("failed: {e}"),
     }));
+    match &s {
+        State::Updating(step) => note(&format!("{step}…")),
+        State::UpToDate => note("Up to date."),
+        State::Updated(_) => note("Done. Restart Discord to use the new Vinny."),
+        State::Failed(e) => note(&format!("Failed: {e}")),
+        _ => {}
+    }
     *STATE.lock().unwrap_or_else(|e| e.into_inner()) = s;
     NEWS.store(true, Ordering::Relaxed);
 }
@@ -98,6 +178,8 @@ pub fn drawn() { if !busy() { NEWS.store(false, Ordering::Relaxed); } }
 /// Runs `job` on the updater's thread, unless one is running.
 fn spawn(first: State, job: impl FnOnce() + Send + 'static) {
     if busy() { return; }
+    LOG.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *STARTED.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
     set(first);
     let _ = std::thread::Builder::new().name("vinny-updater".into()).spawn(job);
 }
@@ -128,9 +210,15 @@ fn parse_release(text: &str) -> Result<Release, String> {
 }
 
 fn latest_release() -> Result<Release, String> {
+    note(&format!("Connecting to GitHub (github.com/{REPO})…"));
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
     match agent().get(&url).set("Accept", "application/vnd.github+json").call() {
-        Ok(r) => parse_release(&r.into_string().map_err(|e| e.to_string())?),
+        Ok(r) => {
+            note("Reading the newest release…");
+            let r = parse_release(&r.into_string().map_err(|e| e.to_string())?)?;
+            note(&format!("Newest release: {} (this is {VERSION})", r.version));
+            Ok(r)
+        }
         // Private repositories answer "not found" to anyone not signed in.
         Err(ureq::Error::Status(404, _)) => Err(format!("no releases to read at github.com/{REPO} (the repository is private, or has no release yet)")),
         Err(ureq::Error::Status(403, _)) => Err("GitHub is limiting requests; try again in a while".into()),
@@ -179,7 +267,9 @@ fn install_release(release: &Release) -> Result<(), String> {
     set(State::Updating("downloading the release's manifest".into()));
     let manifest = download(&url("vinny-release.json")?, 1 << 20)?;
     let signature = String::from_utf8(download(&url("vinny-release.json.sig")?, 4096)?).map_err(|_| "the signature isn't text")?;
+    note("Checking the release's signature…");
     let files = verify_manifest(&manifest, &signature, RELEASE_KEY, &release.version)?;
+    note("Signed by Vinny's key.");
     let dir = crate::data_dir().ok_or("no data folder")?;
     let staging = dir.join("update");
     let _ = std::fs::remove_dir_all(&staging);
@@ -188,6 +278,7 @@ fn install_release(release: &Release) -> Result<(), String> {
         set(State::Updating(format!("downloading {name}")));
         let bytes = download(&url(name)?, size + 1)?;
         if bytes.len() as u64 != *size || hex(&Sha256::digest(&bytes)) != *sha { return Err(format!("{name} doesn't match the signed manifest: refused")); }
+        note(&format!("{name}: {} KB, matches the signed manifest", bytes.len() / 1024));
         std::fs::write(staging.join(name), bytes).map_err(|e| e.to_string())?;
     }
     set(State::Updating("installing".into()));
@@ -247,10 +338,17 @@ fn parse_source(text: &str) -> Option<Source> {
 /// git in the source folder, without Vinny's library (the child has no use for it).
 fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("/usr/bin/git").arg("-C").arg(repo).args(args)
-        .env_remove("DYLD_INSERT_LIBRARIES")
+        .env_remove("DYLD_INSERT_LIBRARIES").env("GIT_TERMINAL_PROMPT", "0")
         .output().map_err(|e| format!("git: {e}"))?;
     if out.status.success() { Ok(String::from_utf8_lossy(&out.stdout).into_owned()) }
     else { Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim())) }
+}
+
+/// A long git command (fetch, pull), its progress going into the log.
+fn git_logged(repo: &Path, args: &[&str]) -> Result<(), String> {
+    let mut cmd = Command::new("/usr/bin/git");
+    cmd.arg("-C").arg(repo).args(args);
+    run_logged(cmd).map(|_| ())
 }
 
 /// `git log` lines "hash\x1fauthor\x1fsubject" → entries.
@@ -265,8 +363,14 @@ fn parse_log(text: &str) -> Vec<(String, String, String)> {
 pub fn check_source() {
     spawn(State::Checking, || {
         let Some(src) = source() else { return set(State::Failed("this Vinny wasn't built from source".into())) };
-        let upstream = git(&src.repo, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok();
-        if upstream && let Err(e) = git(&src.repo, &["fetch", "--quiet"]) { return set(State::Failed(e)); }
+        note(&format!("Source folder: {}", src.repo.display()));
+        let upstream = git(&src.repo, &["rev-parse", "--abbrev-ref", "@{u}"]).ok();
+        if let Some(u) = &upstream {
+            note(&format!("Connecting to {}…", u.trim()));
+            if let Err(e) = git_logged(&src.repo, &["fetch", "--progress"]) { return set(State::Failed(e)); }
+        }
+        note("Reading commits…");
+        let upstream = upstream.is_some();
         let range = format!("{}..{}", src.commit, if upstream { "@{u}" } else { "HEAD" });
         match git(&src.repo, &["log", "--format=%h%x1f%an%x1f%s", &range]) {
             Ok(log) if log.trim().is_empty() => set(State::UpToDate),
@@ -282,19 +386,17 @@ pub fn rebuild_from_source() {
     spawn(State::Updating("starting".into()), move || {
         if git(&src.repo, &["rev-parse", "--abbrev-ref", "@{u}"]).is_ok() {
             set(State::Updating("pulling the new commits".into()));
-            if let Err(e) = git(&src.repo, &["pull", "--ff-only", "--quiet"]) { return set(State::Failed(e)); }
+            if let Err(e) = git_logged(&src.repo, &["pull", "--ff-only", "--progress"]) { return set(State::Failed(e)); }
         }
         set(State::Updating("building Vinny (this takes a minute or two)".into()));
         let cargo = ["/opt/homebrew/opt/rustup/bin/cargo", "/usr/local/opt/rustup/bin/cargo"].into_iter().map(PathBuf::from).find(|p| p.exists())
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo/bin/cargo")).filter(|p| p.exists()));
         let Some(cargo) = cargo else { return set(State::Failed("cargo isn't installed (rustup)".into())) };
-        match Command::new(cargo).args(["xtask", "install"]).current_dir(&src.repo).env_remove("DYLD_INSERT_LIBRARIES").env_remove("VINNY").output() {
-            Ok(o) if o.status.success() => set(State::Updated("the source folder's".into())),
-            Ok(o) => {
-                let err = String::from_utf8_lossy(&o.stderr);
-                set(State::Failed(err.lines().rev().find(|l| l.starts_with("error")).unwrap_or("the build failed").to_string()))
-            }
-            Err(e) => set(State::Failed(format!("cargo: {e}"))),
+        let mut cmd = Command::new(cargo);
+        cmd.args(["xtask", "install"]).current_dir(&src.repo).env_remove("VINNY");
+        match run_logged(cmd) {
+            Ok(_) => set(State::Updated("the source folder's".into())),
+            Err(e) => set(State::Failed(e)),
         }
     });
 }

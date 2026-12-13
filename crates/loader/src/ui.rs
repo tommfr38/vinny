@@ -423,6 +423,20 @@ pub unsafe fn add_icon(parent: &mut Div, file: &'static str, size: f32, color: C
     add_element(parent, into_any(&icon));
 }
 
+/// Like [`add_icon`], turned `radians` clockwise about its centre.
+pub unsafe fn add_icon_turned(parent: &mut Div, file: &'static str, size: f32, color: Color, radians: f32) {
+    let new: unsafe extern "C-unwind" fn() -> Picture = f(a().svg_new);
+    let path: unsafe extern "C-unwind" fn(*const Picture, *const u8, usize) -> Picture = f(a().svg_path);
+    let into_any: unsafe extern "C-unwind" fn(*const Picture) -> Element = f(a().svg_into_any);
+    let blank = new();
+    let mut icon = path(&blank, file.as_ptr(), file.len());
+    picture_style(&icon).size(size, size).text_color(color);
+    let t = (icon.0.as_mut_ptr() as *mut u8).add(a().svg_transform);
+    let words: [u32; 6] = [1, 1f32.to_bits(), 1f32.to_bits(), 0, 0, radians.to_bits()];
+    std::ptr::copy_nonoverlapping(words.as_ptr() as *const u8, t, 24);
+    add_element(parent, into_any(&icon));
+}
+
 /// Adds a picture from a file, `width` by `height`. `app` is gpui's App.
 pub unsafe fn add_image(parent: &mut Div, file: &SharedPath, width: f32, height: f32, app: u64) {
     let new: unsafe extern "C-unwind" fn(*const u8, usize, u64) -> Picture = f(a().img_new);

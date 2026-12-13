@@ -67,6 +67,10 @@ pub struct UiBuild {
     pub hitbox_behavior: usize,
     /// Where an Img keeps what it shows, in bytes.
     pub source: usize,
+    /// Where an Svg keeps its `Option<Transformation>`: a u32 tag (non-zero:
+    /// set), scale (2 f32), translate (2 f32), rotation (f32 radians, about
+    /// the centre). Read from gpui's svg paint and `svg_new`.
+    pub svg_transform: usize,
 }
 
 pub struct Build {
@@ -164,6 +168,7 @@ pub static BUILDS: [Build; 2] = [
             ],
             hitbox_behavior: 0x4df,
             source: 0x4e8,
+            svg_transform: 0x4e8,
         },
         theme: [(0x5e40f54, 0x5e410bc, 0x9b98b75ce7726978), (0x6667974, 0x666c154, 0x149d1200695032b5)],
         colour_table: (48, 3000),
@@ -255,6 +260,7 @@ pub static BUILDS: [Build; 2] = [
             ],
             hitbox_behavior: 0x4e7,
             source: 0x4f0,
+            svg_transform: 0x4f0,
         },
         theme: [(0x636a728, 0x636a860, 0x5ca21db1a34277bb), (0x6a16a3c, 0x6a1b0e8, 0x8fa4cd2c3f7f69e6)],
         // The record's header doubled (colours at +96, seen in set_global's
