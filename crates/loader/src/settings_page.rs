@@ -980,8 +980,16 @@ fn typed(input: &Mutex<Option<ui::Entity>>) -> String {
     }
 }
 
+/// Which Patch Helper button ran last: its progress and errors show in that button's card.
+static PATCH_LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 fn patch_action(action: u64) -> bool {
     use crate::patch_helper as ph;
+    if matches!(action, PATCH_FIND | PATCH_MATCH | PATCH_CHECK_ALL | PATCH_SAVE)
+        && !matches!(ph::state(), ph::State::Working(_))
+    {
+        PATCH_LAST.store(action, std::sync::atomic::Ordering::Relaxed);
+    }
     match action {
         PATCH_FIND => ph::find(typed(&FIND_INPUT)),
         PATCH_MATCH => ph::match_address(typed(&MATCH_INPUT)),
@@ -1038,16 +1046,19 @@ unsafe fn patch_page() -> Element {
     }
     ui::add_div(&mut page, intro);
 
-    if let State::Working(step) = &state {
-        let mut c = card(OUTLINE);
-        ui::add_text(&mut c, keep(&format!("{step}…")));
-        ui::add_div(&mut page, c);
-    }
-    if let State::Failed(e) = &state {
-        let mut c = card(RED);
-        ui::add_text(&mut c, keep(&format!("Couldn't do that: {e}")));
-        ui::add_div(&mut page, c);
-    }
+    let last = PATCH_LAST.load(std::sync::atomic::Ordering::Relaxed);
+    let status = |c: &mut ui::Div, section: u64| {
+        if last != section { return; }
+        match &state {
+            State::Working(step) => ui::add_text(c, keep(&format!("{step}…"))),
+            State::Failed(e) => {
+                let mut f = card(RED);
+                ui::add_text(&mut f, keep(&format!("Couldn't do that: {e}")));
+                ui::add_div(c, f);
+            }
+            _ => {}
+        }
+    };
 
     heading(&mut page, "Find");
     let mut find = card(OUTLINE);
@@ -1063,6 +1074,7 @@ unsafe fn patch_page() -> Element {
         if !list.is_empty() { note(&mut find, keep(&list.join("  "))); }
         if functions.len() > 24 { note(&mut find, keep(&format!("and {} more", functions.len() - 24))); }
     }
+    status(&mut find, PATCH_FIND);
     ui::add_div(&mut page, find);
 
     heading(&mut page, "Match");
@@ -1074,6 +1086,7 @@ unsafe fn patch_page() -> Element {
     if !busy { ui::add_button(&mut b, ui::button("vinny-patch-match", "Match", PATCH_MATCH)); }
     ui::add_div(&mut m, b);
     if let State::Matched(r) = &state { match_row(&mut m, r); }
+    status(&mut m, PATCH_MATCH);
     ui::add_div(&mut page, m);
 
     heading(&mut page, "Check All");
@@ -1097,6 +1110,7 @@ unsafe fn patch_page() -> Element {
             ui::add_div(&mut all, line);
         }
     }
+    status(&mut all, PATCH_CHECK_ALL);
     ui::add_div(&mut page, all);
 
     heading(&mut page, "Save Table");
@@ -1115,6 +1129,7 @@ unsafe fn patch_page() -> Element {
     if !busy { ui::add_button(&mut b, ui::button("vinny-patch-save", "Save Draft Table", PATCH_SAVE)); }
     ui::add_button(&mut b, ui::button("vinny-patch-tables", "Open Builds Folder", PATCH_TABLES));
     ui::add_div(&mut save, b);
+    status(&mut save, PATCH_SAVE);
     ui::add_div(&mut page, save);
 
     ui::finish(page)
