@@ -30,6 +30,8 @@ pub enum Work {
     Live(&'static str, bool),
     /// Change one of a plugin's on/off settings now, without waiting for a restart.
     LiveSetting(&'static str, &'static str, bool),
+    /// Put a plugin's settings back to these defaults, now if `live`.
+    Reset(&'static str, Vec<(&'static str, Value)>, bool),
     /// Save one of a plugin's text or choice settings, and apply it now if `live`.
     SetValue(&'static str, &'static str, Value, bool),
     /// A request Discord is about to make: the plugins' verdict goes back on `reply`.
@@ -82,6 +84,40 @@ static TEXTS: Mutex<BTreeMap<(&'static str, &'static str), String>> = Mutex::new
 /// Whether a text or choice setting of a plugin that only reads its settings at
 /// start was changed: it waits for a restart.
 static TEXT_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Every setting's default, by (plugin, setting).
+static DEFAULTS: Mutex<BTreeMap<(&'static str, &'static str), Value>> = Mutex::new(BTreeMap::new());
+
+/// Puts all of a plugin's settings back to their defaults: saved, and at once
+/// where the plugin follows its settings live. False if there is no such plugin.
+pub fn reset_settings(index: usize) -> Option<&'static str> {
+    let defaults = DEFAULTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let (name, values) = {
+        let mut rows = shown();
+        let row = rows.get_mut(index)?;
+        let name = row.name;
+        let live = LIVE.contains(&name);
+        let mut values = vec![];
+        for s in &mut row.settings {
+            let Some(value) = defaults.get(&(name, s.key)).cloned() else { continue };
+            match s.kind {
+                Kind::Switch => {
+                    s.value = value.as_bool();
+                    if live { s.applied = s.value; }
+                }
+                Kind::Text | Kind::Choice(_) => {
+                    TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((name, s.key), value.as_str().unwrap_or_default().to_string());
+                }
+                Kind::Other => {}
+            }
+            values.push((s.key, value));
+        }
+        if !live { TEXT_HELD.store(true, std::sync::atomic::Ordering::Relaxed); }
+        (name, values)
+    };
+    send(Work::Reset(name, values, LIVE.contains(&name)));
+    Some(name)
+}
 
 /// A text or choice setting's value as the page shows it.
 pub fn text_setting(name: &str, key: &str) -> String {
@@ -207,6 +243,7 @@ fn describe(rt: &Runtime) -> Vec<PluginRow> {
                 vinny::core::OptKind::Select { options, .. } => Kind::Choice(options),
                 vinny::core::OptKind::Number(_) => Kind::Other,
             };
+            DEFAULTS.lock().unwrap_or_else(|e| e.into_inner()).insert((p.name, o.key), o.default_value());
             if matches!(kind, Kind::Text | Kind::Choice(_)) {
                 TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((p.name, o.key), p.config.str(o.key).to_string());
             }
@@ -516,6 +553,20 @@ impl Vinny {
                     self.rt.set_option(&mut self.host, name, key, on.into());
                     self.held.remove(&(name, key));
                     let wrote = write_choice(&self.store_path, |saved| saved["options"][name][key] = on.into());
+                    self.saved(wrote);
+                }
+                Ok(Work::Reset(name, values, live)) => {
+                    for (key, value) in &values {
+                        if live {
+                            self.rt.set_option(&mut self.host, name, key, value.clone());
+                            self.held.remove(&(name, *key));
+                        } else {
+                            self.held.insert((name, *key));
+                        }
+                    }
+                    let wrote = write_choice(&self.store_path, |saved| {
+                        for (key, value) in values { saved["options"][name][key] = value; }
+                    });
                     self.saved(wrote);
                 }
                 Ok(Work::SetValue(name, key, value, live)) => {

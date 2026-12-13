@@ -69,7 +69,14 @@ impl Plugin for CustomRpc {
     }
 }
 
-fn web_link(s: &str) -> bool { s.starts_with("https://") || s.starts_with("http://") }
+/// A web link as Discord takes it: http(s) only. A bare "site.com/page" gets
+/// "https://" in front; anything else (another scheme, spaces) is left out.
+fn web_link(s: &str) -> Option<String> {
+    if s.starts_with("https://") || s.starts_with("http://") { return Some(s.to_string()); }
+    let bare = !s.contains("://") && !s.contains(char::is_whitespace) && !s.starts_with('.')
+        && s.split('/').next().is_some_and(|host| host.contains('.') && !host.ends_with('.'));
+    bare.then(|| format!("https://{s}"))
+}
 
 /// The Rich Presence activity the settings describe, with "application_id".
 /// `opened` is when Discord opened; `offset` is local time minus UTC.
@@ -86,7 +93,8 @@ pub fn activity(cfg: &Config, now: u64, opened: u64, offset: i64) -> Result<Valu
     a.insert("type".into(), kind.into());
     let mut put = |key: &str, from: &str, link: bool| {
         let v = get(from);
-        if !v.is_empty() && (!link || web_link(&v)) { a.insert(key.into(), v.into()); }
+        let v = if link { web_link(&v) } else { Some(v) };
+        if let Some(v) = v.filter(|v| !v.is_empty()) { a.insert(key.into(), v.into()); }
     };
     put("details", "details", false);
     put("details_url", "detailsURL", true);
@@ -100,14 +108,16 @@ pub fn activity(cfg: &Config, now: u64, opened: u64, offset: i64) -> Result<Valu
         ("small_image", "imageSmall", false), ("small_text", "imageSmallTooltip", false), ("small_url", "imageSmallURL", true),
     ] {
         let v = get(from);
-        if !v.is_empty() && (!link || web_link(&v)) { assets.insert(key.into(), v.into()); }
+        let v = if link { web_link(&v) } else { Some(v) };
+        if let Some(v) = v.filter(|v| !v.is_empty()) { assets.insert(key.into(), v.into()); }
     }
     if !assets.is_empty() { a.insert("assets".into(), assets.into()); }
 
     let buttons: Vec<Value> = [("buttonOneText", "buttonOneURL"), ("buttonTwoText", "buttonTwoURL")].iter()
         .filter_map(|&(t, u)| {
             let (label, url) = (get(t), get(u));
-            (!label.is_empty() && web_link(&url)).then(|| json!({ "label": label, "url": url }))
+            let url = web_link(&url).filter(|_| !label.is_empty())?;
+            Some(json!({ "label": label, "url": url }))
         })
         .collect();
     if !buttons.is_empty() { a.insert("buttons".into(), buttons.into()); }
@@ -185,5 +195,16 @@ mod tests {
         assert_eq!(with("time", &[])["timestamps"]["start"], 90_000_000 - 7_200_000);
         assert!(with("none", &[]).get("timestamps").is_none());
         assert_eq!(with("custom", &[("startTime", "10"), ("endTime", "20")])["timestamps"], json!({ "start": 10, "end": 20 }));
+    }
+
+    #[test]
+    fn bare_links_get_https() {
+        assert_eq!(web_link("github.com").as_deref(), Some("https://github.com"));
+        assert_eq!(web_link("site.example.com/page?x=1").as_deref(), Some("https://site.example.com/page?x=1"));
+        assert_eq!(web_link("http://a.com").as_deref(), Some("http://a.com"));
+        assert_eq!(web_link("javascript://x.y"), None);
+        assert_eq!(web_link("not a link"), None);
+        assert_eq!(web_link("word"), None);
+        assert_eq!(web_link(""), None);
     }
 }

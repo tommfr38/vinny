@@ -297,6 +297,8 @@ const SETTING: u64 = 0x10000;
 /// A popup's tab (+ its number), dropdown (+ 0x100 plugin + setting) and choice
 /// (+ 0x1000 plugin + 0x40 setting + choice).
 const TAB_PICK: u64 = 0x70;
+/// "Reset all" in a plugin's popup (+ the plugin's number).
+const RESET_PLUGIN: u64 = 0x80_0000;
 const CHOICE_MENU: u64 = 0x100_0000;
 const CHOICE_PICK: u64 = 0x200_0000;
 /// The boxes of the two filters, and (from the numbers below up) their choices.
@@ -1357,7 +1359,8 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     if plugin.settings.is_empty() { note(&mut settings, "This mod has no settings."); }
     // Big plugins split their settings over tabs.
     let tabs = tabs_of(plugin.name);
-    let shown: Vec<(usize, &native::Setting)> = match tabs {
+    // None: the "Reset everything" row.
+    let shown: Vec<(usize, Option<&native::Setting>)> = match tabs {
         Some(tabs) => {
             let tab = (TAB.load(Ordering::Relaxed) as usize).min(tabs.len() - 1);
             let mut bar = ui::div();
@@ -1376,21 +1379,32 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
             // As tall as the tallest tab, so the popup stays put when the tab changes.
             ui::style(&mut settings).min_height(580.0);
             // In the tab's order, which pairs the boxes that belong together.
-            tabs[tab].1.iter().filter_map(|key| plugin.settings.iter().enumerate().find(|(_, s)| s.key == *key)).collect()
+            tabs[tab].1.iter().filter_map(|key| match *key {
+                RESET_ROW => Some((0, None)),
+                key => plugin.settings.iter().enumerate().find(|(_, s)| s.key == key).map(|(k, s)| (k, Some(s))),
+            }).collect()
         }
-        None => plugin.settings.iter().enumerate().collect(),
+        None => plugin.settings.iter().enumerate().map(|(k, s)| (k, Some(s))).collect(),
     };
+    let is_text = |item: &(usize, Option<&native::Setting>)| item.1.is_some_and(|s| s.kind == native::Kind::Text);
     let app = view().map(|v| v.app);
     let mut i = 0;
     while i < shown.len() {
         let (k, setting) = shown[i];
+        let Some(setting) = setting else {
+            ui::add_row(&mut settings, "Reset everything", "Removes all of your custom status: every setting goes back to empty.",
+                ui::danger(ui::button("vinny-plugin-reset", "Reset all", RESET_PLUGIN + n)));
+            i += 1;
+            continue;
+        };
         // Text boxes two to a row, like Vencord's.
         if setting.kind == native::Kind::Text {
             let mut pair = ui::div();
             ui::style(&mut pair).flex_row().gap(12.0).width_fraction(1.0);
             let mut taken = 0;
-            while taken < 2 && i < shown.len() && shown[i].1.kind == native::Kind::Text {
-                ui::add_div(&mut pair, text_setting(plugin.name, shown[i].1, app));
+            while taken < 2 && i < shown.len() && is_text(&shown[i]) {
+                let Some(s) = shown[i].1 else { break };
+                ui::add_div(&mut pair, text_setting(plugin.name, s, app));
                 i += 1;
                 taken += 1;
             }
@@ -1426,7 +1440,8 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
                 ui::style(&mut line).flex_row().center().gap(12.0).width_fraction(1.0);
                 // Takes all the room the switch leaves, which puts the switch at the end.
                 let mut words = ui::column(2.0);
-                ui::style(&mut words).width_fraction(1.0);
+                // On tabs the switch sits by its words; otherwise at the end.
+                if tabs.is_none() { ui::style(&mut words).width_fraction(1.0); } else { ui::style(&mut line).gap(24.0); }
                 ui::add_text(&mut words, setting.title);
                 if !setting.description.is_empty() { note(&mut words, setting.description); }
                 ui::add_div(&mut line, words);
@@ -1460,10 +1475,13 @@ unsafe fn text_setting(plugin: &'static str, setting: &native::Setting, app: Opt
     block
 }
 
+/// In a tab's keys: the "Reset everything" row.
+const RESET_ROW: &str = "@reset";
+
 /// Plugins whose settings go on tabs: (tab, its settings' keys).
 fn tabs_of(plugin: &str) -> Option<&'static [(&'static str, &'static [&'static str])]> {
     const CUSTOM_RPC: &[(&str, &[&str])] = &[
-        ("Presence", &["enabled", "type", "appID", "appName", "details", "detailsURL", "state", "stateURL"]),
+        ("Presence", &["enabled", RESET_ROW, "type", "appID", "appName", "details", "detailsURL", "state", "stateURL"]),
         ("Images", &["imageBig", "imageBigTooltip", "imageBigURL", "imageSmall", "imageSmallTooltip", "imageSmallURL"]),
         ("Buttons", &["buttonOneText", "buttonOneURL", "buttonTwoText", "buttonTwoURL", "partySize", "partyMaxSize", "streamLink"]),
         ("Time", &["timestampMode", "startTime", "endTime"]),
@@ -1501,13 +1519,20 @@ fn make_fields(n: usize, args: [u64; 3]) {
 }
 
 /// A plugin popup's tab, dropdown or choice was pressed.
-fn setting_action(action: u64) -> bool {
+fn setting_action(action: u64, args: [u64; 3]) -> bool {
     if let Some(t) = action.checked_sub(TAB_PICK).filter(|&t| t < 8) {
         TAB.store(t, Ordering::Relaxed);
         MENU.store(0, Ordering::Relaxed);
     } else if (CHOICE_MENU..CHOICE_PICK).contains(&action) {
         let menu = MENU.load(Ordering::Relaxed);
         MENU.store(if menu == action { 0 } else { action }, Ordering::Relaxed);
+    } else if let Some(n) = action.checked_sub(RESET_PLUGIN).filter(|&n| n < 0x1000) {
+        MENU.store(0, Ordering::Relaxed);
+        if let Some(name) = native::reset_settings(n as usize) {
+            crate::log(&format!("settings: {name} reset to its defaults"));
+            // The boxes show what is saved now.
+            make_fields(n as usize, args);
+        }
     } else if let Some(at) = action.checked_sub(CHOICE_PICK).filter(|&a| a < 0x1000 * 0x400) {
         let (n, k, c) = ((at / 0x1000) as usize, ((at % 0x1000) / 0x40) as usize, (at % 0x40) as usize);
         let plugins = native::plugins();
@@ -1639,7 +1664,7 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
     } else if updater_action(action) {
     } else if backup_action(action) {
     } else if patch_action(action) {
-    } else if setting_action(action) {
+    } else if setting_action(action, args) {
     } else if action == crate::composer::SILENT_TOGGLE {
         crate::composer::toggle(args);
     } else if action == TEST_BUTTON {
