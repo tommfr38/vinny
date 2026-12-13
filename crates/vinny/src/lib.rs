@@ -6,6 +6,7 @@
 //! - `menu`, `themes`: the Vinny menu and theme settings (pure)
 
 pub mod core;
+pub mod css;
 pub mod menu;
 pub mod plugins;
 pub mod themes;

@@ -1,0 +1,284 @@
+//! Where Vinny's Discord functions and fields are, per Phoenix build.
+//!
+//! Each build has one table. At start Vinny picks the table whose Log Out
+//! section matches the running Discord; every module then still checks the
+//! code it uses against the hashes here, so a wrong table switches parts off
+//! rather than crashing. A new build's table comes from the patch helper:
+//! `vinny-locate <new> --rematch <old> <offsets>` finds the functions again, and
+//! `vinny-locate <new> --hash <offsets>` gives the checks. Field offsets are not
+//! found by the matcher (it ignores them on purpose) and need checking by hand.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::settings_menu::MenuBuild;
+use crate::settings_page::PageBuild;
+
+/// The functions behind `ui`'s builders, as offsets from the executable's start.
+pub struct UiBuild {
+    /// `div_new`: () -> Div in x8.
+    pub div_new: u64,
+    /// (&Div) -> &mut its style.
+    pub style_mut: u64,
+    /// (&mut children, &AnyElement).
+    pub push: u64,
+    /// (&Div, &child Div) -> Div in x8.
+    pub child_div: u64,
+    /// (&Div, &Button) -> Div in x8.
+    pub child_button: u64,
+    /// (&Div) -> AnyElement in x8.
+    pub into_any: u64,
+    /// (id, id_len, &label) -> Button in x8.
+    pub button_new: u64,
+    /// Discord's settings row: (&title, &description, &Button) -> Div in x8.
+    pub row: u64,
+    /// (id, id_len, checked) -> Switch in x8.
+    pub switch_new: u64,
+    /// (&Switch) -> Div in x8.
+    pub switch_into_div: u64,
+    /// (&Div) -> &mut its Interactivity (listeners and the like).
+    pub interactivity_mut: u64,
+    /// (&mut Vec<Box<dyn Fn>>, data, vtable): adds a listener to such a list.
+    pub listen: u64,
+    /// (&Hitbox, &Window) -> whether the mouse is on it.
+    pub hovered: u64,
+    /// (app, window) -> a new single-line `Entity<TextInput>` in x8.
+    pub input_new: u64,
+    /// (&Entity<TextInput>) -> Discord's text field element in x8.
+    pub field_new: u64,
+    /// (&field) -> AnyElement in x8.
+    pub field_into_any: u64,
+    /// (&something with the input's id at 0xb0, app) -> its text, a SharedString in x8.
+    pub field_text: u64,
+    /// (ptr, len, app) -> Img in x8, showing the named thing.
+    pub img_new: u64,
+    /// (&Img) -> AnyElement in x8.
+    pub img_into_any: u64,
+    /// () -> Svg in x8.
+    pub svg_new: u64,
+    /// (&Svg, ptr, len) -> Svg in x8, drawing that one of Discord's own files.
+    pub svg_path: u64,
+    /// (&Svg) -> AnyElement in x8.
+    pub svg_into_any: u64,
+    /// (&SharedString) -> AnyElement in x8 (hash-checked by the settings page).
+    pub text: u64,
+    /// (start, end, FNV-1a) of the code above.
+    pub check: [(u64, u64, u64); 22],
+    /// Byte in an `Interactivity` saying how it blocks the mouse (1 blocks).
+    pub hitbox_behavior: usize,
+    /// Where an Img keeps what it shows, in bytes.
+    pub source: usize,
+}
+
+pub struct Build {
+    pub name: &'static str,
+    pub menu: MenuBuild,
+    pub page: PageBuild,
+    pub ui: UiBuild,
+    /// Discord's `set_global` and colour lookup: (start, end, FNV-1a).
+    pub theme: [(u64, u64, u64); 2],
+    /// Where a theme record's colour table starts, and its size in bytes (the
+    /// lookup's last offset + 4).
+    pub colour_table: (usize, usize),
+}
+
+pub static BUILDS: [Build; 2] = [
+    // "Discord Development" 2.0.101321, the build Vinny was first made on (2026-12-12).
+    Build {
+        name: "Development 2026-12-12",
+        menu: MenuBuild {
+            row: 0x428c98,
+            ctx: 0x4c3b94,
+            push: 0x36aea0,
+            logout_id: 0xbd753c4,
+            list_from_slot: 0x170 - 0x10d0,
+            check: (0x36f3b8, 0x36f4c8, 0x9bf11d1f61b70ec2),
+        },
+        page: PageBuild {
+            content: 0x41f548,
+            page_at: 0x63d,
+            section_page: 24,
+            sidebar: 0x454204,
+            title: 0x50a8a98,
+            set_page: 0x356cf0,
+            notify: 0x67536e4,
+            check: [
+                (0x41f548, 0x41f5f8, 0x6352aaae3a320999),
+                (0x359058, 0x35a750, 0x098c437b518024cc),
+                (0x67cded0, 0x67ce0a0, 0x16f1dd532e96d645),
+                (0x454204, 0x4542a4, 0x311fa4686967dc99),
+                (0x356cf0, 0x356d44, 0x161a1cd96b8dfc7f),
+                (0x67536e4, 0x6753fd8, 0xb584e4840b5effc8),
+                (0x50a8a98, 0x50a9020, 0xd1b7832339b29b97),
+            ],
+            layer: (0x4146340, 0x4147368, 0x0aab66cd72019c41),
+            scroll: (0x40fc060, 0x40fc7d4, 0x7259d47a7ff585da),
+            next_frame: (0x5f7e8e4, 0x5f7e970, 0xe9a5be9e00b3f7a6),
+        },
+        ui: UiBuild {
+            div_new: 0x688e108,
+            style_mut: 0x68a1ec0,
+            push: 0x682e544,
+            child_div: 0x6831e84,
+            child_button: 0x4687af0,
+            into_any: 0x67ce0a0,
+            button_new: 0x53bc7fc,
+            row: 0x42d314,
+            switch_new: 0x44b8d44,
+            switch_into_div: 0x2f9d64,
+            interactivity_mut: 0x68a2d48,
+            listen: 0x410096c,
+            hovered: 0x6757374,
+            input_new: 0x435600,
+            field_new: 0x5636ee0,
+            field_into_any: 0x57e97ec,
+            field_text: 0x5efb078,
+            img_new: 0x6065b38,
+            img_into_any: 0x64e5e88,
+            svg_new: 0x688e258,
+            svg_path: 0x5ff9154,
+            svg_into_any: 0x625f9c0,
+            text: 0x67cded0,
+            check: [
+                (0x688e108, 0x688e258, 0x94ff1ed99dca12bf),
+                (0x68a1ec0, 0x68a1f00, 0xc9527cd0fd9307a3),
+                (0x435600, 0x435718, 0x1e3224060303e556),
+                (0x5636ee0, 0x5636fb0, 0x9687bf178b3d355a),
+                (0x57e97ec, 0x57e9864, 0x42aae053c46319f4),
+                (0x5efb078, 0x5efb1e4, 0x4093cd97fe0614ac),
+                (0x68a2d48, 0x68a2d94, 0x42c176fce4791fce),
+                (0x410096c, 0x41009bc, 0x75f72ab5ec995aac),
+                (0x6757374, 0x6757434, 0x62ec4f5edf5461cd),
+                (0x682e544, 0x682e75c, 0x5d3dc14410c62235),
+                (0x6831e84, 0x6831f0c, 0x61d1b77ee9e0a6a5),
+                (0x4687af0, 0x4687b24, 0x886fa36613017000),
+                (0x67ce0a0, 0x67ce2b8, 0xa362a6bb83ac8653),
+                (0x53bc7fc, 0x53bc908, 0xcf58e1b3ec660761),
+                (0x42d314, 0x42d4b8, 0xfbf39a6405b07b16),
+                (0x44b8d44, 0x44b8d98, 0xb25e1acee8d3e4e2),
+                (0x2f9d64, 0x2f9ddc, 0x2f7333f75f1f3618),
+                (0x6065b38, 0x6065c34, 0x45a37623a7c08260),
+                (0x64e5e88, 0x64e5eec, 0xb59816820311f60f),
+                (0x688e258, 0x688e2cc, 0x8218954da52dde77),
+                (0x5ff9154, 0x5ff922c, 0x9ce3f1ba47e377a2),
+                (0x625f9c0, 0x625fa08, 0x3686a2d28706db8c),
+            ],
+            hitbox_behavior: 0x4df,
+            source: 0x4e8,
+        },
+        theme: [(0x5e40f54, 0x5e410bc, 0x9b98b75ce7726978), (0x6667974, 0x666c154, 0x149d1200695032b5)],
+        colour_table: (48, 3000),
+    },
+    // Stable 687742, Phoenix 2.0.101321 (Discord's own install, no Sunbird), 2026-12-13.
+    // Moved from the Development table with the patch helper; checked by hand:
+    // push (the builder's own call), list_from_slot (frame shifted by 0x10),
+    // page_at (set_page writes 0x65c), section_page ("Phoenix" page added at 16,
+    // so "Phoenix Dev" is 25), colour_table, hitbox_behavior and source (Interactivity grew by
+    // 8 bytes after its style box at 0x410).
+    Build {
+        name: "Stable 687742",
+        menu: MenuBuild {
+            row: 0x3c8e58,
+            ctx: 0x453880,
+            push: 0x3381c4,
+            logout_id: 0xa1f02ce,
+            list_from_slot: 0x170 - 0x10c0,
+            check: (0x33ce2c, 0x33cf3c, 0x189561d7a81a0e2c),
+        },
+        page: PageBuild {
+            content: 0x3c2c30,
+            page_at: 0x65c,
+            section_page: 25,
+            sidebar: 0x3f14c4,
+            title: 0x53af238,
+            set_page: 0x329e10,
+            notify: 0x6af6d4c,
+            check: [
+                (0x3c2c30, 0x3c2ce0, 0x6e08b50d80d0f728),
+                (0x32bf7c, 0x32d4e4, 0x80d0c838d625462e),
+                (0x6b78150, 0x6b78320, 0xd6ddaed6ac180bd7),
+                (0x3f14c4, 0x3f1564, 0xca70633b36ef3cf6),
+                (0x329e10, 0x329e64, 0x5d49c03307d9ad9a),
+                (0x6af6d4c, 0x6af7640, 0xe34cac5a87c6876b),
+                (0x53af238, 0x53af7b4, 0x4d241a4ff92e4119),
+            ],
+            layer: (0x3e93f08, 0x3e94f80, 0x4c7520d99e5704cc),
+            scroll: (0x3f67e4c, 0x3f685d0, 0xe14f659f0c58723f),
+            next_frame: (0x653c0a8, 0x653c140, 0x809f0247c5ce5c43),
+        },
+        ui: UiBuild {
+            div_new: 0x6c51208,
+            style_mut: 0x6c63964,
+            push: 0x6be31b0,
+            child_div: 0x6be6bd8,
+            child_button: 0x4a00444,
+            into_any: 0x6b78320,
+            button_new: 0x583d8d4,
+            row: 0x3cfacc,
+            switch_new: 0x476f9b0,
+            switch_into_div: 0x2df488,
+            interactivity_mut: 0x6c647f8,
+            listen: 0x3f6f088,
+            hovered: 0x6afa934,
+            input_new: 0x13a0358,
+            field_new: 0x5a691f4,
+            field_into_any: 0x5c062ac,
+            field_text: 0x626fd38,
+            img_new: 0x63b361c,
+            img_into_any: 0x686e2b0,
+            svg_new: 0x6c51358,
+            svg_path: 0x615e688,
+            svg_into_any: 0x63516c0,
+            text: 0x6b78150,
+            check: [
+                (0x6c51208, 0x6c51358, 0x2853c411e1dac470),
+                (0x6c63964, 0x6c639a0, 0xffacf1abf975ac3b),
+                (0x13a0358, 0x13a0470, 0xeaa3bd71fd757e40),
+                (0x5a691f4, 0x5a692c4, 0xc9dcca6a4fb12479),
+                (0x5c062ac, 0x5c06334, 0x2095d2fb10ed35dc),
+                (0x626fd38, 0x626fea4, 0xa19d1b03b7df6b8b),
+                (0x6c647f8, 0x6c64854, 0x2cba4710f327a3b6),
+                (0x3f6f088, 0x3f6f0d8, 0x11f5d40613f23cea),
+                (0x6afa934, 0x6afa9f4, 0xef29db78c7667a22),
+                (0x6be31b0, 0x6be33c8, 0x11f8903f465c78a1),
+                (0x6be6bd8, 0x6be6c60, 0x7e6fd6f938d58795),
+                (0x4a00444, 0x4a00478, 0x884d06bc68bd76e1),
+                (0x6b78320, 0x6b78538, 0xf2f50633957c6ea9),
+                (0x583d8d4, 0x583d9e0, 0xcf58e1b3ec660761),
+                (0x3cfacc, 0x3cfc64, 0x8404ee9b184abc1c),
+                (0x476f9b0, 0x476fa04, 0x3959e2ad8ef9c335),
+                (0x2df488, 0x2df508, 0x281da3ad6f2efbd3),
+                (0x63b361c, 0x63b3714, 0x72a0b090f32b99fd),
+                (0x686e2b0, 0x686e32c, 0x7f7dc313d0e3bf78),
+                (0x6c51358, 0x6c513bc, 0xe9282da531ae24bb),
+                (0x615e688, 0x615e760, 0x0334f30ecc8e0ad8),
+                (0x63516c0, 0x6351708, 0x6cecff17464f879b),
+            ],
+            hitbox_behavior: 0x4e7,
+            source: 0x4f0,
+        },
+        theme: [(0x636a728, 0x636a860, 0x5ca21db1a34277bb), (0x6a16a3c, 0x6a1b0e8, 0x8fa4cd2c3f7f69e6)],
+        // The record's header doubled (colours at +96, seen in set_global's
+        // argument) and three colours were added (last at +3000).
+        colour_table: (96, 3004),
+    },
+];
+
+static CHOSEN: AtomicUsize = AtomicUsize::new(usize::MAX);
+
+/// The table for the running build (the first one until [`choose`] found one).
+pub fn get() -> &'static Build {
+    let i = CHOSEN.load(Ordering::Relaxed);
+    &BUILDS[if i < BUILDS.len() { i } else { 0 }]
+}
+
+/// Picks the table whose Log Out section matches this executable.
+pub fn choose(m: &vinny_hook::macho::MachO) -> Option<&'static Build> {
+    let i = BUILDS.iter().position(|b| crate::settings_menu::section_hash(m, b.menu.check) == Some(b.menu.check.2))?;
+    CHOSEN.store(i, Ordering::Relaxed);
+    Some(&BUILDS[i])
+}
+
+/// The table [`choose`] found for the running Discord, if any.
+pub fn chosen() -> Option<&'static Build> {
+    BUILDS.get(CHOSEN.load(Ordering::Relaxed))
+}

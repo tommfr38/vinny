@@ -30,63 +30,43 @@ use std::time::Instant;
 use crate::settings_menu::{fnv, CLICKED, ROWS};
 use crate::{native, ui};
 
-/// Offsets from the start of Discord's executable (build 2026-12-12).
-struct Build {
+/// Offsets from the start of Discord's executable, for one build (see `builds`).
+pub struct PageBuild {
     /// Wraps the section renderer: (id, &args) -> element in x8. args[0] is the
     /// settings view's state.
-    content: u64,
+    pub content: u64,
     /// The state byte naming the Discord page on screen.
-    page_at: u64,
+    pub page_at: u64,
     /// A page drawn by the section renderer that has no row of its own
-    /// (Discord's staff-only "Phoenix Dev").
-    section_page: u8,
+    /// (Discord's staff-only "Phoenix Dev"; its number differs per build).
+    pub section_page: u8,
     /// Wraps the sidebar builder: (closure, state, state's type, app). The view's
     /// handle is at closure[1].
-    sidebar: u64,
+    pub sidebar: u64,
     /// The name shown in a page's header: (page) -> SharedString in x8.
-    title: u64,
+    pub title: u64,
     /// Sets the settings page and redraws: (state, page, &Context).
-    set_page: u64,
+    pub set_page: u64,
     /// gpui `App::notify(app, id_low, id_high)`: redraw the view with this id.
-    notify: u64,
+    pub notify: u64,
     /// (start, end, FNV-1a) of the code these addresses were read from: the
     /// wrapper, the renderer, the text builder (used by `ui`), the sidebar wrapper, the page
     /// setter (where `page_at` and `PAGE_FLAGS` come from), notify and the page name.
-    check: [(u64, u64, u64); 7],
+    pub check: [(u64, u64, u64); 7],
     /// Draws the whole settings screen: (its state, window, app) -> element in
     /// x8. Hooked for popups, and only if this check matches.
-    layer: (u64, u64, u64),
+    pub layer: (u64, u64, u64),
     /// gpui `Window::request_animation_frame(window, app)`: draw again next
     /// frame. Without a match popups appear without animation.
-    next_frame: (u64, u64, u64),
+    pub next_frame: (u64, u64, u64),
     /// The settings sidebar's scroll handler (see `sidebar_scroll`).
-    scroll: (u64, u64, u64),
+    pub scroll: (u64, u64, u64),
 }
 
 /// The handler's request to bring one row into view (0 is none).
 const REVEAL_ROW: u64 = 1;
 
-const BUILD: Build = Build {
-    content: 0x41f548,
-    page_at: 0x63d,
-    section_page: 24,
-    sidebar: 0x454204,
-    title: 0x50a8a98,
-    set_page: 0x356cf0,
-    notify: 0x67536e4,
-    check: [
-        (0x41f548, 0x41f5f8, 0x6352aaae3a320999),
-        (0x359058, 0x35a750, 0x098c437b518024cc),
-        (0x67cded0, 0x67ce0a0, 0x16f1dd532e96d645),
-        (0x454204, 0x4542a4, 0x311fa4686967dc99),
-        (0x356cf0, 0x356d44, 0x161a1cd96b8dfc7f),
-        (0x67536e4, 0x6753fd8, 0xb584e4840b5effc8),
-        (0x50a8a98, 0x50a9020, 0xd1b7832339b29b97),
-    ],
-    layer: (0x4146340, 0x4147368, 0x0aab66cd72019c41),
-    scroll: (0x40fc060, 0x40fc7d4, 0x7259d47a7ff585da),
-    next_frame: (0x5f7e8e4, 0x5f7e970, 0xe9a5be9e00b3f7a6),
-};
+fn build() -> &'static PageBuild { &crate::builds::get().page }
 
 /// A byte of the settings screen's state that it sets (to 0 or 1) every time it
 /// draws something, and leaves alone when settings are closed.
@@ -166,11 +146,11 @@ static OPENED_IN: AtomicU64 = AtomicU64::new(0);
 /// Whether Vinny's page is still what's on screen: the same settings view, still
 /// on the page Vinny switched it to.
 fn still_open(opened_in: u64, state: u64, page: u8) -> bool {
-    opened_in == state && page == BUILD.section_page
+    opened_in == state && page == build().section_page
 }
 
 fn page_of(state: u64) -> Option<u8> {
-    vinny_hook::inline::safe_read(state + BUILD.page_at, 1).map(|b| b[0])
+    vinny_hook::inline::safe_read(state + build().page_at, 1).map(|b| b[0])
 }
 
 /// The Vinny row (from 0) whose page a click opened and is still on screen.
@@ -227,12 +207,12 @@ pub fn open(args: [u64; 3]) {
     make_search(v.app, args);
     OPENED_IN.store(v.state, Ordering::Relaxed);
     POPUP.store(0, Ordering::Relaxed);
-    if page == BUILD.section_page { return redraw(args); }
+    if page == build().section_page { return redraw(args); }
     // What Discord's own page rows do. The handle is only borrowed: Context has
     // no Drop, so nothing is released.
     let set: SetPage = unsafe { std::mem::transmute(set as usize) };
     let cx = Context { app: v.app, handle: v.handle };
-    unsafe { set(v.state, BUILD.section_page as u32, &cx) };
+    unsafe { set(v.state, build().section_page as u32, &cx) };
 }
 
 fn search() -> Option<ui::Entity> {
@@ -241,9 +221,14 @@ fn search() -> Option<ui::Entity> {
 
 /// Makes the search field's state, from a click (event, window, app).
 fn make_search(app: u64, args: [u64; 3]) {
-    if !ui::enabled() || args[2] != app || search().is_some() { return; }
-    let input = unsafe { ui::new_input(app, args[1]) };
-    *SEARCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(input);
+    if !ui::enabled() || args[2] != app {
+        crate::log(&format!("settings: no text fields (builders {}, app matches {}, window matches {})", ui::enabled(), args[2] == app, args[1] == app));
+        return;
+    }
+    for field in [&SEARCH] {
+        let mut field = field.lock().unwrap_or_else(|e| e.into_inner());
+        if field.is_none() { *field = Some(unsafe { ui::new_input(app, args[1]) }); }
+    }
 }
 
 /// Asks Discord to redraw the settings view. Call only from a click handler,
@@ -290,7 +275,39 @@ const TAGS: [&str; 5] = ["Appearance", "Chat", "Fun", "Privacy", "Utility"];
 /// The tag filter's box, by how many tags are picked.
 const TAGS_PICKED: [&str; 6] = ["Filter by Tags", "1 tag", "2 tags", "3 tags", "4 tags", "5 tags"];
 /// The Plugins row's place in the sidebar rows.
+const VINNY_ROW: usize = 0;
 const PLUGINS_ROW: usize = 1;
+const THEMES_ROW: usize = 2;
+const UPDATER_ROW: usize = 3;
+/// The Updater page's buttons and switches.
+const UPDATE_CHECK: u64 = 0x40;
+const UPDATE_NOW: u64 = 0x41;
+const UPDATE_NOTIFY: u64 = 0x42;
+const UPDATE_AUTO: u64 = 0x43;
+/// The colour picker's presses: a group's tab, the main colour, a shade, a
+/// hue of the palette, then the buttons.
+const PICK_GROUP: u64 = 0x400;
+const PICK_MAIN: u64 = 0x410;
+const PICK_SHADE: u64 = 0x420;
+const PICK_HUE: u64 = 0x440;
+const HUES: u64 = 36;
+const PICK_GREY: u64 = 0x480;
+const PICK_LIGHTER: u64 = 0x481;
+const PICK_DARKER: u64 = 0x482;
+const PICK_MORE: u64 = 0x483;
+const PICK_LESS: u64 = 0x484;
+const PICK_RESET: u64 = 0x485;
+const PICK_RESET_ALL: u64 = 0x486;
+/// A cell of the saturation (across) and lightness (down) square.
+const PICK_AREA: u64 = 0x800;
+const AREA_COLUMNS: u64 = 32;
+const AREA_ROWS: u64 = 16;
+const OPEN_FOLDER: u64 = 7;
+const OPEN_LOG: u64 = 8;
+/// Something on the Vinny page that doesn't work yet was pressed.
+const NOT_YET: u64 = 9;
+/// The popup number for that (1 is the same for a plugin, from 2 its details).
+const NOT_YET_POPUP: u64 = u64::MAX;
 
 /// How long a popup takes to appear and to go, in milliseconds.
 const APPEAR: f32 = 180.0;
@@ -342,25 +359,26 @@ unsafe fn dropdown(label: &'static str, menu: u64, choices: &[(&'static str, boo
     let open = MENU.load(Ordering::Relaxed) == menu;
     let mut dropdown = ui::column(4.0);
     ui::style(&mut dropdown).width_fraction(0.5);
-    let line = |text: &'static str, mark: &'static str, action: u64| {
+    let line = |text: &'static str, mark: Option<&'static str>, action: u64| {
         let mut line = ui::div();
         ui::style(&mut line).flex_row().center().gap(8.0).padding_sides(8.0, 12.0);
         let mut words = ui::div();
         ui::style(&mut words).width_fraction(1.0);
         ui::add_text(&mut words, text);
         ui::add_div(&mut line, words);
-        ui::add_text(&mut line, mark);
+        if let Some(mark) = mark { ui::add_icon(&mut line, mark, 16.0, ICON); }
         ui::on_press(&mut line, action);
         line
     };
-    let mut head = line(label, if open { "\u{25b4}" } else { "\u{25be}" }, menu);
+    let arrow = if open { "icons/ChevronSmallUp.svg" } else { "icons/ChevronSmallDown.svg" };
+    let mut head = line(label, Some(arrow), menu);
     ui::style(&mut head).radius(8.0).border(1.0, OUTLINE);
     ui::add_div(&mut dropdown, head);
     if open {
         let mut list = card(OUTLINE);
         ui::style(&mut list).padding(4.0).gap(0.0);
         for &(name, picked, action) in choices {
-            ui::add_div(&mut list, line(name, if picked { "\u{2713}" } else { "" }, action));
+            ui::add_div(&mut list, line(name, picked.then_some("icons/CheckmarkSmall.svg"), action));
         }
         ui::add_div(&mut dropdown, list);
     }
@@ -386,6 +404,7 @@ fn popup_for(action: u64) -> Option<u64> {
     match action {
         CLOSE => Some(0),
         UH_OH => Some(1),
+        NOT_YET => Some(NOT_YET_POPUP),
         a if (DETAILS..SETTING).contains(&a) => Some(2 + a - DETAILS),
         _ => None,
     }
@@ -398,7 +417,10 @@ pub(crate) fn test_is_on() -> bool {
 /// The page of the nth row; `line` is what it says until it is built.
 unsafe fn page(row: usize, line: &'static str) -> Element {
     if !ui::enabled() { return ui::text(line); }
+    if row == VINNY_ROW { return vinny_page(); }
     if row == PLUGINS_ROW { return plugins_page(); }
+    if row == THEMES_ROW { return themes_page(); }
+    if row == UPDATER_ROW { return updater_page(); }
     let (state, label) = if test_is_on() {
         ("On. The click reached Vinny.", "Turn off")
     } else {
@@ -410,6 +432,348 @@ unsafe fn page(row: usize, line: &'static str) -> Element {
     ui::add_row(&mut column, "Test button", state, button);
     ui::finish(column)
 }
+
+/// The wordmark, kept inside the library and written out for Discord to read.
+const WORDMARK: &[u8] = include_bytes!("../../../icons/out/vinny-wordmark-560.png");
+
+fn wordmark() -> Option<&'static ui::SharedPath> {
+    static PATH: std::sync::OnceLock<Option<ui::SharedPath>> = std::sync::OnceLock::new();
+    PATH.get_or_init(|| {
+        let file = crate::data_dir()?.join("vinny-wordmark.png");
+        if std::fs::read(&file).ok().as_deref() != Some(WORDMARK) {
+            std::fs::write(&file, WORDMARK).map_err(|e| crate::log(&format!("couldn't save the logo: {e}"))).ok()?;
+        }
+        ui::SharedPath::new(file.as_os_str().as_encoded_bytes())
+    }).as_ref()
+}
+
+/// The banner's dark red, the light writing on it, the faint fill of a quick action
+/// and the grey of its icon.
+const BANNER: ui::Color = ui::Color(0.0, 0.8, 0.14, 1.0);
+const BANNER_TEXT: ui::Color = ui::Color(0.0, 0.0, 0.95, 1.0);
+const ACTION: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.04);
+const ICON: ui::Color = ui::Color(0.0, 0.0, 0.75, 1.0);
+
+/// Vencord's quick actions, those that do something first: label, icon, what
+/// pressing it does, and whether that works yet.
+const ACTIONS: [(&str, &str, u64, bool); 3] = [
+    ("Relaunch Discord", "icons/Refresh.svg", RESTART, true),
+    ("Open Settings Folder", "icons/Folder.svg", OPEN_FOLDER, true),
+    ("Open Log", "icons/File.svg", OPEN_LOG, true),
+];
+
+unsafe fn banner() -> ui::Div {
+    let mut banner = ui::div();
+    ui::style(&mut banner).flex_row().center().gap(24.0).padding_sides(24.0, 32.0).radius(12.0).background(BANNER).text_color(BANNER_TEXT);
+    let mut words = ui::column(8.0);
+    ui::style(&mut words).width_fraction(1.0);
+    title_sized(&mut words, "Welcome to Vinny", 28.0);
+    let mut line = ui::div();
+    ui::style(&mut line).text_size(20.0);
+    ui::add_text(&mut line, "A client mod for Discord Phoenix. In rust, for rust.");
+    ui::add_div(&mut words, line);
+    ui::add_div(&mut banner, words);
+    if let (Some(file), Some(v)) = (wordmark(), view()) {
+        // The picture's own shape.
+        ui::add_image(&mut banner, file, 212.0, 100.0, v.app);
+    }
+    banner
+}
+
+/// One quick action: its icon and name. Greyed if it does nothing yet.
+unsafe fn action((label, icon, action, works): (&'static str, &'static str, u64, bool)) -> ui::Div {
+    let mut tile = ui::div();
+    let style = ui::style(&mut tile);
+    style.flex_row().center().gap(12.0).padding_sides(14.0, 16.0).radius(10.0).background(ACTION).width_fraction(1.0 / 3.0);
+    if !works { style.opacity(0.4); }
+    ui::add_icon(&mut tile, icon, 20.0, ICON);
+    ui::add_text(&mut tile, label);
+    if works || popups() { ui::on_press(&mut tile, action); }
+    tile
+}
+
+/// Laid out like Vencord's: a banner, the quick actions three to a row, then
+/// settings.
+unsafe fn vinny_page() -> Element {
+    let mut page = ui::column(16.0);
+    ui::add_div(&mut page, banner());
+    heading(&mut page, "Quick Actions");
+    let mut actions = card(OUTLINE);
+    ui::style(&mut actions).padding(12.0).radius(12.0).gap(12.0);
+    for three in ACTIONS.chunks(3) {
+        let mut row = ui::div();
+        ui::style(&mut row).flex_row().gap(12.0);
+        for &entry in three { ui::add_div(&mut row, action(entry)); }
+        // A short row keeps its thirds.
+        for _ in three.len()..3 {
+            let mut space = ui::div();
+            ui::style(&mut space).width_fraction(1.0 / 3.0);
+            ui::add_div(&mut row, space);
+        }
+        ui::add_div(&mut actions, row);
+    }
+    ui::add_div(&mut page, actions);
+
+    ui::finish(page)
+}
+
+/// What a button opens, inside Vinny's folder ("" is the folder itself).
+fn opens(action: u64) -> Option<&'static str> {
+    match action {
+        OPEN_FOLDER => Some(""),
+        OPEN_LOG => Some("loader.log"),
+        _ => None,
+    }
+}
+
+/// Opens it as Finder would.
+fn open_in_finder(name: &str) {
+    let Some(dir) = crate::data_dir() else { return };
+    let path = if name.is_empty() { dir } else { dir.join(name) };
+    // Without Vinny's library, which the new process has no use for.
+    match std::process::Command::new("/usr/bin/open").arg(path).env_remove("DYLD_INSERT_LIBRARIES").spawn() {
+        // Waited for elsewhere, so no finished process is left behind.
+        Ok(mut child) => { std::thread::spawn(move || child.wait()); }
+        Err(e) => crate::log(&format!("couldn't open it: {e}")),
+    }
+}
+
+const BLURPLE: ui::Color = ui::Color(0.66, 0.84, 0.70, 1.0);
+
+/// A tab: its name, blurple with a line under it while open.
+unsafe fn tab(name: &'static str, open: bool, action: u64) -> ui::Div {
+    let mut tab = ui::column(8.0);
+    let mut words = ui::div();
+    let style = ui::style(&mut words);
+    style.bold();
+    if open { style.text_color(BLURPLE); } else { style.opacity(0.7); }
+    ui::add_text(&mut words, name);
+    ui::add_div(&mut tab, words);
+    let mut line = ui::div();
+    ui::style(&mut line).height(2.0).background(if open { BLURPLE } else { ui::Color(0.0, 0.0, 0.0, 0.0) });
+    ui::add_div(&mut tab, line);
+    ui::on_press(&mut tab, action);
+    tab
+}
+
+/// Text made while drawing, kept for as long as Discord runs (each one once).
+fn keep(text: &str) -> &'static str {
+    static KEPT: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&old) = kept.iter().find(|&&k| k == text) { return old; }
+    let new: &'static str = Box::leak(text.to_string().into_boxed_str());
+    kept.push(new);
+    new
+}
+
+/// A colour as Discord's own (red, green, blue, alpha) in gpui's terms.
+fn gpui_colour(c: crate::colours::Hsla) -> ui::Color { ui::Color(c.h, c.s, c.l, c.a) }
+
+/// A square of colour, outlined blurple while selected.
+unsafe fn swatch(colour: crate::colours::Hsla, size: f32, selected: bool, action: u64) -> ui::Div {
+    let mut square = ui::div();
+    let style = ui::style(&mut square);
+    style.size(size, size).radius(size / 5.0).background(gpui_colour(colour));
+    if selected { style.border(3.0, BLURPLE); } else { style.border(1.0, OUTLINE); }
+    ui::on_press(&mut square, action);
+    square
+}
+
+/// One cell of the picker: no gap, outlined white where the colour is.
+unsafe fn cell(colour: crate::colours::Hsla, width: f32, height: f32, here: bool, action: u64) -> ui::Div {
+    let mut square = ui::div();
+    let style = ui::style(&mut square);
+    style.size(width, height).background(gpui_colour(colour));
+    if here { style.border(2.0, ui::Color(0.0, 0.0, 1.0, 1.0)); }
+    ui::on_press(&mut square, action);
+    square
+}
+
+fn hex(c: crate::colours::Hsla) -> &'static str {
+    let rgba = c.to_rgba();
+    keep(&if rgba & 0xff == 0xff { format!("#{:06X}", rgba >> 8) } else { format!("#{:08X}", rgba) })
+}
+
+/// Discord's colour picker page: a main colour per part of Discord, and its
+/// shades, worked out but each one changeable.
+unsafe fn themes_page() -> Element {
+    use crate::colours::{Hsla, GROUPS};
+    let discord = |name: &str| crate::theme::discord_colour(name);
+    let mut guard = crate::colours::PICKER.lock().unwrap_or_else(|e| e.into_inner());
+    let picker = guard.get_or_insert_with(|| crate::colours::Picker::load(&saved_theme()));
+    let group = &GROUPS[picker.group];
+    let selected = picker.selected(&discord);
+
+    let mut page = ui::column(16.0);
+    let mut intro = card(OUTLINE);
+    heading(&mut intro, "Colours");
+    ui::add_text(&mut intro, "Pick a main colour for each part of Discord and Vinny works out its shades. Press a shade to change it on its own.");
+    if !crate::theme::live() {
+        let mut line = ui::div();
+        ui::style(&mut line).text_color(RED);
+        ui::add_text(&mut line, "Vinny can't change Discord's colours in this build. See loader.log.");
+        ui::add_div(&mut intro, line);
+    }
+    ui::add_div(&mut page, intro);
+
+    let mut tabs = ui::column(0.0);
+    ui::style(&mut tabs).gap(10.0);
+    for five in GROUPS.iter().enumerate().collect::<Vec<_>>().chunks(5) {
+        let mut names = ui::div();
+        ui::style(&mut names).flex_row().gap(20.0);
+        for &(g, each) in five {
+            ui::add_div(&mut names, tab(each.name, g == picker.group, PICK_GROUP + g as u64));
+        }
+        ui::add_div(&mut tabs, names);
+    }
+    let mut line = ui::div();
+    ui::style(&mut line).height(1.0).background(OUTLINE);
+    ui::add_div(&mut tabs, line);
+    ui::add_div(&mut page, tabs);
+
+    // The main colour, big, with what it is.
+    if let Some(main) = group.main() {
+        let colour = picker.picks.main(picker.group).or_else(|| discord(group.shades[main].names[0]).map(Hsla::from_rgba));
+        let mut row = ui::div();
+        ui::style(&mut row).flex_row().center().gap(16.0);
+        if let Some(c) = colour { ui::add_div(&mut row, swatch(c, 56.0, picker.shade.is_none(), PICK_MAIN)); }
+        let mut words = ui::column(2.0);
+        title_sized(&mut words, if group.name == "Font" { "Font colour" } else { "Main colour" }, 16.0);
+        let what = match (picker.picks.mains[picker.group], colour) {
+            (Some(c), _) => hex(c),
+            (None, Some(c)) if picker.picks.main(picker.group).is_some() && group.follows == Some("Backgrounds") => keep(&format!("{} (readable on your background)", hex(c))),
+            (None, Some(c)) if picker.picks.main(picker.group).is_some() => keep(&format!("{} (from {})", hex(c), group.follows.unwrap_or(""))),
+            (None, Some(c)) => keep(&format!("{} (Discord's)", hex(c))),
+            _ => "Discord's",
+        };
+        note(&mut words, what);
+        ui::add_div(&mut row, words);
+        ui::add_div(&mut page, row);
+    }
+
+    // The shades, three to a row.
+    heading(&mut page, if group.main().is_some() { "Shades" } else { "Colours" });
+    let shades: Vec<_> = group.shades.iter().enumerate().filter(|&(k, _)| Some(k) != group.main()).collect();
+    for three in shades.chunks(3) {
+        let mut row = ui::div();
+        ui::style(&mut row).flex_row().gap(12.0).width_fraction(1.0);
+        for &(k, shade) in three {
+            let picked = picker.picks.shade(picker.group, k);
+            let colour = picked.or_else(|| discord(shade.names[0]).map(Hsla::from_rgba));
+            let mut tile = card(OUTLINE);
+            ui::style(&mut tile).flex_row().center().gap(12.0).width_fraction(1.0 / 3.0);
+            if let Some(c) = colour { ui::add_div(&mut tile, swatch(c, 36.0, picker.shade == Some(k), PICK_SHADE + k as u64)); }
+            let mut words = ui::column(2.0);
+            ui::add_text(&mut words, shade.label);
+            let how = if picker.picks.shades[picker.group][k].is_some() { "Set by hand" } else if picked.is_some() { "From the main colour" } else { "Discord's" };
+            note(&mut words, how);
+            ui::add_div(&mut tile, words);
+            ui::on_press(&mut tile, PICK_SHADE + k as u64);
+            ui::add_div(&mut row, tile);
+        }
+        for _ in three.len()..3 {
+            let mut space = ui::div();
+            ui::style(&mut space).width_fraction(1.0 / 3.0);
+            ui::add_div(&mut row, space);
+        }
+        ui::add_div(&mut page, row);
+    }
+
+    // The palette changes whatever is selected.
+    let name = match picker.shade { Some(k) => group.shades[k].label, None if group.name == "Font" => "Font colour", None => "Main colour" };
+    heading(&mut page, keep(&format!("Change {}: {}", name.to_lowercase(), hex(selected))));
+    let mut palette = card(OUTLINE);
+    ui::style(&mut palette).gap(12.0);
+    // The square: saturation across, lightness down, in the selected hue.
+    let near = |v: f32, n: u64| (v * (n - 1) as f32).round() as u64;
+    let (col, row) = (near(selected.s, AREA_COLUMNS), near(1.0 - selected.l, AREA_ROWS));
+    let mut area = ui::column(0.0);
+    for r in 0..AREA_ROWS {
+        let mut line = ui::div();
+        ui::style(&mut line).flex_row();
+        for c in 0..AREA_COLUMNS {
+            let colour = Hsla { h: selected.h, s: c as f32 / (AREA_COLUMNS - 1) as f32, l: 1.0 - r as f32 / (AREA_ROWS - 1) as f32, a: 1.0 };
+            ui::add_div(&mut line, cell(colour, 16.0, 12.0, (c, r) == (col, row), PICK_AREA + r * AREA_COLUMNS + c));
+        }
+        ui::add_div(&mut area, line);
+    }
+    ui::add_div(&mut palette, area);
+    // The hue bar.
+    let mut hues = ui::div();
+    ui::style(&mut hues).flex_row();
+    let hue_at = near(selected.h, HUES + 1) % HUES;
+    for i in 0..HUES {
+        ui::add_div(&mut hues, cell(Hsla { h: i as f32 / HUES as f32, s: 1.0, l: 0.5, a: 1.0 }, 512.0 / HUES as f32, 18.0, selected.s >= 0.05 && i == hue_at, PICK_HUE + i));
+    }
+    ui::add_div(&mut palette, hues);
+    let mut buttons = ui::div();
+    ui::style(&mut buttons).flex_row().gap(8.0);
+    for (id, label, action) in [("vinny-pick-lighter", "Lighter", PICK_LIGHTER), ("vinny-pick-darker", "Darker", PICK_DARKER), ("vinny-pick-more", "More colour", PICK_MORE), ("vinny-pick-less", "Less colour", PICK_LESS), ("vinny-pick-grey", "Grey", PICK_GREY), ("vinny-pick-reset", "Reset", PICK_RESET)] {
+        ui::add_button(&mut buttons, ui::button(id, label, action));
+    }
+    ui::add_div(&mut palette, buttons);
+    ui::add_div(&mut page, palette);
+
+    ui::add_row(&mut page, "Reset everything", "Back to Discord's own colours in every group.", ui::danger(ui::button("vinny-pick-reset-all", "Reset all", PICK_RESET_ALL)));
+    ui::finish(page)
+}
+
+fn saved_theme() -> serde_json::Value {
+    crate::theme::saved_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+/// What a press on the colour picker does, if `action` is one of its own.
+fn themes_action(action: u64) -> bool {
+    use crate::colours::{Change, GROUPS};
+    let change = match action {
+        a if (PICK_HUE..PICK_HUE + HUES).contains(&a) => Some(Change::Hue((a - PICK_HUE) as f32 / HUES as f32)),
+        a if (PICK_AREA..PICK_AREA + AREA_COLUMNS * AREA_ROWS).contains(&a) => {
+            let (r, c) = ((a - PICK_AREA) / AREA_COLUMNS, (a - PICK_AREA) % AREA_COLUMNS);
+            Some(Change::Area(c as f32 / (AREA_COLUMNS - 1) as f32, 1.0 - r as f32 / (AREA_ROWS - 1) as f32))
+        }
+        PICK_GREY => Some(Change::Grey),
+        PICK_LIGHTER => Some(Change::Lighter),
+        PICK_DARKER => Some(Change::Darker),
+        PICK_MORE => Some(Change::MoreColour),
+        PICK_LESS => Some(Change::LessColour),
+        PICK_RESET => Some(Change::Reset),
+        _ => None,
+    };
+    let is_mine = change.is_some() || action == PICK_RESET_ALL || action == PICK_MAIN
+        || (PICK_GROUP..PICK_GROUP + GROUPS.len() as u64).contains(&action)
+        || (PICK_SHADE..PICK_HUE).contains(&action);
+    if !is_mine { return false; }
+    let discord = |name: &str| crate::theme::discord_colour(name);
+    let mut guard = crate::colours::PICKER.lock().unwrap_or_else(|e| e.into_inner());
+    let picker = guard.get_or_insert_with(|| crate::colours::Picker::load(&saved_theme()));
+    let set = match (change, action) {
+        (Some(change), _) => picker.change(change, &discord),
+        (None, PICK_RESET_ALL) => picker.reset_all(),
+        (None, PICK_MAIN) => { picker.shade = None; return true; }
+        (None, a) if (PICK_SHADE..PICK_HUE).contains(&a) => {
+            let k = (a - PICK_SHADE) as usize;
+            if k < GROUPS[picker.group].shades.len() { picker.shade = Some(k); }
+            return true;
+        }
+        (None, a) => {
+            picker.group = (a - PICK_GROUP) as usize;
+            // A group with no main colour starts on its first shade.
+            picker.shade = if GROUPS[picker.group].main().is_some() { None } else { Some(0) };
+            return true;
+        }
+    };
+    let found = crate::theme::set_live(&set);
+    let saved = picker.saved();
+    drop(guard);
+    if let Some(path) = crate::theme::saved_path() {
+        if let Err(e) = std::fs::write(&path, serde_json::to_string_pretty(&saved).unwrap_or_default()) {
+            crate::log(&format!("colours: couldn't save: {e}"));
+        }
+    }
+    crate::log(&format!("colours: {} changed live, {} saved", found, saved["colours"].as_object().map_or(0, |c| c.len())));
+    true
+}
+
 
 /// The faint outline of a card, and the red of the restart banner.
 const OUTLINE: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.12);
@@ -428,6 +792,113 @@ unsafe fn heading(parent: &mut ui::Div, line: &'static str) {
     ui::style(&mut heading).bold().text_size(16.0);
     ui::add_text(&mut heading, line);
     ui::add_div(parent, heading);
+}
+
+fn updater_action(action: u64) -> bool {
+    use crate::updater::{self, Options};
+    let o = updater::options();
+    match action {
+        UPDATE_CHECK => updater::check(false),
+        UPDATE_NOW => updater::update(),
+        UPDATE_NOTIFY => updater::set_options(Options { notify: !o.notify, ..o }),
+        UPDATE_AUTO => updater::set_options(Options { auto: !o.auto, ..o }),
+        _ => return false,
+    }
+    true
+}
+
+/// A line with a title and a note, and a switch at its end.
+unsafe fn switch_line(parent: &mut ui::Div, id: &'static str, title: &'static str, description: &'static str, on: bool, action: u64) {
+    let mut line = ui::div();
+    ui::style(&mut line).flex_row().center().gap(12.0).width_fraction(1.0);
+    let mut words = ui::column(2.0);
+    ui::style(&mut words).width_fraction(1.0);
+    ui::add_text(&mut words, title);
+    note(&mut words, description);
+    ui::add_div(&mut line, words);
+    ui::add_div(&mut line, ui::switch(id, on, action));
+    ui::add_div(parent, line);
+}
+
+/// Laid out like Vencord's: the switches, where Vinny comes from, what's new
+/// and the buttons; then the Discord build and whether Vinny knows it.
+unsafe fn updater_page() -> Element {
+    use crate::updater::State;
+    let state = crate::updater::state();
+    crate::updater::drawn();
+    let o = crate::updater::options();
+    let source = crate::updater::source();
+    let mut page = ui::column(16.0);
+
+    let mut switches = card(OUTLINE);
+    title_sized(&mut switches, "Updater Settings", 16.0);
+    switch_line(&mut switches, "vinny-update-notify", "Automatically check for updates", "When Discord starts, look for new commits in Vinny's source folder.", o.notify, UPDATE_NOTIFY);
+    switch_line(&mut switches, "vinny-update-auto", "Automatically update", "When Discord starts, build and install new commits without asking. They apply at the next restart.", o.auto, UPDATE_AUTO);
+    ui::add_div(&mut page, switches);
+
+    heading(&mut page, "Repository");
+    let mut repo = card(OUTLINE);
+    match &source {
+        Some(src) => {
+            let short = &src.commit[..src.commit.len().min(7)];
+            ui::add_text(&mut repo, keep(&format!("Built from {}", src.repo.display())));
+            note(&mut repo, keep(&format!("Commit {short}{}", if src.local_changes { ", with changes that weren't committed" } else { "" })));
+        }
+        None => {
+            ui::add_text(&mut repo, "Vinny doesn't know where it was built from.");
+            note(&mut repo, "Install it once with `cargo xtask install` and the updater can find it.");
+        }
+    }
+    ui::add_div(&mut page, repo);
+
+    heading(&mut page, "Updates");
+    let mut updates = card(OUTLINE);
+    let (line, commits): (&'static str, &[(String, String, String)]) = match &state {
+        State::Idle => ("Not checked yet.", &[]),
+        State::Checking => ("Checking for updates…", &[]),
+        State::UpToDate => ("Vinny is up to date.", &[]),
+        State::Behind(c) => (keep(&format!("{} new commit{} in the source folder:", c.len(), if c.len() == 1 { "" } else { "s" })), c.as_slice()),
+        State::Updating(step) => (keep(&format!("Updating: {step}…")), &[]),
+        State::Updated => ("Updated. Restart Discord to use the new Vinny.", &[]),
+        State::Failed(e) => (keep(&format!("Couldn't update: {e}")), &[]),
+    };
+    ui::add_text(&mut updates, line);
+    for (hash, author, subject) in commits.iter().take(20) {
+        let mut entry = ui::div();
+        ui::style(&mut entry).flex_row().gap(8.0);
+        let mut h = ui::div();
+        ui::style(&mut h).bold().text_color(BLURPLE);
+        ui::add_text(&mut h, keep(hash));
+        ui::add_div(&mut entry, h);
+        ui::add_text(&mut entry, keep(subject));
+        note(&mut entry, keep(&format!("— {author}")));
+        ui::add_div(&mut updates, entry);
+    }
+    if commits.len() > 20 { note(&mut updates, keep(&format!("and {} more", commits.len() - 20))); }
+    let mut buttons = ui::div();
+    ui::style(&mut buttons).flex_row().gap(8.0);
+    let busy = matches!(state, State::Checking | State::Updating(_));
+    if !busy { ui::add_button(&mut buttons, ui::button("vinny-update-check", "Check for Updates", UPDATE_CHECK)); }
+    if matches!(state, State::Behind(_)) { ui::add_button(&mut buttons, ui::button("vinny-update-now", "Update Now", UPDATE_NOW)); }
+    if matches!(state, State::Updated) { ui::add_button(&mut buttons, ui::danger(ui::button("vinny-update-restart", "Restart", RESTART))); }
+    ui::add_div(&mut updates, buttons);
+    ui::add_div(&mut page, updates);
+
+    heading(&mut page, "Discord");
+    let mut discord = card(OUTLINE);
+    match crate::builds::chosen() {
+        Some(b) => {
+            ui::add_text(&mut discord, keep(&format!("Discord {}: Vinny knows this build.", b.name)));
+            note(&mut discord, "When Discord updates, Vinny checks its code again; parts it can't find switch themselves off until Vinny learns the new build.");
+        }
+        None => {
+            ui::add_text(&mut discord, "This Discord build is new to Vinny: its settings pages and themes are off.");
+            note(&mut discord, "The Patch Helper finds Vinny's places in a new build.");
+        }
+    }
+    ui::add_div(&mut page, discord);
+
+    ui::finish(page)
 }
 
 /// Laid out like Vencord's: what the page is, the restart banner if a choice is
@@ -494,10 +965,9 @@ unsafe fn tile(n: usize, plugin: &native::PluginRow) -> ui::Div {
     let mut right = ui::div();
     ui::style(&mut right).flex_row().center().gap(8.0);
     if popups() {
-        let icon = if plugin.settings.is_empty() { "\u{24d8}" } else { "\u{2699}\u{fe0e}" };
+        let icon = if plugin.settings.is_empty() { "icons/CircleInformation.svg" } else { "icons/Settings.svg" };
         let mut details = ui::div();
-        ui::style(&mut details).text_size(16.0);
-        ui::add_text(&mut details, icon);
+        ui::add_icon(&mut details, icon, 20.0, ICON);
         // On a greyed tile the tile itself takes the press.
         if plugin.works { ui::on_press(&mut details, DETAILS + n as u64); }
         ui::add_div(&mut right, details);
@@ -543,8 +1013,8 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     title_sized(&mut name, plugin.name, 20.0);
     ui::add_div(&mut top, name);
     let mut cross = ui::div();
-    ui::style(&mut cross).padding_sides(2.0, 6.0).text_size(18.0).opacity(0.6);
-    ui::add_text(&mut cross, "\u{2715}");
+    ui::style(&mut cross).padding_sides(2.0, 6.0).opacity(0.6);
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
     ui::on_press(&mut cross, CLOSE);
     ui::add_div(&mut top, cross);
     ui::add_div(window, top);
@@ -597,7 +1067,8 @@ unsafe fn popup(open: u64, shown: f32) -> ui::Div {
         details(&mut window, n, plugin);
     } else {
         heading(&mut window, "Uh Oh!");
-        ui::add_text(&mut window, "This mod doesn't work yet...");
+        let what = if open == NOT_YET_POPUP { "This doesn't work yet..." } else { "This mod doesn't work yet..." };
+        ui::add_text(&mut window, what);
         ui::add_button(&mut window, ui::button("vinny-popup-close", "OK", CLOSE));
     }
     ui::add_div(&mut shade, window);
@@ -608,7 +1079,9 @@ unsafe fn popup(open: u64, shown: f32) -> ui::Div {
 unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     let original: Layer = std::mem::transmute(LAYER.load(Ordering::Relaxed) as usize);
     let open = POPUP.load(Ordering::Relaxed);
-    if open == 0 { return original(state, window, cx); }
+    // The Updater page keeps drawing while it has news (see `updater::wants_frames`).
+    let ticking = crate::updater::wants_frames();
+    if open == 0 && !ticking { return original(state, window, cx); }
     // Whether settings are on screen: see `LAYER_DREW`.
     const UNTOUCHED: u8 = 0xee;
     let drew = (state + LAYER_DREW) as *mut u8;
@@ -619,10 +1092,18 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
         drew.write(before);
         return settings;
     }
-    if view().and_then(|v| open_row(v.state)) != Some(PLUGINS_ROW) { return settings; }
+    let row = view().and_then(|v| open_row(v.state));
+    if row.is_none() { return settings; }
     let next_frame = NEXT_FRAME.load(Ordering::Relaxed);
     // gpui's Context starts with the App.
     let app = words::<1>(cx).map(|w| w[0]).filter(|&app| next_frame != 0 && view().is_some_and(|v| v.app == app));
+    if open == 0 {
+        if let (Some(app), Some(UPDATER_ROW)) = (app, row) {
+            let next: NextFrame = std::mem::transmute(next_frame as usize);
+            next(window, app);
+        }
+        return settings;
+    }
     let (shown, still, going) = match *fade() {
         Some((since, going)) => {
             let ms = if app.is_some() { since.elapsed().as_secs_f32() * 1000.0 } else { f32::MAX };
@@ -665,12 +1146,16 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
             crate::log("settings: popup opened");
         }
     } else if filter(action) {
+    } else if themes_action(action) {
+    } else if updater_action(action) {
     } else if action == TEST_BUTTON {
         let on = !TEST_ON.fetch_xor(true, Ordering::Relaxed);
         crate::log(&format!("settings: test button {}", on_off(on)));
     } else if action == RESTART {
         crate::log("settings: restarting Discord");
         return native::restart();
+    } else if let Some(name) = opens(action) {
+        open_in_finder(name);
     } else if let Some(at) = action.checked_sub(SETTING) {
         let Some((name, key, on)) = native::toggle_setting((at >> 8) as usize, (at & 0xff) as usize) else { return };
         crate::log(&format!("settings: {name} {key} turned {}", on_off(on)));
@@ -705,7 +1190,7 @@ unsafe extern "C-unwind" fn sidebar_scroll(a0: u64, a1: u64, request: u64, row: 
 }
 
 unsafe extern "C-unwind" fn title(page: u64, a1: u64, a2: u64, a3: u64) -> Name {
-    if page as u8 == BUILD.section_page {
+    if page as u8 == build().section_page {
         if let Some(&(_, name, _)) = view().and_then(|v| open_row(v.state)).and_then(|row| ROWS.get(row)) {
             return static_string(name);
         }
@@ -713,6 +1198,7 @@ unsafe extern "C-unwind" fn title(page: u64, a1: u64, a2: u64, a3: u64) -> Name 
     let original: Title = std::mem::transmute(TITLE.load(Ordering::Relaxed) as usize);
     original(page, a1, a2, a3)
 }
+
 
 /// Hooks a function Sunbird may hook too: in front of Sunbird's hook if that is
 /// already there, else on Discord's own function (`on_disk` is its first bytes in
@@ -763,12 +1249,12 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         let off = (text.offset + (a + m.text_base).checked_sub(text.addr)?) as usize;
         m.data.get(off..off + (b - a) as usize)
     };
-    for (a, b, want) in BUILD.check {
+    for (a, b, want) in build().check {
         if code(a, b).map(fnv) != Some(want) {
             return Err(format!("this Phoenix build isn't the one Vinny's settings page was made for (code at +{a:#x})"));
         }
     }
-    for f in [BUILD.content, BUILD.sidebar] {
+    for f in [build().content, build().sidebar] {
         vinny_hook::points::hookable(m, m.text_base + f)?;
         // Someone else's patch can't be moved into a trampoline safely.
         if vinny_hook::inline::safe_read(m.text_base + f + slide, 16).as_deref() != code(f, f + 16) {
@@ -778,7 +1264,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     let at = |f: u64| m.text_base + f + slide;
     // Text is built through `ui` whether or not the other builders are there.
     ui::set_base(m.text_base + slide);
-    if ui::CHECK.iter().all(|&(a, b, want)| code(a, b).map(fnv) == Some(want)) {
+    if ui::check().iter().all(|&(a, b, want)| code(a, b).map(fnv) == Some(want)) {
         ui::enable_builders();
     } else {
         crate::log("settings page: Discord's UI builders differ on this build; plain text only");
@@ -786,11 +1272,11 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     LOG.store(std::env::var_os("VINNY_PAGE_LOG").is_some(), Ordering::Relaxed);
     // Before Discord's main(), so nothing is running them, and ORIGINAL is set
     // before the first call.
-    let hook = unsafe { vinny_hook::inline::install(at(BUILD.content) as usize, content as *const () as usize)? };
+    let hook = unsafe { vinny_hook::inline::install(at(build().content) as usize, content as *const () as usize)? };
     ORIGINAL.store(hook.original as u64, Ordering::Relaxed);
-    std::mem::forget(unsafe { vinny_hook::inline::probe(at(BUILD.sidebar) as usize, 0, sidebar_drawn)? });
-    SET_PAGE.store(at(BUILD.set_page), Ordering::Relaxed);
-    NOTIFY.store(at(BUILD.notify), Ordering::Relaxed);
+    std::mem::forget(unsafe { vinny_hook::inline::probe(at(build().sidebar) as usize, 0, sidebar_drawn)? });
+    SET_PAGE.store(at(build().set_page), Ordering::Relaxed);
+    NOTIFY.store(at(build().notify), Ordering::Relaxed);
     // Neither is needed for the pages themselves: without the first there are no
     // cog or info buttons, without the second the header keeps Discord's name.
     let shared = |from: u64, replacement: usize, next: &AtomicU64| {
@@ -799,19 +1285,19 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
             unsafe { hook_shared(at(from), on_disk, replacement, next) }
         })
     };
-    let (from, to, want) = BUILD.layer;
+    let (from, to, want) = build().layer;
     let popups = if ui::enabled() && code(from, to).map(fnv) == Some(want) {
         shared(from, layer as *const () as usize, &LAYER)
     } else {
         Err("the settings screen differs on this build".into())
     };
-    let (from, to, want) = BUILD.next_frame;
+    let (from, to, want) = build().next_frame;
     if code(from, to).map(fnv) == Some(want) { NEXT_FRAME.store(at(from), Ordering::Relaxed); }
     match popups {
         Ok(how) => crate::log(&format!("hooked settings popups ({how})")),
         Err(e) => crate::log(&format!("settings popups off: {e}")),
     }
-    let (from, to, want) = BUILD.scroll;
+    let (from, to, want) = build().scroll;
     let scroll = if code(from, to).map(fnv) == Some(want) {
         shared(from, sidebar_scroll as *const () as usize, &SCROLL)
     } else {
@@ -821,7 +1307,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         Ok(how) => crate::log(&format!("hooked settings sidebar scrolling ({how})")),
         Err(e) => crate::log(&format!("sidebar scroll fix off: {e}")),
     }
-    match shared(BUILD.title, title as *const () as usize, &TITLE) {
+    match shared(build().title, title as *const () as usize, &TITLE) {
         Ok(how) => crate::log(&format!("hooked settings page title ({how})")),
         Err(e) => crate::log(&format!("settings page title off: {e}")),
     }
@@ -836,8 +1322,14 @@ mod tests {
     fn actions_open_and_close_the_right_popup() {
         assert_eq!(popup_for(CLOSE), Some(0));
         assert_eq!(popup_for(UH_OH), Some(1));
+        assert_eq!(popup_for(NOT_YET), Some(NOT_YET_POPUP));
+        for (name, icon, action, works) in ACTIONS {
+            assert_eq!(!works, action == NOT_YET, "{name}");
+            assert!(icon.starts_with("icons/"), "{name}");
+        }
         assert_eq!(popup_for(DETAILS + 56), Some(58));
-        for other in [TEST_BUTTON, RESTART, PLUGIN_SWITCH + 56, SETTING + 0x3801] {
+        assert_eq!((opens(OPEN_FOLDER), opens(OPEN_LOG), opens(RESTART)), (Some(""), Some("loader.log"), None));
+        for other in [TEST_BUTTON, RESTART, OPEN_FOLDER, OPEN_LOG, PLUGIN_SWITCH + 56, SETTING + 0x3801] {
             assert_eq!(popup_for(other), None);
         }
     }

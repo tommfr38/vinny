@@ -3,12 +3,14 @@
 Start the next session here. Goal: each Vinny row opens a Vinny page in Discord's settings, built from Discord's own UI pieces so it looks native (1:1 with the Vencord screenshots: Vinny, Plugins, Themes, Updater, Backup & Restore, Patch Helper; no Cloud, no Donate).
 
 ## Where it stands (2026-12-12, night)
-**The Plugins page works** (owner): tiles, red restart banner and restart, cog and info buttons, plugin popup, "Uh Oh!" popup, search and filters. The other five pages are still a placeholder line.
+**The Plugins page works** (owner): tiles, red restart banner and restart, cog and info buttons, plugin popup, "Uh Oh!" popup, search and filters. The other pages are still a placeholder line, except the **Vinny** page (installed, not yet checked in Discord).
+- Vinny page, laid out like Vencord's (owner's screenshot): a dark red banner with the wordmark (no Donate; the owner's line: "A client mod for Discord Phoenix. In rust, for rust."), Quick Actions as icon tiles, three to a row (Relaunch Discord, Open Settings Folder, Open Log; then Notification Log and Edit QuickCSS greyed; no source link, there is no public repo), then Settings with a greyed Enable Custom CSS. Greyed ones open "Uh Oh! This doesn't work yet...". Vencord's other settings (analytics, background optimisation, title bar) are left out: Vinny has nothing behind them.
+- Pictures: `+0x6065b38 img(ptr, len, app)`, then the source at `+0x4e8` is overwritten with `{1, Arc<Path>, len}` = a file. Icons: `+0x688e258 svg()`, `+0x5ff9154 path(&svg, "icons/<Name>.svg")`, text colour required. Both keep their style box at `+0x410`.
 - **Sidebar jump fixed** (owner: "it stays put finally").
 - **Not confirmed by the owner:** that typing in the search box narrows the tiles; that the popup's switches sit on the right.
 - `cargo xtask test` passed and the build is installed. Committed to `master`.
 
-**Next:** the text box and select for other setting kinds (no working plugin has any yet), then the other pages.
+**Next:** the text box and select for other setting kinds (no working plugin has any yet), then Themes, Updater, Backup & Restore and Patch Helper.
 
 Sunbird hooks the settings screen too, so Vinny goes in front of its hook. `ui::switch` removes the 12px above and below that Discord gives a switch.
 
@@ -27,6 +29,7 @@ Popups fade and rise in, and fade out: opacity and top padding set from the time
 - Vencord's "Manage plugin UI elements" card is left out: Vinny has nothing for it to manage.
 
 ## Plugin popup (owner: like Vencord's)
+The info, cog, close, filter arrows and tick are Discord's icons (`CircleInformation`, `Settings`, `XLarge`, `ChevronSmallUp/Down`, `CheckmarkSmall`).
 Black box; name and ✕; description; category tag; "Settings" heading; each setting with a grey line under its title and the switch at the far right. Not done, since Vinny has no data or function for them: favourite/website/GitHub icons, Authors, Vencord's tags (Vinny shows its own category), and RelationshipNotifier's Notices, Offline Removals and Groups settings.
 
 ## Search and filters (installed; filtering not yet confirmed)

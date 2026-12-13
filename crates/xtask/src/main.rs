@@ -90,6 +90,14 @@ fn install() -> Result<(), String> {
         let p = data.join("sunbird/plugins").join(old);
         if fs::remove_file(&p).is_ok() { println!("removed {} (Vinny is no longer a Sunbird plugin)", p.display()); }
     }
+    // What this Vinny was built from, for the Updater page.
+    let git = |args: &[&str]| Command::new("git").arg("-C").arg(root()).args(args).output().ok()
+        .filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    if let Some(commit) = git(&["rev-parse", "HEAD"]) {
+        let local_changes = git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|s| !s.is_empty());
+        let source = format!("{{\"repo\":{:?},\"commit\":{commit:?},\"local_changes\":{local_changes}}}", root().display().to_string());
+        fs::write(vinny.join("source.json"), source).map_err(|e| e.to_string())?;
+    }
     println!("Start Discord with Vinny: \"{}\"", vinny.join("vinny").display());
     Ok(())
 }

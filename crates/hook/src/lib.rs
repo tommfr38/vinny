@@ -10,6 +10,7 @@ pub mod arm64;
 pub mod macho;
 pub mod locate;
 pub mod points;
+pub mod rematch;
 
 /// Relocation, without the macOS-only parts, so the locator can check hookability anywhere.
 pub mod inline_check {

@@ -1,6 +1,8 @@
 //! `vinny-locate <binary> <string>...`: which functions in Phoenix use each string.
 //! `vinny-locate <binary> --fn <offset>...`: the strings each function uses.
 //! `vinny-locate <binary> --survey`: which of Vinny's hook points this build has.
+//! `vinny-locate <new binary> --rematch <old binary> <offset>...`: where each of the old
+//!   build's addresses is in the new one (the patch helper's matcher).
 //! Offline: reads the file on disk, so it works without running Discord.
 
 use std::time::Instant;
@@ -19,6 +21,73 @@ fn main() {
     if needles.first().map(String::as_str) == Some("--survey") {
         for line in vinny_hook::points::survey(&m) { println!("{line}"); }
         return;
+    }
+    if needles.first().map(String::as_str) == Some("--hash") {
+        // `start` (whole function) or `start:end`: the range and its FNV-1a, as the loader checks it.
+        let t = m.section("__TEXT", "__text").unwrap();
+        for a in &needles[1..] {
+            let h = |x: &str| u64::from_str_radix(x.trim_start_matches("0x"), 16).expect("hex offset");
+            let (s0, e0) = match a.split_once(':') {
+                Some((x, y)) => (h(x), h(y)),
+                None => { let f = m.text_base + h(a); let n = m.functions[m.functions.partition_point(|&x| x <= f)]; (h(a), n - m.text_base) }
+            };
+            let o = (t.offset + s0 + m.text_base - t.addr) as usize;
+            let fnv = m.data[o..o + (e0 - s0) as usize].iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3));
+            println!("({s0:#x}, {e0:#x}, {fnv:#018x}),");
+        }
+        return;
+    }
+    if needles.first().map(String::as_str) == Some("--rematch") {
+        let old_file = std::fs::read(&needles[1]).unwrap_or_else(|e| { eprintln!("{}: {e}", needles[1]); std::process::exit(1) });
+        let old = MachO::parse(&old_file).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+        let index = vinny_hook::rematch::index(&m);
+        let map = vinny_hook::rematch::propagate(&old, &m, &index, 12);
+        let mut missing = 0;
+        if let Ok(pair) = std::env::var("VINNY_PAIR") {
+            // VINNY_PAIR=old_fn:new_fn → both functions' calls side by side.
+            let (a, b) = pair.split_once(':').unwrap();
+            let h = |x: &str| u64::from_str_radix(x.trim_start_matches("0x"), 16).unwrap();
+            let (f, g) = (old.text_base + h(a), m.text_base + h(b));
+            let (ta, tb) = (vinny_hook::rematch::targets(&old, f), vinny_hook::rematch::targets(&m, g));
+            for k in 0..ta.len().max(tb.len()) {
+                let l = ta.get(k).map_or(String::new(), |(i, t)| format!("{i:5} {:#x}{}", t - old.text_base, map.get(t).map_or(String::new(), |n| format!("={:#x}", n - m.text_base))));
+                let r = tb.get(k).map_or(String::new(), |(i, t)| format!("{i:5} {:#x}", t - m.text_base));
+                println!("{l:40} | {r}");
+            }
+            return;
+        }
+        for o in &needles[2..] {
+            let v = u64::from_str_radix(o.trim_start_matches('+').trim_start_matches("0x"), 16).expect("hex offset");
+            if let Some(n) = map.get(&(old.text_base + v)) {
+                let (a, b, l) = vinny_hook::rematch::likeness(&old, old.text_base + v, &m, *n);
+                let raw = |mm: &MachO, at: u64, len: u64| { let t = mm.section("__TEXT", "__text").unwrap(); let o = (t.offset + at - t.addr) as usize; vinny_hook::rematch::exact_shape(&mm.data[o..o + len as usize]) };
+                let same = a == b && raw(&old, old.text_base + v, a) == raw(&m, *n, b);
+                println!("{v:#x} -> {:#x}  ({a} -> {b} bytes, {:.0}% alike{})", n - m.text_base, l * 100.0, if same { ", fields the same" } else { "" });
+                continue;
+            }
+            if std::env::var_os("VINNY_CALLERS").is_some() {
+                for c in vinny_hook::rematch::callers(&old, old.text_base + v).into_iter().take(6) {
+                    let to = map.get(&c).map_or("?".to_string(), |n| format!("{:#x}", n - m.text_base));
+                    println!("    called from {:#x} -> {to}", c - old.text_base);
+                }
+            }
+            match vinny_hook::rematch::find(&old, &index, old.text_base + v) {
+                vinny_hook::rematch::Found::At(n) => println!("{v:#x} -> {:#x}", n - m.text_base),
+                vinny_hook::rematch::Found::Ambiguous(k) => {
+                    missing += 1;
+                    println!("{v:#x} -> ? ({k} identical functions)");
+                    if k <= 40 {
+                        let f = old.function_of(old.text_base + v).unwrap();
+                        let key = vinny_hook::rematch::function_hash(&old, f).unwrap();
+                        let raw = |mm: &MachO, a: u64, n: u64| { let t = mm.section("__TEXT", "__text").unwrap(); let o = (t.offset + a - t.addr) as usize; vinny_hook::rematch::exact_shape(&mm.data[o..o + n as usize]) };
+                        let want = raw(&old, f, key.1);
+                        for g in &index[&key] { println!("    candidate {:#x}{}", g - m.text_base, if raw(&m, *g, key.1) == want { "  (same down to the numbers)" } else { "" }); }
+                    }
+                }
+                vinny_hook::rematch::Found::Missing => { missing += 1; println!("{v:#x} -> ? (changed)") }
+            }
+        }
+        std::process::exit(if missing == 0 { 0 } else { 1 });
     }
     let t = Instant::now();
     let refs = Refs::build(&m);

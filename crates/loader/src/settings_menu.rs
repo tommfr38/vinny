@@ -13,30 +13,23 @@
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Offsets from the start of Discord's executable (build 2026-12-12).
-struct Build {
+/// Offsets from the start of Discord's executable, for one build (see `builds`).
+pub struct MenuBuild {
     /// Builds one action row: (id, id_len, &label, icon, a, b, &ctx) -> row in x8.
-    row: u64,
+    pub row: u64,
     /// Makes a fresh row context: (src) -> ctx in x8.
-    ctx: u64,
+    pub ctx: u64,
     /// Vec<Row>::push(list, &row).
-    push: u64,
+    pub push: u64,
     /// "us-logout", Log Out's row id.
-    logout_id: u64,
+    pub logout_id: u64,
     /// Where the sidebar list sits relative to the row slot (x8) at Log Out.
-    list_from_slot: i64,
+    pub list_from_slot: i64,
     /// The Log Out section of the sidebar builder, and its expected FNV-1a hash.
-    check: (u64, u64, u64),
+    pub check: (u64, u64, u64),
 }
 
-const BUILD: Build = Build {
-    row: 0x428c98,
-    ctx: 0x4c3b94,
-    push: 0x36aea0,
-    logout_id: 0xbd753c4,
-    list_from_slot: 0x170 - 0x10d0,
-    check: (0x36f3b8, 0x36f4c8, 0x9bf11d1f61b70ec2),
-};
+fn build() -> &'static MenuBuild { &crate::builds::get().menu }
 
 /// Rows, in Vencord's order (Cloud and Donate left out): id, label, icon.
 /// Discord's icon numbers are the alphabetical order of its icon names
@@ -56,24 +49,21 @@ const ROW_SIZE: usize = 0xa8;
 #[repr(C)] struct RowVec { cap: usize, ptr: *mut Row, len: usize }
 
 static SLIDE: AtomicU64 = AtomicU64::new(0);
-static CTX_SRC_ID: AtomicU64 = AtomicU64::new(u64::MAX);
 static ROW_ID: AtomicU64 = AtomicU64::new(u64::MAX);
 static DUMPED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LISTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static ICON: AtomicU64 = AtomicU64::new(162);
 
 thread_local! {
-    /// The source the last row context was made from (on Discord's UI thread).
-    static CTX_SRC: Cell<u64> = const { Cell::new(0) };
     static INSIDE: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(crate) fn fnv(b: &[u8]) -> u64 { b.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3)) }
 
-/// The hash of Log Out's section in this build (for `BUILD.check`).
-pub fn section_hash(m: &vinny_hook::macho::MachO) -> Option<u64> {
+/// The hash of the code at `check`'s range in this executable.
+pub fn section_hash(m: &vinny_hook::macho::MachO, check: (u64, u64, u64)) -> Option<u64> {
     let text = m.section("__TEXT", "__text")?;
-    let (a, b, _) = BUILD.check;
+    let (a, b, _) = check;
     let off = (text.offset as u64 + a + m.text_base - text.addr) as usize;
     m.data.get(off..off + (b - a) as usize).map(fnv)
 }
@@ -81,14 +71,14 @@ pub fn section_hash(m: &vinny_hook::macho::MachO) -> Option<u64> {
 /// Hooks the two Discord functions, if this is the build the addresses are for.
 /// `ids` are free probe ids for the callbacks.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64, ids: (u64, u64), hit: extern "C" fn(u64, *const [u64; 9])) -> Result<(), String> {
-    let expected = std::env::var("VINNY_MENU_HASH").ok().and_then(|h| u64::from_str_radix(h.trim_start_matches("0x"), 16).ok()).unwrap_or(BUILD.check.2);
-    let found = section_hash(m).ok_or("Log Out section not in this executable")?;
+    let expected = std::env::var("VINNY_MENU_HASH").ok().and_then(|h| u64::from_str_radix(h.trim_start_matches("0x"), 16).ok()).unwrap_or(build().check.2);
+    let found = section_hash(m, build().check).ok_or("Log Out section not in this executable")?;
     if found != expected { return Err(format!("this Phoenix build isn't the one Vinny's settings rows were made for (section {found:#x})")); }
     if let Some(i) = std::env::var("VINNY_MENU_ICON").ok().and_then(|v| v.parse().ok()) { ICON.store(i, Ordering::Relaxed); }
     SLIDE.store(slide, Ordering::Relaxed);
-    CTX_SRC_ID.store(ids.0, Ordering::Relaxed);
     ROW_ID.store(ids.1, Ordering::Relaxed);
-    for (f, id) in [(BUILD.ctx, ids.0), (BUILD.row, ids.1)] {
+    let _ = ids.0; // no longer used: `ctx` isn't hooked (see `add_rows`)
+    for (f, id) in [(build().row, ids.1)] {
         let at = m.text_base + f;
         vinny_hook::points::hookable(m, at)?;
         let hook = unsafe { vinny_hook::inline::probe((at + slide) as usize, id, hit)? };
@@ -99,25 +89,29 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64, ids: (u64, u64), hit: e
 
 /// Called from the loader's probe callback. Returns true if the id was ours.
 pub fn hit(id: u64, regs: &[u64; 9]) -> bool {
-    if id == CTX_SRC_ID.load(Ordering::Relaxed) {
-        CTX_SRC.with(|c| c.set(regs[0]));
-        return true;
-    }
     if id != ROW_ID.load(Ordering::Relaxed) { return false; }
     let slide = SLIDE.load(Ordering::Relaxed);
     let base = slide + 0x100000000;
-    if regs[0] != base + BUILD.logout_id || INSIDE.with(|i| i.get()) { return true; }
+    if regs[0] != base + build().logout_id || INSIDE.with(|i| i.get()) { return true; }
     INSIDE.with(|i| i.set(true));
     let _ = std::panic::catch_unwind(|| unsafe { add_rows(base, regs) });
     INSIDE.with(|i| i.set(false));
     true
 }
 
+/// A row context: two u32s, then an `Arc`-like pointer (-1 for none) and 16 bytes.
+fn context_looks_right(src: u64) -> bool {
+    use vinny_hook::inline::safe_read;
+    let Some(b) = safe_read(src, 32) else { return false };
+    let shared = u64::from_le_bytes(b[8..16].try_into().unwrap());
+    shared == u64::MAX || shared % 8 == 0 && safe_read(shared, 16).is_some()
+}
+
 unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
     use vinny_hook::inline::safe_read;
     let label_src = regs[2];
     let slot = regs[8];
-    let list = (slot as i64 + BUILD.list_from_slot) as u64;
+    let list = (slot as i64 + build().list_from_slot) as u64;
     // The list must look like a Vec of rows, and the label like Discord's.
     let Some(v) = safe_read(list, 24) else { return };
     let w = |i: usize| u64::from_le_bytes(v[i * 8..i * 8 + 8].try_into().unwrap());
@@ -151,15 +145,19 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
         if open != 0 { unhighlight(row); }
         wrap_click(row);
     }
-    let src = CTX_SRC.with(|c| c.get());
-    if src == 0 { return; }
+    // Each row gets a clone of Log Out's own context (`&ctx`, the row function's
+    // 7th argument): same type, made by the builder for this very list. (Taking
+    // the last value `ctx` was called with broke on stable: `ctx` is a generic
+    // clone with ~1700 callers, so a click could leave another type's value.)
+    let src = regs[6];
+    if !context_looks_right(src) { return; }
 
     type RowFn = unsafe extern "C" fn(*const u8, usize, *const [u64; 4], u32, u32, u32, *const Ctx) -> Row;
     type CtxFn = unsafe extern "C" fn(u64) -> Ctx;
     type PushFn = unsafe extern "C" fn(*mut RowVec, *const Row);
-    let row_fn: RowFn = std::mem::transmute((base + BUILD.row) as usize);
-    let ctx_fn: CtxFn = std::mem::transmute((base + BUILD.ctx) as usize);
-    let push_fn: PushFn = std::mem::transmute((base + BUILD.push) as usize);
+    let row_fn: RowFn = std::mem::transmute((base + build().row) as usize);
+    let ctx_fn: CtxFn = std::mem::transmute((base + build().ctx) as usize);
+    let push_fn: PushFn = std::mem::transmute((base + build().push) as usize);
     let icon = ICON.load(Ordering::Relaxed) as u32;
     let heading = plain(2, Some(HEADING));
     push_fn(list as *mut RowVec, &heading);

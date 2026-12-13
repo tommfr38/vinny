@@ -1,6 +1,8 @@
-//! `vinny`: starts Discord Phoenix with vinny-loader injected. Doesn't need Sunbird;
-//! while Sunbird is installed, its library is loaded too, so both run side by side
-//! (set VINNY_WITHOUT_SUNBIRD=1 to run Vinny alone).
+//! `vinny`: starts Discord Phoenix with vinny-loader injected. Vinny runs on its
+//! own: it starts Discord's own Phoenix (the newest `phoenix-*` that Discord keeps
+//! in ~/Library/Application Support/discord), without Sunbird.
+//! VINNY_SUNBIRD=1 starts the old way instead: the "Discord Development" build,
+//! with Sunbird's library loaded alongside Vinny's.
 //!
 //! macOS, like Sunbird's launcher: make an APFS clone of the Phoenix app (no disk
 //! cost), rename it Vinny, set `DYLD_INSERT_LIBRARIES` in its Info.plist, re-sign it
@@ -11,6 +13,10 @@
 //!   vinny            start Discord with Vinny
 //!   vinny --rebuild  rebuild the clone first (after a Discord update it happens on its own)
 //!   vinny --where    print the paths it uses
+//!   vinny theme      say what Vinny understands of the themes folder's .css files
+//!                    (or of one file or https link), and log the rest
+//!   vinny theme use <file or link>   show a theme's colours from the next start
+//!   vinny theme off                  back to Discord's own colours
 //!   vinny menu       interactive plugin settings
 //!   vinny plugins    list plugins (on/off, and which run on Vinny's own hooks yet)
 //!   vinny enable <plugin> / vinny disable <plugin>
@@ -28,18 +34,34 @@ fn clone_path() -> PathBuf { support().join("Vinny.app") }
 
 fn sunbird_dir() -> PathBuf { home().join("Library/Application Support/Sunbird") }
 
-/// Finds Discord Phoenix: the "Discord Development" build in ~/Applications or
-/// /Applications, else the copy Sunbird keeps.
+fn with_sunbird() -> bool { env::var_os("VINNY_SUNBIRD").is_some() }
+
+/// Discord's own Phoenix: the newest `phoenix-<version>/Discord.app` that Discord's
+/// updater keeps (the one "Switch to Phoenix" starts).
+fn discord_phoenix() -> Option<PathBuf> {
+    let dir = home().join("Library/Application Support/discord");
+    let version = |name: &str| -> Option<Vec<u64>> { name.strip_prefix("phoenix-")?.split('.').map(|n| n.parse().ok()).collect() };
+    fs::read_dir(dir).ok()?
+        .filter_map(|e| e.ok())
+        .filter_map(|e| Some((version(e.file_name().to_str()?)?, e.path().join("Discord.app"))))
+        .filter(|(_, app)| app.join("Contents/Info.plist").exists())
+        .max_by(|a, b| a.0.cmp(&b.0))
+        .map(|(_, app)| app)
+}
+
+/// Finds Discord Phoenix: VINNY_PHOENIX, else Discord's own (or, with
+/// VINNY_SUNBIRD, the "Discord Development" build or the copy Sunbird keeps).
 fn find_phoenix() -> Option<PathBuf> {
     if let Some(p) = env::var_os("VINNY_PHOENIX") { return Some(PathBuf::from(p)); }
+    if !with_sunbird() { return discord_phoenix(); }
     [home().join("Applications").join("Discord Development.app"), PathBuf::from("/Applications/Discord Development.app"), sunbird_dir().join("Sunbird.app")]
         .into_iter()
         .find(|p| p.join("Contents/Info.plist").exists())
 }
 
-/// Sunbird's injected library, if Sunbird is installed and wanted alongside Vinny.
+/// Sunbird's injected library, if asked for (VINNY_SUNBIRD) and installed.
 fn sunbird_library() -> Option<PathBuf> {
-    if env::var_os("VINNY_WITHOUT_SUNBIRD").is_some() { return None; }
+    if !with_sunbird() { return None; }
     Some(sunbird_dir().join("libphoenix.dylib")).filter(|p| p.exists())
 }
 
@@ -153,11 +175,20 @@ fn main() -> ExitCode {
             Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE }
         };
     }
+    if args.first().is_some_and(|arg| arg == "theme") {
+        let chosen = match (args.get(1).map(String::as_str), args.get(2)) {
+            (Some("off"), None) => theme_off(),
+            (Some("use"), Some(theme)) => use_theme(theme),
+            (Some("use"), None) => Err("which theme? vinny theme use <file or https link>".into()),
+            (one, _) => check_themes(one),
+        };
+        return match chosen { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE } };
+    }
     if matches!(args.first().map(String::as_str), Some("plugins" | "enable" | "disable" | "settings" | "set" | "reset" | "menu")) {
         return match settings::run(&support(), &args) { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE } };
     }
     let result = (|| -> Result<(), String> {
-        let phoenix = find_phoenix().ok_or("Discord Phoenix (\"Discord Development.app\") isn't installed in ~/Applications or /Applications. Set VINNY_PHOENIX to its path.")?;
+        let phoenix = find_phoenix().ok_or("Discord Phoenix isn't installed: turn it on in Discord (Settings → Phoenix), or set VINNY_PHOENIX to its path.")?;
         let loader = find_loader().ok_or(format!("{LOADER_NAME} not found next to the launcher or in {}", support().display()))?;
         if args.iter().any(|a| a == "--where") {
             println!("phoenix: {}\nclone:   {}\nloader:  {}\nlog:     {}", phoenix.display(), clone_path().display(), loader.display(), support().join("loader.log").display());
@@ -177,6 +208,96 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE }
     }
+}
+
+/// The most a theme, or a file it imports, may weigh.
+const THEME_MAX: usize = 2_000_000;
+
+/// Fetches an https link with the system's curl.
+fn fetch(address: &str) -> Result<String, String> {
+    let out = Command::new("/usr/bin/curl")
+        .args(["-sSfL", "--proto", "=https", "--proto-redir", "=https", "--max-time", "20", "--max-filesize", &THEME_MAX.to_string(), "--", address])
+        .output()
+        .map_err(|e| format!("curl: {e}"))?;
+    if !out.status.success() { return Err(String::from_utf8_lossy(&out.stderr).trim().to_string()); }
+    if out.stdout.len() > THEME_MAX { return Err("the file is too big".into()); }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Reads a theme from a file or an https link, fetching what it imports.
+fn read_theme(theme: &str) -> Result<vinny::css::Theme, String> {
+    let css = if theme.starts_with("https://") {
+        fetch(theme)?
+    } else {
+        let size = fs::metadata(theme).map_err(|e| format!("{theme}: {e}"))?.len();
+        if size > THEME_MAX as u64 { return Err(format!("{theme}: the file is too big")); }
+        String::from_utf8_lossy(&fs::read(theme).map_err(|e| format!("{theme}: {e}"))?).into_owned()
+    };
+    let name = theme.rsplit('/').next().unwrap_or(theme);
+    Ok(vinny::css::read(name, &css, &mut fetch))
+}
+
+/// Writes every error (and what was understood) to themes.log.
+fn write_theme_log(log: &str) -> Result<(), String> {
+    fs::create_dir_all(support()).map_err(|e| e.to_string())?;
+    let path = support().join("themes.log");
+    fs::write(&path, log).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("every error: {}", path.display());
+    Ok(())
+}
+
+/// Reads themes and says what Vinny can and can't do with them.
+fn check_themes(one: Option<&str>) -> Result<(), String> {
+    let folder = support().join("themes");
+    let themes: Vec<String> = match one {
+        Some(theme) => vec![theme.to_string()],
+        None => {
+            fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+            let mut found: Vec<String> = fs::read_dir(&folder).map_err(|e| e.to_string())?
+                .filter_map(|entry| Some(entry.ok()?.path()))
+                .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("css")))
+                .map(|p| p.display().to_string())
+                .collect();
+            found.sort();
+            found
+        }
+    };
+    if themes.is_empty() { return Err(format!("no .css files in {}", folder.display())); }
+    let mut log = String::new();
+    for theme in &themes {
+        let read = read_theme(theme)?;
+        println!("{}", read.summary());
+        log += &read.log();
+        log += "\n";
+    }
+    write_theme_log(&log)
+}
+
+/// Saves a theme's colours where the loader reads them at Discord's start.
+fn use_theme(theme: &str) -> Result<(), String> {
+    let read = read_theme(theme)?;
+    println!("{}", read.summary());
+    write_theme_log(&read.log())?;
+    let colours = read.colours();
+    if colours.is_empty() { return Err("no colour in this theme means anything to Vinny yet".into()); }
+    let colours: serde_json::Map<_, _> = colours.iter()
+        .map(|(name, c)| ((*name).to_string(), format!("{:02x}{:02x}{:02x}{:02x}", c.0, c.1, c.2, (c.3 * 255.0).round() as u8).into()))
+        .collect();
+    let count = colours.len();
+    let saved = serde_json::json!({ "name": read.name, "colours": colours });
+    let path = support().join("theme.json");
+    fs::write(&path, saved.to_string()).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("{count} of Discord's colours set. Restart Vinny to see them.");
+    Ok(())
+}
+
+fn theme_off() -> Result<(), String> {
+    match fs::remove_file(support().join("theme.json")) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
+    }
+    println!("theme off. Restart Vinny to get Discord's colours back.");
+    Ok(())
 }
 
 /// The SHA-1 of the first "Developer ID Application" signing identity, if any.

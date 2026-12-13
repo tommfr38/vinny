@@ -9,6 +9,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+pub mod builds;
 pub mod gateway;
 pub mod native;
 pub mod scrub;
@@ -17,7 +18,11 @@ pub mod settings_menu;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 pub mod settings_page;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+mod theme;
+mod colours;
 mod ui;
+mod updater;
 
 pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
@@ -75,6 +80,7 @@ fn start() {
     if !is_main_process() { return; }
     // Vinny's core first (so hooks have somewhere to send work), then the hooks.
     native::start(dir.join("storage.json"));
+    updater::on_start();
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     install_hooks();
 }
@@ -260,6 +266,10 @@ fn install_hooks() {
         }
     }
     for p in vinny_hook::points::POINTS.iter().filter(|p| !names.iter().any(|(_, n)| *n == p.name)) { log(&format!("hook point {} not found in this Phoenix build", p.name)); }
+    match builds::choose(&m) {
+        Some(b) => log(&format!("Discord build: {} (Vinny's table for it)", b.name)),
+        None => log("Discord build: none of Vinny's tables match; the settings pages and themes stay off"),
+    }
     // Vinny's rows in Discord's settings sidebar (probe ids 14 and 15).
     match settings_menu::install(&m, slide, (14, 15), probe_hit) {
         Ok(()) => {
@@ -285,6 +295,7 @@ fn install_hooks() {
             }
         }
     }
+    if let Err(e) = theme::install(&m, slide) { log(&format!("theme off: {e}")); }
     drop(file);
     if std::env::var_os("VINNY_PROBE").is_none() { return; }
     let _ = std::thread::Builder::new().name("vinny-probes".into()).spawn(move || {
