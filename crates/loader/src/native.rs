@@ -30,6 +30,8 @@ pub enum Work {
     Live(&'static str, bool),
     /// Change one of a plugin's on/off settings now, without waiting for a restart.
     LiveSetting(&'static str, &'static str, bool),
+    /// Save one of a plugin's text or choice settings, and apply it now if `live`.
+    SetValue(&'static str, &'static str, Value, bool),
     /// A request Discord is about to make: the plugins' verdict goes back on `reply`.
     Request(Route, std::sync::mpsc::SyncSender<RequestVerdict>),
 }
@@ -59,6 +61,44 @@ pub struct Setting {
     pub value: Option<bool>,
     applied: Option<bool>,
     default: Option<bool>,
+    /// How it is changed: a switch, a text box or a list of choices.
+    pub kind: Kind,
+}
+
+/// The ways a setting is changed on the page.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Switch,
+    Text,
+    /// (value, label) of each choice.
+    Choice(&'static [(&'static str, &'static str)]),
+    /// Numbers and anything else: not changeable on the page yet.
+    Other,
+}
+
+/// The text and choice settings' values, by (plugin, setting): what the page shows.
+static TEXTS: Mutex<BTreeMap<(&'static str, &'static str), String>> = Mutex::new(BTreeMap::new());
+
+/// Whether a text or choice setting of a plugin that only reads its settings at
+/// start was changed: it waits for a restart.
+static TEXT_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A text or choice setting's value as the page shows it.
+pub fn text_setting(name: &str, key: &str) -> String {
+    TEXTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|((n, k), _)| *n == name && *k == key).map(|(_, v)| v.clone()).unwrap_or_default()
+}
+
+/// Sets a text or choice setting: saved, and at once where the plugin follows
+/// its settings live. Nothing happens if it is already that.
+pub fn set_text_setting(name: &'static str, key: &'static str, value: String) {
+    {
+        let mut texts = TEXTS.lock().unwrap_or_else(|e| e.into_inner());
+        if texts.get(&(name, key)) == Some(&value) { return; }
+        texts.insert((name, key), value.clone());
+    }
+    let live = LIVE.contains(&name);
+    if !live { TEXT_HELD.store(true, std::sync::atomic::Ordering::Relaxed); }
+    send(Work::SetValue(name, key, Value::String(value), live));
 }
 
 /// A plugin as the settings page shows it.
@@ -101,7 +141,8 @@ pub fn plugins() -> Vec<PluginRow> {
 
 /// Whether a choice made on the page is waiting for a restart.
 pub fn restart_needed(rows: &[PluginRow]) -> bool {
-    rows.iter().any(|r| r.enabled != r.applied || r.settings.iter().any(|s| s.value != s.applied))
+    TEXT_HELD.load(std::sync::atomic::Ordering::Relaxed)
+        || rows.iter().any(|r| r.enabled != r.applied || r.settings.iter().any(|s| s.value != s.applied))
 }
 
 /// Plugins whose hooks follow their switches and settings at once (the rest
@@ -160,7 +201,16 @@ fn describe(rt: &Runtime) -> Vec<PluginRow> {
         let settings = p.options.iter().map(|o| {
             let value = p.config.get(o.key).and_then(Value::as_bool);
             let default = o.default_value().as_bool();
-            Setting { key: o.key, title: o.title, description: o.description, id: leak(format!("vinny-setting-{}-{}", p.name, o.key)), value, applied: value, default }
+            let kind = match o.kind {
+                vinny::core::OptKind::Bool(_) => Kind::Switch,
+                vinny::core::OptKind::Text(_) | vinny::core::OptKind::Multiline(_) => Kind::Text,
+                vinny::core::OptKind::Select { options, .. } => Kind::Choice(options),
+                vinny::core::OptKind::Number(_) => Kind::Other,
+            };
+            if matches!(kind, Kind::Text | Kind::Choice(_)) {
+                TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((p.name, o.key), p.config.str(o.key).to_string());
+            }
+            Setting { key: o.key, title: o.title, description: o.description, id: leak(format!("vinny-setting-{}-{}", p.name, o.key)), value, applied: value, default, kind }
         }).collect();
         PluginRow { name: p.name, id: leak(format!("vinny-plugin-{}", p.name)), settings, tag: p.category.label(), description: p.description, enabled: p.enabled, works: probe.is_running(p.name), applied: p.enabled }
     }).collect();
@@ -183,6 +233,12 @@ fn refresh(rows: &mut [PluginRow], saved: &mut Value, held: &Held) {
             row.applied = row.enabled;
         }
         for s in &mut row.settings {
+            if matches!(s.kind, Kind::Text | Kind::Choice(_)) {
+                if let Some(v) = saved["options"][row.name][s.key].as_str() {
+                    TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((row.name, s.key), v.to_string());
+                }
+                continue;
+            }
             s.value = saved["options"][row.name][s.key].as_bool().or(s.default);
             match s.applied {
                 Some(applied) if held.contains(&(row.name, s.key)) => saved["options"][row.name][s.key] = applied.into(),
@@ -460,6 +516,15 @@ impl Vinny {
                     self.rt.set_option(&mut self.host, name, key, on.into());
                     self.held.remove(&(name, key));
                     let wrote = write_choice(&self.store_path, |saved| saved["options"][name][key] = on.into());
+                    self.saved(wrote);
+                }
+                Ok(Work::SetValue(name, key, value, live)) => {
+                    if live {
+                        self.rt.set_option(&mut self.host, name, key, value.clone());
+                    } else {
+                        self.held.insert((name, key));
+                    }
+                    let wrote = write_choice(&self.store_path, |saved| saved["options"][name][key] = value);
                     self.saved(wrote);
                 }
                 Ok(Work::SetEnabled(name, on)) => {

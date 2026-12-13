@@ -300,6 +300,7 @@ pub fn save_table() {
                 svg_path: moved(u.svg_path), svg_into_any: moved(u.svg_into_any), text: moved(u.text), check: u.check.map(range),
                 hitbox_behavior: u.hitbox_behavior, source: u.source, svg_transform: u.svg_transform,
                 style_default: if u.style_default == 0 { 0 } else { moved(u.style_default) }, hover_style: u.hover_style, group: u.group, group_hover: u.group_hover,
+                text_replace: if u.text_replace == 0 { 0 } else { moved(u.text_replace) }, downgrade: if u.downgrade == 0 { 0 } else { moved(u.downgrade) },
             },
             theme: table.theme.map(range),
             colour_table: table.colour_table,

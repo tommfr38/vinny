@@ -144,6 +144,6 @@ fn main() {
         let at = find_bytes(&m, n.as_bytes());
         let fns = refs.functions_using(&m, n.as_bytes());
         println!("{n:?}: {} occurrence(s), used by {} function(s): {}", at.len(), fns.len(),
-            fns.iter().take(8).map(|f| format!("{:#x}", f - m.text_base)).collect::<Vec<_>>().join(" "));
+            fns.iter().take(if std::env::var_os("ALL").is_some() { usize::MAX } else { 8 }).map(|f| format!("{:#x}", f - m.text_base)).collect::<Vec<_>>().join(" "));
     }
 }

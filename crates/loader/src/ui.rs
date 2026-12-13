@@ -199,6 +199,8 @@ impl Style {
         self.word(0x1f8, pixels(0.0));
         self
     }
+    /// At least this tall (min_size.height, after min_size.width at 0x1f8).
+    pub unsafe fn min_height(&self, px: f32) -> &Self { self.word(0x200, pixels(px)); self }
     pub unsafe fn opacity(&self, value: f32) -> &Self { self.half(0x100, 1); self.half(0x104, value.to_bits()); self }
     pub unsafe fn medium(&self) -> &Self { self.half(0x30, 1); self.half(0x34, 500f32.to_bits()); self }
     pub unsafe fn bold(&self) -> &Self { self.half(0x30, 1); self.half(0x34, 600f32.to_bits()); self }
@@ -355,6 +357,33 @@ fn wide_constants(code: &[u8], reg: u32) -> Vec<u64> {
     out
 }
 
+/// Puts `text` in `input` in place of what is there, as typing would. False
+/// where this Discord's table doesn't say how. From a click handler (`window`
+/// and `app` its own), never while the box is being drawn or updated.
+pub unsafe fn set_field_text(input: &Entity, app: u64, window: u64, text: &str) -> bool {
+    let (replace, downgrade) = (a().text_replace, a().downgrade);
+    if replace == 0 || downgrade == 0 { return false; }
+    // Only the box itself holds the text state's whole handle.
+    let Some((holder, true)) = rich_text_at(input, app) else { return false };
+    let handle = holder + 0xb0;
+    let Some(id) = vinny_hook::inline::safe_read(handle, 8).map(|b| u64::from_le_bytes(b.try_into().unwrap())) else { return false };
+    let Some(state) = entity(app, id).filter(|f| is_rich_text(f)) else { return false };
+    // All of what is there now, counted in utf-16 as the box counts.
+    let now = field_text(input, app).encode_utf16().count() as u64;
+    let range: [u64; 3] = [1, 0, now];
+    #[repr(C)]
+    struct Weak([u64; 4]);
+    #[repr(C)]
+    struct Context { app: u64, weak: [u64; 4] }
+    let down: unsafe extern "C-unwind" fn(u64) -> Weak = f(downgrade);
+    // gpui's Context for the text state: the App, then a weak handle to it
+    // (left with its count up: a few bytes, once per box).
+    let cx = Context { app, weak: down(handle).0 };
+    let put: unsafe extern "C-unwind" fn(u64, *const [u64; 3], *const u8, usize, u64, *const Context) = f(replace);
+    put(state.0, &range, text.as_ptr(), text.len(), window, &cx);
+    true
+}
+
 /// The type id of Discord's `RichTextState`, as its reader checks it: read from
 /// the reader itself (the old build's was `[0xbf624ac8675906a6, 0x5cd8e39d3bc3019f]`).
 fn rich_text_id() -> Option<[u64; 2]> {
@@ -372,31 +401,40 @@ fn rich_text_id() -> Option<[u64; 2]> {
 /// entity 0xb0 bytes in. This finds where the box starts inside its entity's
 /// allocation, checking that what is there really is a `RichTextState`, so
 /// the reader never meets anything else (it aborts Discord if it does).
-unsafe fn rich_text_of(input: &Entity, app: u64) -> Option<u64> {
-    #[repr(C)]
-    struct Found(u64, u64);
-    #[repr(C)]
-    struct TypeId([u64; 3]);
-    // The lookup the reader makes: the first call in it.
+#[repr(C)]
+struct Found(u64, u64);
+
+/// An entity's data (and its `dyn Any` vtable) by id, through the lookup
+/// Discord's text reader makes (its first call). None if it isn't there.
+unsafe fn entity(app: u64, id: u64) -> Option<Found> {
     let call = vinny_hook::inline::safe_read(BASE.load(Ordering::Relaxed) + a().field_text + 0x28, 4)?;
     let word = u32::from_le_bytes(call.try_into().ok()?);
     if word >> 26 != 0x25 { return None; }
     let jump = ((word & 0x3ff_ffff) as i64) << 38 >> 36;
     let lookup: unsafe extern "C-unwind" fn(u64, u64, u64) -> Found =
         std::mem::transmute((BASE.load(Ordering::Relaxed) + a().field_text + 0x28).wrapping_add(jump as u64) as usize);
-    let entities = app + 0x28;
-    let find = |id: u64| -> Option<Found> {
-        // version (odd while alive) in the low half, slot in the high half.
-        if id == 0 || id & 1 == 0 || id >> 56 != 0 { return None; }
-        let found = lookup(entities, id & 0xffff_ffff, id >> 32);
-        (found.0 != 0 && found.1 != 0).then_some(found)
-    };
-    let is_rich_text = |found: &Found| -> bool {
-        let Some(slot) = vinny_hook::inline::safe_read(found.1 + 0x18, 8) else { return false };
-        let type_of: unsafe extern "C-unwind" fn(u64) -> TypeId = std::mem::transmute(u64::from_le_bytes(slot.try_into().unwrap()) as usize);
-        let id = type_of(found.0);
-        rich_text_id().is_some_and(|want| id.0[..2] == want)
-    };
+    // version (odd while alive) in the low half, slot in the high half.
+    if id == 0 || id & 1 == 0 || id >> 56 != 0 { return None; }
+    let found = lookup(app + 0x28, id & 0xffff_ffff, id >> 32);
+    (found.0 != 0 && found.1 != 0).then_some(found)
+}
+
+/// Whether the entity is Discord's `RichTextState`, by its type id.
+unsafe fn is_rich_text(found: &Found) -> bool {
+    #[repr(C)]
+    struct TypeId([u64; 3]);
+    let Some(slot) = vinny_hook::inline::safe_read(found.1 + 0x18, 8) else { return false };
+    let type_of: unsafe extern "C-unwind" fn(u64) -> TypeId = std::mem::transmute(u64::from_le_bytes(slot.try_into().unwrap()) as usize);
+    let id = type_of(found.0);
+    rich_text_id().is_some_and(|want| id.0[..2] == want)
+}
+
+/// The text box `rich_text_of` finds: where it starts, and whether that is the
+/// box itself (else a copy holding only the text state's id).
+unsafe fn rich_text_of(input: &Entity, app: u64) -> Option<u64> { rich_text_at(input, app).map(|(at, _)| at) }
+
+unsafe fn rich_text_at(input: &Entity, app: u64) -> Option<(u64, bool)> {
+    let find = |id: u64| entity(app, id);
     // Which word of the handle is the entity's id isn't fixed by Rust: try
     // each. The handle may be the text state itself, or hold it 0xb0 in.
     static HOLDERS: Mutex<Vec<Box<[u64; 0xb8 / 8]>>> = Mutex::new(Vec::new());
@@ -407,12 +445,12 @@ unsafe fn rich_text_of(input: &Entity, app: u64) -> Option<u64> {
             static TOLD: AtomicBool = AtomicBool::new(false);
             if !TOLD.swap(true, Ordering::Relaxed) { crate::log(&format!("settings: a text box's id is word {k} of its handle")); }
             let mut holders = HOLDERS.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(h) = holders.iter().find(|h| h[0xb0 / 8] == word) { return Some(h.as_ptr() as u64); }
+            if let Some(h) = holders.iter().find(|h| h[0xb0 / 8] == word) { return Some((h.as_ptr() as u64, false)); }
             let mut holder = Box::new([0u64; 0xb8 / 8]);
             holder[0xb0 / 8] = word;
             let at = holder.as_ptr() as u64;
             holders.push(holder);
-            return Some(at);
+            return Some((at, false));
         }
         let known = START.load(Ordering::Relaxed);
         let starts: Vec<u64> = if known != u64::MAX { vec![known] } else { (0..=0x400).step_by(8).collect() };
@@ -422,7 +460,7 @@ unsafe fn rich_text_of(input: &Entity, app: u64) -> Option<u64> {
             if find(id).is_some_and(|inner| is_rich_text(&inner)) {
                 if known == u64::MAX { crate::log(&format!("settings: a text box's text is {start:#x} into word {k}'s entity")); }
                 START.store(start, Ordering::Relaxed);
-                return Some(found.0 + start);
+                return Some((found.0 + start, true));
             }
         }
     }

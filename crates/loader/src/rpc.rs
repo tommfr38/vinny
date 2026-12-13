@@ -36,8 +36,17 @@ fn run(rx: std::sync::mpsc::Receiver<Option<Value>>) {
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
-        // Only the latest matters.
-        while let Ok(a) = rx.try_recv() { wanted = a; pending = true; }
+        // Only the latest matters: wait until changes stop for a moment (typing
+        // in a setting changes it on every key; Discord limits status updates).
+        if pending {
+            loop {
+                match rx.recv_timeout(Duration::from_millis(800)) {
+                    Ok(a) => wanted = a,
+                    Err(RecvTimeoutError::Timeout) => break,
+                    Err(RecvTimeoutError::Disconnected) => return,
+                }
+            }
+        }
         // Discord closing the socket ends the status: set it again.
         if wanted.is_some() && conn.as_ref().is_some_and(|c| closed(&c.stream)) {
             crate::log("rpc: Discord closed the connection; setting the status again");

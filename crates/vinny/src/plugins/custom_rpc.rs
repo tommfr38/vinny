@@ -61,9 +61,10 @@ impl Plugin for CustomRpc {
         let now = ctx.now_ms();
         let opened = *self.opened_ms.get_or_insert(now);
         if !ctx.config.bool("enabled") { return Ok(()); }
+        // Not filled in yet: no status, but the plugin is on, so its settings can be set.
         match activity(ctx.config, now, opened, ctx.local_offset_ms()) {
             Ok(a) => ctx.activity(&a),
-            Err(why) => Err(why),
+            Err(why) => { ctx.log(crate::core::Level::Info, &format!("no status yet: {why}")); Ok(()) }
         }
     }
 }

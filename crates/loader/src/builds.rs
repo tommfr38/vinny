@@ -84,6 +84,12 @@ pub struct UiBuild {
     /// group's name, then a `Box<StyleRefinement>` laid over the base style
     /// while the mouse is on the box of that name. 0: unknown.
     pub group_hover: usize,
+    /// `RichTextState::replace_text_in_range(&mut state, &Option<Range<usize>>
+    /// (utf-16), text, len, window, &Context)`: what typing calls. 0: unknown,
+    /// text boxes start empty.
+    pub text_replace: u64,
+    /// (&Entity) -> WeakEntity in x8: the handle's four words, its weak count up.
+    pub downgrade: u64,
 }
 
 pub struct Build {
@@ -187,6 +193,8 @@ pub static BUILDS: [Build; 2] = [
             hover_style: 0,
             group: 0,
             group_hover: 0,
+            text_replace: 0,
+            downgrade: 0,
         },
         theme: [(0x5e40f54, 0x5e410bc, 0x9b98b75ce7726978), (0x6667974, 0x666c154, 0x149d1200695032b5)],
         colour_table: (48, 3000),
@@ -288,6 +296,10 @@ pub static BUILDS: [Build; 2] = [
             // compute_style looks [+0x3d0]'s name up and lays [+0x3e8] over.
             group: 0x3b8,
             group_hover: 0x3d0,
+            // Seen with lldb: typing a letter in a text box goes through
+            // +0x624a318 (the entity update's closure) to +0x63284c4.
+            text_replace: 0x63284c4,
+            downgrade: 0x6ad8c9c,
         },
         theme: [(0x636a728, 0x636a860, 0x5ca21db1a34277bb), (0x6a16a3c, 0x6a1b0e8, 0x8fa4cd2c3f7f69e6)],
         // The record's header doubled (colours at +96, seen in set_global's
@@ -363,7 +375,8 @@ pub fn to_json(b: &Build) -> Value {
                 "svg_path": h(u.svg_path), "svg_into_any": h(u.svg_into_any), "text": h(u.text), "check": u.check.iter().map(|&c| t3(c)).collect::<Vec<_>>(),
                 "hitbox_behavior": h(u.hitbox_behavior as u64), "source": h(u.source as u64), "svg_transform": h(u.svg_transform as u64),
                 "style_default": h(u.style_default), "hover_style": h(u.hover_style as u64),
-                "group": h(u.group as u64), "group_hover": h(u.group_hover as u64) },
+                "group": h(u.group as u64), "group_hover": h(u.group_hover as u64),
+                "text_replace": h(u.text_replace), "downgrade": h(u.downgrade) },
         "theme": [t3(b.theme[0]), t3(b.theme[1])],
         "colour_table": [b.colour_table.0, b.colour_table.1],
     })
@@ -416,6 +429,7 @@ pub fn from_json(v: &Value) -> Result<Build, String> {
             // Newer than format 1's first tables: missing means unknown.
             style_default: n(u, "style_default").unwrap_or(0), hover_style: n(u, "hover_style").unwrap_or(0) as usize,
             group: n(u, "group").unwrap_or(0) as usize, group_hover: n(u, "group_hover").unwrap_or(0) as usize,
+            text_replace: n(u, "text_replace").unwrap_or(0), downgrade: n(u, "downgrade").unwrap_or(0),
         },
         theme: many::<2>(&v["theme"], "theme", &tri)?,
         colour_table: (num(&ct[0], "colour_table")? as usize, num(&ct[1], "colour_table")? as usize),
@@ -465,6 +479,8 @@ pub fn places(b: &Build) -> Vec<Place> {
         Place { name: "Builder: icon to element", at: u.svg_into_any },
         Place { name: "Builder: text", at: u.text },
         Place { name: "Builder: an empty style", at: u.style_default },
+        Place { name: "Builder: puts text in a text box", at: u.text_replace },
+        Place { name: "Builder: a weak handle", at: u.downgrade },
         Place { name: "Theme: sets the colours", at: b.theme[0].0 },
         Place { name: "Theme: looks a colour up", at: b.theme[1].0 },
     ];

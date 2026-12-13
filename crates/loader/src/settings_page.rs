@@ -294,6 +294,11 @@ const PLUGIN_SWITCH: u64 = 0x100;
 const DETAILS: u64 = 0x1000;
 /// Its kth setting's switch: `SETTING + 0x100 * n + k`.
 const SETTING: u64 = 0x10000;
+/// A popup's tab (+ its number), dropdown (+ 0x100 plugin + setting) and choice
+/// (+ 0x1000 plugin + 0x40 setting + choice).
+const TAB_PICK: u64 = 0x70;
+const CHOICE_MENU: u64 = 0x100_0000;
+const CHOICE_PICK: u64 = 0x200_0000;
 /// The boxes of the two filters, and (from the numbers below up) their choices.
 const SHOW_MENU: u64 = 5;
 const TAG_MENU: u64 = 6;
@@ -1350,22 +1355,175 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     ui::style(&mut settings).padding_top(12.0);
     title_sized(&mut settings, "Settings", 18.0);
     if plugin.settings.is_empty() { note(&mut settings, "This mod has no settings."); }
-    for (k, setting) in plugin.settings.iter().enumerate() {
-        let mut line = ui::div();
-        ui::style(&mut line).flex_row().center().gap(12.0).width_fraction(1.0);
-        // Takes all the room the switch leaves, which puts the switch at the end.
-        let mut words = ui::column(2.0);
-        ui::style(&mut words).width_fraction(1.0);
-        ui::add_text(&mut words, setting.title);
-        if !setting.description.is_empty() { note(&mut words, setting.description); }
-        ui::add_div(&mut line, words);
-        match setting.value {
-            Some(on) => ui::add_div(&mut line, ui::switch(setting.id, on, SETTING + 0x100 * n + k as u64)),
-            None => note(&mut line, "Not changeable here yet"),
+    // Big plugins split their settings over tabs.
+    let tabs = tabs_of(plugin.name);
+    let shown: Vec<(usize, &native::Setting)> = match tabs {
+        Some(tabs) => {
+            let tab = (TAB.load(Ordering::Relaxed) as usize).min(tabs.len() - 1);
+            let mut bar = ui::div();
+            ui::style(&mut bar).flex_row().gap(8.0);
+            for (t, &(label, _)) in tabs.iter().enumerate() {
+                let mut chip = ui::div();
+                let style = ui::style(&mut chip);
+                style.padding_sides(6.0, 14.0).radius(999.0).border(1.0, OUTLINE).text_size(14.0);
+                if t == tab { style.background(OUTLINE).bold(); }
+                ui::add_text(&mut chip, label);
+                ui::block_mouse(&mut chip);
+                ui::on_press(&mut chip, TAB_PICK + t as u64);
+                ui::add_div(&mut bar, chip);
+            }
+            ui::add_div(&mut settings, bar);
+            // As tall as the tallest tab, so the popup stays put when the tab changes.
+            ui::style(&mut settings).min_height(580.0);
+            // In the tab's order, which pairs the boxes that belong together.
+            tabs[tab].1.iter().filter_map(|key| plugin.settings.iter().enumerate().find(|(_, s)| s.key == *key)).collect()
         }
-        ui::add_div(&mut settings, line);
+        None => plugin.settings.iter().enumerate().collect(),
+    };
+    let app = view().map(|v| v.app);
+    let mut i = 0;
+    while i < shown.len() {
+        let (k, setting) = shown[i];
+        // Text boxes two to a row, like Vencord's.
+        if setting.kind == native::Kind::Text {
+            let mut pair = ui::div();
+            ui::style(&mut pair).flex_row().gap(12.0).width_fraction(1.0);
+            let mut taken = 0;
+            while taken < 2 && i < shown.len() && shown[i].1.kind == native::Kind::Text {
+                ui::add_div(&mut pair, text_setting(plugin.name, shown[i].1, app));
+                i += 1;
+                taken += 1;
+            }
+            // A box alone is as wide as one of a pair.
+            if taken == 1 {
+                let mut room = ui::div();
+                ui::style(&mut room).width_fraction(0.5);
+                ui::add_div(&mut pair, room);
+            }
+            ui::add_div(&mut settings, pair);
+            continue;
+        }
+        i += 1;
+        match setting.kind {
+            native::Kind::Choice(choices) => {
+                let mut block = ui::column(6.0);
+                ui::style(&mut block).width_fraction(1.0);
+                ui::add_text(&mut block, setting.title);
+                if !setting.description.is_empty() { note(&mut block, setting.description); }
+                let now = native::text_setting(plugin.name, setting.key);
+                let label = choices.iter().find(|c| c.0 == now).map_or("Choose...", |c| c.1);
+                let menu = CHOICE_MENU + 0x100 * n + k as u64;
+                let picks: Vec<_> = choices.iter().enumerate()
+                    .map(|(c, &(value, name))| (name, value == now, CHOICE_PICK + 0x1000 * n + 0x40 * k as u64 + c as u64))
+                    .collect();
+                let mut list = dropdown(label, menu, &picks);
+                ui::style(&mut list).width_fraction(1.0);
+                ui::add_div(&mut block, list);
+                ui::add_div(&mut settings, block);
+            }
+            _ => {
+                let mut line = ui::div();
+                ui::style(&mut line).flex_row().center().gap(12.0).width_fraction(1.0);
+                // Takes all the room the switch leaves, which puts the switch at the end.
+                let mut words = ui::column(2.0);
+                ui::style(&mut words).width_fraction(1.0);
+                ui::add_text(&mut words, setting.title);
+                if !setting.description.is_empty() { note(&mut words, setting.description); }
+                ui::add_div(&mut line, words);
+                match setting.value {
+                    Some(on) => ui::add_div(&mut line, ui::switch(setting.id, on, SETTING + 0x100 * n + k as u64)),
+                    None => note(&mut line, "Not changeable here yet"),
+                }
+                ui::add_div(&mut settings, line);
+            }
+        }
     }
     ui::add_div(window, settings);
+}
+
+/// A text setting: its title over its box. What is typed is saved as it is
+/// drawn (the box redraws the page on each key).
+unsafe fn text_setting(plugin: &'static str, setting: &native::Setting, app: Option<u64>) -> ui::Div {
+    let mut block = ui::column(6.0);
+    ui::style(&mut block).width_fraction(0.5);
+    ui::add_text(&mut block, setting.title);
+    let field = FIELDS.lock().unwrap_or_else(|e| e.into_inner()).get(&(plugin, setting.key)).copied();
+    match (field, app) {
+        (Some(field), Some(app)) if field.filled => {
+            let typed = ui::field_text(&field.input, app);
+            native::set_text_setting(plugin, setting.key, typed);
+            ui::add_field(&mut block, &field.input, "Enter a value");
+        }
+        _ => note(&mut block, "Can't be edited here on this Discord yet"),
+    }
+    if !setting.description.is_empty() { note(&mut block, setting.description); }
+    block
+}
+
+/// Plugins whose settings go on tabs: (tab, its settings' keys).
+fn tabs_of(plugin: &str) -> Option<&'static [(&'static str, &'static [&'static str])]> {
+    const CUSTOM_RPC: &[(&str, &[&str])] = &[
+        ("Presence", &["enabled", "type", "appID", "appName", "details", "detailsURL", "state", "stateURL"]),
+        ("Images", &["imageBig", "imageBigTooltip", "imageBigURL", "imageSmall", "imageSmallTooltip", "imageSmallURL"]),
+        ("Buttons", &["buttonOneText", "buttonOneURL", "buttonTwoText", "buttonTwoURL", "partySize", "partyMaxSize", "streamLink"]),
+        ("Time", &["timestampMode", "startTime", "endTime"]),
+    ];
+    (plugin == "CustomRPC").then_some(CUSTOM_RPC)
+}
+
+/// A text setting's box: Discord's text state, and whether it was given the
+/// saved value (if not, what it shows isn't saved).
+#[derive(Clone, Copy)]
+struct Field { input: ui::Entity, filled: bool }
+
+static FIELDS: Mutex<std::collections::BTreeMap<(&'static str, &'static str), Field>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// The tab open in a plugin's popup.
+static TAB: AtomicU64 = AtomicU64::new(0);
+
+/// Makes (once) and fills the text boxes of the nth plugin's popup, from the
+/// click that opens it (event, window, app).
+fn make_fields(n: usize, args: [u64; 3]) {
+    let window = SETTINGS_WINDOW.load(Ordering::Relaxed);
+    let Some(app) = view().map(|v| v.app) else { return };
+    let has = |x: u64| x != 0 && args.contains(&x);
+    if !ui::enabled() || !has(app) || !has(window) || app == window { return; }
+    let plugins = native::plugins();
+    let Some(p) = plugins.get(n) else { return };
+    let mut fields = FIELDS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut unfilled = 0;
+    for s in p.settings.iter().filter(|s| s.kind == native::Kind::Text) {
+        let field = fields.entry((p.name, s.key)).or_insert_with(|| Field { input: unsafe { ui::new_input(app, window) }, filled: false });
+        field.filled = unsafe { ui::set_field_text(&field.input, app, window, &native::text_setting(p.name, s.key)) };
+        if !field.filled { unfilled += 1; }
+    }
+    if unfilled > 0 { crate::log(&format!("settings: {unfilled} text box(es) of {} couldn't be filled", p.name)); }
+}
+
+/// A plugin popup's tab, dropdown or choice was pressed.
+fn setting_action(action: u64) -> bool {
+    if let Some(t) = action.checked_sub(TAB_PICK).filter(|&t| t < 8) {
+        TAB.store(t, Ordering::Relaxed);
+        MENU.store(0, Ordering::Relaxed);
+    } else if (CHOICE_MENU..CHOICE_PICK).contains(&action) {
+        let menu = MENU.load(Ordering::Relaxed);
+        MENU.store(if menu == action { 0 } else { action }, Ordering::Relaxed);
+    } else if let Some(at) = action.checked_sub(CHOICE_PICK).filter(|&a| a < 0x1000 * 0x400) {
+        let (n, k, c) = ((at / 0x1000) as usize, ((at % 0x1000) / 0x40) as usize, (at % 0x40) as usize);
+        let plugins = native::plugins();
+        let Some(p) = plugins.get(n) else { return true };
+        let Some(s) = p.settings.get(k) else { return true };
+        if let native::Kind::Choice(choices) = s.kind {
+            if let Some(&(value, label)) = choices.get(c) {
+                native::set_text_setting(p.name, s.key, value.to_string());
+                crate::log(&format!("settings: {} {} set to {label}", p.name, s.key));
+            }
+        }
+        MENU.store(0, Ordering::Relaxed);
+    } else {
+        return false;
+    }
+    true
 }
 
 /// The open popup: a box in the middle of the screen over everything else,
@@ -1469,6 +1627,9 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
             crate::log("settings: popup closed");
         } else {
             POPUP.store(popup, Ordering::Relaxed);
+            TAB.store(0, Ordering::Relaxed);
+            MENU.store(0, Ordering::Relaxed);
+            if let Some(n) = popup.checked_sub(2) { make_fields(n as usize, args); }
             *fade() = Some((Instant::now(), false));
             SHOWN_LOGGED.store(false, Ordering::Relaxed);
             crate::log("settings: popup opened");
@@ -1478,6 +1639,7 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
     } else if updater_action(action) {
     } else if backup_action(action) {
     } else if patch_action(action) {
+    } else if setting_action(action) {
     } else if action == crate::composer::SILENT_TOGGLE {
         crate::composer::toggle(args);
     } else if action == TEST_BUTTON {
