@@ -279,6 +279,7 @@ const VINNY_ROW: usize = 0;
 const PLUGINS_ROW: usize = 1;
 const THEMES_ROW: usize = 2;
 const UPDATER_ROW: usize = 3;
+const BACKUP_ROW: usize = 4;
 /// The Updater page's buttons and switches.
 const UPDATE_CHECK: u64 = 0x40;
 const UPDATE_NOW: u64 = 0x41;
@@ -287,11 +288,15 @@ const UPDATE_AUTO: u64 = 0x43;
 const UPDATE_CHECK_SOURCE: u64 = 0x44;
 const UPDATE_REBUILD: u64 = 0x45;
 const UPDATE_EXPAND: u64 = 0x46;
+const BACKUP_EXPORT: u64 = 0x50;
+const BACKUP_RESTORE: u64 = 0x51;
+const BACKUP_UNDO: u64 = 0x52;
+const BACKUP_FOLDER: u64 = 0x53;
 /// Whether the Updater's log is open.
 static LOG_OPEN: AtomicBool = AtomicBool::new(false);
 
 /// Whether the Updater page needs frames: the updater has news to draw.
-fn updater_ticking() -> bool { crate::updater::wants_frames() }
+fn updater_ticking() -> bool { crate::updater::wants_frames() || crate::backup::wants_frames() }
 
 /// The colour picker's presses: a group's tab, the main colour, a shade, a
 /// hue of the palette, then the buttons.
@@ -430,6 +435,7 @@ unsafe fn page(row: usize, line: &'static str) -> Element {
     if row == PLUGINS_ROW { return plugins_page(); }
     if row == THEMES_ROW { return themes_page(); }
     if row == UPDATER_ROW { return updater_page(); }
+    if row == BACKUP_ROW { return backup_page(); }
     let (state, label) = if test_is_on() {
         ("On. The click reached Vinny.", "Turn off")
     } else {
@@ -945,6 +951,74 @@ unsafe fn updater_page() -> Element {
     ui::finish(page)
 }
 
+fn backup_action(action: u64) -> bool {
+    use crate::backup;
+    match action {
+        BACKUP_EXPORT => backup::export(),
+        BACKUP_RESTORE => backup::restore(),
+        BACKUP_UNDO => backup::undo(),
+        BACKUP_FOLDER => {
+            if let Some(d) = crate::data_dir() { let _ = std::process::Command::new("/usr/bin/open").arg(d.join("backups")).spawn(); }
+        }
+        _ => return false,
+    }
+    true
+}
+
+unsafe fn backup_page() -> Element {
+    use crate::backup::State;
+    let state = crate::backup::state();
+    crate::backup::drawn();
+    let mut page = ui::column(16.0);
+
+    let mut intro = card(OUTLINE);
+    title_sized(&mut intro, "Backup & Restore", 16.0);
+    ui::add_text(&mut intro, "Save Vinny's settings to a file, or bring them back from one.");
+    note(&mut intro, "A backup holds which plugins are on and their settings, your theme colours, your themes and the updater's settings.");
+    let mut warn = card(RED);
+    ui::style(&mut warn).background(RED_DARK);
+    ui::add_text(&mut warn, "Restoring replaces those settings with the backup's. Vinny saves the current ones first, so you can undo it.");
+    ui::add_div(&mut intro, warn);
+    ui::add_div(&mut page, intro);
+
+    heading(&mut page, "Backup");
+    let mut card_ = card(OUTLINE);
+    let line: &'static str = match &state {
+        State::Idle => "Nothing saved or restored yet.",
+        State::Working(step) => keep(&format!("{step}…")),
+        State::Exported(p) => keep(&format!("Saved to {}", p.display())),
+        State::Restored { from, files, .. } => keep(&format!("Restored {files} file{} from {}.", if *files == 1 { "" } else { "s" }, from.file_name().map_or(String::new(), |f| f.to_string_lossy().into_owned()))),
+        State::Failed(e) => keep(&format!("Couldn't do that: {e}")),
+    };
+    ui::add_text(&mut card_, line);
+    if matches!(state, State::Restored { .. }) {
+        note(&mut card_, "Plugin settings apply now. Restart Discord for themes and everything else.");
+    }
+    let mut buttons = ui::div();
+    ui::style(&mut buttons).flex_row().gap(8.0);
+    if !matches!(state, State::Working(_)) {
+        ui::add_button(&mut buttons, ui::button("vinny-backup-export", "Export Settings", BACKUP_EXPORT));
+        ui::add_button(&mut buttons, ui::button("vinny-backup-restore", "Import Settings", BACKUP_RESTORE));
+    }
+    if matches!(state, State::Restored { .. }) {
+        ui::add_button(&mut buttons, ui::button("vinny-backup-undo", "Undo Restore", BACKUP_UNDO));
+        ui::add_button(&mut buttons, ui::danger(ui::button("vinny-backup-restart", "Restart", RESTART)));
+    }
+    ui::add_div(&mut card_, buttons);
+    ui::add_div(&mut page, card_);
+
+    heading(&mut page, "Automatic Backups");
+    let mut auto = card(OUTLINE);
+    ui::add_text(&mut auto, "Before every restore, Vinny keeps the settings it replaces.");
+    let mut b = ui::div();
+    ui::style(&mut b).flex_row();
+    ui::add_button(&mut b, ui::button("vinny-backup-folder", "Open Backups Folder", BACKUP_FOLDER));
+    ui::add_div(&mut auto, b);
+    ui::add_div(&mut page, auto);
+
+    ui::finish(page)
+}
+
 /// Laid out like Vencord's: what the page is, the restart banner if a choice is
 /// waiting, then the plugins as tiles, two to a row.
 unsafe fn plugins_page() -> Element {
@@ -1142,7 +1216,7 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     // gpui's Context starts with the App.
     let app = words::<1>(cx).map(|w| w[0]).filter(|&app| next_frame != 0 && view().is_some_and(|v| v.app == app));
     if open == 0 {
-        if let (Some(app), Some(UPDATER_ROW), Some(v)) = (app, row, view()) {
+        if let (Some(app), Some(UPDATER_ROW | BACKUP_ROW), Some(v)) = (app, row, view()) {
             // The page is a view of its own, which Discord redraws only when it's
             // told it changed (a new frame alone repaints its last drawing). Measured:
             // frames came every second while the page stayed as it was.
@@ -1200,6 +1274,7 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
     } else if filter(action) {
     } else if themes_action(action) {
     } else if updater_action(action) {
+    } else if backup_action(action) {
     } else if action == TEST_BUTTON {
         let on = !TEST_ON.fetch_xor(true, Ordering::Relaxed);
         crate::log(&format!("settings: test button {}", on_off(on)));

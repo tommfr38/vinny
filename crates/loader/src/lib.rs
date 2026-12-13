@@ -23,6 +23,7 @@ mod theme;
 mod colours;
 mod ui;
 mod updater;
+mod backup;
 
 pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
