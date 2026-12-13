@@ -310,8 +310,14 @@ fn arrow_now() -> (f32, bool) {
     }
 }
 
-/// Whether the Updater page needs frames: the updater has news, or the arrow turns.
-fn updater_ticking() -> bool { crate::updater::wants_frames() || arrow_now().1 }
+/// The arrow has been drawn where it ends. Until then frames keep coming: the
+/// last frame of a turn may land a moment before its end, which would leave the
+/// arrow part-turned.
+static ARROW_SETTLED: AtomicBool = AtomicBool::new(true);
+
+/// Whether the Updater page needs frames: the updater has news, or the arrow
+/// turns or hasn't been drawn at its end yet.
+fn updater_ticking() -> bool { crate::updater::wants_frames() || !ARROW_SETTLED.load(Ordering::Relaxed) }
 /// The colour picker's presses: a group's tab, the main colour, a shade, a
 /// hue of the palette, then the buttons.
 const PICK_GROUP: u64 = 0x400;
@@ -833,6 +839,7 @@ fn updater_action(action: u64) -> bool {
         UPDATE_EXPAND => {
             LOG_OPEN.fetch_xor(true, Ordering::Relaxed);
             *ARROW_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+            ARROW_SETTLED.store(false, Ordering::Relaxed);
         }
         UPDATE_NOTIFY => updater::set_options(Options { notify: !o.notify, ..o }),
         UPDATE_AUTO => updater::set_options(Options { auto: !o.auto, ..o }),
@@ -896,7 +903,8 @@ unsafe fn updater_page() -> Element {
     let log = crate::updater::log_lines();
     if !log.is_empty() {
         let open = LOG_OPEN.load(Ordering::Relaxed);
-        let (turn, _) = arrow_now();
+        let (turn, moving) = arrow_now();
+        if !moving { ARROW_SETTLED.store(true, Ordering::Relaxed); }
         let mut toggle = ui::div();
         ui::style(&mut toggle).flex_row().center().gap(4.0).opacity(0.8);
         ui::add_text(&mut toggle, if open { "Collapse" } else { "Expand" });
