@@ -24,6 +24,7 @@ mod colours;
 mod ui;
 mod updater;
 mod backup;
+mod patch_helper;
 
 pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;

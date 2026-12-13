@@ -125,6 +125,9 @@ static NEXT_FRAME: AtomicU64 = AtomicU64::new(0);
 /// What is typed in the Plugins page's search field. Made when the page is first
 /// opened, and kept.
 static SEARCH: Mutex<Option<ui::Entity>> = Mutex::new(None);
+/// The Patch Helper's Find and Match boxes.
+static FIND_INPUT: Mutex<Option<ui::Entity>> = Mutex::new(None);
+static MATCH_INPUT: Mutex<Option<ui::Entity>> = Mutex::new(None);
 /// Which plugins to show: all, enabled or disabled (an index into `SHOW_NAMES`).
 static SHOW: AtomicU64 = AtomicU64::new(0);
 /// The tags to show, a bit per entry of `TAGS`; none means every tag.
@@ -235,7 +238,7 @@ fn make_search(app: u64, args: [u64; 3]) {
         return;
     }
     let args = [args[0], window, app];
-    for field in [&SEARCH] {
+    for field in [&SEARCH, &FIND_INPUT, &MATCH_INPUT] {
         let mut field = field.lock().unwrap_or_else(|e| e.into_inner());
         if field.is_none() { *field = Some(unsafe { ui::new_input(app, args[1]) }); }
     }
@@ -290,6 +293,7 @@ const PLUGINS_ROW: usize = 1;
 const THEMES_ROW: usize = 2;
 const UPDATER_ROW: usize = 3;
 const BACKUP_ROW: usize = 4;
+const PATCH_ROW: usize = 5;
 /// The Updater page's buttons and switches.
 const UPDATE_CHECK: u64 = 0x40;
 const UPDATE_NOW: u64 = 0x41;
@@ -302,11 +306,14 @@ const BACKUP_EXPORT: u64 = 0x50;
 const BACKUP_RESTORE: u64 = 0x51;
 const BACKUP_UNDO: u64 = 0x52;
 const BACKUP_FOLDER: u64 = 0x53;
+const PATCH_FIND: u64 = 0x60;
+const PATCH_MATCH: u64 = 0x61;
+const PATCH_CHECK_ALL: u64 = 0x62;
 /// Whether the Updater's log is open.
 static LOG_OPEN: AtomicBool = AtomicBool::new(false);
 
 /// Whether the Updater page needs frames: the updater has news to draw.
-fn updater_ticking() -> bool { crate::updater::wants_frames() || crate::backup::wants_frames() }
+fn updater_ticking() -> bool { crate::updater::wants_frames() || crate::backup::wants_frames() || crate::patch_helper::wants_frames() }
 
 /// The colour picker's presses: a group's tab, the main colour, a shade, a
 /// hue of the palette, then the buttons.
@@ -446,6 +453,7 @@ unsafe fn page(row: usize, line: &'static str) -> Element {
     if row == THEMES_ROW { return themes_page(); }
     if row == UPDATER_ROW { return updater_page(); }
     if row == BACKUP_ROW { return backup_page(); }
+    if row == PATCH_ROW { return patch_page(); }
     let (state, label) = if test_is_on() {
         ("On. The click reached Vinny.", "Turn off")
     } else {
@@ -961,6 +969,130 @@ unsafe fn updater_page() -> Element {
     ui::finish(page)
 }
 
+/// What's typed in one of the Patch Helper's boxes.
+fn typed(input: &Mutex<Option<ui::Entity>>) -> String {
+    let input = *input.lock().unwrap_or_else(|e| e.into_inner());
+    match (input, view()) {
+        (Some(i), Some(v)) => unsafe { ui::field_text(&i, v.app) },
+        _ => String::new(),
+    }
+}
+
+fn patch_action(action: u64) -> bool {
+    use crate::patch_helper as ph;
+    match action {
+        PATCH_FIND => ph::find(typed(&FIND_INPUT)),
+        PATCH_MATCH => ph::match_address(typed(&MATCH_INPUT)),
+        PATCH_CHECK_ALL => ph::check_all(),
+        _ => return false,
+    }
+    true
+}
+
+const SURE_GREEN: ui::Color = ui::Color(0.36, 0.7, 0.5, 1.0);
+const SURE_YELLOW: ui::Color = ui::Color(0.13, 0.9, 0.55, 1.0);
+
+unsafe fn sure_dot(parent: &mut ui::Div, sure: crate::patch_helper::Sure) {
+    use crate::patch_helper::Sure;
+    let mut dot = ui::div();
+    let c = match sure { Sure::Green => SURE_GREEN, Sure::Yellow => SURE_YELLOW, Sure::Red => RED };
+    ui::style(&mut dot).size(10.0, 10.0).radius(5.0).background(c);
+    ui::add_div(parent, dot);
+}
+
+unsafe fn match_row(parent: &mut ui::Div, r: &crate::patch_helper::Row) {
+    let mut line = ui::div();
+    ui::style(&mut line).flex_row().center().gap(10.0);
+    sure_dot(&mut line, r.sure);
+    let mut text = ui::column(2.0);
+    ui::add_text(&mut text, keep(&format!("{}: {:#x} → {}", r.name, r.old, r.new.map_or("not found".to_string(), |n| format!("{n:#x}")))));
+    note(&mut text, keep(&r.note));
+    ui::add_div(&mut line, text);
+    ui::add_div(parent, line);
+}
+
+/// Laid out like Vencord's Patch Helper: a box per tool, results under it.
+unsafe fn patch_page() -> Element {
+    use crate::patch_helper::{State, Sure};
+    let state = crate::patch_helper::state();
+    crate::patch_helper::drawn();
+    let busy = matches!(state, State::Working(_));
+    let mut page = ui::column(16.0);
+
+    let mut intro = card(OUTLINE);
+    title_sized(&mut intro, "Patch Helper", 16.0);
+    ui::add_text(&mut intro, "When Discord updates, the places Vinny hooks into move. This finds them again.");
+    note(&mut intro, "Green: same function, safe. Yellow: found but changed inside, check it first. Red: not found, use Find.");
+    match crate::builds::chosen() {
+        Some(b) => note(&mut intro, keep(&format!("This Discord: {} (Vinny knows it).", b.name))),
+        None => note(&mut intro, "This Discord is new to Vinny: its settings pages and themes are off."),
+    }
+    ui::add_div(&mut page, intro);
+
+    if let State::Working(step) = &state {
+        let mut c = card(OUTLINE);
+        ui::add_text(&mut c, keep(&format!("{step}…")));
+        ui::add_div(&mut page, c);
+    }
+    if let State::Failed(e) = &state {
+        let mut c = card(RED);
+        ui::add_text(&mut c, keep(&format!("Couldn't do that: {e}")));
+        ui::add_div(&mut page, c);
+    }
+
+    heading(&mut page, "Find");
+    let mut find = card(OUTLINE);
+    ui::add_text(&mut find, "Text Discord shows or uses, like Log Out. Lists the functions that use it.");
+    if let Some(i) = *FIND_INPUT.lock().unwrap_or_else(|e| e.into_inner()) { ui::add_field(&mut find, &i, "Log Out"); }
+    let mut b = ui::div();
+    ui::style(&mut b).flex_row();
+    if !busy { ui::add_button(&mut b, ui::button("vinny-patch-find", "Find", PATCH_FIND)); }
+    ui::add_div(&mut find, b);
+    if let State::Found { text, functions, occurrences } = &state {
+        ui::add_text(&mut find, keep(&format!("{text:?}: in Discord {occurrences} time{}, used by {} function{}.", if *occurrences == 1 { "" } else { "s" }, functions.len(), if functions.len() == 1 { "" } else { "s" })));
+        let list: Vec<String> = functions.iter().take(24).map(|f| format!("{f:#x}")).collect();
+        if !list.is_empty() { note(&mut find, keep(&list.join("  "))); }
+        if functions.len() > 24 { note(&mut find, keep(&format!("and {} more", functions.len() - 24))); }
+    }
+    ui::add_div(&mut page, find);
+
+    heading(&mut page, "Match");
+    let mut m = card(OUTLINE);
+    ui::add_text(&mut m, "An address from a build Vinny knows. Finds the same function in this Discord.");
+    if let Some(i) = *MATCH_INPUT.lock().unwrap_or_else(|e| e.into_inner()) { ui::add_field(&mut m, &i, "0x53bc7fc"); }
+    let mut b = ui::div();
+    ui::style(&mut b).flex_row();
+    if !busy { ui::add_button(&mut b, ui::button("vinny-patch-match", "Match", PATCH_MATCH)); }
+    ui::add_div(&mut m, b);
+    if let State::Matched(r) = &state { match_row(&mut m, r); }
+    ui::add_div(&mut page, m);
+
+    heading(&mut page, "Check All");
+    let mut all = card(OUTLINE);
+    ui::add_text(&mut all, "Matches every place Vinny uses, from another Discord build installed on this Mac.");
+    let mut b = ui::div();
+    ui::style(&mut b).flex_row();
+    if !busy { ui::add_button(&mut b, ui::button("vinny-patch-check-all", "Check All", PATCH_CHECK_ALL)); }
+    ui::add_div(&mut all, b);
+    if let State::Checked { reference, rows, by_hand } = &state {
+        let count = |s| rows.iter().filter(|r| r.sure == s).count();
+        ui::add_text(&mut all, keep(&format!("From {reference}: {} green, {} yellow, {} red.", count(Sure::Green), count(Sure::Yellow), count(Sure::Red))));
+        for r in rows { match_row(&mut all, r); }
+        title_sized(&mut all, "Needs a developer", 14.0);
+        note(&mut all, "Numbers inside Discord's data, not functions: the matcher can't see them. These are the reference build's values.");
+        for (name, value) in by_hand {
+            let mut line = ui::div();
+            ui::style(&mut line).flex_row().center().gap(10.0);
+            sure_dot(&mut line, Sure::Red);
+            ui::add_text(&mut line, keep(&format!("{name}: {value}")));
+            ui::add_div(&mut all, line);
+        }
+    }
+    ui::add_div(&mut page, all);
+
+    ui::finish(page)
+}
+
 fn backup_action(action: u64) -> bool {
     use crate::backup;
     match action {
@@ -1227,7 +1359,7 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     // gpui's Context starts with the App.
     let app = words::<1>(cx).map(|w| w[0]).filter(|&app| next_frame != 0 && view().is_some_and(|v| v.app == app));
     if open == 0 {
-        if let (Some(app), Some(UPDATER_ROW | BACKUP_ROW), Some(v)) = (app, row, view()) {
+        if let (Some(app), Some(UPDATER_ROW | BACKUP_ROW | PATCH_ROW), Some(v)) = (app, row, view()) {
             // The page is a view of its own, which Discord redraws only when it's
             // told it changed (a new frame alone repaints its last drawing). Measured:
             // frames came every second while the page stayed as it was.
@@ -1286,6 +1418,7 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
     } else if themes_action(action) {
     } else if updater_action(action) {
     } else if backup_action(action) {
+    } else if patch_action(action) {
     } else if action == TEST_BUTTON {
         let on = !TEST_ON.fetch_xor(true, Ordering::Relaxed);
         crate::log(&format!("settings: test button {}", on_off(on)));

@@ -277,6 +277,71 @@ pub fn get() -> &'static Build {
     &BUILDS[if i < BUILDS.len() { i } else { 0 }]
 }
 
+/// A function Vinny calls or hooks: what it is for, and its offset.
+pub struct Place { pub name: &'static str, pub at: u64 }
+
+/// Every function in a table, named for the Patch Helper. Field offsets, page
+/// numbers and ids aren't functions: [`by_hand`] lists those.
+pub fn places(b: &Build) -> Vec<Place> {
+    let (m, p, u) = (&b.menu, &b.page, &b.ui);
+    let mut out = vec![
+        Place { name: "Settings sidebar: builds a row", at: m.row },
+        Place { name: "Settings sidebar: a row's context", at: m.ctx },
+        Place { name: "Settings sidebar: adds a row", at: m.push },
+        Place { name: "Settings page: draws the content", at: p.content },
+        Place { name: "Settings page: the sidebar", at: p.sidebar },
+        Place { name: "Settings page: the title", at: p.title },
+        Place { name: "Settings page: switches page", at: p.set_page },
+        Place { name: "Settings page: redraws a view", at: p.notify },
+        Place { name: "Settings page: the screen's layer", at: p.layer.0 },
+        Place { name: "Settings page: the sidebar's scroll", at: p.scroll.0 },
+        Place { name: "Settings page: asks for a frame", at: p.next_frame.0 },
+        Place { name: "Builder: a box", at: u.div_new },
+        Place { name: "Builder: a box's style", at: u.style_mut },
+        Place { name: "Builder: adds a child", at: u.push },
+        Place { name: "Builder: box in a box", at: u.child_div },
+        Place { name: "Builder: button in a box", at: u.child_button },
+        Place { name: "Builder: box to element", at: u.into_any },
+        Place { name: "Builder: a button", at: u.button_new },
+        Place { name: "Builder: a settings row", at: u.row },
+        Place { name: "Builder: a switch", at: u.switch_new },
+        Place { name: "Builder: switch in a box", at: u.switch_into_div },
+        Place { name: "Builder: a box's clicks", at: u.interactivity_mut },
+        Place { name: "Builder: listens for a click", at: u.listen },
+        Place { name: "Builder: hover", at: u.hovered },
+        Place { name: "Builder: a text box's state", at: u.input_new },
+        Place { name: "Builder: a text box", at: u.field_new },
+        Place { name: "Builder: text box to element", at: u.field_into_any },
+        Place { name: "Builder: reads a text box", at: u.field_text },
+        Place { name: "Builder: a picture", at: u.img_new },
+        Place { name: "Builder: picture to element", at: u.img_into_any },
+        Place { name: "Builder: an icon", at: u.svg_new },
+        Place { name: "Builder: an icon's file", at: u.svg_path },
+        Place { name: "Builder: icon to element", at: u.svg_into_any },
+        Place { name: "Builder: text", at: u.text },
+        Place { name: "Theme: sets the colours", at: b.theme[0].0 },
+        Place { name: "Theme: looks a colour up", at: b.theme[1].0 },
+    ];
+    out.retain(|p| p.at != 0);
+    out
+}
+
+/// What the matcher can't find: numbers inside Discord's data, checked by reading code.
+pub fn by_hand(b: &Build) -> Vec<(&'static str, String)> {
+    vec![
+        ("Log Out row's id", format!("{:#x}", b.menu.logout_id)),
+        ("Where a page keeps its number", format!("{:#x}", b.page.page_at)),
+        ("Vinny's page number", b.page.section_page.to_string()),
+        ("A box's hover flag", format!("{:#x}", b.ui.hitbox_behavior)),
+        ("Where a picture keeps its file", format!("{:#x}", b.ui.source)),
+        ("Where an icon keeps its turn", format!("{:#x}", b.ui.svg_transform)),
+        ("Theme record size, colour table size", format!("{}, {}", b.colour_table.0, b.colour_table.1)),
+    ]
+}
+
+/// All known tables.
+pub fn all() -> &'static [Build] { &BUILDS }
+
 /// Picks the table whose Log Out section matches this executable.
 pub fn choose(m: &vinny_hook::macho::MachO) -> Option<&'static Build> {
     let i = BUILDS.iter().position(|b| crate::settings_menu::section_hash(m, b.menu.check) == Some(b.menu.check.2))?;

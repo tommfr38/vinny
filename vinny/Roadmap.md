@@ -58,7 +58,9 @@
   - [x] Page title shows the row's name
   - [x] Discord's UI builders: div, text, settings row, button, switch and text field run (Vinny draws its own popups, so no modal)
   - [x] Plugins page: tiles, restart banner, popups, search and filters; sidebar stays put
-  - [ ] The other five pages (Vinny, Themes, Updater, Backup & Restore, Patch Helper); then remove the `vinny ui` window
+  - [x] Updater, Backup & Restore, Patch Helper (Find / Match / Check All, colour-coded) pages
+  - [x] Text boxes on stable (plugin search, Patch Helper)
+  - [ ] Patch Helper: save a found table to a file Vinny loads (release plan step 1); then remove the `vinny ui` window
 - [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
 - [ ] Step 4c · Connect message-send plugins to the composer.
 
