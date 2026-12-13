@@ -287,43 +287,11 @@ const UPDATE_AUTO: u64 = 0x43;
 const UPDATE_CHECK_SOURCE: u64 = 0x44;
 const UPDATE_REBUILD: u64 = 0x45;
 const UPDATE_EXPAND: u64 = 0x46;
-/// Whether the Updater's log is open, and since when the arrow turns.
+/// Whether the Updater's log is open.
 static LOG_OPEN: AtomicBool = AtomicBool::new(false);
-static ARROW_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
-/// How long the arrow takes to turn.
-const ARROW_MS: f32 = 250.0;
 
-/// The arrow's turn, 0 (down) to π (up), easing out; and whether it's still moving.
-fn arrow_turn(open: bool, ms: f32) -> (f32, bool) {
-    let t = (ms / ARROW_MS).clamp(0.0, 1.0);
-    let eased = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
-    let done = if open { eased } else { 1.0 - eased };
-    (done * std::f32::consts::PI, t < 1.0)
-}
-
-fn arrow_now() -> (f32, bool) {
-    let open = LOG_OPEN.load(Ordering::Relaxed);
-    let since = *ARROW_SINCE.lock().unwrap_or_else(|e| e.into_inner());
-    match since {
-        Some(at) => arrow_turn(open, at.elapsed().as_secs_f32() * 1000.0),
-        None => (if open { std::f32::consts::PI } else { 0.0 }, false),
-    }
-}
-
-/// The arrow has been drawn where it ends. Until then frames keep coming: the
-/// last frame of a turn may land a moment before its end, which would leave the
-/// arrow part-turned.
-static ARROW_SETTLED: AtomicBool = AtomicBool::new(true);
-
-/// The arrow at a turn of 0 (down) to π (up), clockwise, as a character.
-fn arrow_symbol(turn: f32) -> &'static str {
-    const STEPS: [&str; 5] = ["↓", "↙", "←", "↖", "↑"];
-    STEPS[((turn / std::f32::consts::PI) * 4.0).round().clamp(0.0, 4.0) as usize]
-}
-
-/// Whether the Updater page needs frames: the updater has news, or the arrow
-/// turns or hasn't been drawn at its end yet.
-fn updater_ticking() -> bool { crate::updater::wants_frames() || !ARROW_SETTLED.load(Ordering::Relaxed) }
+/// Whether the Updater page needs frames: the updater has news to draw.
+fn updater_ticking() -> bool { crate::updater::wants_frames() }
 /// The colour picker's presses: a group's tab, the main colour, a shade, a
 /// hue of the palette, then the buttons.
 const PICK_GROUP: u64 = 0x400;
@@ -844,8 +812,6 @@ fn updater_action(action: u64) -> bool {
         UPDATE_REBUILD => updater::rebuild_from_source(),
         UPDATE_EXPAND => {
             LOG_OPEN.fetch_xor(true, Ordering::Relaxed);
-            *ARROW_SINCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-            ARROW_SETTLED.store(false, Ordering::Relaxed);
         }
         UPDATE_NOTIFY => updater::set_options(Options { notify: !o.notify, ..o }),
         UPDATE_AUTO => updater::set_options(Options { auto: !o.auto, ..o }),
@@ -909,12 +875,10 @@ unsafe fn updater_page() -> Element {
     let log = crate::updater::log_lines();
     if !log.is_empty() {
         let open = LOG_OPEN.load(Ordering::Relaxed);
-        let (turn, moving) = arrow_now();
-        if !moving { ARROW_SETTLED.store(true, Ordering::Relaxed); }
         let mut toggle = ui::div();
         ui::style(&mut toggle).flex_row().center().gap(4.0).opacity(0.8);
         ui::add_text(&mut toggle, if open { "Collapse" } else { "Expand" });
-        ui::add_text(&mut toggle, arrow_symbol(turn));
+        ui::add_text(&mut toggle, if open { "↑" } else { "↓" });
         ui::on_press(&mut toggle, UPDATE_EXPAND);
         ui::add_div(&mut updates, toggle);
         if open {
@@ -1433,16 +1397,6 @@ mod tests {
         assert!(!listed(&a, "", 2, 0) && listed(&b, "", 2, 0));
         let fun = 1 << TAGS.iter().position(|&t| t == "Fun").unwrap();
         assert!(!listed(&a, "", 0, fun) && listed(&b, "", 0, fun));
-    }
-
-    #[test]
-    fn the_arrow_turns_half_round_and_back() {
-        assert_eq!(arrow_turn(true, 0.0), (0.0, true));
-        assert_eq!(arrow_turn(true, ARROW_MS), (std::f32::consts::PI, false));
-        assert_eq!(arrow_turn(false, ARROW_MS), (0.0, false));
-        let (mid, moving) = arrow_turn(true, ARROW_MS / 2.0);
-        assert!(moving && mid > std::f32::consts::FRAC_PI_2, "eases out: past halfway at half time");
-        assert_eq!([0.0, 0.8, 1.6, 2.4, std::f32::consts::PI].map(arrow_symbol), ["↓", "↙", "←", "↖", "↑"]);
     }
 
     #[test]
