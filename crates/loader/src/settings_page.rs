@@ -854,7 +854,7 @@ unsafe fn updater_page() -> Element {
     let mut updates = card(OUTLINE);
     let (line, commits): (&'static str, &[(String, String, String)]) = match &state {
         State::Idle => ("Not checked yet.", &[]),
-        State::Checking => ("Checking for updates…", &[]),
+        State::Checking => ("Checking for updates. This might take a while…", &[]),
         State::UpToDate => ("Vinny is up to date.", &[]),
         State::Available(r) => (keep(&format!("Vinny {} is out (you have {}).", r.version, crate::updater::VERSION)), &[]),
         State::NewCommits(c) => (keep(&format!("{} new commit{} in the source folder:", c.len(), if c.len() == 1 { "" } else { "s" })), c.as_slice()),
