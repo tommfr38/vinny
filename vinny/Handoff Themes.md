@@ -40,15 +40,13 @@ Effects with no Phoenix equivalent get written into Vinny by hand, one by one.
 ## Themes page (step 4), checked on screen with computer use
 - Works: tabs, notes, links, Open Themes Folder, Load missing Themes, theme tile
   switch, Restart required banner.
-- **Text boxes are broken.** Measured with lldb: Discord's own reader gets a
-  view whose +0xb0 is the `RichTextState` key (slot | version<<32; live versions
-  are odd); lookup `+0x672ba90 (app+0x28, slot, version)`; type id
-  `0xbf624ac8675906a6, 0x5cd8e39d3bc3019f`. Vinny's `new_input` handle holds key
-  slot 5 / version 0x28a (even = released) while slot 5 was live at 0x287: the
-  entity Vinny keeps has been released. Next: keep a real strong handle (clone
-  the Entity through gpui, or keep it alive the way Discord's views do).
-  `ui::field_text` now checks the key and type first and returns "" instead of
-  aborting Discord. The text boxes stay hidden until this is fixed.
+- **Text boxes fixed 2026-12-13** (checked on screen: plugin search filters live).
+  The handle was never released: an entity id is `version | slot << 32`
+  (version odd while alive); the old reading had the halves swapped, and the
+  lookup's `id >> 40 == 0` check threw real ids away. On stable two more things
+  differed: the click's arguments (app is second; the window is now taken from
+  the settings `layer` hook and must be among them) and the `RichTextState` type
+  id, which is now read from Discord's reader (`ui::rich_text_id`).
 - The theme tile's switch sits mid-tile, not at the right edge like plugin tiles.
 
 ## Next

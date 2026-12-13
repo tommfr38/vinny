@@ -220,11 +220,21 @@ fn search() -> Option<ui::Entity> {
 }
 
 /// Makes the search field's state, from a click (event, window, app).
+/// The window the settings screen last drew in (from `layer`).
+static SETTINGS_WINDOW: AtomicU64 = AtomicU64::new(0);
+
+/// Which of the click's arguments are the window and the app differs between
+/// Discord builds (stable: the app is second). Both must be there, matched
+/// against what Vinny saw elsewhere, or no text field is made.
 fn make_search(app: u64, args: [u64; 3]) {
-    if !ui::enabled() || args[2] != app {
-        crate::log(&format!("settings: no text fields (builders {}, app matches {}, window matches {})", ui::enabled(), args[2] == app, args[1] == app));
+    let window = SETTINGS_WINDOW.load(Ordering::Relaxed);
+    let has = |x: u64| x != 0 && args.contains(&x);
+    if !ui::enabled() || !has(app) || !has(window) || app == window {
+        crate::log(&format!("settings: no text fields (builders {}, app at {:?}, window at {:?})", ui::enabled(),
+            args.iter().position(|&a| a == app), args.iter().position(|&a| window != 0 && a == window)));
         return;
     }
+    let args = [args[0], window, app];
     for field in [&SEARCH] {
         let mut field = field.lock().unwrap_or_else(|e| e.into_inner());
         if field.is_none() { *field = Some(unsafe { ui::new_input(app, args[1]) }); }
@@ -1196,6 +1206,7 @@ unsafe fn popup(open: u64, shown: f32) -> ui::Div {
 /// The settings screen, with Vinny's popup over it while one is open.
 unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     let original: Layer = std::mem::transmute(LAYER.load(Ordering::Relaxed) as usize);
+    SETTINGS_WINDOW.store(window, Ordering::Relaxed);
     let open = POPUP.load(Ordering::Relaxed);
     // The Updater page keeps drawing while it has news (see `updater::wants_frames`).
     let ticking = updater_ticking();

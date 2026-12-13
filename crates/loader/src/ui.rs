@@ -271,8 +271,33 @@ pub unsafe fn field_text(input: &Entity, app: u64) -> String {
     }
 }
 
-/// The type id of Discord's `RichTextState`, as its reader checks it.
-const RICH_TEXT: [u64; 2] = [0xbf62_4ac8_6759_06a6, 0x5cd8_e39d_3bc3_019f];
+/// The two 64-bit numbers the reader builds with movz/movk into x10, in order:
+/// the type id of Discord's `RichTextState` it checks (it changes per build).
+fn wide_constants(code: &[u8], reg: u32) -> Vec<u64> {
+    let mut out = Vec::new();
+    let mut cur: Option<u64> = None;
+    for w in code.chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())) {
+        let (op, rd, hw, imm) = (w & 0xff80_0000, w & 31, (w >> 21) & 3, ((w >> 5) & 0xffff) as u64);
+        if rd != reg { continue; }
+        if op == 0xd280_0000 { if let Some(v) = cur.take() { out.push(v); } cur = Some(imm << (16 * hw)); }
+        else if op == 0xf280_0000 { if let Some(v) = cur.as_mut() { *v = (*v & !(0xffff << (16 * hw))) | imm << (16 * hw); } }
+    }
+    out.extend(cur);
+    out
+}
+
+/// The type id of Discord's `RichTextState`, as its reader checks it: read from
+/// the reader itself (the old build's was `[0xbf624ac8675906a6, 0x5cd8e39d3bc3019f]`).
+fn rich_text_id() -> Option<[u64; 2]> {
+    static ID: Mutex<Option<Option<[u64; 2]>>> = Mutex::new(None);
+    *ID.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(|| {
+        let code = vinny_hook::inline::safe_read(BASE.load(Ordering::Relaxed) + a().field_text, 40 * 4)?;
+        match wide_constants(&code, 10)[..] {
+            [hi, lo, ..] => Some([lo, hi]),
+            _ => { crate::log("settings: couldn't read the text box's type from Discord's reader"); None }
+        }
+    })
+}
 
 /// The reader wants the text box itself: it finds the box's `RichTextState`
 /// entity 0xb0 bytes in. This finds where the box starts inside its entity's
@@ -292,7 +317,8 @@ unsafe fn rich_text_of(input: &Entity, app: u64) -> Option<u64> {
         std::mem::transmute((BASE.load(Ordering::Relaxed) + a().field_text + 0x28).wrapping_add(jump as u64) as usize);
     let entities = app + 0x28;
     let find = |id: u64| -> Option<Found> {
-        if id == 0 || id >> 40 != 0 { return None; }
+        // version (odd while alive) in the low half, slot in the high half.
+        if id == 0 || id & 1 == 0 || id >> 56 != 0 { return None; }
         let found = lookup(entities, id & 0xffff_ffff, id >> 32);
         (found.0 != 0 && found.1 != 0).then_some(found)
     };
@@ -300,7 +326,7 @@ unsafe fn rich_text_of(input: &Entity, app: u64) -> Option<u64> {
         let Some(slot) = vinny_hook::inline::safe_read(found.1 + 0x18, 8) else { return false };
         let type_of: unsafe extern "C-unwind" fn(u64) -> TypeId = std::mem::transmute(u64::from_le_bytes(slot.try_into().unwrap()) as usize);
         let id = type_of(found.0);
-        id.0[..2] == RICH_TEXT
+        rich_text_id().is_some_and(|want| id.0[..2] == want)
     };
     // Which word of the handle is the entity's id isn't fixed by Rust: try
     // each. The handle may be the text state itself, or hold it 0xb0 in.
@@ -332,6 +358,19 @@ unsafe fn rich_text_of(input: &Entity, app: u64) -> Option<u64> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod type_id_tests {
+    #[test]
+    fn reads_the_old_builds_type_id() {
+        // movz/movk x10 as in the old build's reader, with other code between.
+        let enc = |op: u32, hw: u32, imm: u32| op | hw << 21 | imm << 5 | 10;
+        let code: Vec<u32> = vec![enc(0xd280_0000, 0, 0x19f), enc(0xf280_0000, 1, 0x3bc3), enc(0xf280_0000, 2, 0xe39d), enc(0xf280_0000, 3, 0x5cd8), 0xaa1403e0,
+            enc(0xd280_0000, 0, 0x6a6), enc(0xf280_0000, 1, 0x6759), enc(0xf280_0000, 2, 0x4ac8), enc(0xf280_0000, 3, 0xbf62)];
+        let bytes: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+        assert_eq!(super::wide_constants(&bytes, 10), [0x5cd8_e39d_3bc3_019f, 0xbf62_4ac8_6759_06a6]);
+    }
 }
 
 /// Reads a `SharedString` Vinny was given and lets go of it. Its first byte says
