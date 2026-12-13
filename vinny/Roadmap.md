@@ -61,3 +61,8 @@
   - [ ] The other five pages (Vinny, Themes, Updater, Backup & Restore, Patch Helper); then remove the `vinny ui` window
 - [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
 - [ ] Step 4c · Connect message-send plugins to the composer.
+
+## Vinny's own pop-ups (later)
+- [ ] In-Discord toasts/pop-ups drawn by Vinny, like Vencord's: one system for the updater and plugins
+  - [ ] Updater: "A Vinny update is available!" after the automatic check; clicking opens Settings → Updater. With auto-update on: "Vinny updated to X. Restart Discord to use it."
+  - [ ] Plugins: `Effect::Notify` / `Effect::Toast` move from macOS notifications to these
