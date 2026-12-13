@@ -304,6 +304,11 @@ pub trait Host {
     /// Gateway events named `event` go to the plugin *before* Discord handles them.
     fn rewrite(&mut self, tag: u32, event: &str) -> Result<Handle, String>;
     fn release(&mut self, handle: Handle);
+    /// Shows `activity` (a Rich Presence activity with "application_id") as the
+    /// user's status until the handle is released.
+    fn activity(&mut self, _tag: u32, _activity: &Value) -> Result<Handle, String> { Err("can't set a status here".into()) }
+    /// Local time minus UTC, in milliseconds.
+    fn local_offset_ms(&self) -> i64 { 0 }
 }
 
 // ---------------------------------------------------------------- options
@@ -382,6 +387,14 @@ impl Ctx<'_> {
     fn own(&mut self, r: Result<Handle, String>) -> Result<(), String> { r.map(|h| self.owned.push(h)) }
 
     pub fn log(&self, level: Level, text: &str) { self.host.log(level, &format!("[Vinny:{}] {text}", self.name)); }
+    pub fn now_ms(&self) -> u64 { self.host.now_ms() }
+    pub fn local_offset_ms(&self) -> i64 { self.host.local_offset_ms() }
+
+    /// Shows `activity` as the user's status while the plugin runs.
+    pub fn activity(&mut self, activity: &Value) -> Result<(), String> {
+        let r = self.host.activity(self.tag(0), activity);
+        self.own(r)
+    }
 
     /// Draws decorations in `slot`; Vinny calls [`Plugin::render`] with `local_tag`.
     pub fn decorate(&mut self, local_tag: u16, slot: Slot, priority: i32) -> Result<(), String> {

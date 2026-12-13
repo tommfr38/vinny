@@ -106,7 +106,7 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 
 /// Plugins whose hooks follow their switches and settings at once (the rest
 /// wait for a restart).
-const LIVE: &[&str] = &["SilentTyping"];
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -244,6 +244,8 @@ pub struct NativeHost {
     subs: HashMap<u32, (u32, String)>,
     /// handle → (tag, route): requests plugins intercept.
     intercepts: HashMap<u32, (u32, Route)>,
+    /// Handles of statuses shown (CustomRPC): one at a time.
+    activities: std::collections::HashSet<u32>,
     quiet: bool,
 }
 
@@ -284,7 +286,15 @@ impl Host for NativeHost {
     fn release(&mut self, handle: Handle) {
         self.subs.remove(&handle.0);
         if self.intercepts.remove(&handle.0).is_some() { self.publish_intercepts(); }
+        if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
+    fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
+        let h = self.grant();
+        self.activities.insert(h.0);
+        if !self.quiet { crate::rpc::set(Some(activity.clone())); }
+        Ok(h)
+    }
+    fn local_offset_ms(&self) -> i64 { crate::rpc::local_offset_ms() }
     fn decorate(&mut self, _: u32, _: Slot, _: i32) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn hook_send(&mut self, _: u32) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {

@@ -9,6 +9,7 @@ pub mod call_timer;
 pub mod clear_urls;
 pub mod copy_emoji_markdown;
 pub mod copy_user_urls;
+pub mod custom_rpc;
 pub mod dearrow;
 pub mod fake_nitro;
 pub mod force_owner_crown;
@@ -99,6 +100,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(server_info::ServerInfo),
         Box::new(clear_urls::ClearUrls),
         Box::new(copy_user_urls::CopyUserUrls),
+        Box::new(custom_rpc::CustomRpc::default()),
         Box::new(no_reply_mention::NoReplyMention),
         Box::new(quick_mention::QuickMention),
         Box::new(silent_typing::SilentTyping),

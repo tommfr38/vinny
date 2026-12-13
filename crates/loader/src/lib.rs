@@ -13,6 +13,7 @@ pub mod builds;
 pub mod gateway;
 mod typing;
 mod composer;
+mod rpc;
 pub mod native;
 pub mod scrub;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
