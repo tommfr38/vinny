@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use vinny::core::{Effect, Handle, Host, Level, MenuTarget, Modifier, Param, Route, Runtime, Slot};
+use vinny::core::{Effect, Handle, Host, Level, MenuTarget, Modifier, Param, RequestInfo, RequestVerdict, Route, Runtime, Slot};
 
 pub const STORE_PLUGINS: &str = "vinny.plugins";
 const NOT_YET: &str = "not on Vinny's own hooks yet";
@@ -26,6 +26,20 @@ pub enum Work {
     SetEnabled(&'static str, bool),
     /// Save one of a plugin's on/off settings, and apply it.
     SetSetting(&'static str, &'static str, bool),
+    /// A request Discord is about to make: the plugins' verdict goes back on `reply`.
+    Request(Route, std::sync::mpsc::SyncSender<RequestVerdict>),
+}
+
+/// Whether a running plugin intercepts Discord's "you're typing" request:
+/// checked on Discord's thread before asking the vinny thread.
+pub static TYPING_WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The plugins' verdict on a request, from a hook on Discord's thread. Waits a
+/// short while at most; if the vinny thread doesn't answer in time, the request goes ahead.
+pub fn verdict(route: Route) -> RequestVerdict {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    send(Work::Request(route, tx));
+    rx.recv_timeout(Duration::from_millis(100)).unwrap_or(RequestVerdict::Keep)
 }
 
 /// One of a plugin's settings, as its popup shows it.
@@ -207,6 +221,8 @@ pub struct NativeHost {
     next: u32,
     /// handle → (tag, event)
     subs: HashMap<u32, (u32, String)>,
+    /// handle → (tag, route): requests plugins intercept.
+    intercepts: HashMap<u32, (u32, Route)>,
     quiet: bool,
 }
 
@@ -214,6 +230,16 @@ impl NativeHost {
     pub fn probe() -> Self { Self { quiet: true, ..Self::default() } }
     fn grant(&mut self) -> Handle { self.next += 1; Handle(self.next) }
     /// Tags subscribed to `event`.
+    /// Tags intercepting `route`.
+    pub fn tags_for_route(&self, route: Route) -> Vec<u32> {
+        let mut t: Vec<u32> = self.intercepts.values().filter(|(_, r)| *r == route).map(|(t, _)| *t).collect();
+        t.sort_unstable();
+        t
+    }
+    fn publish_intercepts(&self) {
+        if self.quiet { return; }
+        TYPING_WATCHED.store(!self.tags_for_route(Route::Typing).is_empty(), std::sync::atomic::Ordering::Relaxed);
+    }
     pub fn tags_for(&self, event: &str) -> Vec<u32> {
         let mut t: Vec<u32> = self.subs.values().filter(|(_, e)| e == event).map(|(t, _)| *t).collect();
         t.sort_unstable();
@@ -234,10 +260,20 @@ impl Host for NativeHost {
         self.subs.insert(h.0, (tag, event.to_string()));
         Ok(h)
     }
-    fn release(&mut self, handle: Handle) { self.subs.remove(&handle.0); }
+    fn release(&mut self, handle: Handle) {
+        self.subs.remove(&handle.0);
+        if self.intercepts.remove(&handle.0).is_some() { self.publish_intercepts(); }
+    }
     fn decorate(&mut self, _: u32, _: Slot, _: i32) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn hook_send(&mut self, _: u32) -> Result<Handle, String> { Err(NOT_YET.into()) }
-    fn intercept(&mut self, _: u32, _: Route) -> Result<Handle, String> { Err(NOT_YET.into()) }
+    fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {
+        // Only "you're typing" is on Vinny's own hooks so far (ops.typing).
+        if route != Route::Typing { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.intercepts.insert(h.0, (tag, route));
+        self.publish_intercepts();
+        Ok(h)
+    }
     fn mount(&mut self, _: u32, _: &str) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn user_panel(&mut self, _: u32) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn profile_section(&mut self, _: u32, _: &str, _: i32) -> Result<Handle, String> { Err(NOT_YET.into()) }
@@ -374,6 +410,14 @@ impl Vinny {
                         let fx = self.gateway(&name, &json);
                         self.apply(fx);
                     }
+                }
+                Ok(Work::Request(route, reply)) => {
+                    let req = RequestInfo { now_ms: self.host.now_ms(), ..RequestInfo::default() };
+                    let v = self.host.tags_for_route(route).into_iter()
+                        .map(|t| self.rt.on_request(t, route, &req))
+                        .find(|v| *v != RequestVerdict::Keep)
+                        .unwrap_or(RequestVerdict::Keep);
+                    let _ = reply.try_send(v);
                 }
                 Ok(Work::SetEnabled(name, on)) => {
                     self.held.insert((name, ""));

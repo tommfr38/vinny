@@ -11,6 +11,7 @@ use std::sync::Mutex;
 
 pub mod builds;
 pub mod gateway;
+mod typing;
 pub mod native;
 pub mod scrub;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -99,6 +100,10 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
     if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "gateway.apply") {
         let events = gateway::read_batch(unsafe { (*regs)[1] });
         if !events.is_empty() { native::send(native::Work::Gateway(events)); }
+    }
+    if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "ops.typing") {
+        let regs = unsafe { &*regs };
+        let _ = std::panic::catch_unwind(|| typing::on_task(regs));
     }
     // VINNY_PROBE=inspect: describe the arguments of the first few calls.
     // Research: VINNY_PROBE_ADDRS hooks raw offsets (ids 100+); VINNY_PROBE_MATCH
@@ -263,7 +268,12 @@ fn install_hooks() {
     for (i, f) in points {
         let name = vinny_hook::points::POINTS[i].name;
         match unsafe { vinny_hook::inline::probe((f + slide) as usize, i as u64, probe_hit) } {
-            Ok(hook) => { std::mem::forget(hook); names.push((i, name)); log(&format!("hooked {name} at +{:#x}", f - m.text_base)); }
+            Ok(hook) => {
+                std::mem::forget(hook);
+                names.push((i, name));
+                log(&format!("hooked {name} at +{:#x}", f - m.text_base));
+                if name == "ops.typing" && !typing::check(f + slide) { log("ops.typing: not the layout Vinny knows; SilentTyping stays off"); }
+            }
             Err(e) => log(&format!("couldn't hook {name}: {e}")),
         }
     }
