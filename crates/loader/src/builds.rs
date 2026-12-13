@@ -443,6 +443,7 @@ pub fn places(b: &Build) -> Vec<Place> {
 pub fn by_hand(b: &Build) -> Vec<(&'static str, String)> {
     vec![
         ("Log Out row's id", format!("{:#x}", b.menu.logout_id)),
+        ("Where the sidebar keeps its list, from a row", b.menu.list_from_slot.to_string()),
         ("Where a page keeps its number", format!("{:#x}", b.page.page_at)),
         ("Vinny's page number", b.page.section_page.to_string()),
         ("A box's hover flag", format!("{:#x}", b.ui.hitbox_behavior)),
