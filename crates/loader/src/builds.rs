@@ -71,6 +71,19 @@ pub struct UiBuild {
     /// set), scale (2 f32), translate (2 f32), rotation (f32 radians, about
     /// the centre). Read from gpui's svg paint and `svg_new`.
     pub svg_transform: usize,
+    /// () -> a `StyleRefinement` with nothing set, 0x280 bytes in x8. 0: unknown,
+    /// boxes get no hover style.
+    pub style_default: u64,
+    /// Where an `Interactivity` keeps its hover style, a `Box<StyleRefinement>`
+    /// gpui lays over the base style while the mouse is on the box. 0: unknown.
+    pub hover_style: usize,
+    /// Where an `Interactivity` keeps its group name, an `Option<SharedString>`
+    /// (first byte 0xff: none). 0: unknown.
+    pub group: usize,
+    /// Where it keeps its group hover style, an `Option<GroupStyle>`: the
+    /// group's name, then a `Box<StyleRefinement>` laid over the base style
+    /// while the mouse is on the box of that name. 0: unknown.
+    pub group_hover: usize,
 }
 
 pub struct Build {
@@ -169,6 +182,11 @@ pub static BUILDS: [Build; 2] = [
             hitbox_behavior: 0x4df,
             source: 0x4e8,
             svg_transform: 0x4e8,
+            // No Development build to read them from since Stable: no hover style.
+            style_default: 0,
+            hover_style: 0,
+            group: 0,
+            group_hover: 0,
         },
         theme: [(0x5e40f54, 0x5e410bc, 0x9b98b75ce7726978), (0x6667974, 0x666c154, 0x149d1200695032b5)],
         colour_table: (48, 3000),
@@ -261,6 +279,15 @@ pub static BUILDS: [Build; 2] = [
             hitbox_behavior: 0x4e7,
             source: 0x4f0,
             svg_transform: 0x4f0,
+            // gpui's compute_style lays [+0x460] over the base style when the
+            // hovered hitbox is this box's; Discord's hover setter at +0x5e139cc
+            // boxes a +0x6c6a5a0 default there.
+            style_default: 0x6c6a5a0,
+            hover_style: 0x460,
+            // Paint pushes [+0x3b8] as a group when its first byte isn't 0xff;
+            // compute_style looks [+0x3d0]'s name up and lays [+0x3e8] over.
+            group: 0x3b8,
+            group_hover: 0x3d0,
         },
         theme: [(0x636a728, 0x636a860, 0x5ca21db1a34277bb), (0x6a16a3c, 0x6a1b0e8, 0x8fa4cd2c3f7f69e6)],
         // The record's header doubled (colours at +96, seen in set_global's
@@ -334,7 +361,9 @@ pub fn to_json(b: &Build) -> Value {
                 "interactivity_mut": h(u.interactivity_mut), "listen": h(u.listen), "hovered": h(u.hovered), "input_new": h(u.input_new), "field_new": h(u.field_new),
                 "field_into_any": h(u.field_into_any), "field_text": h(u.field_text), "img_new": h(u.img_new), "img_into_any": h(u.img_into_any), "svg_new": h(u.svg_new),
                 "svg_path": h(u.svg_path), "svg_into_any": h(u.svg_into_any), "text": h(u.text), "check": u.check.iter().map(|&c| t3(c)).collect::<Vec<_>>(),
-                "hitbox_behavior": h(u.hitbox_behavior as u64), "source": h(u.source as u64), "svg_transform": h(u.svg_transform as u64) },
+                "hitbox_behavior": h(u.hitbox_behavior as u64), "source": h(u.source as u64), "svg_transform": h(u.svg_transform as u64),
+                "style_default": h(u.style_default), "hover_style": h(u.hover_style as u64),
+                "group": h(u.group as u64), "group_hover": h(u.group_hover as u64) },
         "theme": [t3(b.theme[0]), t3(b.theme[1])],
         "colour_table": [b.colour_table.0, b.colour_table.1],
     })
@@ -384,6 +413,9 @@ pub fn from_json(v: &Value) -> Result<Build, String> {
             svg_path: nz(u, "svg_path")?, svg_into_any: nz(u, "svg_into_any")?, text: nz(u, "text")?,
             check: many::<22>(&u["check"], "ui check", &tri)?,
             hitbox_behavior: nz(u, "hitbox_behavior")? as usize, source: nz(u, "source")? as usize, svg_transform: nz(u, "svg_transform")? as usize,
+            // Newer than format 1's first tables: missing means unknown.
+            style_default: n(u, "style_default").unwrap_or(0), hover_style: n(u, "hover_style").unwrap_or(0) as usize,
+            group: n(u, "group").unwrap_or(0) as usize, group_hover: n(u, "group_hover").unwrap_or(0) as usize,
         },
         theme: many::<2>(&v["theme"], "theme", &tri)?,
         colour_table: (num(&ct[0], "colour_table")? as usize, num(&ct[1], "colour_table")? as usize),
@@ -432,6 +464,7 @@ pub fn places(b: &Build) -> Vec<Place> {
         Place { name: "Builder: an icon's file", at: u.svg_path },
         Place { name: "Builder: icon to element", at: u.svg_into_any },
         Place { name: "Builder: text", at: u.text },
+        Place { name: "Builder: an empty style", at: u.style_default },
         Place { name: "Theme: sets the colours", at: b.theme[0].0 },
         Place { name: "Theme: looks a colour up", at: b.theme[1].0 },
     ];
@@ -449,6 +482,8 @@ pub fn by_hand(b: &Build) -> Vec<(&'static str, String)> {
         ("A box's hover flag", format!("{:#x}", b.ui.hitbox_behavior)),
         ("Where a picture keeps its file", format!("{:#x}", b.ui.source)),
         ("Where an icon keeps its turn", format!("{:#x}", b.ui.svg_transform)),
+        ("Where a box keeps its hover style", format!("{:#x}", b.ui.hover_style)),
+        ("Where a box keeps its group, and its group hover style", format!("{:#x}, {:#x}", b.ui.group, b.ui.group_hover)),
         ("Theme record size, colour table size", format!("{}, {}", b.colour_table.0, b.colour_table.1)),
     ]
 }

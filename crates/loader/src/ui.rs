@@ -155,6 +155,14 @@ impl Style {
         self.pixels(&[0x1c8, 0x1d0, 0x1d8, 0x1e0], 0.0);
         self
     }
+    /// Out of the parent's row, placed by the edges set after it.
+    pub unsafe fn absolute(&self) -> &Self { self.byte(0x275, 1); self }
+    /// Edges against the parent's (top, right, bottom, left at 0x1c8.. like padding).
+    pub unsafe fn left(&self, px: f32) -> &Self { self.word(0x1e0, pixels(px)); self }
+    pub unsafe fn right(&self, px: f32) -> &Self { self.word(0x1d0, pixels(px)); self }
+    /// The bottom edge this share of the parent's height up from the parent's bottom.
+    pub unsafe fn bottom_fraction(&self, share: f32) -> &Self { self.word(0x1d8, (share.to_bits() as u64) << 32 | 2); self }
+    pub unsafe fn padding_bottom(&self, px: f32) -> &Self { self.pixels(&[0x1a8], px); self }
     /// Children in the middle along the row.
     pub unsafe fn justify_center(&self) -> &Self { self.byte(0x27c, 4); self }
     pub unsafe fn width(&self, px: f32) -> &Self { self.word(0x1e8, pixels(px)); self }
@@ -192,6 +200,7 @@ impl Style {
         self
     }
     pub unsafe fn opacity(&self, value: f32) -> &Self { self.half(0x100, 1); self.half(0x104, value.to_bits()); self }
+    pub unsafe fn medium(&self) -> &Self { self.half(0x30, 1); self.half(0x34, 500f32.to_bits()); self }
     pub unsafe fn bold(&self) -> &Self { self.half(0x30, 1); self.half(0x34, 600f32.to_bits()); self }
     pub unsafe fn text_size(&self, px: f32) -> &Self { self.word(0x38, pixels(px)); self }
     /// Exactly this wide and tall, however crowded its row.
@@ -221,6 +230,66 @@ pub unsafe fn style(div: &mut Div) -> Style {
 unsafe fn interactivity(div: &mut Div) -> *mut u8 {
     let get: unsafe extern "C-unwind" fn(*mut Div) -> *mut u8 = f(a().interactivity_mut);
     get(div)
+}
+
+/// A gpui `StyleRefinement`, as `style_default` returns it.
+#[repr(C)]
+struct Refinement([u64; 0x280 / 8]);
+
+/// A new empty style in a box Discord can free. None where this Discord's
+/// table doesn't know how to make one.
+unsafe fn new_refinement() -> Option<*mut u8> {
+    let make = a().style_default;
+    if make == 0 { return None; }
+    let new: unsafe extern "C-unwind" fn() -> Refinement = f(make);
+    // Discord frees it with the system's free, as its own setter's box.
+    let boxed = malloc(std::mem::size_of::<Refinement>()) as *mut Refinement;
+    if boxed.is_null() { return None; }
+    boxed.write(new());
+    Some(boxed as *mut u8)
+}
+
+/// The style gpui lays over the box's own while the mouse is on it, made empty
+/// the first time. None where this Discord's table doesn't know where it is.
+pub unsafe fn hover_style(div: &mut Div) -> Option<Style> {
+    let at = a().hover_style;
+    if at == 0 { return None; }
+    let slot = interactivity(div).add(at) as *mut *mut u8;
+    if !(*slot).is_null() { return Some(Style(*slot)); }
+    let boxed = new_refinement()?;
+    *slot = boxed;
+    Some(Style(boxed))
+}
+
+/// Names the box, so boxes inside it can change while the mouse is on it
+/// ([`group_hover_style`]). False if it can't be named here.
+pub unsafe fn group(div: &mut Div, name: &'static str) -> bool {
+    let at = a().group;
+    if at == 0 { return false; }
+    let slot = interactivity(div).add(at);
+    // 0xff: no name yet.
+    if *slot != 0xff { return false; }
+    (slot as *mut Name).write(static_string(name));
+    true
+}
+
+/// The style gpui lays over this box's own while the mouse is on the box
+/// named `name` with [`group`]. None where this Discord's table doesn't know
+/// where it is.
+pub unsafe fn group_hover_style(div: &mut Div, name: &'static str) -> Option<Style> {
+    group_hover_at(interactivity(div), name)
+}
+
+/// [`group_hover_style`] for the `Interactivity` at `interactivity`.
+unsafe fn group_hover_at(interactivity: *mut u8, name: &'static str) -> Option<Style> {
+    let at = a().group_hover;
+    if at == 0 { return None; }
+    let slot = interactivity.add(at);
+    if *slot != 0xff { return None; }
+    let boxed = new_refinement()?;
+    (slot as *mut Name).write(static_string(name));
+    (slot.add(std::mem::size_of::<Name>()) as *mut *mut u8).write(boxed);
+    Some(Style(boxed))
 }
 
 /// Stops the mouse reaching anything behind this box.
@@ -459,6 +528,19 @@ pub unsafe fn add_icon(parent: &mut Div, file: &'static str, size: f32, color: C
     let blank = new();
     let icon = path(&blank, file.as_ptr(), file.len());
     picture_style(&icon).size(size, size).text_color(color);
+    add_element(parent, into_any(&icon));
+}
+
+/// Like [`add_icon`], in `hover` while the mouse is on the box named `group`.
+pub unsafe fn add_icon_hovered(parent: &mut Div, file: &'static str, size: f32, color: Color, group: &'static str, hover: Color) {
+    let new: unsafe extern "C-unwind" fn() -> Picture = f(a().svg_new);
+    let path: unsafe extern "C-unwind" fn(*const Picture, *const u8, usize) -> Picture = f(a().svg_path);
+    let into_any: unsafe extern "C-unwind" fn(*const Picture) -> Element = f(a().svg_into_any);
+    let blank = new();
+    let mut icon = path(&blank, file.as_ptr(), file.len());
+    picture_style(&icon).size(size, size).text_color(color);
+    // A picture starts with its Interactivity.
+    if let Some(over) = group_hover_at(icon.0.as_mut_ptr() as *mut u8, group) { over.text_color(hover); }
     add_element(parent, into_any(&icon));
 }
 

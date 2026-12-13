@@ -126,6 +126,14 @@ pub fn discord_colour(name: &str) -> Option<u32> {
     unsafe { own_colour(record, own, name) }
 }
 
+/// The colour Discord draws `name` with now, Vinny's changes included, as
+/// red, green, blue, alpha from the high byte down.
+pub fn colour(name: &str) -> Option<u32> {
+    let current = CURRENT.load(Ordering::Relaxed);
+    if current == 0 { return None; }
+    unsafe { Some(slot(current, name)?.read_unaligned()) }
+}
+
 unsafe fn own_colour(record: u64, own: &[u8], name: &str) -> Option<u32> {
     let at = slot(record, name)? as u64 - (record + header() as u64);
     Some(u32::from_ne_bytes(own.get(at as usize..at as usize + 4)?.try_into().ok()?))

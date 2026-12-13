@@ -79,16 +79,38 @@ fn redraw(args: [u64; 3]) {
 
 const GREY: ui::Color = ui::Color(0.0, 0.0, 0.72, 1.0);
 const RED: ui::Color = ui::Color(0.0, 0.75, 0.6, 1.0);
+/// Behind the button while the mouse is on it, when the theme has no colour for it.
+const HOVER: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.1);
+const TIP_BACK: ui::Color = ui::Color(0.0, 0.0, 0.1, 1.0);
+const TIP_BORDER: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.08);
+const TIP_TEXT: ui::Color = ui::Color(0.0, 0.0, 0.95, 1.0);
+
+/// The button's group name: its tooltip shows while the mouse is on it.
+const GROUP: &str = "vinny-silent-typing";
+
+/// Discord's colour `name` in the theme it draws with now, else `fallback`.
+fn themed(name: &str, fallback: ui::Color) -> ui::Color {
+    crate::theme::colour(name).map_or(fallback, |c| {
+        let h = crate::colours::Hsla::from_rgba(c);
+        ui::Color(h.h, h.s, h.l, h.a)
+    })
+}
 
 unsafe extern "C-unwind" fn draw(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) -> Element { unsafe {
     let first = FIRST.load(Ordering::Relaxed);
     let theirs = if first != 0 { Some(std::mem::transmute::<u64, Draw>(first)(a0, a1, a2, a3, a4, a5, a6, a7)) } else { None };
     let on = silent_typing().is_some_and(|r| r.enabled);
+    static SHOWN: AtomicU64 = AtomicU64::new(2);
+    if SHOWN.swap(on as u64, Ordering::Relaxed) != on as u64 {
+        crate::log(&format!("composer: drawing the button, SilentTyping {}", if on { "on" } else { "off" }));
+    }
     let mut row = ui::div();
     ui::style(&mut row).flex_row().center().gap(8.0);
     let mut button = ui::div();
     ui::style(&mut button).flex_row().center().justify_center().size(32.0, 32.0).radius(8.0);
-    ui::add_icon(&mut button, "icons/Keyboard.svg", 20.0, GREY);
+    // Discord's bar icons: this colour, lighter while the mouse is on them.
+    ui::add_icon_hovered(&mut button, "icons/Keyboard.svg", 20.0, themed("interactive-icon-default", GREY),
+        GROUP, themed("interactive-icon-hover", GREY));
     if on {
         // The red line across: Discord's slash, over the whole button.
         let mut line = ui::div();
@@ -96,11 +118,32 @@ unsafe extern "C-unwind" fn draw(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5
         ui::add_icon(&mut line, "icons/Slash.svg", 22.66, RED);
         ui::add_div(&mut button, line);
     }
+    if let Some(hover) = ui::hover_style(&mut button) { hover.background(themed("control-icon-only-background-hover", HOVER)); }
+    if ui::group(&mut button, GROUP) { add_tip(&mut button, if on { "Disable Silent Typing" } else { "Enable Silent Typing" }); }
     ui::block_mouse(&mut button);
     ui::on_press(&mut button, SILENT_TOGGLE);
     ui::add_div(&mut row, button);
     if let Some(el) = theirs { if el.0[0] != 0 { ui::add_element(&mut row, el); } }
     ui::finish(row)
+} }
+
+/// The tooltip over the button: hidden, and shown by gpui itself while the
+/// mouse is on the button (a group hover style), so it needs no redraw.
+unsafe fn add_tip(button: &mut ui::Div, text: &'static str) { unsafe {
+    // Wider than the button on both sides, so the bubble centres over it.
+    let mut over = ui::div();
+    let Some(shown) = ui::group_hover_style(&mut over, GROUP) else { return };
+    shown.opacity(1.0);
+    ui::style(&mut over).absolute().left(-150.0).right(-150.0).bottom_fraction(1.0)
+        .flex_row().justify_center().padding_bottom(8.0).opacity(0.0);
+    let mut bubble = ui::div();
+    ui::style(&mut bubble).padding_sides(8.0, 12.0).radius(8.0)
+        .background(themed("background-surface-higher", TIP_BACK))
+        .border(1.0, themed("border-subtle", TIP_BORDER))
+        .text_color(themed("text-default", TIP_TEXT)).text_size(14.0).medium();
+    ui::add_text(&mut bubble, text);
+    ui::add_div(&mut over, bubble);
+    ui::add_div(button, over);
 } }
 
 /// The click: SilentTyping on or off at once.
