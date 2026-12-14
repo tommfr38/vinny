@@ -71,6 +71,7 @@
 ## Plugins on own hooks (2026-12-13, see [[Handoff Plugins]])
 - [x] SilentTyping: Discord's typing task ends without sending; "Is enabled" + "Show the keyboard button"; message bar quick switch
 - [x] CustomRPC: own Rich Presence through Discord's `discord-ipc` socket; popup with filled text boxes, dropdowns, tabs, Reset all; Streaming allowed
+- [x] GameActivityToggle: controller button next to mute, tooltips, SilentTyping-style settings (owner saw it work 2026-12-14)
 - [x] Plugin popups: text boxes, dropdowns, tabs; LIVE plugins apply at once (D19)
 - [ ] Scrolling popups (long ones run past the window)
 - [ ] Number settings in popups

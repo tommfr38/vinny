@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> Port counts track core implementations. For native availability, see [[Handoff Plugins]] or run `vinny plugins`. Available on Vinny's own hooks (2026-12-13): BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC.
+> Port counts track core implementations. For native availability, see [[Handoff Plugins]] or run `vinny plugins`. Available on Vinny's own hooks (2026-12-13): BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC, GameActivityToggle (owner-verified 2026-12-14).
 
 | Status | Count | Meaning |
 |---|---|---|
@@ -69,7 +69,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | forceOwnerCrown | ✅ Vinny | Force the owner crown next to usernames even if the server is large. | ported |
 | friendInvites | ✅ Vinny | Create and manage friend invite links via slash commands (/create friend invite, /view fri | slash commands + discord-write.send to /users/@me/invites |
 | fullSearchContext | 🔒 Blocked | Makes the message context menu in message search results have all options you'd expect | needs a hook Phoenix/Sunbird doesn't expose yet |
-| gameActivityToggle | ✅ Vinny | Use the old icon style before Discord icon redesign | ported |
+| gameActivityToggle | ✅ Vinny | Button next to mute that turns activity sharing on and off | ported |
 | gifPaste | ✅ Vinny | Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly  |  |
 | gifProviderSwitcher | ✅ Vinny | The provider to use. You can also change this directly in the GIF picker | ported |
 | greetStickerPicker | 🔒 Blocked | Choose the greet mode | needs a hook Phoenix/Sunbird doesn't expose yet |
