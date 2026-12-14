@@ -66,7 +66,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(spotify_share_commands::SpotifyShareCommands::default()),
         Box::new(bigger_stream_preview::BiggerStreamPreview::default()),
         Box::new(call_timer::CallTimer::default()),
-        Box::new(game_activity_toggle::GameActivityToggle::default()),
+        Box::new(game_activity_toggle::GameActivityToggle),
         Box::new(gif_provider_switcher::GifProviderSwitcher),
         Box::new(server_list_indicators::ServerListIndicators::default()),
         Box::new(permissions_viewer::PermissionsViewer::default()),

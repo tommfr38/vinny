@@ -13,6 +13,7 @@ pub mod builds;
 pub mod gateway;
 mod typing;
 mod composer;
+mod panel;
 mod rpc;
 pub mod native;
 pub mod scrub;
@@ -299,6 +300,7 @@ fn install_hooks() {
                 Ok(()) => {
                     log("hooked settings page content");
                     if let Err(e) = composer::install(&m, slide) { log(&format!("message bar button off: {e}")); }
+                    if let Err(e) = panel::install(&m, slide) { log(&format!("account panel button off: {e}")); }
                     match rpc::install(&m, slide) {
                         Ok(()) => log("rpc: Streaming allowed"),
                         Err(e) => log(&format!("rpc: Streaming off: {e}")),

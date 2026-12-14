@@ -103,7 +103,7 @@ const TIP_TEXT: ui::Color = ui::Color(0.0, 0.0, 0.95, 1.0);
 const GROUP: &str = "vinny-silent-typing";
 
 /// Discord's colour `name` in the theme it draws with now, else `fallback`.
-fn themed(name: &str, fallback: ui::Color) -> ui::Color {
+pub(crate) fn themed(name: &str, fallback: ui::Color) -> ui::Color {
     crate::theme::colour(name).map_or(fallback, |c| {
         let h = crate::colours::Hsla::from_rgba(c);
         ui::Color(h.h, h.s, h.l, h.a)

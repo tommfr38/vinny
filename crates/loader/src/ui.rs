@@ -129,6 +129,11 @@ pub struct Color(pub f32, pub f32, pub f32, pub f32);
 pub struct Style(*mut u8);
 
 impl Style {
+    /// The style at `at`: a `StyleRefinement` Discord itself handed out.
+    ///
+    /// # Safety
+    /// `at` must point at a live `StyleRefinement` of this build.
+    pub unsafe fn at(at: *mut u8) -> Style { Style(at) }
     unsafe fn byte(&self, at: usize, value: u8) {
         self.0.add(at).write(value);
     }
@@ -249,6 +254,17 @@ unsafe fn new_refinement() -> Option<*mut u8> {
     if boxed.is_null() { return None; }
     boxed.write(new());
     Some(boxed as *mut u8)
+}
+
+/// Calls `use_it` with a new empty style that `set` has filled, for a Discord
+/// function that takes one by value. False where one can't be made.
+pub unsafe fn with_refinement(set: impl FnOnce(Style), use_it: impl FnOnce(*mut u8)) -> bool {
+    let Some(boxed) = new_refinement() else { return false };
+    set(Style(boxed));
+    use_it(boxed);
+    // Moved out of by the call: only the box itself is Vinny's to free.
+    free(boxed as *mut std::ffi::c_void);
+    true
 }
 
 /// The style gpui lays over the box's own while the mouse is on it, made empty

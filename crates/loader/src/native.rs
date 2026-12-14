@@ -183,7 +183,7 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 
 /// Plugins whose hooks follow their switches and settings at once (the rest
 /// wait for a restart).
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC"];
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -213,7 +213,16 @@ pub fn toggle_setting(index: usize, k: usize) -> Option<(&'static str, &'static 
         (name, setting.key, on)
     };
     send(if LIVE.contains(&name) { Work::LiveSetting(name, key, on) } else { Work::SetSetting(name, key, on) });
+    // GameActivityToggle's "Is enabled" is Discord's own "Share my activity".
+    if name == "GameActivityToggle" && key == "isEnabled" { crate::panel::apply(on); }
     Some((name, key, on))
+}
+
+/// Sets the named plugin's named on/off setting, if it isn't that already.
+pub fn set_named_setting(plugin: &str, key: &str, on: bool) {
+    let now = shown().iter().find(|r| r.name == plugin)
+        .and_then(|r| r.settings.iter().find(|s| s.key == key)).and_then(|s| s.value);
+    if now.is_some_and(|v| v != on) { toggle_named_setting(plugin, key); }
 }
 
 /// Switches the named plugin's named on/off setting, as its switch in the
@@ -398,7 +407,12 @@ impl Host for NativeHost {
         self.publish_intercepts();
         Ok(h)
     }
-    fn mount(&mut self, _: u32, _: &str) -> Result<Handle, String> { Err(NOT_YET.into()) }
+    fn mount(&mut self, _: u32, slot: &str) -> Result<Handle, String> {
+        // Only the account panel's buttons are on Vinny's own hooks so far
+        // (`panel`, which draws while the plugin is on).
+        if slot != "account-actions" { return Err(NOT_YET.into()); }
+        Ok(self.grant())
+    }
     fn user_panel(&mut self, _: u32) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn profile_section(&mut self, _: u32, _: &str, _: i32) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn intercept_responses(&mut self, _: u32, _: Route) -> Result<Handle, String> { Err(NOT_YET.into()) }
