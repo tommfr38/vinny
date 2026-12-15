@@ -254,6 +254,9 @@ pub enum Effect {
     Redraw(Option<u64>),
     /// Calls Discord's API as the user, then applies `then(status, body)`.
     Request { method: HttpMethod, path: String, body: Option<String>, then: ThenFx },
+    /// How a message is drawn (MessageLogger): deleted, and its earlier texts,
+    /// oldest first. Not deleted with no earlier texts: drawn as Discord would.
+    MessageLook { id: u64, deleted: bool, edits: Vec<String> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

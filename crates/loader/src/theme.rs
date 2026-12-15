@@ -149,6 +149,24 @@ unsafe fn slot(record: u64, name: &str) -> Option<*mut u32> {
     (!at.is_null() && offset + 4 <= colours_size()).then_some(at)
 }
 
+/// Sets colours in the theme in use for a moment: returns what to give
+/// [`restore`] to put them back.
+pub fn swap(wanted: &[(&str, u32)]) -> Vec<(*mut u32, u32)> {
+    let current = CURRENT.load(Ordering::Relaxed);
+    if current == 0 { return Vec::new(); }
+    wanted.iter().filter_map(|(name, colour)| unsafe {
+        let at = slot(current, name)?;
+        let was = at.read_unaligned();
+        at.write_unaligned(*colour);
+        Some((at, was))
+    }).collect()
+}
+
+/// Puts back what [`swap`] changed, last change first.
+pub fn restore(saved: &[(*mut u32, u32)]) {
+    for (at, was) in saved.iter().rev() { unsafe { at.write_unaligned(*was) } }
+}
+
 /// Sets Discord's colours now, `None` putting Discord's own back, and keeps
 /// them for any theme Discord switches to later. Returns how many were found.
 pub fn set_live(changes: &[(String, Option<u32>)]) -> usize {

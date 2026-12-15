@@ -11,6 +11,7 @@ use std::sync::Mutex;
 
 pub mod builds;
 pub mod gateway;
+pub mod message_row;
 mod typing;
 mod composer;
 mod panel;
@@ -104,6 +105,17 @@ static PROBE_CALLS: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::ato
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
+    // Discord is about to parse a batch of gateway events (x3): plugins may rewrite them.
+    if id == GATEWAY_SCAN {
+        let r = unsafe { *regs };
+        let _ = std::panic::catch_unwind(|| gateway::scan("raw", &r));
+        return;
+    }
+    if id == GATEWAY_PARSE {
+        let r = unsafe { *regs };
+        let _ = std::panic::catch_unwind(|| gateway::parse(&r));
+        return;
+    }
     if settings_menu::hit(id, unsafe { &*regs }) { return; }
     let n = PROBE_CALLS.get(id as usize).map_or(0, |c| c.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     // Gateway events go to Vinny's plugins.
@@ -146,6 +158,12 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
         let _ = std::panic::catch_unwind(|| inspect(name, n, &regs));
     }
 }
+
+/// Probe id of the hook in front of Discord's gateway parsing.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const GATEWAY_PARSE: u64 = 202;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const GATEWAY_SCAN: u64 = 203;
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 static RAW_BASE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -288,6 +306,21 @@ fn install_hooks() {
         }
     }
     for p in vinny_hook::points::POINTS.iter().filter(|p| !names.iter().any(|(_, n)| *n == p.name)) { log(&format!("hook point {} not found in this Phoenix build", p.name)); }
+    if let Some(off) = std::env::var("VINNY_SCAN_ADDR").ok().and_then(|a| u64::from_str_radix(a.trim_start_matches("0x"), 16).ok()) {
+        let f = m.text_base + off;
+        match vinny_hook::points::hookable(&m, f).and_then(|_| unsafe { vinny_hook::inline::probe((f + slide) as usize, GATEWAY_SCAN, probe_hit) }) {
+            Ok(h) => { std::mem::forget(h); log(&format!("scan: hooked +{off:#x}")); }
+            Err(e) => log(&format!("scan: +{off:#x}: {e}")),
+        }
+    }
+    match gateway::install(&m, slide, GATEWAY_PARSE, probe_hit) {
+        Ok(()) => log("hooked gateway.parse: plugins can rewrite events"),
+        Err(e) => log(&format!("gateway.parse off: {e}")),
+    }
+    match message_row::install(&m, slide) {
+        Ok(()) => log("hooked message rows: MessageLogger can colour deleted messages"),
+        Err(e) => log(&format!("message rows off: {e}")),
+    }
     match builds::choose(&m) {
         Some(b) => log(&format!("Discord build: {} (Vinny's table for it)", b.name)),
         None => log("Discord build: none of Vinny's tables match; the settings pages and themes stay off"),

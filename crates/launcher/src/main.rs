@@ -95,7 +95,7 @@ fn executable(app: &Path) -> String {
 fn stamp(app: &Path) -> String {
     let exe = app.join("Contents/MacOS").join(executable(app));
     let build = fs::metadata(&exe).map(|m| format!("{BUNDLE_ID}|{:?} {}", m.modified().ok(), m.len())).unwrap_or_default();
-    format!("{build}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", signing_identity(), sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok(), env::var("VINNY_PROBE_DUMP").ok(), env::var("VINNY_MENU_DUMP").ok(), env::var("VINNY_MENU_PAGE").ok(), env::var("VINNY_TEST_ID").ok(), env::var("VINNY_PROBE_LR").ok(), env::var("VINNY_PAGE_LOG").ok())
+    format!("{build}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", signing_identity(), sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok(), env::var("VINNY_PROBE_DUMP").ok(), env::var("VINNY_MENU_DUMP").ok(), env::var("VINNY_MENU_PAGE").ok(), env::var("VINNY_TEST_ID").ok(), env::var("VINNY_PROBE_LR").ok(), env::var("VINNY_PAGE_LOG").ok(), env::var("MallocStackLogging").ok(), env::var("VINNY_GATEWAY_LOG").ok(), env::var("VINNY_SCAN_ADDR").ok(), env::var("VINNY_ROW_MAP").ok())
 }
 
 /// `--inspect`, `--probe`, or nothing.
@@ -144,7 +144,8 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
         mode => plist(&info, &["-replace", "LSEnvironment.VINNY_PROBE", "-string", mode])?,
     }
     // Research only: hook raw offsets / find a marker word (see vinny-loader).
-    for key in ["VINNY_PROBE_ADDRS", "VINNY_PROBE_MATCH", "VINNY_PROBE_DUMP", "VINNY_MENU_DUMP", "VINNY_MENU_PAGE", "VINNY_TEST_ID", "VINNY_PROBE_LR", "VINNY_PAGE_LOG"] {
+    // MallocStackLogging=1 lets `malloc_history` show who allocated a block.
+    for key in ["VINNY_PROBE_ADDRS", "VINNY_PROBE_MATCH", "VINNY_PROBE_DUMP", "VINNY_MENU_DUMP", "VINNY_MENU_PAGE", "VINNY_TEST_ID", "VINNY_PROBE_LR", "VINNY_PAGE_LOG", "MallocStackLogging", "VINNY_GATEWAY_LOG", "VINNY_SCAN_ADDR", "VINNY_ROW_MAP"] {
         match env::var(key) {
             Ok(v) => plist(&info, &["-replace", &format!("LSEnvironment.{key}"), "-string", &v])?,
             Err(_) => { let _ = plist(&info, &["-remove", &format!("LSEnvironment.{key}")]); }

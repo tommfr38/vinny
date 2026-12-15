@@ -130,6 +130,18 @@ fn main() {
         }
         return;
     }
+    if needles.first().map(String::as_str) == Some("--at") {
+        // Return addresses (e.g. from malloc_history): the function holding each, and a few of its strings.
+        for a in &needles[1..] {
+            let a = m.text_base + u64::from_str_radix(a.trim_start_matches("+").trim_start_matches("0x"), 16).expect("hex offset");
+            let i = m.functions.partition_point(|&x| x <= a);
+            let Some(&f) = i.checked_sub(1).and_then(|i| m.functions.get(i)) else { continue };
+            let size = m.functions.get(i).map_or(0, |&e| e - f);
+            let s: Vec<String> = vinny_hook::locate::strings_in(&m, &refs, f).into_iter().map(|(_, d)| d.chars().take(70).collect()).take(4).collect();
+            println!("+{:#x} in +{:#x} ({size} bytes): {}", a - m.text_base, f - m.text_base, s.join(" | "));
+        }
+        return;
+    }
     if needles.first().map(String::as_str) == Some("--fn") {
         for f in &needles[1..] {
             let f = m.text_base + u64::from_str_radix(f.trim_start_matches("+").trim_start_matches("0x"), 16).expect("hex offset");

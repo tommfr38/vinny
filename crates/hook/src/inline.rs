@@ -189,6 +189,88 @@ pub unsafe fn probe(target: usize, id: u64, callback: extern "C" fn(u64, *const 
     Ok(Hook { target, original: page as usize, saved })
 }
 
+/// The around stub: like [`probe_stub`], `before(id, regs)` runs first with the
+/// arguments; then the original runs (called, not jumped to); then
+/// `after(id, results)` runs (`results[0..8]` = x0..x7 as the original returned
+/// them), and the original's results go back to the caller untouched.
+///
+/// Only for functions that take no arguments on the stack (at most eight in
+/// registers, plus x8): the original runs one frame deeper. A panic unwinding
+/// out of the original through this stub aborts.
+pub fn around_stub(id: u64, before: u64, after: u64, original: u64) -> Vec<u32> {
+    let stp_x = |a: u32, b: u32, off: u32| 0xa900_0000 | ((off / 8) & 0x7f) << 15 | b << 10 | 31 << 5 | a;
+    let ldp_x = |a: u32, b: u32, off: u32| 0xa940_0000 | ((off / 8) & 0x7f) << 15 | b << 10 | 31 << 5 | a;
+    let stp_q = |a: u32, b: u32, off: u32| 0xad00_0000 | ((off / 16) & 0x7f) << 15 | b << 10 | 31 << 5 | a;
+    let ldp_q = |a: u32, b: u32, off: u32| 0xad40_0000 | ((off / 16) & 0x7f) << 15 | b << 10 | 31 << 5 | a;
+    const FRAME: u32 = 0xe0;
+    let save_x = [stp_x(0, 1, 0x10), stp_x(2, 3, 0x20), stp_x(4, 5, 0x30), stp_x(6, 7, 0x40)];
+    let load_x = [ldp_x(6, 7, 0x40), ldp_x(4, 5, 0x30), ldp_x(2, 3, 0x20), ldp_x(0, 1, 0x10)];
+    let mut c = vec![
+        0xa980_0000 | (((0u32.wrapping_sub(FRAME / 8)) & 0x7f) << 15) | 30 << 10 | 31 << 5 | 29, // stp x29, x30, [sp, #-FRAME]!
+        0x9100_03fd, // mov x29, sp
+    ];
+    c.extend(save_x);
+    c.extend([
+        0xf900_0000 | (0x50 / 8) << 10 | 31 << 5 | 8, // str x8, [sp, #0x50]
+        stp_q(0, 1, 0x60), stp_q(2, 3, 0x80), stp_q(4, 5, 0xa0), stp_q(6, 7, 0xc0),
+        0x9100_43e1, // add x1, sp, #0x10
+    ]);
+    let mut lit_loads = vec![];
+    lit_loads.push((c.len(), 0, 0)); c.push(0); // ldr x0, =id
+    lit_loads.push((c.len(), 16, 1)); c.push(0); // ldr x16, =before
+    c.push(BLR_X16);
+    c.extend([
+        ldp_q(6, 7, 0xc0), ldp_q(4, 5, 0xa0), ldp_q(2, 3, 0x80), ldp_q(0, 1, 0x60),
+        0xf940_0000 | (0x50 / 8) << 10 | 31 << 5 | 8, // ldr x8, [sp, #0x50]
+    ]);
+    c.extend(load_x);
+    lit_loads.push((c.len(), 16, 3)); c.push(0); // ldr x16, =original
+    c.push(BLR_X16);
+    c.extend(save_x);
+    c.extend([stp_q(0, 1, 0x60), stp_q(2, 3, 0x80), 0x9100_43e1]); // results saved; add x1, sp, #0x10
+    lit_loads.push((c.len(), 0, 0)); c.push(0); // ldr x0, =id
+    lit_loads.push((c.len(), 16, 2)); c.push(0); // ldr x16, =after
+    c.push(BLR_X16);
+    c.extend([ldp_q(2, 3, 0x80), ldp_q(0, 1, 0x60)]);
+    c.extend(load_x);
+    c.push(0xa8c0_0000 | ((FRAME / 8) & 0x7f) << 15 | 30 << 10 | 31 << 5 | 29); // ldp x29, x30, [sp], #FRAME
+    c.push(0xd65f_03c0); // ret
+    if c.len() % 2 == 1 { c.push(0xd503_201f); }
+    let lits = c.len();
+    for v in [id, before, after, original] { c.push(v as u32); c.push((v >> 32) as u32); }
+    for (at, rt, lit) in lit_loads {
+        c[at] = 0x5800_0000 | (((lits + lit * 2 - at) as u32) & 0x7ffff) << 5 | rt;
+    }
+    c
+}
+
+/// Hooks `target` so `before(id, args)` runs before every call and
+/// `after(id, results)` after it; see [`around_stub`] for the limits.
+///
+/// # Safety
+/// As for [`install`]; the callbacks must not unwind, and `target` must take
+/// no arguments on the stack.
+pub unsafe fn around(target: usize, id: u64, before: extern "C" fn(u64, *const [u64; 9]), after: extern "C" fn(u64, *const [u64; 9])) -> Result<Hook, String> {
+    let mut saved = [0u8; PATCH];
+    ptr::copy_nonoverlapping(target as *const u8, saved.as_mut_ptr(), PATCH);
+    let code: [u32; 4] = std::array::from_fn(|i| u32::from_le_bytes(saved[i * 4..i * 4 + 4].try_into().unwrap()));
+    let tramp = relocate(&code, target as u64)?;
+    let page = libc::mmap(ptr::null_mut(), 0x4000, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_PRIVATE | libc::MAP_ANON, -1, 0);
+    if page == libc::MAP_FAILED { return Err("mmap failed".into()); }
+    let stub_at = (tramp.len() * 4 + 15) & !15;
+    let stub = around_stub(id, before as usize as u64, after as usize as u64, page as u64);
+    ptr::copy_nonoverlapping(tramp.as_ptr() as *const u8, page as *mut u8, tramp.len() * 4);
+    ptr::copy_nonoverlapping(stub.as_ptr() as *const u8, (page as usize + stub_at) as *mut u8, stub.len() * 4);
+    if libc::mprotect(page, 0x4000, libc::PROT_READ | libc::PROT_EXEC) != 0 { return Err("mprotect failed".into()); }
+    sys_icache_invalidate(page, 0x4000);
+    let mut patch = [0u8; PATCH];
+    patch[0..4].copy_from_slice(&LDR_X16_8.to_le_bytes());
+    patch[4..8].copy_from_slice(&BR_X16.to_le_bytes());
+    patch[8..16].copy_from_slice(&((page as usize + stub_at) as u64).to_le_bytes());
+    write_code(target, &patch)?;
+    Ok(Hook { target, original: page as usize, saved })
+}
+
 impl Hook {
     /// Puts the original bytes back. The trampoline stays mapped (calls may still be in flight).
     ///
@@ -287,6 +369,34 @@ mod tests {
         unsafe { hook.remove() }.unwrap();
         f(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9);
         assert_eq!(CALLS.load(Ordering::SeqCst), 14, "removed");
+    }
+
+    #[repr(C)]
+    #[derive(Debug, PartialEq, Clone, Copy)]
+    struct Big([u64; 6]);
+    #[inline(never)]
+    extern "C" fn big(a: u64, x: f64, b: u64) -> Big {
+        let mut out = [0u64; 6];
+        for (i, o) in out.iter_mut().enumerate() { *o = black_box(a) * (i as u64 + 1) + b + (x * 10.0) as u64; }
+        Big(out)
+    }
+    static ORDER: std::sync::Mutex<Vec<(u64, u64)>> = std::sync::Mutex::new(Vec::new());
+    extern "C" fn first(id: u64, regs: *const [u64; 9]) { ORDER.lock().unwrap().push((id, unsafe { (*regs)[0] })); }
+    extern "C" fn then(id: u64, _: *const [u64; 9]) { ORDER.lock().unwrap().push((id + 100, 0)); }
+
+    #[test]
+    fn around_runs_before_and_after_and_keeps_results() {
+        let f: extern "C" fn(u64, f64, u64) -> Big = black_box(big);
+        let want = f(3, 1.5, 4);
+        let g: extern "C" fn(u64, f64, u64, f64, u64, u64, u64, u64, u64) -> f64 = black_box(mixed);
+        let float = g(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9);
+        let hook = unsafe { around(big as *const () as usize, 5, first, then) }.expect("around");
+        let hook2 = unsafe { around(mixed as *const () as usize, 6, first, then) }.expect("around");
+        assert_eq!(f(3, 1.5, 4), want, "results returned through x8 arrive");
+        assert_eq!(g(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9), float, "floating results arrive");
+        assert_eq!(*ORDER.lock().unwrap(), [(5, 3), (105, 0), (6, 1), (106, 0)]);
+        unsafe { hook.remove() }.unwrap();
+        unsafe { hook2.remove() }.unwrap();
     }
 
     #[test]

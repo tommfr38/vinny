@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use vinny::core::{Effect, Handle, Host, Level, MenuTarget, Modifier, Param, RequestInfo, RequestVerdict, Route, Runtime, Slot};
+use vinny::core::{Effect, Handle, Host, Level, MenuTarget, Modifier, Param, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot};
 
 pub const STORE_PLUGINS: &str = "vinny.plugins";
 const NOT_YET: &str = "not on Vinny's own hooks yet";
@@ -36,6 +36,22 @@ pub enum Work {
     SetValue(&'static str, &'static str, Value, bool),
     /// A request Discord is about to make: the plugins' verdict goes back on `reply`.
     Request(Route, std::sync::mpsc::SyncSender<RequestVerdict>),
+    /// Gateway events Discord is about to parse, as (name, json): for each, the
+    /// new (name, json) if a plugin changed it, goes back on `reply`.
+    Rewrite(Vec<(String, String)>, std::sync::mpsc::SyncSender<Vec<Option<(String, String)>>>),
+}
+
+/// The plugins' changes to gateway events, from the hook on Discord's event
+/// thread. Waits a short while at most; if the vinny thread doesn't answer in
+/// time, the events go ahead unchanged.
+pub fn rewrite(events: Vec<(String, String)>) -> Vec<Option<(String, String)>> {
+    let n = events.len();
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    send(Work::Rewrite(events, tx));
+    rx.recv_timeout(Duration::from_millis(150)).unwrap_or_else(|_| {
+        crate::log(&format!("gateway: plugins took over 150 ms; {} event(s) went by unchanged", n));
+        vec![None; n]
+    })
 }
 
 /// Whether a running plugin intercepts Discord's "you're typing" request:
@@ -346,6 +362,8 @@ pub struct NativeHost {
     subs: HashMap<u32, (u32, String)>,
     /// handle → (tag, route): requests plugins intercept.
     intercepts: HashMap<u32, (u32, Route)>,
+    /// handle → (tag, event): gateway events plugins rewrite.
+    rewrites: HashMap<u32, (u32, String)>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -364,6 +382,19 @@ impl NativeHost {
     fn publish_intercepts(&self) {
         if self.quiet { return; }
         TYPING_WATCHED.store(!self.tags_for_route(Route::Typing).is_empty(), std::sync::atomic::Ordering::Relaxed);
+    }
+    /// Tags rewriting `event`.
+    pub fn tags_for_rewrite(&self, event: &str) -> Vec<u32> {
+        let mut t: Vec<u32> = self.rewrites.values().filter(|(_, e)| e == event).map(|(t, _)| *t).collect();
+        t.sort_unstable();
+        t
+    }
+    fn publish_rewrites(&self) {
+        if self.quiet { return; }
+        let mut names: Vec<String> = self.rewrites.values().map(|(_, e)| e.clone()).collect();
+        names.sort();
+        names.dedup();
+        if let Ok(mut w) = crate::gateway::REWRITTEN.lock() { *w = names; }
     }
     pub fn tags_for(&self, event: &str) -> Vec<u32> {
         let mut t: Vec<u32> = self.subs.values().filter(|(_, e)| e == event).map(|(t, _)| *t).collect();
@@ -388,6 +419,7 @@ impl Host for NativeHost {
     fn release(&mut self, handle: Handle) {
         self.subs.remove(&handle.0);
         if self.intercepts.remove(&handle.0).is_some() { self.publish_intercepts(); }
+        if self.rewrites.remove(&handle.0).is_some() { self.publish_rewrites(); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -421,7 +453,15 @@ impl Host for NativeHost {
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, _: &str) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn double_tap(&mut self, _: u32, _: Option<Modifier>) -> Result<Handle, String> { Err(NOT_YET.into()) }
-    fn rewrite(&mut self, _: u32, _: &str) -> Result<Handle, String> { Err(NOT_YET.into()) }
+    fn rewrite(&mut self, tag: u32, event: &str) -> Result<Handle, String> {
+        // Changed when Discord starts parsing a batch (`gateway.prepare`). The hook is
+        // installed after the plugins start; where it's refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.rewrites.insert(h.0, (tag, event.to_string()));
+        self.publish_rewrites();
+        Ok(h)
+    }
 }
 
 /// Vinny's own storage: a JSON object of string values (`~/Library/Application Support/Vinny/storage.json`).
@@ -457,6 +497,8 @@ pub struct Vinny {
     store_seen: Option<SystemTime>,
     held: Held,
     timers: Vec<(Instant, Vec<Effect>)>,
+    /// The signed-in user's ID, from READY.
+    me: Option<u64>,
 }
 
 impl Vinny {
@@ -469,7 +511,7 @@ impl Vinny {
         }
         let mut host = NativeHost::default();
         rt.start_enabled(&mut host);
-        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![] }
+        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], me: None }
     }
 
     /// Writes only ever change one choice in what is on disk (`write_enabled`).
@@ -512,6 +554,48 @@ impl Vinny {
         fx
     }
 
+    /// What the plugins make of one gateway event before Discord parses it:
+    /// the new (name, json), or None to leave it. An event can be changed or
+    /// turned into one other event; dropping events or adding more isn't
+    /// possible yet (they are kept, and the log says so).
+    pub fn rewrite_event(&mut self, event: &str, json: &str) -> Option<(String, String)> {
+        let tags = self.host.tags_for_rewrite(event);
+        if tags.is_empty() { return None; }
+        let data: Value = serde_json::from_str(json).ok()?;
+        // Gateway payloads arrive whole ({"t","s","op","d"}) or as just "d".
+        let whole = data.get("op").is_some() && data.get("d").is_some();
+        let mut d = if whole { data["d"].clone() } else { data.clone() };
+        let mut name = event.to_string();
+        let mut changed = false;
+        for t in tags {
+            let r = self.rt.on_rewrite(t, &name, &d, self.me);
+            self.apply(r.later);
+            let extra = match r.verdict {
+                RewriteVerdict::Keep => r.enqueue.len(),
+                RewriteVerdict::Replace(v) => { d = v; changed = true; r.enqueue.len() }
+                RewriteVerdict::Drop if r.enqueue.len() == 1 => {
+                    let (n, v) = r.enqueue.into_iter().next().unwrap();
+                    (name, d, changed) = (n, v, true);
+                    0
+                }
+                RewriteVerdict::Drop => { crate::log(&format!("gateway: a plugin wanted a {event} dropped, which Vinny can't do yet; kept it")); r.enqueue.len() }
+            };
+            if extra > 0 { crate::log(&format!("gateway: {extra} event(s) a plugin added after a {event} were skipped (not possible yet)")); }
+            if name != event { break; }
+        }
+        if !changed {
+            if event == "MESSAGE_DELETE" { crate::log("gateway: a MESSAGE_DELETE went by unchanged: no plugin kept that message"); }
+            return None;
+        }
+        let out = if whole {
+            let mut data = data;
+            data["d"] = d;
+            if data.get("t").is_some() { data["t"] = Value::String(name.clone()); }
+            data
+        } else { d };
+        Some((name, out.to_string()))
+    }
+
     /// Carries out effects. Ones that need Discord's UI or API aren't on Vinny's own hooks yet.
     pub fn apply(&mut self, effects: Vec<Effect>) {
         for e in effects {
@@ -526,6 +610,7 @@ impl Vinny {
                     self.apply(next);
                 }
                 Effect::Delay { ms, then } => self.timers.push((Instant::now() + Duration::from_millis(ms as u64), then)),
+                Effect::MessageLook { id, deleted, edits } => crate::message_row::set(id, crate::message_row::Look { deleted, edits }),
                 other => crate::log(&format!("skipped effect ({NOT_YET}): {}", effect_name(&other))),
             }
         }
@@ -541,8 +626,13 @@ impl Vinny {
             }
             let wait = self.timers.iter().map(|(at, _)| at.saturating_duration_since(Instant::now())).min().unwrap_or(Duration::from_secs(2)).min(Duration::from_secs(2));
             match rx.recv_timeout(wait) {
+                Ok(Work::Rewrite(events, reply)) => {
+                    let out = events.iter().map(|(name, json)| self.rewrite_event(name, json)).collect();
+                    let _ = reply.try_send(out);
+                }
                 Ok(Work::Gateway(events)) => {
                     for (name, json) in events {
+                        if name == "READY" { self.me = ready_user(&json).or(self.me); }
                         seen += 1;
                         if !self.host.tags_for(&name).is_empty() { delivered += 1; }
                         let fx = self.gateway(&name, &json);
@@ -628,12 +718,19 @@ pub fn start(store_path: PathBuf) {
     if let Err(e) = spawned { crate::log(&format!("couldn't start the vinny thread: {e}")); }
 }
 
+/// The signed-in user's ID from READY (whole payload or just "d"). Once a session.
+fn ready_user(json: &str) -> Option<u64> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let d = if v.get("op").is_some() { v.get("d")? } else { &v };
+    d.get("user")?.get("id")?.as_str()?.parse().ok()
+}
+
 fn effect_name(e: &Effect) -> &'static str {
     match e {
         Effect::Copy(_) => "Copy", Effect::Toast(_) => "Toast", Effect::InsertComposer(_) => "InsertComposer", Effect::OpenUrl(_) => "OpenUrl",
         Effect::Notify { .. } => "Notify", Effect::Fetch { .. } => "Fetch", Effect::Sql { .. } => "Sql", Effect::Refresh => "Refresh",
         Effect::SetOwnOption { .. } => "SetOwnOption", Effect::ShowImage { .. } => "ShowImage", Effect::ShowCode { .. } => "ShowCode",
-        Effect::Delay { .. } => "Delay", Effect::Enqueue { .. } => "Enqueue", Effect::Redraw(_) => "Redraw", Effect::Request { .. } => "Request",
+        Effect::Delay { .. } => "Delay", Effect::Enqueue { .. } => "Enqueue", Effect::Redraw(_) => "Redraw", Effect::Request { .. } => "Request", Effect::MessageLook { .. } => "MessageLook",
     }
 }
 
@@ -656,6 +753,30 @@ fn fetch(url: &str) -> (u16, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn message_logger_turns_a_delete_into_an_update() {
+        let dir = std::env::temp_dir().join(format!("vinny-rewrite-test-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("storage.json");
+        let plugins = serde_json::json!({"enabled": {"MessageLogger": true}, "options": {}});
+        std::fs::write(&path, serde_json::json!({ STORE_PLUGINS: plugins.to_string() }).to_string()).unwrap();
+        let mut v = Vinny::boot(path);
+        v.host.quiet = true;
+        let create = r#"{"id":"1","channel_id":"2","author":{"id":"5"},"content":"hi"}"#;
+        assert_eq!(v.rewrite_event("MESSAGE_CREATE", create), None, "creates are only remembered");
+        let (name, json) = v.rewrite_event("MESSAGE_DELETE", r#"{"id":"1","channel_id":"2"}"#).expect("kept");
+        assert_eq!(name, "MESSAGE_UPDATE");
+        assert_eq!(serde_json::from_str::<Value>(&json).unwrap()["content"], "hi");
+        assert_eq!(crate::message_row::look(1).map(|l| l.deleted), Some(true), "the row hook learns it is deleted");
+        // A whole payload keeps its shape, with the new event name.
+        v.rewrite_event("MESSAGE_CREATE", create);
+        let (_, json) = v.rewrite_event("MESSAGE_DELETE", r#"{"t":"MESSAGE_DELETE","s":4,"op":0,"d":{"id":"1"}}"#).expect("kept");
+        let out: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!((out["t"].as_str(), out["op"].as_i64(), out["d"]["id"].as_str()), (Some("MESSAGE_UPDATE"), Some(0), Some("1")));
+        assert_eq!(v.rewrite_event("TYPING_START", "{}"), None, "nobody rewrites it");
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn the_page_lists_every_plugin_by_name() {

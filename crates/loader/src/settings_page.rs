@@ -1498,7 +1498,16 @@ fn tabs_of(plugin: &str) -> Option<&'static [(&'static str, &'static [&'static s
         ("Buttons", &["buttonOneText", "buttonOneURL", "buttonTwoText", "buttonTwoURL", "partySize", "partyMaxSize", "streamLink"]),
         ("Time", &["timestampMode", "startTime", "endTime"]),
     ];
-    (plugin == "CustomRPC").then_some(CUSTOM_RPC)
+    const MESSAGE_LOGGER: &[(&str, &[&str])] = &[
+        ("Logging", &["logDeletes", "logEdits", "logDeletedAttachments", "inlineEdits"]),
+        ("People", &["ignoreBots", "ignoreSelf", "ignoreUsers"]),
+        ("Places", &["ignoreChannels", "ignoreGuilds"]),
+    ];
+    match plugin {
+        "CustomRPC" => Some(CUSTOM_RPC),
+        "MessageLogger" => Some(MESSAGE_LOGGER),
+        _ => None,
+    }
 }
 
 /// A text setting's box: Discord's text state, and whether it was given the
