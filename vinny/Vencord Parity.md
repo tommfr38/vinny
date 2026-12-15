@@ -89,7 +89,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | messageClickActions | ✅ Vinny | Enable delete on click while holding backspace | ui.add-double-tap-with-modifier + ui-handler.double-tapped (reply/edit) |
 | messageLatency | ✅ Vinny | Displays an indicator for messages that took ≥n seconds to send | ported |
 | messageLinkEmbeds | 🔒 Blocked | Background color for messages in rich embeds | needs a hook Phoenix/Sunbird doesn't expose yet |
-| messageLogger | ✅ Vinny | The style of deleted messages | ported |
+| messageLogger | ✅ Vinny | The style of deleted messages | works natively (`gateway.parse` rewrites deletes into updates; message row hook draws deleted messages red). Not yet: edit history lines, Red overlay, Collapse Deleted, Clear Message Log menus. Only messages that arrived while Vinny ran |
 | moreQuickReactions | ✅ Vinny | Number of reactions (0-42) | ported |
 | musicRichPresence | 🔒 Blocked | The scrobbler backend to use. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | mutedServersActivityBadge | 🔒 Blocked | Keeps the servers activity badge visible even when server is muted. | needs a hook Phoenix/Sunbird doesn't expose yet |

@@ -75,7 +75,14 @@
 - [x] Plugin popups: text boxes, dropdowns, tabs; LIVE plugins apply at once (D19)
 - [ ] Scrolling popups (long ones run past the window)
 - [ ] Number settings in popups
-- [ ] Next hooks: message row, context menus, request layer, gateway rewriting
+- [x] Gateway rewriting (`gateway.parse`, `+0x7929d18`): change an event or turn it into another before Discord parses it (2026-12-14)
+- [x] MessageLogger: deleted messages stay and are drawn red like Vencord (message row hook `+0x3bdb734`, 2026-12-15; seen by Claude on screen, owner to confirm)
+- [ ] MessageLogger: draw edit history between name and text (data is there; placement not found, see [[Handoff Plugins]])
+- [ ] MessageLogger: Clear Message History / Clear Message Log in context menus (needs context-menu hooks + adding events)
+- [ ] Gateway rewriting: drop events and add events (bulk deletes)
+- [ ] MessageLogger: messages from before Vinny started (Discord's `cache.sqlite` blobs?)
+- [x] Message row hook (draw-time colours, redraw a row from any thread)
+- [ ] Next hooks: context menus, request layer
 
 ## Vinny notifications
 - [x] Stack plugin and updater cards in the bottom-right corner of Discord. Use **Updater → Test Notification** for a timed card or **Preview Update** for an available-release card.
