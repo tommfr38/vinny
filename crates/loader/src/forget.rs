@@ -1,0 +1,229 @@
+//! Making Discord forget messages on demand: MessageLogger's "Clear Message
+//! History" / "Clear Message Log" on a message it kept after a delete.
+//!
+//! Discord's own step for that (stable 687742): `+0x7527eb4(client, &key,
+//! &channel, &message, &Location)` removes a message from its channel if the
+//! channel is loaded (a lookup, never an insert), and `+0x77e6138(client,
+//! &event, 0, 0)` with local event 9 `{channel}` tells the views. That is how
+//! Discord removes AutoMod-blocked messages (automod_blocked.rs:132, the loop
+//! at `+0x77f1708`); the redraw follows by itself.
+//!
+//! The remove takes Discord's cache write lock, and its lock-order check
+//! panics (a panic in Discord's code aborts the app) if the thread already
+//! holds a cache guard. So it runs on its own thread ("vinny-forget"), never
+//! from a draw, a click or a gateway hook.
+//!
+//! `client` is `&Client`: a pointer to one word, the `Arc<ClientInner>`. The
+//! gateway hook sees it (x0 of `gateway.parse`, every batch); Vinny keeps a
+//! weak reference to each client it sees, and takes a strong one only while
+//! calling. The weak count sits at +8 of the Arc's block, the strong at +0.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{mpsc, Mutex, OnceLock};
+
+use vinny_hook::inline::safe_read;
+
+/// Remove a message if its channel is loaded; local event dispatch.
+const REMOVE: (u64, u64, u64) = (0x7527eb4, 0x7527f64, 0x8a9eacaccd8ea303);
+const LOCAL_EVENT: (u64, u64, u64) = (0x77e6138, 0x77e69e4, 0xf796ca5a1b8aa884);
+/// `core::panic::Location` of ops/messages.rs:1301 (Discord's own drop), for the remove's lock.
+const LOCATION: u64 = 0x13dadd78;
+
+/// (remove, local event, location) addresses, once checked.
+static FNS: OnceLock<(u64, u64, u64)> = OnceLock::new();
+
+/// Clients Vinny holds a weak reference to (ArcInner addresses), the latest last.
+static CLIENTS: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+/// Channel → the client that saw it, once more than one client is known.
+static CHANNELS: Mutex<Option<HashMap<u64, u64>>> = Mutex::new(None);
+thread_local! {
+    /// The client of the gateway batch this thread is parsing.
+    static BATCH_CLIENT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn word(b: &[u8], i: usize) -> u64 { u64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()) }
+
+/// A count word in Discord's memory, as an atomic.
+fn count(at: u64) -> &'static AtomicUsize { unsafe { AtomicUsize::from_ptr(at as *mut usize) } }
+
+/// Whether `inner` looks like a live `ArcInner<ClientInner>`.
+fn looks_alive(inner: u64) -> bool {
+    let Some(c) = safe_read(inner, 16) else { return false };
+    let (strong, weak) = (word(&c, 0), word(&c, 1));
+    (1..1 << 20).contains(&strong) && (1..1 << 20).contains(&weak) && safe_read(inner + 0x7a0, 8).is_some_and(|p| safe_read(word(&p, 0), 8).is_some())
+}
+
+/// `gateway.parse` is about to run with `client` (x0). Cheap when it's a client already known.
+pub fn seen(client: u64) {
+    let Some(inner) = safe_read(client, 8).map(|b| word(&b, 0)) else { return };
+    BATCH_CLIENT.with(|c| c.set(inner));
+    let mut clients = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
+    if clients.last() == Some(&inner) { return; }
+    if let Some(i) = clients.iter().position(|&c| c == inner) {
+        clients.remove(i);
+        clients.push(inner);
+        return;
+    }
+    if FNS.get().is_none() || !looks_alive(inner) { return; }
+    // A weak reference, as Arc::downgrade takes it (usize::MAX is its lock).
+    let weak = count(inner + 8);
+    loop {
+        let w = weak.load(Ordering::Relaxed);
+        if w == usize::MAX { std::hint::spin_loop(); continue; }
+        if w >= 1 << 20 { return; }
+        if weak.compare_exchange_weak(w, w + 1, Ordering::Acquire, Ordering::Relaxed).is_ok() { break; }
+    }
+    clients.push(inner);
+    crate::log(&format!("forget: found Discord's client ({} so far)", clients.len()));
+}
+
+/// A message event in `channel` went through the batch this thread is parsing.
+pub fn channel_seen(channel: u64) {
+    if CLIENTS.lock().map_or(true, |c| c.len() < 2) { return; }
+    let inner = BATCH_CLIENT.with(|c| c.get());
+    if inner == 0 { return; }
+    let mut m = CHANNELS.lock().unwrap_or_else(|e| e.into_inner());
+    let m = m.get_or_insert_with(HashMap::new);
+    if m.len() > 20_000 { m.clear(); }
+    m.insert(channel, inner);
+}
+
+/// Whether `client` (a `&Client`, as Discord's functions get it) is one Vinny found.
+pub fn knows(client: u64) -> bool {
+    let Some(inner) = safe_read(client, 8).map(|b| word(&b, 0)) else { return false };
+    CLIENTS.lock().is_ok_and(|c| c.contains(&inner))
+}
+
+/// The client to use for `channel`.
+fn client_for(channel: u64) -> Option<u64> {
+    let known = CHANNELS.lock().ok().and_then(|m| m.as_ref().and_then(|m| m.get(&channel).copied()));
+    let clients = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
+    known.filter(|c| clients.contains(c)).or_else(|| clients.last().copied())
+}
+
+/// A strong reference for a call, if the client is still alive.
+fn upgrade(inner: u64) -> bool {
+    let strong = count(inner);
+    let mut s = strong.load(Ordering::Relaxed);
+    loop {
+        if s == 0 || s >= 1 << 20 { return false; }
+        match strong.compare_exchange_weak(s, s + 1, Ordering::Acquire, Ordering::Relaxed) {
+            Ok(_) => return true,
+            Err(now) => s = now,
+        }
+    }
+}
+
+fn release(inner: u64) {
+    if count(inner).fetch_sub(1, Ordering::Release) == 1 {
+        // Vinny held the last one: Discord's client can't be dropped from here; it leaks.
+        crate::log("forget: the client went away during a clear (left allocated)");
+    }
+}
+
+static WORK: OnceLock<Mutex<mpsc::Sender<(u64, u64)>>> = OnceLock::new();
+
+/// Make Discord forget `message` in `channel` (if it's loaded), soon, on Vinny's own thread.
+pub fn request(channel: u64, message: u64) {
+    if FNS.get().is_none() {
+        static N: AtomicU64 = AtomicU64::new(0);
+        if N.fetch_add(1, Ordering::Relaxed) == 0 { crate::log("forget: off on this Discord build; a cleared message stays until Discord reloads it"); }
+        return;
+    }
+    let tx = WORK.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<(u64, u64)>();
+        let _ = std::thread::Builder::new().name("vinny-forget".into()).spawn(move || {
+            while let Ok(first) = rx.recv() {
+                let mut all = vec![first];
+                // Whatever else is queued goes in the same round (one redraw per channel).
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                all.extend(rx.try_iter());
+                if let Err(e) = std::panic::catch_unwind(|| forget(&all)) {
+                    let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+                    crate::log(&format!("forget panicked: {}", why.chars().take(160).collect::<String>()));
+                }
+            }
+        });
+        Mutex::new(tx)
+    });
+    let _ = tx.lock().map(|t| t.send((channel, message)));
+}
+
+/// (channel, messages) in the order first asked.
+fn by_channel(pairs: &[(u64, u64)]) -> Vec<(u64, Vec<u64>)> {
+    let mut out: Vec<(u64, Vec<u64>)> = Vec::new();
+    for &(c, m) in pairs {
+        match out.iter_mut().find(|(ch, _)| *ch == c) {
+            Some((_, ms)) => { if !ms.contains(&m) { ms.push(m); } }
+            None => out.push((c, vec![m])),
+        }
+    }
+    out
+}
+
+fn forget(pairs: &[(u64, u64)]) {
+    let Some(&(remove, local_event, location)) = FNS.get() else { return };
+    let remove: extern "C" fn(*const u64, *const [u8; 32], *const u64, *const u64, u64) = unsafe { std::mem::transmute(remove as usize) };
+    let local_event: extern "C" fn(*const u64, *const [u8; 0xb0], u64, u64) = unsafe { std::mem::transmute(local_event as usize) };
+    let (mut done, mut skipped) = (0, 0);
+    for (channel, messages) in by_channel(pairs) {
+        let Some(inner) = client_for(channel).filter(|&c| upgrade(c)) else { skipped += messages.len(); continue };
+        let cell: u64 = inner;
+        // The changed cache key: {Channel(channel), its message list}.
+        let mut key = [0u8; 32];
+        key[0] = 1;
+        key[8..16].copy_from_slice(&channel.to_le_bytes());
+        key[0x18] = 0x0b;
+        for m in &messages {
+            remove(&cell, &key, &channel, m, location);
+            done += 1;
+        }
+        let mut event = [0u8; 0xb0];
+        event[0] = 9;
+        event[8..16].copy_from_slice(&channel.to_le_bytes());
+        local_event(&cell, &event, 0, 0);
+        release(inner);
+    }
+    crate::log(&format!("forget: asked Discord to forget {done} message(s){}", if skipped > 0 { format!(", {skipped} skipped (no client)") } else { String::new() }));
+}
+
+/// Checks Discord's functions are the ones Vinny knows (nothing is patched).
+pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    for range in [REMOVE, LOCAL_EVENT] {
+        if crate::settings_menu::section_hash(m, range) != Some(range.2) {
+            return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
+        }
+    }
+    let loc = m.text_base + slide + LOCATION;
+    let ok = safe_read(loc, 24).is_some_and(|l| {
+        let (ptr, len, line) = (word(&l, 0), word(&l, 1), u32::from_le_bytes(l[16..20].try_into().unwrap()));
+        line == 1301 && len < 256 && safe_read(ptr, len as usize).is_some_and(|f| f.ends_with(b"ops/messages.rs"))
+    });
+    if !ok { return Err("ops/messages.rs:1301's location isn't where Vinny knows".into()); }
+    let at = |o: u64| m.text_base + slide + o;
+    let _ = FNS.set((at(REMOVE.0), at(LOCAL_EVENT.0), loc));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn grouped_by_channel_in_order() {
+        assert_eq!(by_channel(&[(1, 10), (2, 20), (1, 11), (1, 10)]), [(1, vec![10, 11]), (2, vec![20])]);
+    }
+
+    #[test]
+    fn counts_go_up_and_down() {
+        let mut block = Box::new([1u64, 1, 0, 0]);
+        let at = block.as_mut_ptr() as u64;
+        assert!(upgrade(at));
+        assert_eq!(block[0], 2);
+        release(at);
+        assert_eq!(block[0], 1);
+        let mut dead = Box::new([0u64, 1, 0, 0]);
+        assert!(!upgrade(dead.as_mut_ptr() as u64), "a client with no strong reference left isn't used");
+    }
+}

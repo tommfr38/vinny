@@ -56,6 +56,44 @@ pub struct Swap { pub url: String, pub map: std::rc::Rc<dyn Fn(&str) -> Option<V
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuTarget { User, Channel, Guild }
 
+/// Where a context-menu item (see [`Ctx::menu_item`]) is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum MenuKind { #[default] Message, Channel, User, GroupDm, Guild }
+
+/// What was right-clicked, for [`Plugin::menu_item_visible`] and [`Plugin::on_menu_item`].
+/// Only the ids the host knows are set. (The names `MenuTarget` and `on_menu`
+/// already belong to the older user/channel/guild menu actions.)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MenuSubject {
+    pub kind: MenuKind,
+    pub message_id: Option<u64>,
+    pub channel_id: Option<u64>,
+    pub guild_id: Option<u64>,
+    pub user_id: Option<u64>,
+}
+
+/// An icon from Discord's own set, for a context-menu item.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuIcon { Clock, Trash, Eye }
+
+/// How a context-menu item looks: `danger` is Discord's red (as its Delete Message).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MenuStyle { pub danger: bool, pub icon: Option<MenuIcon> }
+
+/// A registered context-menu item, as the host lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuItem { pub plugin: &'static str, pub tag: u32, pub label: &'static str, pub style: MenuStyle }
+
+/// What running plugins do to a context menu that is opening: the items they
+/// add (visible ones, in plugin order) and the ids of Discord's own items they
+/// take out (Discord's element ids, such as "delete" or "reply").
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MenuPlan { pub items: Vec<MenuItem>, pub hide: Vec<&'static str> }
+
+/// For [`MenuPlan::hide`]: the row of quick-reaction emoji at the top of the
+/// message menu, which Discord builds apart from the items and gives no id.
+pub const QUICK_REACTIONS: &str = "quick-reactions";
+
 /// What to do with outgoing message text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict { Keep, Drop, Replace(String) }
@@ -257,6 +295,8 @@ pub enum Effect {
     /// How a message is drawn (MessageLogger): deleted, and its earlier texts,
     /// oldest first. Not deleted with no earlier texts: drawn as Discord would.
     MessageLook { id: u64, deleted: bool, edits: Vec<String> },
+    /// Makes Discord forget a message locally (a deleted one MessageLogger kept).
+    DropMessage { channel_id: u64, message_id: u64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -382,6 +422,7 @@ pub struct Ctx<'a> {
     plugin: usize,
     name: &'static str,
     owned: &'a mut Vec<Handle>,
+    menu_items: &'a mut Vec<(MenuKind, u16, &'static str, MenuStyle)>,
     pub config: &'a Config,
 }
 
@@ -445,6 +486,12 @@ impl Ctx<'_> {
     pub fn menu_action(&mut self, local_tag: u16, target: MenuTarget, label: &str, children: &[&str]) -> Result<(), String> {
         let r = self.host.menu_action(self.tag(local_tag), target, label, children);
         self.own(r)
+    }
+    /// Adds a context-menu item of `kind`; Vinny asks [`Plugin::menu_item_visible`]
+    /// when the menu opens and calls [`Plugin::on_menu_item`] on a click.
+    pub fn menu_item(&mut self, local_tag: u16, kind: MenuKind, label: &'static str, style: MenuStyle) -> Result<(), String> {
+        self.menu_items.push((kind, local_tag, label, style));
+        Ok(())
     }
     /// Adds a message menu entry; Vinny calls [`Plugin::on_message_action`].
     pub fn message_action(&mut self, local_tag: u16, label: &str, children: &[&str]) -> Result<(), String> {
@@ -512,6 +559,13 @@ pub trait Plugin {
     /// An intercepted event; `me` is the current user. Runs synchronously on Discord's event path.
     fn on_rewrite(&self, _tag: u16, _event: &str, _data: &Value, _me: Option<u64>, _cfg: &Config) -> Rewrite { Rewrite::keep() }
     fn on_menu(&self, _tag: u16, _child: Option<u32>, _target: MenuTarget, _id: u64, _cfg: &Config) -> Vec<Effect> { Vec::new() }
+    /// Whether the item registered with [`Ctx::menu_item`] shows for `target`.
+    fn menu_item_visible(&self, _tag: u16, _target: &MenuSubject, _cfg: &Config) -> bool { true }
+    /// A click on an item registered with [`Ctx::menu_item`].
+    fn on_menu_item(&self, _tag: u16, _target: &MenuSubject, _cfg: &Config) -> Vec<Effect> { Vec::new() }
+    /// Discord's own items (by element id, such as "delete") to take out of the
+    /// menu opening on `target`. Asked of every running plugin, whatever it registered.
+    fn menu_hidden(&self, _target: &MenuSubject, _cfg: &Config) -> Vec<&'static str> { Vec::new() }
     fn on_message_action(&self, _tag: u16, _child: Option<u32>, _msg: &MessageInfo, _cfg: &Config) -> Vec<Effect> { Vec::new() }
 }
 
@@ -526,6 +580,7 @@ struct Entry {
     enabled: bool,
     running: bool,
     handles: Vec<Handle>,
+    menu_items: Vec<(MenuKind, u16, &'static str, MenuStyle)>,
     config: Config,
 }
 
@@ -604,7 +659,7 @@ impl Runtime {
             .into_iter()
             .map(|plugin| {
                 let config = Config::new(&plugin.options(), None);
-                Entry { enabled: plugin.enabled_by_default(), plugin, running: false, handles: Vec::new(), config }
+                Entry { enabled: plugin.enabled_by_default(), plugin, running: false, handles: Vec::new(), menu_items: Vec::new(), config }
             })
             .collect();
         Self { entries, names: Names::default() }
@@ -693,7 +748,7 @@ impl Runtime {
         if entry.running { return; }
         let pname = entry.plugin.name();
         let result = {
-            let mut ctx = Ctx { host: &mut *host, plugin: i, name: pname, owned: &mut entry.handles, config: &entry.config };
+            let mut ctx = Ctx { host: &mut *host, plugin: i, name: pname, owned: &mut entry.handles, menu_items: &mut entry.menu_items, config: &entry.config };
             entry.plugin.start(&mut ctx)
         };
         match result {
@@ -704,6 +759,7 @@ impl Runtime {
             Err(err) => {
                 host.log(Level::Error, &format!("[Vinny:core] {pname} failed to start: {err}"));
                 for h in entry.handles.drain(..) { host.release(h); }
+                entry.menu_items.clear();
                 entry.plugin.stop();
             }
         }
@@ -714,6 +770,7 @@ impl Runtime {
         if !entry.running { return; }
         entry.running = false;
         for h in entry.handles.drain(..) { host.release(h); }
+        entry.menu_items.clear();
         entry.plugin.stop();
         host.log(Level::Info, &format!("[Vinny:core] stopped {}", entry.plugin.name()));
     }
@@ -795,6 +852,38 @@ impl Runtime {
 
     pub fn on_menu(&self, tag: u32, child: Option<u32>, target: MenuTarget, id: u64) -> Vec<Effect> {
         self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_menu(local, child, target, id, &e.config))
+    }
+
+    /// The context-menu items running plugins registered for `kind`, in plugin order.
+    pub fn menu_items_for(&self, kind: MenuKind) -> Vec<MenuItem> {
+        let mut items = Vec::new();
+        for (i, e) in self.entries.iter().enumerate().filter(|(_, e)| e.running) {
+            for &(k, local, label, style) in &e.menu_items {
+                if k == kind { items.push(MenuItem { plugin: e.plugin.name(), tag: encode_tag(i, local), label, style }); }
+            }
+        }
+        items
+    }
+
+    pub fn menu_item_visible(&self, tag: u32, target: &MenuSubject) -> bool {
+        self.running(tag).is_some_and(|(e, local)| e.plugin.menu_item_visible(local, target, &e.config))
+    }
+
+    pub fn on_menu_item(&self, tag: u32, target: &MenuSubject) -> Vec<Effect> {
+        self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_menu_item(local, target, &e.config))
+    }
+
+    /// Everything running plugins do to the menu opening on `target`: their
+    /// visible items for its kind and Discord's items they take out (each once).
+    pub fn menu_plan(&self, target: &MenuSubject) -> MenuPlan {
+        let items = self.menu_items_for(target.kind).into_iter().filter(|i| self.menu_item_visible(i.tag, target)).collect();
+        let mut hide: Vec<&'static str> = Vec::new();
+        for e in self.entries.iter().filter(|e| e.running) {
+            for id in e.plugin.menu_hidden(target, &e.config) {
+                if !hide.contains(&id) { hide.push(id); }
+            }
+        }
+        MenuPlan { items, hide }
     }
 
     pub fn on_message_action(&self, tag: u32, child: Option<u32>, msg: &MessageInfo) -> Vec<Effect> {

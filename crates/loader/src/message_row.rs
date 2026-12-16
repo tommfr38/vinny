@@ -12,21 +12,11 @@
 //! after a restart Discord shows them again: Vinny keeps their IDs (IDs only,
 //! never text) in `deleted-messages.json` and draws them red again.
 //!
-//! Edits: Vinny knows each message's earlier versions (`Look::edits`) but does
-//! not draw them yet. Where they belong, between the name and the text, is
-//! inside an element Discord builds outside the row's draw. What was tried on
-//! stable 687742, and where each attempt drew the lines:
-//! - the row's draw result (`+0x3d41328`, x8): above the whole row, at its left edge;
-//! - its two children, pushed by `+0x684d5f8` from `+0x3d42734` (the row with
-//!   gutter, name and text) and by `+0x684da60` from `+0x3d42784` (what comes
-//!   under it): above the row, and under it;
-//! - `+0x3d1e188` (wraps `+0x3d13d60`, which calls the "(edited)" label's
-//!   `+0x3c3238c`): inside the gutter's hover timestamp, and only for rows
-//!   without a name.
-//!
-//! While a row draws, the only pushes (`+0x687f304`, `+0x687fb8c`) are those
-//! two. Name and text are put in later, from the 16-byte value `+0x54501a4`
-//! returns at `+0x3d155ac`.
+//! Edits: a message's earlier versions (`Look::edits`) are drawn above its
+//! text, under the name, dimmed (red once deleted), each with "(edited)", as
+//! Vencord's inline edits look. They go into Discord's message box while it
+//! is laid out: see "Earlier versions" below. The row's own draw can't place
+//! them: what it builds ends up above the whole row, at its left edge.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::cell::RefCell;
@@ -51,7 +41,9 @@ pub static HOOKED: AtomicBool = AtomicBool::new(false);
 pub fn set(id: u64, look: Look) {
     let was = self::look(id).unwrap_or_default();
     let newly_deleted = look.deleted && !was.deleted;
-    let changed = was.deleted != look.deleted;
+    // Your own edits made here are drawn by Discord before the gateway's
+    // copy reaches the logger, so a new earlier version needs a redraw too.
+    let changed = was != look;
     {
         let mut looks = LOOKS.lock().unwrap_or_else(|e| e.into_inner());
         let looks = looks.get_or_insert_with(HashMap::new);
@@ -144,8 +136,14 @@ fn load_deleted() {
 pub fn forget_all() { *LOOKS.lock().unwrap_or_else(|e| e.into_inner()) = None; }
 
 pub fn look(id: u64) -> Option<Look> {
-    LOOKS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&id).cloned()
+    let real = LOOKS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|l| l.get(&id).cloned());
+    if real.is_none() && FAKE.load(Ordering::Relaxed) {
+        // Research (VINNY_ROW_FAKE_EDITS): every row has an earlier version, every third is deleted.
+        return Some(Look { deleted: (id >> 22) % 3 == 0, edits: vec!["an earlier version".into()] });
+    }
+    real
 }
+static FAKE: AtomicBool = AtomicBool::new(false);
 
 /// Discord's row draw for stable 687742: (start, end, FNV of its code).
 const ROW: (u64, u64, u64) = (0x3bdb734, 0x3bdbd44, 0xd1a2f1cc033139c7);
@@ -230,6 +228,115 @@ extern "C" fn after(_: u64, _: *const [u64; 9]) {
     });
 }
 
+/// Each earlier text once, kept for good (Discord's text elements borrow it).
+fn kept(text: &str) -> &'static str {
+    static KEPT: Mutex<Option<std::collections::HashSet<&'static str>>> = Mutex::new(None);
+    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+    let kept = kept.get_or_insert_with(Default::default);
+    if let Some(k) = kept.get(text) { return k; }
+    let leaked: &'static str = Box::leak(text.to_string().into_boxed_str());
+    kept.insert(leaked);
+    leaked
+}
+
+fn colour_of(c: u32, scale: f32) -> crate::ui::Color {
+    let ch = |shift: u32| ((((c >> shift) & 0xff) as f32 * scale).round() as u32).min(255) << shift;
+    let h = crate::colours::Hsla::from_rgba(ch(24) | ch(16) | ch(8) | (c & 0xff));
+    crate::ui::Color(h.h, h.s, h.l, h.a)
+}
+
+// Earlier versions (Inline Edits). The row's draw doesn't make the name and
+// text: it makes Discord's message box (an element of its own), which makes
+// avatar, name and text when it is laid out, after the draw (stable 687742):
+// its request_layout is `+0x3d3f7cc` (the box in x0; the message id at +0x78,
+// again at +0x318). In there the markdown renderer fills each text block's
+// box with `Div::children` (`+0x684dadc`) called at `+0x604cccc`; the first
+// such call is the message's text, and the earlier versions go into that box
+// before its text: under the name, in the text's column, as Vencord has them.
+
+type Element = crate::settings_page::Element;
+
+const BODY_LAYOUT: (u64, u64, u64) = (0x3d3f7cc, 0x3d3f7ec, 0x433306a5be22ecec);
+const BOX_ID: [u64; 2] = [0x78, 0x318];
+const CHILDREN: (u64, u64, u64) = (0x684dadc, 0x684dafc, 0x25d4859ff9a61c43);
+const CHILDREN_RETURN_AT: u64 = 0x604ccd0;
+static CHILDREN_RETURN: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// The message whose box is being laid out, if it has earlier versions
+    /// not drawn yet.
+    static LAYING: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+fn read_word(at: u64) -> Option<u64> { safe_read(at, 8).map(|b| u64::from_le_bytes(b[..8].try_into().unwrap())) }
+
+extern "C" fn body_before(_: u64, regs: *const [u64; 9]) {
+    let at = unsafe { (*regs)[0] };
+    let (a, b) = (read_word(at + BOX_ID[0]), read_word(at + BOX_ID[1]));
+    let has_edits = |id: &Option<u64>| id.filter(|&id| look(id).is_some_and(|l| !l.edits.is_empty()));
+    if a != b && (has_edits(&a).is_some() || has_edits(&b).is_some()) {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| crate::log("MessageLogger: a message box's two ids differ; using the one with earlier versions"));
+    }
+    LAYING.with(|c| c.set(has_edits(&a).or(has_edits(&b))));
+}
+extern "C" fn body_after(_: u64, _: *const [u64; 9]) { LAYING.with(|c| c.set(None)); }
+
+/// The first text block's box gets the earlier versions before its text.
+extern "C" fn block_children(_: u64, regs: *const [u64; 9]) {
+    let _ = std::panic::catch_unwind(|| unsafe {
+        let lr = *(regs as *const u64).sub(1);
+        if lr != CHILDREN_RETURN.load(Ordering::Relaxed) { return; }
+        let Some(id) = LAYING.with(|c| c.take()) else { return };
+        let Some(look) = look(id) else { return };
+        if look.edits.is_empty() || !crate::ui::enabled() { return; }
+        let parent = &mut *((*regs)[0] as *mut crate::ui::Div);
+        let (old_colour, label) = edit_colours(look.deleted);
+        for old in &look.edits { crate::ui::add_element(parent, edit_line(old, old_colour, label)); }
+    });
+}
+
+/// One earlier version: its text, then "(edited)", on a line of its own in
+/// the text box (which flows its children).
+unsafe fn edit_line(old: &str, old_colour: crate::ui::Color, label: crate::ui::Color) -> Element {
+    let mut line = crate::ui::div();
+    crate::ui::style(&mut line).flex_row().items_end().gap(4.0).width_fraction(1.0);
+    let mut text = crate::ui::div();
+    crate::ui::style(&mut text).text_color(old_colour);
+    crate::ui::add_text(&mut text, kept(old));
+    crate::ui::add_div(&mut line, text);
+    let mut tag = crate::ui::div();
+    crate::ui::style(&mut tag).text_color(label).text_size(10.0);
+    crate::ui::add_text(&mut tag, "(edited)");
+    crate::ui::add_div(&mut line, tag);
+    crate::ui::finish(line)
+}
+
+/// Vencord's look: earlier versions in the message's colour at 80%
+/// brightness (red once deleted), "(edited)" in the muted colour.
+fn edit_colours(deleted: bool) -> (crate::ui::Color, crate::ui::Color) {
+    let normal = crate::theme::colour("text-default").unwrap_or(0xdbdee1ff);
+    let base = if deleted { RED_460 } else { normal };
+    let label = crate::theme::colour("text-muted").map_or(crate::ui::Color(0.0, 0.0, 0.6, 1.0), |c| colour_of(c, 1.0));
+    (colour_of(base, 0.8), label)
+}
+
+fn install_edits(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    for range in [BODY_LAYOUT, CHILDREN] {
+        if crate::settings_menu::section_hash(m, range) != Some(range.2) {
+            return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
+        }
+        vinny_hook::points::hookable(m, m.text_base + range.0)?;
+    }
+    let at = |o: u64| (m.text_base + slide + o) as usize;
+    CHILDREN_RETURN.store(m.text_base + slide + CHILDREN_RETURN_AT, Ordering::Relaxed);
+    unsafe {
+        std::mem::forget(vinny_hook::inline::around(at(BODY_LAYOUT.0), 209, body_before, body_after)?);
+        std::mem::forget(vinny_hook::inline::probe(at(CHILDREN.0), 211, block_children)?);
+    }
+    Ok(())
+}
+
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     load_deleted();
     for range in [ROW] {
@@ -240,6 +347,11 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     }
     let hook = unsafe { vinny_hook::inline::around((m.text_base + slide + ROW.0) as usize, 0, before, after)? };
     std::mem::forget(hook);
+    FAKE.store(std::env::var_os("VINNY_ROW_FAKE_EDITS").is_some(), Ordering::Relaxed);
+    match install_edits(m, slide) {
+        Ok(()) => crate::log("hooked message boxes: MessageLogger can show earlier versions"),
+        Err(e) => crate::log(&format!("MessageLogger: earlier versions won't be shown: {e}")),
+    }
     if std::env::var_os("VINNY_ROW_MAP").is_some() {
         vinny_hook::points::hookable(m, m.text_base + INTO_ANY)?;
         let hook = unsafe { vinny_hook::inline::probe((m.text_base + slide + INTO_ANY) as usize, 207, map_box)? };

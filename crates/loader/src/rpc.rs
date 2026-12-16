@@ -145,6 +145,12 @@ fn connect(app: &str) -> Result<Conn, Retry> {
             return Err(Retry::Never(format!("Discord didn't take the Application ID: {why}")));
         }
         crate::log(&format!("rpc: connected to Discord (discord-ipc-{i})"));
+        // The reply names who is logged in: MessageLogger needs it to tell
+        // your own messages apart.
+        match reply["data"]["user"]["id"].as_str().and_then(|id| id.parse().ok()) {
+            Some(id) => { crate::gateway::set_me(id); crate::log("rpc: your account is known"); }
+            None => crate::log("rpc: the reply doesn't say who is logged in"),
+        }
         return Ok(Conn { app: app.to_string(), stream });
     }
     Err(Retry::Later("Discord's Rich Presence socket isn't open yet".into()))

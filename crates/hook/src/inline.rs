@@ -380,6 +380,14 @@ mod tests {
         for (i, o) in out.iter_mut().enumerate() { *o = black_box(a) * (i as u64 + 1) + b + (x * 10.0) as u64; }
         Big(out)
     }
+    // Like `mixed`, but its own function: tests run in parallel, and two of
+    // them patching one function at once restore each other's bytes.
+    #[inline(never)]
+    extern "C" fn mixed_too(a: u64, x: f64, b: u64, y: f64, c: u64, d: u64, e: u64, f: u64, g: u64) -> f64 {
+        let mut acc = black_box(x) * 5.0 - y;
+        for v in [a, b, c, d, e, f, g] { acc = acc * 1.25 + v as f64; }
+        acc
+    }
     static ORDER: std::sync::Mutex<Vec<(u64, u64)>> = std::sync::Mutex::new(Vec::new());
     extern "C" fn first(id: u64, regs: *const [u64; 9]) { ORDER.lock().unwrap().push((id, unsafe { (*regs)[0] })); }
     extern "C" fn then(id: u64, _: *const [u64; 9]) { ORDER.lock().unwrap().push((id + 100, 0)); }
@@ -388,10 +396,10 @@ mod tests {
     fn around_runs_before_and_after_and_keeps_results() {
         let f: extern "C" fn(u64, f64, u64) -> Big = black_box(big);
         let want = f(3, 1.5, 4);
-        let g: extern "C" fn(u64, f64, u64, f64, u64, u64, u64, u64, u64) -> f64 = black_box(mixed);
+        let g: extern "C" fn(u64, f64, u64, f64, u64, u64, u64, u64, u64) -> f64 = black_box(mixed_too);
         let float = g(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9);
         let hook = unsafe { around(big as *const () as usize, 5, first, then) }.expect("around");
-        let hook2 = unsafe { around(mixed as *const () as usize, 6, first, then) }.expect("around");
+        let hook2 = unsafe { around(mixed_too as *const () as usize, 6, first, then) }.expect("around");
         assert_eq!(f(3, 1.5, 4), want, "results returned through x8 arrive");
         assert_eq!(g(1, 2.5, 3, 4.25, 5, 6, 7, 8, 9), float, "floating results arrive");
         assert_eq!(*ORDER.lock().unwrap(), [(5, 3), (105, 0), (6, 1), (106, 0)]);

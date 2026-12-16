@@ -1,0 +1,658 @@
+//! Plugins' items in Discord's context menus, stable 687742: MessageLogger's
+//! "Clear Message History" on messages and "Clear Message Log" on servers,
+//! channels, DMs and group DMs. Research: vault `Research/Context Menus and
+//! Clearing.md` and `Research/Message Menu.md`.
+//!
+//! Each menu has one builder that returns its items as a `Vec<MenuItem>`
+//! (0x210 bytes each) through x8 and gets its target's ids in its arguments.
+//! An `around` hook on each builder notes the target and the Vec on the way in;
+//! on the way out it asks the plugins which items show there and adds them,
+//! built as Discord builds its own: `Entry::new` for the entry, the id, icon
+//! and colour written where Discord's setters write them, the click handler an
+//! `Rc<dyn Fn>` in Discord's allocator, pushed with Discord's `Vec::push`.
+//! Where Vencord puts them: in the group holding "Mark As Read" on the sidebar
+//! menus, in a group of their own at the end of the message menu.
+//!
+//! A click sends the item and its target to the vinny thread; what the plugin
+//! does then (dropping messages from Discord's cache) runs off the UI thread.
+//!
+//! Plugins can also take Discord's own items out (by element id), as Vencord's
+//! MessageLogger does on a deleted message: each goes through Discord's drop
+//! for menu items, and the separators left around them are tidied. The message
+//! menu's quick-reaction row is built apart (`context_menu.rs:833`, by both the
+//! right-click and the "..." button) into the Vec the items are appended to; a
+//! hook on it empties it when a plugin hides [`QUICK_REACTIONS`].
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+use vinny::core::{MenuIcon, MenuItem, MenuKind, MenuPlan, MenuStyle, MenuSubject, QUICK_REACTIONS};
+use vinny_hook::inline::safe_read;
+
+const ITEM: usize = 0x210;
+const ENTRY: usize = 0x1e0;
+/// Item kinds (first word): an action (handler, entry at +0x20), a separator.
+const ACTION: u64 = 2;
+const SEPARATOR: u64 = 4;
+/// In an `Entry`: its id (`Option<SharedString>`, first byte 0xff = none), its
+/// icon (u16, 0xffff = none), its colour (u8: 0 normal, 2 danger, as Delete Message).
+const ENTRY_ID: usize = 0xa8;
+const ENTRY_ICON: usize = 0x1c8;
+const ENTRY_COLOUR: usize = 0x1dd;
+const DANGER: u8 = 2;
+
+struct Builder { name: &'static str, kind: MenuKind, range: (u64, u64, u64) }
+const BUILDERS: [Builder; 5] = [
+    Builder { name: "server", kind: MenuKind::Guild, range: (0x20d1ed8, 0x20d1fc8, 0x2ba106800fa3c350) },
+    Builder { name: "channel", kind: MenuKind::Channel, range: (0x21263e4, 0x2127550, 0xe31bc26cd60cf25e) },
+    Builder { name: "DM", kind: MenuKind::User, range: (0xab6ec4, 0xab9734, 0xd57e73f86213e267) },
+    Builder { name: "group DM", kind: MenuKind::GroupDm, range: (0x184eb90, 0x184f108, 0x9d621dcaab824259) },
+    Builder { name: "message", kind: MenuKind::Message, range: (0x3c1da38, 0x3c1f32c, 0x6b755aec687af1d9) },
+];
+/// `Entry::new(&label, checkable, checked) -> Entry` (it writes the defaults
+/// above), `Vec<MenuItem>::push(&mut vec, &item)` (the channel list's copy; the
+/// message menu's own does the same: one element type, one allocator), and
+/// Discord's allocator `alloc(align, size)`, for the handler's `Rc`.
+const ENTRY_NEW: (u64, u64, u64) = (0x544ecdc, 0x544ed78, 0x13a3f147c5020349);
+const PUSH: (u64, u64, u64) = (0x211e934, 0x211e988, 0xa368adf9004de8d2);
+const ALLOC: (u64, u64, u64) = (0x6c5dc8, 0x6c5e00, 0x13314bd12953d08d);
+/// What frees the handler: an item's handler drop (strong count at the
+/// pointer, `drop_slow` at zero), `drop_slow` (closure at +0x10, then the vtable's
+/// drop), and the dealloc it ends in. Checked, not called: they make the handler an `Rc`.
+const RC_WITNESSES: [(u64, u64, u64); 3] = [
+    (0x487088, 0x4870b0, 0xb38567b281ca8c2f),
+    (0x3f69000, 0x3f69050, 0x8068f3c1475e670f),
+    (0x296dd0, 0x296e10, 0x97394c7ac292780d),
+];
+
+/// The message menu's quick-reaction row: `row(&message, _, _, cx) -> Vec<MenuItem>`
+/// (x8), the message's channel and id at +0x80 and +0x88 of x0, as in the
+/// builder's props. Its callers append the menu's items to the row's Vec (0x210 a piece).
+const QUICK_ROW: (u64, u64, u64) = (0x3c1c0b8, 0x3c1c168, 0xee7c63e7ee695b46);
+/// `CALLS` entries for the row (past the builders).
+const ROW: u64 = BUILDERS.len() as u64;
+
+/// Discord's drop for one menu item (`drop_in_place`, x0 = the item): by kind, the
+/// entry and the `Rc` handler (2), the entry and submenu (0, 1, 3), nothing for a
+/// separator (4). Its slice drop (`+0x3b192d0`) calls it every 0x210 bytes.
+/// Without it, nothing is taken out.
+const DROP_ITEM: (u64, u64, u64) = (0x3afade8, 0x3afaebc, 0x30f2870349db73fe);
+
+/// "Mark As Read"'s click handler (its `call`) where the item has no element id:
+/// the channel menu's (channel_menu.rs:1048) and the group DM menu's
+/// (group_dm.rs:36), both the first item, in a group of their own. They spawn
+/// the same task as the DM menu's `mark-channel-read` (user_menu/builders.rs:452).
+const MARK_READ_HANDLERS: [(u64, u64, u64); 2] = [
+    (0x211619c, 0x2116224, 0xf95172a46272c7db),
+    (0x18c7c54, 0x18c7cf4, 0xaf5ccba210abe7fe),
+];
+
+#[repr(C)] struct Item([u64; ITEM / 8]);
+#[repr(C)] struct Entry([u64; ENTRY / 8]);
+type EntryNew = unsafe extern "C-unwind" fn(*const [u64; 3], u32, u32) -> Entry;
+type Push = unsafe extern "C-unwind" fn(*mut [u64; 3], *const Item);
+type Alloc = unsafe extern "C-unwind" fn(usize, usize) -> *mut u8;
+type DropItem = unsafe extern "C-unwind" fn(*mut Item);
+
+struct Fns { entry_new: u64, push: u64, alloc: u64, drop_item: Option<u64>, mark_read: Vec<u64> }
+static FNS: OnceLock<Fns> = OnceLock::new();
+
+thread_local! {
+    /// Builder calls under way on this thread: (which, out Vec, target), innermost last.
+    static CALLS: RefCell<Vec<(u64, u64, Option<MenuSubject>)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn word(b: &[u8], i: usize) -> u64 { u64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()) }
+
+/// A Discord id (snowflake), not a small number or a pointer-sized accident.
+fn id(v: u64) -> Option<u64> { (v >> 22 != 0 && v >> 63 == 0).then_some(v) }
+
+/// What the menu a builder makes is about, from its arguments.
+fn subject(kind: MenuKind, r: &[u64; 9]) -> Option<MenuSubject> {
+    let mut s = MenuSubject { kind, ..MenuSubject::default() };
+    match kind {
+        MenuKind::Guild => s.guild_id = Some(id(r[0])?),
+        MenuKind::Channel | MenuKind::GroupDm => s.channel_id = Some(id(r[0])?),
+        MenuKind::User => {
+            s.user_id = id(r[0]);
+            // x3 = the menu's context: an Option<channel id> first, the DM it was opened from.
+            let ctx = safe_read(r[3], 16)?;
+            if word(&ctx, 0) & 1 == 1 { s.channel_id = id(word(&ctx, 1)); }
+        }
+        MenuKind::Message => {
+            // x0 = the menu's props (the builder drops them before returning): channel at +0x80, message at +0x88.
+            let p = safe_read(r[0] + 0x80, 16)?;
+            s.channel_id = Some(id(word(&p, 0))?);
+            s.message_id = Some(id(word(&p, 1))?);
+        }
+    }
+    Some(s)
+}
+
+extern "C" fn before(which: u64, regs: *const [u64; 9]) {
+    let _ = std::panic::catch_unwind(|| {
+        let regs = unsafe { &*regs };
+        let s = BUILDERS.get(which as usize).and_then(|b| subject(b.kind, regs));
+        CALLS.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() > 32 { c.remove(0); }
+            c.push((which, regs[8], s));
+        });
+    });
+}
+
+extern "C" fn row_before(_: u64, regs: *const [u64; 9]) {
+    let _ = std::panic::catch_unwind(|| {
+        let regs = unsafe { &*regs };
+        let s = subject(MenuKind::Message, regs);
+        CALLS.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() > 32 { c.remove(0); }
+            c.push((ROW, regs[8], s));
+        });
+    });
+}
+
+/// The quick-reaction row is built: empty it if a plugin hides it.
+extern "C" fn row_after(_: u64, _: *const [u64; 9]) {
+    let _ = std::panic::catch_unwind(|| {
+        let Some((ROW, out, Some(s))) = CALLS.with(|c| c.borrow_mut().pop()) else { return };
+        let Some(drop) = FNS.get().and_then(|f| f.drop_item) else { return };
+        if !vec_at(out).is_some_and(|(_, len)| len > 0) { return; }
+        if !crate::native::menu_plan(s).hide.contains(&QUICK_REACTIONS) { return; }
+        let taken = unsafe { take_items(std::mem::transmute::<usize, DropItem>(drop as usize), out, |_| true) };
+        if taken > 0 && first_open(ROW as usize) { crate::log(&format!("menu: took the quick-reaction row out ({taken} items) for the first time")); }
+    });
+}
+
+extern "C" fn after(_: u64, _: *const [u64; 9]) {
+    let _ = std::panic::catch_unwind(|| {
+        let Some((which, out, s)) = CALLS.with(|c| c.borrow_mut().pop()) else { return };
+        let Some(f) = FNS.get() else { return };
+        let first = first_open(which as usize);
+        let built = if first { shape(out, &f.mark_read) } else { String::new() };
+        // An empty menu: the builder had nothing to show (no such channel...).
+        let plan = match &s {
+            Some(s) if vec_at(out).is_some_and(|(_, len)| len > 0) => crate::native::menu_plan(s.clone()),
+            _ => MenuPlan::default(),
+        };
+        let hidden = match f.drop_item {
+            Some(d) if !plan.hide.is_empty() => unsafe { hide_items(std::mem::transmute::<usize, DropItem>(d as usize), out, &plan.hide) },
+            _ => 0,
+        };
+        let added = match &s { Some(s) => unsafe { add_items(f, out, s, &plan.items) }, None => 0 };
+        let first_hidden = hidden > 0 && first_hide();
+        if first { log_first(which as usize, &s, &built, added, hidden); }
+        else if first_hidden { crate::log(&format!("menu: took {hidden} of Discord's items out of a menu for the first time")); }
+    });
+}
+
+/// Whether items are taken out for the first time this run (for the log).
+fn first_hide() -> bool {
+    static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    !DONE.swap(true, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Whether this is the first time this menu opens (once per run).
+fn first_open(which: usize) -> bool {
+    static SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    which < 32 && SEEN.fetch_or(1 << which, std::sync::atomic::Ordering::Relaxed) & (1 << which) == 0
+}
+
+/// A menu as Discord built it, for the log: how many items and separators, and
+/// how "Mark As Read" was found. Counts only: element ids can hold names (a DM's
+/// mute row is "row-mute--" and the user's name).
+fn shape(out: u64, handlers: &[u64]) -> String {
+    let Some((ptr, len)) = vec_at(out) else { return "unreadable".into() };
+    let at = |i: usize| ptr + (i * ITEM) as u64;
+    let seps = (0..len).filter(|&i| kind_of(at(i)) == Some(SEPARATOR)).count();
+    let by_id = |i: usize| item_id(at(i)).is_some_and(|id| id.starts_with("mark-") && id.ends_with("-read"));
+    let mark = (0..len).find(|&i| is_mark_read(at(i), handlers)).map_or("Mark As Read not found".to_string(), |i| {
+        format!("Mark As Read item {i}, by its {}", if by_id(i) { "id" } else { "handler" })
+    });
+    format!("{len} items, {seps} of them separators; {mark}")
+}
+
+/// An action item's click handler: the address of its `call` (vtable slot 5).
+fn handler_call(item: u64) -> Option<u64> {
+    let w = safe_read(item, 32)?;
+    if word(&w, 0) != ACTION || word(&w, 1) != 0 { return None; }
+    safe_read(word(&w, 3) + 5 * 8, 8).map(|b| word(&b, 0))
+}
+
+/// Logs a menu's first opening: whether its target was read (no ids), its shape, what changed.
+fn log_first(which: usize, s: &Option<MenuSubject>, built: &str, added: usize, hidden: usize) {
+    let Some(b) = BUILDERS.get(which) else { return };
+    let read = match s {
+        None => "not read".to_string(),
+        Some(s) => [("channel", s.channel_id), ("message", s.message_id), ("server", s.guild_id), ("user", s.user_id)]
+            .iter().filter(|(_, v)| v.is_some()).map(|(n, _)| *n).collect::<Vec<_>>().join(" + "),
+    };
+    crate::log(&format!("menu: first {} menu: target {read}; {built}; {added} added, {hidden} taken out", b.name));
+}
+
+/// The `{cap, ptr, len}` of the Vec at `out`.
+fn vec_at(out: u64) -> Option<(u64, usize)> {
+    let v = safe_read(out, 24)?;
+    let (ptr, len) = (word(&v, 1), word(&v, 2) as usize);
+    (len <= 1024).then_some((ptr, len))
+}
+
+/// A `SharedString`'s text: first byte a length up to 23 (text inline), 24
+/// (static: address, length) or 25 (`Arc<str>`: address of the counts, length).
+fn shared_string(at: u64) -> Option<String> {
+    let w = safe_read(at, 24)?;
+    let bytes = match w[0] {
+        n @ 0..=23 => w[1..1 + n as usize].to_vec(),
+        24 => safe_read(word(&w, 1), word(&w, 2) as usize)?,
+        25 => safe_read(word(&w, 1) + 16, word(&w, 2) as usize)?,
+        _ => return None,
+    };
+    String::from_utf8(bytes).ok()
+}
+
+fn kind_of(item: u64) -> Option<u64> { safe_read(item, 8).map(|b| word(&b, 0)) }
+
+/// An item's element id. Discord's accessor: the entry is at +0x20 for an
+/// action, +0x30 for kinds 0, 1 and 3, absent otherwise.
+fn item_id(item: u64) -> Option<String> {
+    let entry = match kind_of(item)? { ACTION => 0x20, 0 | 1 | 3 => 0x30, _ => return None };
+    let at = item + entry + ENTRY_ID as u64;
+    if safe_read(at, 1)?[0] == 0xff { return None; }
+    shared_string(at)
+}
+
+/// Whether an item is "Mark As Read": by its element id (Phoenix: `mark-channel-read`
+/// on DMs, `mark-guild-read` on servers), or, where it has none, by its click handler.
+fn is_mark_read(item: u64, handlers: &[u64]) -> bool {
+    item_id(item).is_some_and(|id| id.starts_with("mark-") && id.ends_with("-read"))
+        || handler_call(item).is_some_and(|f| handlers.contains(&f))
+}
+
+/// Where Vencord puts the sidebar menus' item: at the end of the group holding
+/// "Mark As Read". The index to insert at, if the menu has one.
+fn end_of_mark_read_group(ptr: u64, len: usize, handlers: &[u64]) -> Option<usize> {
+    let at = |i: usize| ptr + (i * ITEM) as u64;
+    let mark = (0..len).find(|&i| is_mark_read(at(i), handlers))?;
+    Some((mark + 1..len).find(|&i| kind_of(at(i)) == Some(SEPARATOR)).unwrap_or(len))
+}
+
+/// Takes the items with an id in `hide` out of the menu in `out`, with the
+/// separators that leaves at the start, at the end or doubled; how many went.
+/// The Vec is put right (kept items moved down, length lowered) before anything
+/// is dropped, so a failing drop can only leak.
+unsafe fn hide_items(drop: DropItem, out: u64, hide: &[&str]) -> usize { unsafe {
+    take_items(drop, out, |item| item_id(item).is_some_and(|id| hide.contains(&id.as_str())))
+}}
+
+/// Takes the items `pick` chooses (by address) out of the menu in `out`, as `hide_items`.
+unsafe fn take_items(drop: DropItem, out: u64, pick: impl Fn(u64) -> bool) -> usize { unsafe {
+    let Some((ptr, len)) = vec_at(out) else { return 0 };
+    let at = |i: usize| ptr + (i * ITEM) as u64;
+    let is_sep = |i: usize| kind_of(at(i)) == Some(SEPARATOR);
+    let gone: Vec<bool> = (0..len).map(|i| pick(at(i))).collect();
+    if !gone.contains(&true) { return 0; }
+    let mut keep: Vec<usize> = Vec::with_capacity(len);
+    for i in (0..len).filter(|&i| !gone[i]) {
+        if is_sep(i) && keep.last().is_none_or(|&k| is_sep(k)) { continue; }
+        keep.push(i);
+    }
+    while keep.last().is_some_and(|&k| is_sep(k)) { keep.pop(); }
+    let taken: Vec<Item> = (0..len).filter(|i| !keep.contains(i)).map(|i| (at(i) as *const Item).read()).collect();
+    for (n, &i) in keep.iter().enumerate() {
+        if n != i { std::ptr::copy(at(i) as *const Item, at(n) as *mut Item, 1); }
+    }
+    (out as *mut u64).add(2).write(keep.len() as u64);
+    let count = taken.len();
+    for mut item in taken {
+        drop(&mut item);
+        std::mem::forget(item); // dropped by Discord
+    }
+    count
+}}
+
+/// Adds `items` (for `s`) to the menu in `out`; how many items went in.
+unsafe fn add_items(f: &Fns, out: u64, s: &MenuSubject, items: &[MenuItem]) -> usize { unsafe {
+    let Some((ptr, len)) = vec_at(out) else { return 0 };
+    if len == 0 || items.is_empty() { return 0; }
+    let push: Push = std::mem::transmute(f.push as usize);
+    let place = if s.kind == MenuKind::Message { None } else { end_of_mark_read_group(ptr, len, &f.mark_read) };
+    let mut added = 0;
+    if place.is_none() {
+        // A group of their own at the end.
+        let mut sep = Item([0; ITEM / 8]);
+        sep.0[0] = SEPARATOR;
+        push(out as *mut [u64; 3], &sep);
+        added += 1;
+    }
+    for i in items {
+        let Some(item) = action(f, i, s) else { continue };
+        push(out as *mut [u64; 3], &item);
+        std::mem::forget(item); // moved into the Vec
+        added += 1;
+    }
+    // Into the "Mark As Read" group: what was added moves from the end to there.
+    if let (Some(at), Some((ptr, now))) = (place, vec_at(out)) {
+        if now == len + added && added > 0 && at < len {
+            let all = std::slice::from_raw_parts_mut(ptr as *mut u8, now * ITEM);
+            all[at * ITEM..].rotate_right(added * ITEM);
+        }
+    }
+    added
+}}
+
+/// Element ids of the items, one per tag, kept for good (Discord's entries hold them as static strings).
+static IDS: Mutex<Option<HashMap<u32, &'static str>>> = Mutex::new(None);
+
+fn element_id(tag: u32) -> &'static str {
+    let mut ids = IDS.lock().unwrap_or_else(|e| e.into_inner());
+    ids.get_or_insert_with(HashMap::new).entry(tag).or_insert_with(|| Box::leak(format!("vinny-menu-{tag}").into_boxed_str()))
+}
+
+/// Discord's icon numbers (its icon table, as Sunbird lists it; Trash 0x281 and
+/// the others Discord's own items use match this build).
+fn icon(i: MenuIcon) -> u16 {
+    match i { MenuIcon::Clock => 0x88, MenuIcon::Trash => 0x281, MenuIcon::Eye => 0x118 }
+}
+
+/// Sets an entry's id, icon and colour where Discord's setters put them.
+fn style_entry(entry: &mut [u64; ENTRY / 8], id: &'static str, style: MenuStyle) {
+    let b = unsafe { std::slice::from_raw_parts_mut(entry.as_mut_ptr() as *mut u8, ENTRY) };
+    // The id: a static SharedString over the none `Entry::new` leaves (nothing to drop).
+    b[ENTRY_ID..ENTRY_ID + 8].copy_from_slice(&0x18u64.to_le_bytes());
+    b[ENTRY_ID + 8..ENTRY_ID + 16].copy_from_slice(&(id.as_ptr() as u64).to_le_bytes());
+    b[ENTRY_ID + 16..ENTRY_ID + 24].copy_from_slice(&(id.len() as u64).to_le_bytes());
+    if let Some(i) = style.icon { b[ENTRY_ICON..ENTRY_ICON + 2].copy_from_slice(&icon(i).to_le_bytes()); }
+    if style.danger { b[ENTRY_COLOUR] = DANGER; }
+}
+
+/// What a Vinny item's click handler holds: its plugin item and the menu's target.
+#[repr(C)]
+struct Click { tag: u64, kind: u64, message: u64, channel: u64, guild: u64, user: u64 }
+/// An `Rc<dyn Fn>`'s allocation: the counts, then the closure.
+#[repr(C)]
+struct RcBox { strong: u64, weak: u64, click: Click }
+
+const KINDS: [MenuKind; 5] = [MenuKind::Message, MenuKind::Channel, MenuKind::User, MenuKind::GroupDm, MenuKind::Guild];
+
+/// One action item: Discord's entry with the label and style, Vinny's click handler.
+unsafe fn action(f: &Fns, i: &MenuItem, s: &MenuSubject) -> Option<Item> { unsafe {
+    let entry_new: EntryNew = std::mem::transmute(f.entry_new as usize);
+    let alloc: Alloc = std::mem::transmute(f.alloc as usize);
+    // Discord frees it (Rc drop → its dealloc with the vtable's size and align), so it allocates it.
+    let rc = alloc(8, std::mem::size_of::<RcBox>()) as *mut RcBox;
+    if rc.is_null() { return None; }
+    rc.write(RcBox {
+        strong: 1,
+        weak: 1,
+        click: Click {
+            tag: i.tag as u64,
+            kind: KINDS.iter().position(|k| *k == s.kind).unwrap_or(0) as u64,
+            message: s.message_id.unwrap_or(0),
+            channel: s.channel_id.unwrap_or(0),
+            guild: s.guild_id.unwrap_or(0),
+            user: s.user_id.unwrap_or(0),
+        },
+    });
+    let label = crate::settings_page::static_string(i.label);
+    // `Entry::new` takes the label (a static one owns nothing).
+    let mut entry = entry_new(&label as *const _ as *const [u64; 3], 0, 0);
+    std::mem::forget(label);
+    style_entry(&mut entry.0, element_id(i.tag), i.style);
+    let mut item = Item([0; ITEM / 8]);
+    item.0[0] = ACTION;
+    item.0[1] = 0; // a plain handler
+    item.0[2] = rc as u64;
+    item.0[3] = &CLICK as *const VTable as u64;
+    item.0[4..4 + ENTRY / 8].copy_from_slice(&entry.0);
+    std::mem::forget(entry); // moved into the item
+    Some(item)
+}}
+
+#[repr(C)] struct VTable([*const (); 6]);
+unsafe impl Sync for VTable {}
+unsafe extern "C" fn nothing_to_drop(_: *mut u8) {}
+/// A click on a Vinny item; after the closure come gpui's arguments (x3 = `&mut App`).
+/// Discord's handlers answer true when they handled it.
+unsafe extern "C-unwind" fn clicked(data: *const Click, _: u64, _: u64, _: u64) -> bool {
+    std::panic::catch_unwind(|| {
+        let c = unsafe { data.read() };
+        let some = |v: u64| (v != 0).then_some(v);
+        let s = MenuSubject { kind: KINDS[c.kind as usize % KINDS.len()], message_id: some(c.message), channel_id: some(c.channel), guild_id: some(c.guild), user_id: some(c.user) };
+        crate::log(&format!("menu: a Vinny item was clicked ({:?} menu)", s.kind));
+        crate::native::send(crate::native::Work::MenuClick(c.tag as u32, s));
+    }).is_ok()
+}
+/// drop, size, align (of the closure), call_once, call_mut, call.
+static CLICK: VTable = VTable([
+    nothing_to_drop as *const (), std::mem::size_of::<Click>() as *const (), std::mem::align_of::<Click>() as *const (),
+    clicked as *const (), clicked as *const (), clicked as *const (),
+]);
+
+/// Hooks the menu builders this Discord build has the code Vinny knows for.
+pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<Vec<&'static str>, String> {
+    for range in [ENTRY_NEW, PUSH, ALLOC].into_iter().chain(RC_WITNESSES) {
+        if crate::settings_menu::section_hash(m, range) != Some(range.2) {
+            return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
+        }
+    }
+    let at = |o: u64| m.text_base + slide + o;
+    // Without these, "Clear Message Log" goes in a group of its own on the channel and group DM menus.
+    let mark_read = MARK_READ_HANDLERS.iter().filter(|r| {
+        let ok = crate::settings_menu::section_hash(m, **r) == Some(r.2);
+        if !ok { crate::log(&format!("menus: Mark As Read's handler at +{:#x} isn't what Vinny knows", r.0)); }
+        ok
+    }).map(|r| at(r.0)).collect();
+    let drop_item = if crate::settings_menu::section_hash(m, DROP_ITEM) == Some(DROP_ITEM.2) { Some(at(DROP_ITEM.0)) } else {
+        crate::log(&format!("menus: Discord's menu item drop at +{:#x} isn't what Vinny knows; plugins can't take items out", DROP_ITEM.0));
+        None
+    };
+    let _ = FNS.set(Fns { entry_new: at(ENTRY_NEW.0), push: at(PUSH.0), alloc: at(ALLOC.0), drop_item, mark_read });
+    let mut hooked = vec![];
+    for (i, b) in BUILDERS.iter().enumerate() {
+        let r = (|| {
+            if crate::settings_menu::section_hash(m, b.range) != Some(b.range.2) { return Err(format!("code at +{:#x} isn't what Vinny knows", b.range.0)); }
+            vinny_hook::points::hookable(m, m.text_base + b.range.0)?;
+            let hook = unsafe { vinny_hook::inline::around(at(b.range.0) as usize, i as u64, before, after)? };
+            std::mem::forget(hook);
+            Ok(())
+        })();
+        match r {
+            Ok(()) => hooked.push(b.name),
+            Err(e) => crate::log(&format!("menus: the {} menu is off: {e}", b.name)),
+        }
+    }
+    // The quick-reaction row: only to take it out, so only with the item drop.
+    let row = (|| {
+        if drop_item.is_none() { return Err("no item drop".to_string()); }
+        if crate::settings_menu::section_hash(m, QUICK_ROW) != Some(QUICK_ROW.2) { return Err(format!("code at +{:#x} isn't what Vinny knows", QUICK_ROW.0)); }
+        vinny_hook::points::hookable(m, m.text_base + QUICK_ROW.0)?;
+        let hook = unsafe { vinny_hook::inline::around(at(QUICK_ROW.0) as usize, ROW, row_before, row_after)? };
+        std::mem::forget(hook);
+        Ok(())
+    })();
+    match row {
+        Ok(()) => hooked.push("quick reactions"),
+        Err(e) => crate::log(&format!("menus: the quick-reaction row stays on deleted messages: {e}")),
+    }
+    Ok(hooked)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CH: u64 = 1_234_567_890_123_456_789;
+
+    #[test]
+    fn subjects_from_the_builders_arguments() {
+        let r = [CH, 0, 0, 0, 0, 0, 0, 0, 0];
+        assert_eq!(subject(MenuKind::Channel, &r).unwrap().channel_id, Some(CH));
+        assert_eq!(subject(MenuKind::Guild, &r).unwrap().guild_id, Some(CH));
+        assert!(subject(MenuKind::Channel, &[5, 0, 0, 0, 0, 0, 0, 0, 0]).is_none(), "not an id");
+        // The user menu: a DM channel only when the context has one.
+        let with_dm = [1u64, CH + 1];
+        let without = [0u64, 0];
+        let user = |ctx: &[u64; 2]| subject(MenuKind::User, &[CH, 0, 0, ctx.as_ptr() as u64, 0, 0, 0, 0, 0]).unwrap();
+        assert_eq!((user(&with_dm).user_id, user(&with_dm).channel_id), (Some(CH), Some(CH + 1)));
+        assert_eq!(user(&without).channel_id, None);
+        // The message menu: the props hold the channel at +0x80, the message at +0x88.
+        let mut props = [0u64; 0x98 / 8];
+        props[0x80 / 8] = CH;
+        props[0x88 / 8] = CH + 7;
+        let m = subject(MenuKind::Message, &[props.as_ptr() as u64, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+        assert_eq!((m.channel_id, m.message_id, m.guild_id), (Some(CH), Some(CH + 7), None));
+    }
+
+    /// A handler vtable whose `call` is `f`.
+    fn vtable(f: u64) -> &'static [u64; 6] { Box::leak(Box::new([0, 0, 8, f, f, f])) }
+
+    /// Items with no id, `id` at `with`, and separators at `seps`.
+    fn menu(n: usize, with: usize, id: &'static str, seps: &[usize]) -> Vec<u64> {
+        let mut items = vec![0u64; n * ITEM / 8];
+        let other = vtable(0x1234) as *const _ as u64;
+        for i in 0..n {
+            items[i * ITEM / 8] = if seps.contains(&i) { SEPARATOR } else { ACTION };
+            items[i * ITEM / 8 + 3] = other;
+            items[i * ITEM / 8 + (0x20 + ENTRY_ID) / 8] = 0xff; // no id
+        }
+        let at = with * ITEM / 8 + (0x20 + ENTRY_ID) / 8;
+        items[at] = 24;
+        items[at + 1] = id.as_ptr() as u64;
+        items[at + 2] = id.len() as u64;
+        items
+    }
+
+    #[test]
+    fn goes_at_the_end_of_the_mark_as_read_group() {
+        // [a, mark-channel-read, b, ---, c]: after b.
+        let items = menu(5, 1, "mark-channel-read", &[3]);
+        assert_eq!(end_of_mark_read_group(items.as_ptr() as u64, 5, &[]), Some(3));
+        assert_eq!(item_id(items.as_ptr() as u64 + ITEM as u64).as_deref(), Some("mark-channel-read"));
+        assert_eq!(item_id(items.as_ptr() as u64), None);
+        // The group runs to the end of the menu.
+        let items = menu(3, 2, "mark-guild-read", &[]);
+        assert_eq!(end_of_mark_read_group(items.as_ptr() as u64, 3, &[]), Some(3));
+        // "Mark As Unread" isn't it.
+        let items = menu(3, 1, "mark-channel-unread", &[]);
+        assert_eq!(end_of_mark_read_group(items.as_ptr() as u64, 3, &[]), None);
+    }
+
+    #[test]
+    fn mark_as_read_without_an_id_is_known_by_its_handler() {
+        // [Mark As Read, ---, a, b]: no ids; the first item's handler is Mark As Read's.
+        let mut items = menu(4, 3, "copy-id", &[1]);
+        items[3] = vtable(0x5150) as *const _ as u64;
+        let p = items.as_ptr() as u64;
+        assert_eq!(end_of_mark_read_group(p, 4, &[0x5150]), Some(1), "after it, before the separator");
+        assert_eq!(end_of_mark_read_group(p, 4, &[0x9999]), None, "another handler: not it");
+        assert_eq!(handler_call(p), Some(0x5150));
+        assert_eq!(handler_call(p + ITEM as u64), None, "a separator has no handler");
+    }
+
+    /// A menu from a spec: "|" a separator, "-" an action with no id, else an
+    /// action with that id. Each item's word 1 holds its place in the spec, so a
+    /// test can tell which ones were dropped and where the kept ones went.
+    fn build(spec: &[&'static str]) -> (Vec<u64>, [u64; 3]) {
+        let mut items = vec![0u64; spec.len() * ITEM / 8];
+        for (i, s) in spec.iter().enumerate() {
+            let w = i * ITEM / 8;
+            items[w] = if *s == "|" { SEPARATOR } else { ACTION };
+            items[w + 1] = i as u64;
+            items[w + (0x20 + ENTRY_ID) / 8] = 0xff;
+            if *s != "|" && *s != "-" {
+                items[w + (0x20 + ENTRY_ID) / 8] = 24;
+                items[w + (0x20 + ENTRY_ID) / 8 + 1] = s.as_ptr() as u64;
+                items[w + (0x20 + ENTRY_ID) / 8 + 2] = s.len() as u64;
+            }
+        }
+        let vec = [spec.len() as u64, items.as_ptr() as u64, spec.len() as u64];
+        (items, vec)
+    }
+
+    thread_local! { static DROPPED: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) }; }
+    unsafe extern "C-unwind" fn record_drop(item: *mut Item) { DROPPED.with(|d| d.borrow_mut().push(unsafe { (*item).0[1] })); }
+
+    /// Hides `hide` in `spec`: the places (in the spec) of the items left, and of those dropped.
+    fn hiding(spec: &[&'static str], hide: &[&str]) -> (Vec<u64>, Vec<u64>) {
+        DROPPED.with(|d| d.borrow_mut().clear());
+        let (items, mut vec) = build(spec);
+        let taken = unsafe { hide_items(record_drop, vec.as_mut_ptr() as u64, hide) };
+        let left: Vec<u64> = (0..vec[2] as usize).map(|i| items[i * ITEM / 8 + 1]).collect();
+        let dropped = DROPPED.with(|d| d.borrow().clone());
+        assert_eq!(taken, dropped.len());
+        assert_eq!(left.len() + dropped.len(), spec.len(), "every item kept or dropped, once");
+        (left, dropped)
+    }
+
+    #[test]
+    fn hidden_items_go_with_the_separators_they_leave() {
+        // The message menu as Phoenix builds it, with Vencord's list for a deleted message.
+        let spec = ["add-reaction", "|", "edit", "reply", "forward", "thread", "|", "copy-text", "pin", "bookmark",
+            "reminder", "apps", "mark-unread", "copy-link", "share-link", "tts", "|", "delete", "|", "copy-id"];
+        let hide = ["add-reaction", "edit", "reply", "forward", "thread", "pin", "delete", "mark-unread", "apps", "bookmark", "reminder"];
+        let (left, dropped) = hiding(&spec, &hide);
+        let names: Vec<&str> = left.iter().map(|&i| spec[i as usize]).collect();
+        assert_eq!(names, ["copy-text", "copy-link", "share-link", "tts", "|", "copy-id"]);
+        assert_eq!(dropped, [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 17, 18], "in menu order; of two separators in a row, the second");
+    }
+
+    #[test]
+    fn nothing_to_hide_leaves_the_menu_alone() {
+        let spec = ["|", "a", "|", "|", "b", "|"];
+        let (left, dropped) = hiding(&spec, &["delete"]);
+        assert_eq!(left, [0, 1, 2, 3, 4, 5], "Discord's own separators stay when nothing went");
+        assert!(dropped.is_empty());
+        // Unnamed items are never taken.
+        let (left, _) = hiding(&["-", "x", "-"], &["x"]);
+        assert_eq!(left, [0, 2]);
+        // Everything hidden: an empty menu.
+        let (left, dropped) = hiding(&["x", "|", "y"], &["x", "y"]);
+        assert!(left.is_empty());
+        assert_eq!(dropped, [0, 1, 2]);
+    }
+
+    #[test]
+    fn the_quick_reaction_row_goes_whole() {
+        DROPPED.with(|d| d.borrow_mut().clear());
+        let (_items, mut vec) = build(&["-", "-", "-", "-", "|"]);
+        let taken = unsafe { take_items(record_drop, vec.as_mut_ptr() as u64, |_| true) };
+        assert_eq!((taken, vec[2]), (5, 0));
+        assert_eq!(DROPPED.with(|d| d.borrow().clone()), [0, 1, 2, 3, 4], "each dropped once, by Discord's drop");
+    }
+
+    #[test]
+    fn entries_styled_where_discord_reads_them() {
+        let mut e = [0u64; ENTRY / 8];
+        e[ENTRY_ID / 8] = 0xff;
+        e[ENTRY_ICON / 8] = 0xffff;
+        style_entry(&mut e, "vinny-menu-1", MenuStyle { danger: true, icon: Some(MenuIcon::Clock) });
+        assert_eq!(shared_string(e.as_ptr() as u64 + ENTRY_ID as u64).as_deref(), Some("vinny-menu-1"));
+        let b = unsafe { std::slice::from_raw_parts(e.as_ptr() as *const u8, ENTRY) };
+        assert_eq!(u16::from_le_bytes([b[ENTRY_ICON], b[ENTRY_ICON + 1]]), 0x88);
+        assert_eq!(b[ENTRY_COLOUR], DANGER);
+        // Plain: icon and colour as `Entry::new` left them.
+        let mut e = [0u64; ENTRY / 8];
+        e[ENTRY_ICON / 8] = 0xffff;
+        style_entry(&mut e, "x", MenuStyle::default());
+        let b = unsafe { std::slice::from_raw_parts(e.as_ptr() as *const u8, ENTRY) };
+        assert_eq!((u16::from_le_bytes([b[ENTRY_ICON], b[ENTRY_ICON + 1]]), b[ENTRY_COLOUR]), (0xffff, 0));
+    }
+
+    #[test]
+    fn the_handler_is_shaped_as_discord_frees_it() {
+        // drop_slow: closure at rc + ((align - 1) & !0xf) + 0x10; the free: round_up(size + 16, align).
+        let (size, align) = (std::mem::size_of::<Click>(), std::mem::align_of::<Click>());
+        assert_eq!(std::mem::offset_of!(RcBox, click), ((align - 1) & !0xf) + 0x10);
+        assert_eq!((size + align.max(8) + 0xf) & !(align.max(8) - 1), std::mem::size_of::<RcBox>());
+    }
+
+    #[test]
+    fn short_ids_are_inline() {
+        let mut s = [0u8; 24];
+        s[0] = 4;
+        s[1..5].copy_from_slice(b"copy");
+        assert_eq!(shared_string(s.as_ptr() as u64).as_deref(), Some("copy"));
+    }
+}

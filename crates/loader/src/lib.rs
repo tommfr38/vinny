@@ -12,6 +12,9 @@ use std::sync::Mutex;
 pub mod builds;
 pub mod gateway;
 pub mod message_row;
+mod own_delete;
+mod forget;
+mod menus;
 mod typing;
 mod composer;
 mod panel;
@@ -111,16 +114,29 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
         let _ = std::panic::catch_unwind(|| gateway::scan("raw", &r));
         return;
     }
-    if id == GATEWAY_PARSE {
+    if id == GATEWAY_PARSE || id == GATEWAY_DISPATCH {
         let r = unsafe { *regs };
-        let _ = std::panic::catch_unwind(|| gateway::parse(&r));
+        let (step, run): (&str, fn(&[u64; 9])) = if id == GATEWAY_PARSE { ("parse", gateway::parse) } else { ("dispatch", gateway::dispatch) };
+        if let Err(e) = std::panic::catch_unwind(|| run(&r)) {
+            static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+            if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log(&format!("gateway.{step} panicked: {}", why.chars().take(160).collect::<String>())); }
+        }
         return;
     }
     if settings_menu::hit(id, unsafe { &*regs }) { return; }
     let n = PROBE_CALLS.get(id as usize).map_or(0, |c| c.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     // Gateway events go to Vinny's plugins.
     if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "gateway.apply") {
-        let events = gateway::read_batch(unsafe { (*regs)[1] });
+        // Events rewritten in the parse loop are brought in line in the batch
+        // too (see `gateway::apply`); then plugins observe them all.
+        let batch = unsafe { (*regs)[1] };
+        if let Err(e) = std::panic::catch_unwind(|| gateway::apply(batch)) {
+            static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+            if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log(&format!("gateway.apply panicked: {}", why.chars().take(160).collect::<String>())); }
+        }
+        let events = gateway::read_batch(batch);
         if !events.is_empty() { native::send(native::Work::Gateway(events)); }
     }
     if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "ops.typing") {
@@ -159,9 +175,12 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
     }
 }
 
-/// Probe id of the hook in front of Discord's gateway parsing.
+/// Probe ids of the hooks in front of Discord's gateway parsing: the parse
+/// step (first event) and its per-event dispatch closure (every event).
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const GATEWAY_PARSE: u64 = 202;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const GATEWAY_DISPATCH: u64 = 204;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const GATEWAY_SCAN: u64 = 203;
 
@@ -313,13 +332,25 @@ fn install_hooks() {
             Err(e) => log(&format!("scan: +{off:#x}: {e}")),
         }
     }
-    match gateway::install(&m, slide, GATEWAY_PARSE, probe_hit) {
-        Ok(()) => log("hooked gateway.parse: plugins can rewrite events"),
+    match gateway::install(&m, slide, (GATEWAY_PARSE, GATEWAY_DISPATCH), probe_hit) {
+        Ok(()) => log("hooked gateway.parse and its per-event dispatch: plugins can rewrite events"),
         Err(e) => log(&format!("gateway.parse off: {e}")),
     }
     match message_row::install(&m, slide) {
         Ok(()) => log("hooked message rows: MessageLogger can colour deleted messages"),
         Err(e) => log(&format!("message rows off: {e}")),
+    }
+    match own_delete::install(&m, slide) {
+        Ok(()) => log("hooked Discord's own message drop: messages you delete can stay"),
+        Err(e) => log(&format!("MessageLogger: messages you delete will vanish: {e}")),
+    }
+    match forget::install(&m, slide) {
+        Ok(()) => log("found Discord's own message remove: MessageLogger can clear what it kept"),
+        Err(e) => log(&format!("MessageLogger: clearing kept messages is off: {e}")),
+    }
+    match menus::install(&m, slide) {
+        Ok(hooked) => log(&format!("hooked context menus for plugin items: {}", if hooked.is_empty() { "none".into() } else { hooked.join(", ") })),
+        Err(e) => log(&format!("context menu items off: {e}")),
     }
     match builds::choose(&m) {
         Some(b) => log(&format!("Discord build: {} (Vinny's table for it)", b.name)),

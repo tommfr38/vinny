@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use vinny::core::{Effect, Handle, Host, Level, MenuTarget, Modifier, Param, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot};
+use vinny::core::{Effect, Handle, Host, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Param, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot};
 
 pub const STORE_PLUGINS: &str = "vinny.plugins";
 const NOT_YET: &str = "not on Vinny's own hooks yet";
@@ -39,6 +39,23 @@ pub enum Work {
     /// Gateway events Discord is about to parse, as (name, json): for each, the
     /// new (name, json) if a plugin changed it, goes back on `reply`.
     Rewrite(Vec<(String, String)>, std::sync::mpsc::SyncSender<Vec<Option<(String, String)>>>),
+    /// A context menu is opening on `subject`: what running plugins add to it
+    /// and take out of it goes back on `reply`.
+    MenuPlan(MenuSubject, std::sync::mpsc::SyncSender<MenuPlan>),
+    /// A plugin's context-menu item was clicked.
+    MenuClick(u32, MenuSubject),
+}
+
+/// What the plugins do to a context menu opening on `subject`, asked from
+/// Discord's UI thread. Waits a short while at most; if the vinny thread doesn't
+/// answer in time, the menu opens as Discord built it.
+pub fn menu_plan(subject: MenuSubject) -> MenuPlan {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    send(Work::MenuPlan(subject, tx));
+    rx.recv_timeout(Duration::from_millis(60)).unwrap_or_else(|_| {
+        crate::log("menu: plugins took over 60 ms; the menu opened as Discord built it");
+        MenuPlan::default()
+    })
 }
 
 /// The plugins' changes to gateway events, from the hook on Discord's event
@@ -568,7 +585,7 @@ impl Vinny {
         let mut name = event.to_string();
         let mut changed = false;
         for t in tags {
-            let r = self.rt.on_rewrite(t, &name, &d, self.me);
+            let r = self.rt.on_rewrite(t, &name, &d, self.me.or_else(crate::gateway::me));
             self.apply(r.later);
             let extra = match r.verdict {
                 RewriteVerdict::Keep => r.enqueue.len(),
@@ -611,6 +628,7 @@ impl Vinny {
                 }
                 Effect::Delay { ms, then } => self.timers.push((Instant::now() + Duration::from_millis(ms as u64), then)),
                 Effect::MessageLook { id, deleted, edits } => crate::message_row::set(id, crate::message_row::Look { deleted, edits }),
+                Effect::DropMessage { channel_id, message_id } => crate::forget::request(channel_id, message_id),
                 other => crate::log(&format!("skipped effect ({NOT_YET}): {}", effect_name(&other))),
             }
         }
@@ -629,6 +647,13 @@ impl Vinny {
                 Ok(Work::Rewrite(events, reply)) => {
                     let out = events.iter().map(|(name, json)| self.rewrite_event(name, json)).collect();
                     let _ = reply.try_send(out);
+                }
+                Ok(Work::MenuPlan(subject, reply)) => {
+                    let _ = reply.try_send(self.rt.menu_plan(&subject));
+                }
+                Ok(Work::MenuClick(tag, subject)) => {
+                    let fx = self.rt.on_menu_item(tag, &subject);
+                    self.apply(fx);
                 }
                 Ok(Work::Gateway(events)) => {
                     for (name, json) in events {
@@ -731,6 +756,7 @@ fn effect_name(e: &Effect) -> &'static str {
         Effect::Notify { .. } => "Notify", Effect::Fetch { .. } => "Fetch", Effect::Sql { .. } => "Sql", Effect::Refresh => "Refresh",
         Effect::SetOwnOption { .. } => "SetOwnOption", Effect::ShowImage { .. } => "ShowImage", Effect::ShowCode { .. } => "ShowCode",
         Effect::Delay { .. } => "Delay", Effect::Enqueue { .. } => "Enqueue", Effect::Redraw(_) => "Redraw", Effect::Request { .. } => "Request", Effect::MessageLook { .. } => "MessageLook",
+        Effect::DropMessage { .. } => "DropMessage",
     }
 }
 

@@ -185,6 +185,8 @@ impl Style {
         self
     }
     pub unsafe fn padding_top(&self, px: f32) -> &Self { self.pixels(&[0x198], px); self }
+    /// Children lined up along their bottom edge.
+    pub unsafe fn items_end(&self) -> &Self { self.byte(0x279, 1); self }
     pub unsafe fn radius(&self, px: f32) -> &Self { self.pixels(&[0x130, 0x138, 0x140, 0x148], px); self }
     pub unsafe fn border(&self, px: f32, color: Color) -> &Self {
         self.pixels(&[0x110, 0x118, 0x120, 0x128], px);
