@@ -1,5 +1,7 @@
 # Vinny architecture
 
+> **Update 2026-12-16:** what Vinny hooks today, all hash-guarded and found per build: `gateway.apply` and `gateway.parse` + its per-event dispatch (watch and rewrite events), `ops.typing` (SilentTyping), the settings sidebar and headings (Vinny's pages), the message bar (buttons), Rich Presence (`discord-ipc`, Streaming patch), the message row draw and message box (MessageLogger's look), Discord's own message drop (your deletes can stay), a cache remove run on a Vinny thread (`forget.rs`), and the server, channel, DM, group DM and message menu builders plus the quick-reaction row (`menus.rs`: plugins add items and take Discord's out). How to work on it: [[Master Prompt]].
+>
 > **Update 2026-12-13:** no Sunbird at all ([[Decisions]] D18). Vinny's UI is drawn with Discord's own gpui builders inside Discord's settings and message bar; see [[Handoff Plugins]] and [[Handoff Settings Pages]].
 >
 > **Update 2026-12-12:** Vinny is 100% native Rust and independent of Sunbird ([[Decisions]] D12–D14). Layers today: `vinny` launcher → `vinny-loader` (injected dylib) → `vinny-hook` (finds and hooks Phoenix functions) → native `Host` → `core` Runtime + plugins. The diagram below is the original plan; read "TypeScript SDK" as the Rust `core`, and "Host adapter" as `crates/loader/src/native.rs`. See [[Code]] and [[Handoff 2026-12-12]].

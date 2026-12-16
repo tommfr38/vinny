@@ -73,3 +73,16 @@ An exception to D17. Plugins listed in `LIVE` (`native.rs`: SilentTyping, Custom
 
 ## D20: Change Discord's code only after checking what is there (2026-12-13)
 When Vinny changes an instruction instead of hooking a function (first case: CustomRPC's Streaming, `mov w4, #4` → `#6` in Phoenix's activity check), it finds the place by strings and data, checks the exact instruction and the data it guards, and does nothing if either differs (`vinny_hook::inline::patch_word` refuses if the instruction isn't the expected one). A failed check is logged ("rpc: Streaming off: …"), never guessed around.
+
+## D21: A fix can't depend on an unrelated plugin (owner, 2026-12-15)
+Keeping your own deleted messages first needed your account id, which Vinny only learned from CustomRPC's Rich Presence handshake. The owner: "why is it dependent on customrpc". Replaced by hooking Discord's own message drop (`own_delete.rs`), which needs no account. Rule: if a feature only works while something unrelated is switched on, it isn't done. Still open: MessageLogger's Ignore Self needs your account and so still needs CustomRPC.
+
+## D22: Plugins say what to add to a menu and what to take out (2026-12-16)
+One `MenuPlan` per menu opening: the items to add (`menu_item_visible`, `on_menu_item`) and Discord's element ids to take out (`menu_hidden`, plus `QUICK_REACTIONS` for the reaction row). Taken-out items are moved out of Discord's Vec first and then dropped with Discord's own item drop, so a bad drop can only leak, never free twice. The plugins answer within 60 ms or the menu opens as Discord built it.
+
+## D23: Menu logs hold counts, never element ids (2026-12-16)
+Part of D15. A DM menu's element ids include the username (`row-mute--<name>`), so Vinny logs how many items and separators a menu had and where Mark As Read was, never the ids or labels.
+
+## D24: Vencord 1:1, and the owner's working rules (owner, 2026-12-14 to 2026-12-16)
+Features match Vencord's look, names, order and placement exactly; any difference is written down. How Claude works on Vinny (no corners cut, research first, seen on screen, working solo, agents) is in [[Master Prompt]].
+

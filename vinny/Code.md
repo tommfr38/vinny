@@ -1,5 +1,11 @@
 # Code
 
+> [!warning] DONT CUT CORNERS!!!
+> CUTTING CORNERS LEAD TO MORE WORK LATER. Do the real fix, not the shortcut that "works for now".
+>
+> **Working solo:** when the owner says "work solo/alone", ask for full system control (full-screen computer use) right away, since they will be away and can't accept or decline prompts, then do the full testing yourself on screen.
+> **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
+
 All Rust. The repo is the root of `vinny-vencord/` (this vault is its `vinny/` folder). See `README.md`.
 
 ## How it's built
@@ -13,6 +19,7 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
   - `lib.rs` (on-load, hook install, probe/inspect modes), `builds.rs` (per-build address tables, JSON in `builds/`), `check.rs` (native core check outside Discord), `scrub.rs` (log privacy, D15).
   - `native.rs`: native `Host`, effects, settings storage (`Work` messages), the vinny thread, `LIVE` plugins.
   - `gateway.rs` (events from `gateway.apply`), `typing.rs` (SilentTyping on `ops.typing`), `rpc.rs` (CustomRPC over `discord-ipc`, Streaming patch).
+  - MessageLogger's side: `message_row.rs` (deleted/edited look on the message row), `own_delete.rs` (keeps your own deletes), `forget.rs` (drops messages from Discord's cache on a Vinny thread), `menus.rs` (plugin items in the server, channel, DM, group DM and message menus; taking Discord's own items out).
   - UI: `ui.rs` (Discord's gpui builders: div, text, icons, buttons, switches, text boxes incl. filling them, hover/group styles), `settings_menu.rs` (sidebar rows), `settings_page.rs` (pages and popups), `composer.rs` (message bar button), `theme.rs` / `colours.rs` (themes).
   - Pages' back ends: `updater.rs`, `backup.rs`, `patch_helper.rs`.
 - `crates/launcher`: the `vinny` command, including `menu` (terminal settings in `settings.rs`; the egui `vinny ui` window was removed 2026-12-13). Other commands include start (`--rebuild`, `--probe`, `--inspect`, `--where`), `plugins`, `enable <name>`, `disable <name>`.

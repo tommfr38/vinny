@@ -7,3 +7,6 @@
 - **Host dependency**: gone since 2026-12-13. Vinny runs without Sunbird ([[Decisions]] D18).
 - **Patched instructions**: Vinny changes one instruction in Phoenix's Rich Presence check (Streaming). It's checked before patching ([[Decisions]] D20), but it does let through a type Discord's own check didn't allow.
 - **Rich Presence socket**: CustomRPC talks to Discord's local `discord-ipc` socket like any game would. Only Vinny's own Discord's socket is used (matched by process id).
+- **Changing Discord's state**: MessageLogger turns deletes into edits, keeps your own deletes from being dropped, removes messages from Discord's cache (`forget.rs`, on a Vinny thread, because Discord's cache lock aborts on a wrong lock order) and edits Discord's menus (items taken out go through Discord's own drop). Each relies on Discord's types as they are in this build; a hash guard turns the hook off if the function changed.
+- **Personal data in Discord's own strings**: menu element ids can contain usernames (`row-mute--<name>`), so menu logs hold counts only ([[Decisions]] D23).
+- **Kept messages live in memory**: deleted messages and old versions are held by Vinny while it runs and are gone after a restart, as in Vencord. Deleted message ids (ids only) go to `deleted-messages.json`.

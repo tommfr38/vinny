@@ -1,5 +1,11 @@
 # Roadmap
 
+> [!warning] DONT CUT CORNERS!!!
+> CUTTING CORNERS LEAD TO MORE WORK LATER. Do the real fix, not the shortcut that "works for now".
+>
+> **Working solo:** when the owner says "work solo/alone", ask for full system control (full-screen computer use) right away, since they will be away and can't accept or decline prompts, then do the full testing yourself on screen.
+> **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
+
 ## Phase 0: Recon (in progress)
 - [x] Understand Vencord ([[Research/Vencord]])
 - [x] Understand Phoenix ([[Research/Discord Phoenix]])
@@ -77,12 +83,15 @@
 - [ ] Number settings in popups
 - [x] Gateway rewriting (`gateway.parse`, `+0x7929d18`): change an event or turn it into another before Discord parses it (2026-12-14)
 - [x] MessageLogger: deleted messages stay and are drawn red like Vencord (message row hook `+0x3bdb734`, 2026-12-15; seen by Claude on screen, owner to confirm)
-- [ ] MessageLogger: draw edit history between name and text (data is there; placement not found, see [[Handoff Plugins]])
-- [ ] MessageLogger: Clear Message History / Clear Message Log in context menus (needs context-menu hooks + adding events)
+- [x] MessageLogger: draw edit history between name and text (2026-12-15, see [[Handoff Plugins]]); own deletes stay too
+- [ ] MessageLogger: remember messages loaded from history (now only ones that arrived while Vinny ran)
+- [x] MessageLogger: Clear Message History / Clear Message Log in context menus (message, DM, group DM, channel, server; 2026-12-16, seen on screen), Vencord's deleted-message menu and Toggle Deleted Highlight
+- [ ] MessageLogger: Up-arrow edit skips kept deletes (Vencord's `getLastEditableMessage` patch); thread menus; hover toolbar hidden on kept deletes (Vencord's CSS)
 - [ ] Gateway rewriting: drop events and add events (bulk deletes)
 - [ ] MessageLogger: messages from before Vinny started (Discord's `cache.sqlite` blobs?)
 - [x] Message row hook (draw-time colours, redraw a row from any thread)
-- [ ] Next hooks: context menus, request layer
+- [x] Context menus: plugin items and taking Discord's out (`menus.rs`, 2026-12-16)
+- [ ] Next hooks: request layer
 
 ## Vinny notifications
 - [x] Stack plugin and updater cards in the bottom-right corner of Discord. Use **Updater → Test Notification** for a timed card or **Preview Update** for an available-release card.

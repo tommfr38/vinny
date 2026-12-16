@@ -9,6 +9,9 @@ Codename for Discord's rewrite of its desktop (and mobile) client in **Rust**, w
 - Native helpers: `libdiscord_media_core.dylib`, `libdiscord_app_intents.dylib`, `libdiscord_webauthn_signals.dylib`.
 - Data lives in `~/Library/Application Support/libdiscord/` (accounts, logs, a local `app.port` control port).
 
+- Vinny runs a copy of the **stable** build 687742 (`~/Library/Application Support/Vinny/Vinny.app`), not the Development app.
+- The binary keeps Discord's own Rust source paths with line numbers (`crates/client/src/ops/messages.rs:1301`, `context_menu.rs:833`, …) for logs and panics: the fastest way to find a function by what it does. The owner also has an old uncompiled Phoenix source (location not known yet; ask).
+
 ## What this breaks from Vencord's playbook
 | Vencord relies on | Phoenix reality |
 |---|---|

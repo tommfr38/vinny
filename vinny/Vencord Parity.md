@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> Port counts track core implementations. For native availability, see [[Handoff Plugins]] or run `vinny plugins`. Available on Vinny's own hooks (2026-12-13): BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC, GameActivityToggle (owner-verified 2026-12-14).
+> Port counts track core implementations. For native availability, see [[Handoff Plugins]] or run `vinny plugins`. Available on Vinny's own hooks (2026-12-16): BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC, GameActivityToggle (owner-verified 2026-12-14), MessageLogger (owner-verified 2026-12-16).
 
 | Status | Count | Meaning |
 |---|---|---|
@@ -89,7 +89,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | messageClickActions | ✅ Vinny | Enable delete on click while holding backspace | ui.add-double-tap-with-modifier + ui-handler.double-tapped (reply/edit) |
 | messageLatency | ✅ Vinny | Displays an indicator for messages that took ≥n seconds to send | ported |
 | messageLinkEmbeds | 🔒 Blocked | Background color for messages in rich embeds | needs a hook Phoenix/Sunbird doesn't expose yet |
-| messageLogger | ✅ Vinny | The style of deleted messages | works natively (`gateway.parse` rewrites deletes into updates; message row hook draws deleted messages red). Not yet: edit history lines, Red overlay, Collapse Deleted, Clear Message Log menus. Only messages that arrived while Vinny ran |
+| messageLogger | ✅ Vinny | The style of deleted messages | works natively (`gateway.parse` and `gateway.apply` rewrite deletes into updates; for a message deleted in Vinny, Discord's own local drop is skipped; message row hook draws deleted messages red; earlier versions drawn between name and text, 2026-12-15). Clear Message History / Clear Message Log menus (message, DM, group DM, channel, plus server) and Vencord's deleted-message menu (items removed, Toggle Deleted Highlight) since 2026-12-16. Not yet: Red overlay, Collapse Deleted, thread menus, Up-arrow edit skipping kept deletes, hover toolbar hidden on kept deletes, greyed deleted attachments, bulk deletes (MESSAGE_DELETE_BULK). Only messages that arrived while Vinny ran |
 | moreQuickReactions | ✅ Vinny | Number of reactions (0-42) | ported |
 | musicRichPresence | 🔒 Blocked | The scrobbler backend to use. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | mutedServersActivityBadge | 🔒 Blocked | Keeps the servers activity badge visible even when server is muted. | needs a hook Phoenix/Sunbird doesn't expose yet |
