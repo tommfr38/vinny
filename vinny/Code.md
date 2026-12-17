@@ -19,11 +19,13 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
   - `lib.rs` (on-load, hook install, probe/inspect modes), `builds.rs` (per-build address tables, JSON in `builds/`), `check.rs` (native core check outside Discord), `scrub.rs` (log privacy, D15).
   - `native.rs`: native `Host`, effects, settings storage (`Work` messages), the vinny thread, `LIVE` plugins.
   - `gateway.rs` (events from `gateway.apply`), `typing.rs` (SilentTyping on `ops.typing`), `rpc.rs` (CustomRPC over `discord-ipc`, Streaming patch).
-  - MessageLogger's side: `message_row.rs` (deleted/edited look on the message row), `own_delete.rs` (keeps your own deletes), `forget.rs` (drops messages from Discord's cache on a Vinny thread), `menus.rs` (plugin items in the server, channel, DM, group DM and message menus; taking Discord's own items out).
+  - `account.rs`: your account id, read from READY's user on every connect (no plugin needed).
+  - MessageLogger's side: `message_row.rs` (deleted/edited look on the message row), `own_delete.rs` (keeps your own deletes), `forget.rs` (drops messages from Discord's cache on a Vinny thread), `menus.rs` (plugin items in the server, channel, DM, group DM and message menus; taking Discord's own items out), `edit_last.rs` (Up arrow and `s/old/new` pass over kept deletes).
+  - `hover_bar.rs`: the message hover toolbar: plugins' buttons (generic, like menu items) and none of Discord's on a message drawn deleted.
   - UI: `ui.rs` (Discord's gpui builders: div, text, icons, buttons, switches, text boxes incl. filling them, hover/group styles), `settings_menu.rs` (sidebar rows), `settings_page.rs` (pages and popups), `composer.rs` (message bar button), `theme.rs` / `colours.rs` (themes).
   - Pages' back ends: `updater.rs`, `backup.rs`, `patch_helper.rs`.
 - `crates/launcher`: the `vinny` command, including `menu` (terminal settings in `settings.rs`; the egui `vinny ui` window was removed 2026-12-13). Other commands include start (`--rebuild`, `--probe`, `--inspect`, `--where`), `plugins`, `enable <name>`, `disable <name>`.
-- `crates/vinny/src/core.rs`: `Runtime`, the `Plugin` trait, `Ctx`, the `Host` trait. Host-independent and unit-tested.
+- `crates/vinny/src/core.rs`: `Runtime`, the `Plugin` trait (incl. `undo` when switched off, hover-toolbar buttons), `Ctx`, the `Host` trait. Host-independent and unit-tested.
 - `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu (pure view tree) and themes. Not shown anywhere yet: the settings pages still show placeholders.
 - `crates/vinny/src/plugins/`: 58 registered plugins, including 57 Vencord ports (see [[Vencord Parity]]).
 - `crates/xtask`: `test | install | icons`.

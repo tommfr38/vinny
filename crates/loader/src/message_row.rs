@@ -30,9 +30,35 @@ use vinny_hook::inline::safe_read;
 /// What a message should look like (set by MessageLogger).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Look {
+    /// Deleted, and kept on screen (Vencord's `message.deleted`).
     pub deleted: bool,
+    /// "Toggle Deleted Highlight" turned a kept delete's red off (Vencord takes
+    /// the `messagelogger-deleted` class off; the message stays deleted).
+    pub plain: bool,
     /// Earlier versions of the text, oldest first.
     pub edits: Vec<String>,
+}
+
+impl Look {
+    /// Drawn as deleted: what Vencord's `.messagelogger-deleted` CSS applies to
+    /// (red text, and the hover toolbar's buttons hidden).
+    pub fn drawn_deleted(&self) -> bool { self.deleted && !self.plain }
+}
+
+/// A deleted message MessageLogger kept, highlighted or not: Up arrow
+/// ("edit your last message") passes over it, as Vencord's
+/// `getLastEditableMessage` patch (`!m.deleted`). Only real looks count: the
+/// research fakes (VINNY_ROW_FAKE_EDITS) are for drawing, never for which
+/// message gets edited.
+pub fn kept_delete(id: u64) -> bool {
+    LOOKS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|l| l.get(&id)).is_some_and(|l| l.deleted)
+}
+
+/// Drawn as deleted (see [`Look::drawn_deleted`]): the hover toolbar shows none
+/// of Discord's buttons, as Vencord's `messageLogger.css`.
+pub fn drawn_deleted(id: u64) -> bool {
+    let real = LOOKS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|l| l.get(&id)).map(Look::drawn_deleted);
+    real.unwrap_or_else(|| FAKE.load(Ordering::Relaxed) && fake_deleted(id))
 }
 
 static LOOKS: Mutex<Option<HashMap<u64, Look>>> = Mutex::new(None);
@@ -50,7 +76,11 @@ pub fn set(id: u64, look: Look) {
         if look == Look::default() { looks.remove(&id); } else { looks.insert(id, look); }
     }
     if newly_deleted { save_deleted(id); }
-    if changed { redraw_soon(id); }
+    if changed {
+        // Its hover toolbar (Discord's buttons, plugins' buttons) follows the look.
+        crate::native::hover_changed(Some(id));
+        redraw_soon(id);
+    }
 }
 
 /// Each message's row view as it last drew: (App, entity id). The row draw
@@ -83,14 +113,20 @@ unsafe extern "C" {
 /// A message's look changed (on the gateway's thread): its row is drawn again.
 /// Discord doesn't redraw it by itself, as the text it keeps is unchanged. The
 /// view is marked changed on the main thread, where Discord's App lives.
-fn redraw_soon(message: u64) {
+///
+/// A row Discord never drew has nothing to redraw: it gets its look when it is
+/// drawn. So only drawn rows are sent to the main thread (switching
+/// MessageLogger off redraws every kept message, thousands of them).
+pub fn redraw_soon(message: u64) {
     if cfg!(test) { return; }
+    if !ROWS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|r| r.contains_key(&message)) { return; }
     extern "C" fn on_main(context: *mut u8) {
         let _ = std::panic::catch_unwind(|| {
             let message = context as u64;
             let row = ROWS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|r| r.get(&message).copied());
-            let done = row.is_some_and(|(app, entity)| crate::settings_page::notify_entity(app, entity));
-            if !done { crate::log(&format!("MessageLogger: no row to redraw ({})", if row.is_some() { "notify refused" } else { "row never drawn" })); }
+            if row.is_some_and(|(app, entity)| !crate::settings_page::notify_entity(app, entity)) {
+                crate::log("MessageLogger: Discord refused a row redraw");
+            }
         });
     }
     unsafe { dispatch_async_f(&raw const _dispatch_main_q, message as usize as *mut u8, on_main) };
@@ -123,6 +159,17 @@ fn save_deleted(id: u64) {
     if ok.is_none() { crate::log("MessageLogger: couldn't save deleted-messages.json"); }
 }
 
+/// Whether MessageLogger was running at the last [`follow`].
+static FOLLOWING: AtomicBool = AtomicBool::new(false);
+
+/// Follows MessageLogger being on or off (called from the vinny thread's loop).
+/// The deleted messages of earlier runs are only drawn while it runs, and every
+/// look goes when it stops: a switched-off plugin leaves Discord as it was (D25).
+pub fn follow(running: bool) {
+    if FOLLOWING.swap(running, Ordering::Relaxed) == running { return; }
+    if running { load_deleted(); } else { forget_all(); }
+}
+
 /// The deleted messages of earlier runs are drawn red again.
 fn load_deleted() {
     let Some(path) = deleted_path() else { return };
@@ -133,17 +180,23 @@ fn load_deleted() {
     crate::log(&format!("MessageLogger: {} deleted messages remembered", ids.len()));
 }
 
-pub fn forget_all() { *LOOKS.lock().unwrap_or_else(|e| e.into_inner()) = None; }
+/// Forgets every look and redraws the rows that had one.
+pub fn forget_all() {
+    let gone = LOOKS.lock().unwrap_or_else(|e| e.into_inner()).take();
+    crate::native::hover_changed(None);
+    for id in gone.into_iter().flat_map(|l| l.into_keys()) { redraw_soon(id); }
+}
 
 pub fn look(id: u64) -> Option<Look> {
     let real = LOOKS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|l| l.get(&id).cloned());
     if real.is_none() && FAKE.load(Ordering::Relaxed) {
         // Research (VINNY_ROW_FAKE_EDITS): every row has an earlier version, every third is deleted.
-        return Some(Look { deleted: (id >> 22) % 3 == 0, edits: vec!["an earlier version".into()] });
+        return Some(Look { deleted: fake_deleted(id), plain: false, edits: vec!["an earlier version".into()] });
     }
     real
 }
 static FAKE: AtomicBool = AtomicBool::new(false);
+fn fake_deleted(id: u64) -> bool { (id >> 22) % 3 == 0 }
 
 /// Discord's row draw for stable 687742: (start, end, FNV of its code).
 const ROW: (u64, u64, u64) = (0x3bdb734, 0x3bdbd44, 0xd1a2f1cc033139c7);
@@ -177,7 +230,7 @@ extern "C" fn before(_: u64, regs: *const [u64; 9]) {
     if let Some(id) = id { remember_row(id, unsafe { (*regs)[2] }); }
     let saved = std::panic::catch_unwind(|| {
         let look = id.and_then(look)?;
-        if !look.deleted { return None; }
+        if !look.drawn_deleted() { return None; }
         let danger = crate::theme::colour("status-danger")?;
         let wanted: Vec<(&str, u32)> = DELETED.iter().map(|(n, c)| (*n, c.unwrap_or(danger))).collect();
         Some(crate::theme::swap(&wanted))
@@ -291,7 +344,7 @@ extern "C" fn block_children(_: u64, regs: *const [u64; 9]) {
         let Some(look) = look(id) else { return };
         if look.edits.is_empty() || !crate::ui::enabled() { return; }
         let parent = &mut *((*regs)[0] as *mut crate::ui::Div);
-        let (old_colour, label) = edit_colours(look.deleted);
+        let (old_colour, label) = edit_colours(look.drawn_deleted());
         for old in &look.edits { crate::ui::add_element(parent, edit_line(old, old_colour, label)); }
     });
 }
@@ -338,7 +391,6 @@ fn install_edits(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String>
 }
 
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
-    load_deleted();
     for range in [ROW] {
         if crate::settings_menu::section_hash(m, range) != Some(range.2) {
             return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
@@ -368,9 +420,22 @@ mod tests {
 
     #[test]
     fn looks_are_kept_by_id() {
-        set(7, Look { deleted: true, edits: vec!["a".into()] });
+        set(7, Look { deleted: true, plain: false, edits: vec!["a".into()] });
         assert_eq!(look(7).map(|l| l.deleted), Some(true));
         set(7, Look::default());
         assert_eq!(look(7), None, "a plain look is forgotten");
+    }
+
+    #[test]
+    fn a_kept_delete_stays_one_with_its_highlight_off() {
+        set(8, Look { deleted: true, plain: false, edits: vec![] });
+        assert!(kept_delete(8) && drawn_deleted(8));
+        set(8, Look { deleted: true, plain: true, edits: vec![] });
+        assert!(kept_delete(8), "Up arrow still passes over it");
+        assert!(!drawn_deleted(8), "the toolbar and the red come back");
+        set(8, Look::default());
+        assert!(!kept_delete(8) && !drawn_deleted(8), "cleared: an ordinary message again");
+        set(9, Look { deleted: false, plain: false, edits: vec!["old".into()] });
+        assert!(!kept_delete(9) && !drawn_deleted(9), "an edited message is neither");
     }
 }

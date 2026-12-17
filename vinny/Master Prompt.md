@@ -15,6 +15,13 @@ Read this first in every session, and give it to every agent. It gathers everyth
 ### DONT CUT CORNERS!!!
 - Do the real fix, not the one that "works for now". **CUTTING CORNERS LEAD TO MORE WORK LATER.**
 - If a fix depends on something unrelated, it isn't done. For example, own deletes once only worked while CustomRPC was on ("why is it dependent on customrpc"). The real fix hooked Discord's own delete path ([[Decisions]] D21).
+
+### EVERY MOD WORKS SEPARATELY
+The owner (2026-12-16): "EVERY MOD WORKS SEPARATELY. THEY DONT LIKE EACH OTHER." ([[Decisions]] D25)
+- **No plugin needs another plugin switched on.** Anything several plugins need (your account, menus, the gateway) is Vinny's own job, never a plugin's.
+- **A switched-off plugin leaves Discord exactly as it was.** Its patches come off with it.
+- **Test every feature with every other plugin off.**
+- **Never write a break of this rule down as an "open item".** Fix it in the same session. (Ignore Self needing CustomRPC was once left as an open item; the owner had to say it twice.)
 - **Match Vencord 1:1.** Read Vencord's source for every feature (`src/plugins/<name>/index.tsx` and its CSS): names, order, placement, colours, icons, and what it hides. When the owner sends a screenshot, match it exactly ("i want it to look 1/1 like what i sent"). Write down every remaining difference instead of leaving it out.
 
 ### Research before grinding
@@ -92,12 +99,15 @@ Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vinny/R
   - Escape doesn't close Vinny's menus; click empty space instead.
   - Shift-click on Delete Message skips the confirm.
   - Rows shift after an edit, so take a new screenshot before right-clicking.
+  - `hold_key` blocks the batch: to see the screen while Shift is held, run `screencapture -x` from the shell on a timer during the hold.
+  - The owner's other window (the owner's own client) is Discord with **Vencord** on the same account: a direct reference for how a Vencord feature looks, and a second client to delete from.
+- **lldb:** `vinny/Research/lldb_watch.py` (standalone watcher: breakpoints on offsets, raw registers, chosen memory words, return values, offset backtraces; detaches on its own). Agents can't run it (no process); the integrator does.
 
 ## 5. Open items (2026-12-16)
-- MessageLogger's Ignore Self still needs CustomRPC to know your account (D21).
-- The hover toolbar on kept deletes still shows its buttons; Vencord hides them.
-- The Up arrow ("edit last message") can pick a kept delete.
+- Fixed 2026-12-16 (night): the hover toolbar on kept deletes (only "Clear history" now, as Vencord) and the Up arrow skipping kept deletes. Owner still to check: someone else's kept delete, Up when your only own message is a kept delete.
+- MessageLogger isn't live-toggleable (nor is it in Vencord: plugins with patches need a restart), so its new `undo` (drop kept deletes when switched off) is unit-tested only.
+- MessageLogger knows only messages that arrived while Vinny ran: editing an older message shows no earlier version or clock (Vencord reads Discord's store).
 - Bulk deletes (MESSAGE_DELETE_BULK) aren't kept yet. This was seen live.
-- Thread menus are untested.
+- Threads: the owner tested them (2026-12-16); the message menu and Clear Message History work there. Not yet confirmed: "Clear Message Log" on the thread itself in the channel list (Vencord's `thread-context`).
 - Log lines from two threads can merge into one ([[Handoff Plugins]] Gotchas).
 - Full list: [[Roadmap]], [[Vencord Parity]].

@@ -7,7 +7,7 @@
 > **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
 
 **Read first → [[Master Prompt]]**: how to work on Vinny (the owner's rules, agents, finishing).
-**Latest session → [[Log/2026-12-16]]** · MessageLogger: Clear Message History / Clear Message Log in the message, DM, group DM, channel and server menus; Vencord's deleted-message menu. Older: [[Claude Handoff 2026-12-13]].
+**Latest session → [[Log/2026-12-16]]** · MessageLogger: the hover toolbar of a kept delete shows only "Clear history" (and edited messages get it), Up arrow skips kept deletes; earlier that day: Clear Message History / Clear Message Log menus, Vencord's deleted-message menu. Older: [[Claude Handoff 2026-12-13]].
 
 A client mod for **Discord Phoenix**, Discord's new native Rust client. It plays the role Vencord plays for the old Electron client. Vinny runs natively with its own launcher and loader.
 

@@ -86,7 +86,10 @@
 - [x] MessageLogger: draw edit history between name and text (2026-12-15, see [[Handoff Plugins]]); own deletes stay too
 - [ ] MessageLogger: remember messages loaded from history (now only ones that arrived while Vinny ran)
 - [x] MessageLogger: Clear Message History / Clear Message Log in context menus (message, DM, group DM, channel, server; 2026-12-16, seen on screen), Vencord's deleted-message menu and Toggle Deleted Highlight
-- [ ] MessageLogger: Up-arrow edit skips kept deletes (Vencord's `getLastEditableMessage` patch); thread menus; hover toolbar hidden on kept deletes (Vencord's CSS)
+- [x] Every plugin on its own (2026-12-16, [[Decisions]] D25): Vinny learns your account from READY itself (Ignore Self without CustomRPC); CustomRPC's Streaming patch only while CustomRPC runs
+- [x] MessageLogger: Up-arrow edit (and `s/old/new`) skips kept deletes; hover toolbar of a kept delete shows only "Clear history", and edited messages get that button (2026-12-16 night, seen on screen, [[Log/2026-12-16]])
+- [ ] MessageLogger: confirm Clear Message Log on a thread's own menu (message menus in threads owner-tested 2026-12-16)
+- [ ] MessageLogger: switch on/off without a restart (not needed for parity: Vencord restarts for any plugin with patches, `pluginRequiresRestart`; would let its unit-tested `undo` be seen on screen)
 - [ ] Gateway rewriting: drop events and add events (bulk deletes)
 - [ ] MessageLogger: messages from before Vinny started (Discord's `cache.sqlite` blobs?)
 - [x] Message row hook (draw-time colours, redraw a row from any thread)

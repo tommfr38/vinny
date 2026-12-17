@@ -75,7 +75,7 @@ An exception to D17. Plugins listed in `LIVE` (`native.rs`: SilentTyping, Custom
 When Vinny changes an instruction instead of hooking a function (first case: CustomRPC's Streaming, `mov w4, #4` → `#6` in Phoenix's activity check), it finds the place by strings and data, checks the exact instruction and the data it guards, and does nothing if either differs (`vinny_hook::inline::patch_word` refuses if the instruction isn't the expected one). A failed check is logged ("rpc: Streaming off: …"), never guessed around.
 
 ## D21: A fix can't depend on an unrelated plugin (owner, 2026-12-15)
-Keeping your own deleted messages first needed your account id, which Vinny only learned from CustomRPC's Rich Presence handshake. The owner: "why is it dependent on customrpc". Replaced by hooking Discord's own message drop (`own_delete.rs`), which needs no account. Rule: if a feature only works while something unrelated is switched on, it isn't done. Still open: MessageLogger's Ignore Self needs your account and so still needs CustomRPC.
+Keeping your own deleted messages first needed your account id, which Vinny only learned from CustomRPC's Rich Presence handshake. The owner: "why is it dependent on customrpc". Replaced by hooking Discord's own message drop (`own_delete.rs`), which needs no account. Rule: if a feature only works while something unrelated is switched on, it isn't done. Ignore Self still needed your account from CustomRPC after that; fixed 2026-12-16 (D25): Vinny reads your account from READY itself (`account.rs`) and the Rich Presence source is gone.
 
 ## D22: Plugins say what to add to a menu and what to take out (2026-12-16)
 One `MenuPlan` per menu opening: the items to add (`menu_item_visible`, `on_menu_item`) and Discord's element ids to take out (`menu_hidden`, plus `QUICK_REACTIONS` for the reaction row). Taken-out items are moved out of Discord's Vec first and then dropped with Discord's own item drop, so a bad drop can only leak, never free twice. The plugins answer within 60 ms or the menu opens as Discord built it.
@@ -85,4 +85,17 @@ Part of D15. A DM menu's element ids include the username (`row-mute--<name>`), 
 
 ## D24: Vencord 1:1, and the owner's working rules (owner, 2026-12-14 to 2026-12-16)
 Features match Vencord's look, names, order and placement exactly; any difference is written down. How Claude works on Vinny (no corners cut, research first, seen on screen, working solo, agents) is in [[Master Prompt]].
+
+## D25: Every plugin works on its own (owner, 2026-12-16)
+The owner: "EVERY MOD WORKS SEPARATELY. THEY DONT LIKE EACH OTHER." Two rules:
+- **No plugin needs another one switched on.** Anything several plugins need (your account, Discord's menus, the gateway) belongs to Vinny itself, not to a plugin. Your account now comes from READY (`account.rs`), not from CustomRPC.
+- **A switched-off plugin leaves Discord as it was.** Its changes to Discord's code come off with it: CustomRPC's Streaming patch is applied only while CustomRPC runs (`rpc::streaming`). Passive hooks (menus, gateway, message rows) stay in place but do nothing for a plugin that is off.
+Checked 2026-12-16 across every plugin: those were the only two couplings (CustomRPC → Ignore Self, CustomRPC's patch while off). Check this again for every new feature, with every other plugin switched off. Never leave a break of this rule as an "open item": fix it.
+Found and fixed 2026-12-16 (night): MessageLogger's saved delete ids (`deleted-messages.json`) were loaded at hook install even with MessageLogger off, so rows could turn red with the plugin off. They now load only while it runs (`message_row::follow`) and every look goes when it stops. A plugin switched off live also gets `Plugin::undo()` (its effects to put Discord back); a settings restart doesn't call it.
+
+## D26: Hover-toolbar buttons are a Vinny API, like menu items (2026-12-16)
+Plugins declare toolbar buttons (`Ctx::hover_button(tag, label, icon)`), say per message whether one shows (`hover_button_visible`) and handle its click (`on_hover_button`). A button is Discord's own toolbar button (look, tooltip, hover, keyboard) with a kind byte Vinny keeps for itself (0xC0 and up), and its messages are caught before Discord's handler, so Discord never sees that kind. The loader never waits on the plugin thread while drawing longer than 5 ms: answers are cached per message and refreshed when its look changes or a plugin starts or stops. Toolbar parts are taken out by handing Discord a copy of its props with those parts off, never by writing Discord's own memory.
+
+## D27: Two flags for a kept delete (2026-12-16)
+`deleted` (MessageLogger kept it; Vencord's `m.deleted`) and `plain` (its highlight toggled off). Up arrow follows `deleted` only, as Vencord's patch; the red and the toolbar follow `deleted && !plain`, as Vencord's `.messagelogger-deleted` class.
 

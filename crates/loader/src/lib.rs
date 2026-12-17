@@ -14,6 +14,8 @@ pub mod gateway;
 pub mod message_row;
 mod account;
 mod own_delete;
+mod edit_last;
+mod hover_bar;
 mod forget;
 mod menus;
 mod typing;
@@ -341,6 +343,10 @@ fn install_hooks() {
         Ok(()) => log("hooked message rows: MessageLogger can colour deleted messages"),
         Err(e) => log(&format!("message rows off: {e}")),
     }
+    match hover_bar::install(&m, slide) {
+        Ok(()) => log("hooked the message hover toolbar: plugin buttons, and Discord's taken out on deleted messages"),
+        Err(e) => log(&format!("hover toolbar: no plugin buttons, and deleted messages keep Discord's buttons: {e}")),
+    }
     match account::install(&m, slide) {
         Ok(()) => log("hooked READY's user: Vinny learns your account itself, with any plugins on or off"),
         Err(e) => log(&format!("account: Vinny won't know your account (Ignore Self can't tell your messages apart): {e}")),
@@ -348,6 +354,10 @@ fn install_hooks() {
     match own_delete::install(&m, slide) {
         Ok(()) => log("hooked Discord's own message drop: messages you delete can stay"),
         Err(e) => log(&format!("MessageLogger: messages you delete will vanish: {e}")),
+    }
+    match edit_last::install(&m, slide) {
+        Ok(()) => log("hooked Discord's \"may you edit this message\": Up and s/// pass over kept deletes"),
+        Err(e) => log(&format!("MessageLogger: Up arrow may open a kept delete for editing: {e}")),
     }
     match forget::install(&m, slide) {
         Ok(()) => log("found Discord's own message remove: MessageLogger can clear what it kept"),

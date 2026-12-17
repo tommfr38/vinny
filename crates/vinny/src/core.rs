@@ -90,6 +90,15 @@ pub struct MenuItem { pub plugin: &'static str, pub tag: u32, pub label: &'stati
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MenuPlan { pub items: Vec<MenuItem>, pub hide: Vec<&'static str> }
 
+/// An icon for a message hover-toolbar button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoverIcon { History }
+
+/// A message hover-toolbar button a running plugin shows (Vencord's
+/// `messagePopoverButton`): `label` is its tooltip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HoverButton { pub plugin: &'static str, pub tag: u32, pub label: &'static str, pub icon: HoverIcon }
+
 /// For [`MenuPlan::hide`]: the row of quick-reaction emoji at the top of the
 /// message menu, which Discord builds apart from the items and gives no id.
 pub const QUICK_REACTIONS: &str = "quick-reactions";
@@ -292,9 +301,12 @@ pub enum Effect {
     Redraw(Option<u64>),
     /// Calls Discord's API as the user, then applies `then(status, body)`.
     Request { method: HttpMethod, path: String, body: Option<String>, then: ThenFx },
-    /// How a message is drawn (MessageLogger): deleted, and its earlier texts,
+    /// How a message is drawn (MessageLogger): `deleted` = kept after a delete
+    /// (Vencord's `message.deleted`: Up arrow passes over it), `plain` = its red
+    /// turned off by "Toggle Deleted Highlight" (Vencord's class taken off: red
+    /// and hidden toolbar buttons go, it stays deleted), and its earlier texts,
     /// oldest first. Not deleted with no earlier texts: drawn as Discord would.
-    MessageLook { id: u64, deleted: bool, edits: Vec<String> },
+    MessageLook { id: u64, deleted: bool, plain: bool, edits: Vec<String> },
     /// Makes Discord forget a message locally (a deleted one MessageLogger kept).
     DropMessage { channel_id: u64, message_id: u64 },
 }
@@ -423,6 +435,7 @@ pub struct Ctx<'a> {
     name: &'static str,
     owned: &'a mut Vec<Handle>,
     menu_items: &'a mut Vec<(MenuKind, u16, &'static str, MenuStyle)>,
+    hover_buttons: &'a mut Vec<(u16, &'static str, HoverIcon)>,
     pub config: &'a Config,
 }
 
@@ -493,6 +506,13 @@ impl Ctx<'_> {
         self.menu_items.push((kind, local_tag, label, style));
         Ok(())
     }
+    /// Adds a button to messages' hover toolbar (Vencord's `messagePopoverButton`);
+    /// Vinny asks [`Plugin::hover_button_visible`] for each message and calls
+    /// [`Plugin::on_hover_button`] on a click.
+    pub fn hover_button(&mut self, local_tag: u16, label: &'static str, icon: HoverIcon) -> Result<(), String> {
+        self.hover_buttons.push((local_tag, label, icon));
+        Ok(())
+    }
     /// Adds a message menu entry; Vinny calls [`Plugin::on_message_action`].
     pub fn message_action(&mut self, local_tag: u16, label: &str, children: &[&str]) -> Result<(), String> {
         let r = self.host.message_action(self.tag(local_tag), label, children);
@@ -531,6 +551,10 @@ pub trait Plugin {
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String>;
     /// Extra cleanup. Hooks registered through `Ctx` are released for you.
     fn stop(&mut self) {}
+    /// What puts Discord back as it was without the plugin, run just before
+    /// [`Plugin::stop`] when it is switched off: a switched-off plugin leaves
+    /// Discord as it was (D25).
+    fn undo(&self) -> Vec<Effect> { Vec::new() }
 
     fn render(&self, _tag: u16, _user: u64, _now_ms: u64, _cfg: &Config) -> Option<Decoration> { None }
     /// Like [`Plugin::render`], with more context; defaults to `render`.
@@ -566,6 +590,11 @@ pub trait Plugin {
     /// Discord's own items (by element id, such as "delete") to take out of the
     /// menu opening on `target`. Asked of every running plugin, whatever it registered.
     fn menu_hidden(&self, _target: &MenuSubject, _cfg: &Config) -> Vec<&'static str> { Vec::new() }
+    /// Whether the hover-toolbar button `tag` shows on the message `target`
+    /// (kind Message, with its ids). Asked once per message as it is hovered.
+    fn hover_button_visible(&self, _tag: u16, _target: &MenuSubject, _cfg: &Config) -> bool { true }
+    /// The hover-toolbar button `tag` was clicked on the message `target`.
+    fn on_hover_button(&self, _tag: u16, _target: &MenuSubject, _cfg: &Config) -> Vec<Effect> { Vec::new() }
     fn on_message_action(&self, _tag: u16, _child: Option<u32>, _msg: &MessageInfo, _cfg: &Config) -> Vec<Effect> { Vec::new() }
 }
 
@@ -581,6 +610,7 @@ struct Entry {
     running: bool,
     handles: Vec<Handle>,
     menu_items: Vec<(MenuKind, u16, &'static str, MenuStyle)>,
+    hover_buttons: Vec<(u16, &'static str, HoverIcon)>,
     config: Config,
 }
 
@@ -629,7 +659,14 @@ impl Names {
     pub fn forget(&self, user: u64) { self.entries.borrow_mut().remove(&user); }
 }
 
-pub struct Runtime { entries: Vec<Entry>, pub names: Names }
+pub struct Runtime {
+    entries: Vec<Entry>,
+    pub names: Names,
+    /// What switched-off plugins' [`Plugin::undo`] returned, for the host to run.
+    undone: Vec<Effect>,
+    /// Counts plugin starts and stops, so the host can tell its cached answers are old.
+    generation: u64,
+}
 
 /// What a decoration knows when it draws.
 pub struct RenderCtx<'a> {
@@ -659,10 +696,10 @@ impl Runtime {
             .into_iter()
             .map(|plugin| {
                 let config = Config::new(&plugin.options(), None);
-                Entry { enabled: plugin.enabled_by_default(), plugin, running: false, handles: Vec::new(), menu_items: Vec::new(), config }
+                Entry { enabled: plugin.enabled_by_default(), plugin, running: false, handles: Vec::new(), menu_items: Vec::new(), hover_buttons: Vec::new(), config }
             })
             .collect();
-        Self { entries, names: Names::default() }
+        Self { entries, names: Names::default(), undone: Vec::new(), generation: 0 }
     }
 
     /// Restores enabled flags and settings saved by [`Runtime::save`].
@@ -685,7 +722,8 @@ impl Runtime {
             let config = Config::new(&opts, saved["options"].get(name));
             let changed = opts.iter().any(|o| config.get(o.key) != e.config.get(o.key));
             let restart = enabled && (changed || !e.enabled);
-            if changed || !enabled { self.stop_at(host, i); }
+            // Off: stopped for good (its undo runs). Changed: restarted below.
+            if changed || !enabled { self.stop_at(host, i, !enabled); }
             self.entries[i].enabled = enabled;
             self.entries[i].config = config;
             if restart { self.start_at(host, i); }
@@ -730,7 +768,7 @@ impl Runtime {
     pub fn set_enabled(&mut self, host: &mut dyn Host, name: &str, on: bool) {
         let Some(i) = self.find(name) else { return };
         self.entries[i].enabled = on;
-        if on { self.start_at(host, i) } else { self.stop_at(host, i) }
+        if on { self.start_at(host, i) } else { self.stop_at(host, i, true) }
     }
 
     /// Changes a setting. A running plugin restarts so hooks that depend on it are rebuilt.
@@ -738,7 +776,7 @@ impl Runtime {
         let Some(i) = self.find(name) else { return };
         self.entries[i].config.set(key, value);
         if self.entries[i].running {
-            self.stop_at(host, i);
+            self.stop_at(host, i, false);
             self.start_at(host, i);
         }
     }
@@ -748,35 +786,42 @@ impl Runtime {
         if entry.running { return; }
         let pname = entry.plugin.name();
         let result = {
-            let mut ctx = Ctx { host: &mut *host, plugin: i, name: pname, owned: &mut entry.handles, menu_items: &mut entry.menu_items, config: &entry.config };
+            let mut ctx = Ctx { host: &mut *host, plugin: i, name: pname, owned: &mut entry.handles, menu_items: &mut entry.menu_items, hover_buttons: &mut entry.hover_buttons, config: &entry.config };
             entry.plugin.start(&mut ctx)
         };
         match result {
             Ok(()) => {
                 entry.running = true;
+                self.generation += 1;
                 host.log(Level::Info, &format!("[Vinny:core] started {pname}"));
             }
             Err(err) => {
                 host.log(Level::Error, &format!("[Vinny:core] {pname} failed to start: {err}"));
                 for h in entry.handles.drain(..) { host.release(h); }
                 entry.menu_items.clear();
+                entry.hover_buttons.clear();
                 entry.plugin.stop();
             }
         }
     }
 
-    fn stop_at(&mut self, host: &mut dyn Host, i: usize) {
+    /// Stops a running plugin; `off`: it is being switched off (not restarted),
+    /// so what it changed in Discord is undone ([`Plugin::undo`]).
+    fn stop_at(&mut self, host: &mut dyn Host, i: usize, off: bool) {
         let entry = &mut self.entries[i];
         if !entry.running { return; }
+        if off { self.undone.extend(entry.plugin.undo()); }
+        self.generation += 1;
         entry.running = false;
         for h in entry.handles.drain(..) { host.release(h); }
         entry.menu_items.clear();
+        entry.hover_buttons.clear();
         entry.plugin.stop();
         host.log(Level::Info, &format!("[Vinny:core] stopped {}", entry.plugin.name()));
     }
 
     pub fn stop_all(&mut self, host: &mut dyn Host) {
-        for i in 0..self.entries.len() { self.stop_at(host, i); }
+        for i in 0..self.entries.len() { self.stop_at(host, i, true); }
     }
 
     fn running(&self, tag: u32) -> Option<(&Entry, u16)> {
@@ -809,6 +854,12 @@ impl Runtime {
     pub fn swap_response(&self, tag: u32, route: Route, path: &str, query: &[(String, String)]) -> Option<Swap> {
         self.running(tag).and_then(|(e, local)| e.plugin.swap_response(local, route, path, query, &e.config))
     }
+
+    /// Changes each time a plugin starts or stops (restarts included).
+    pub fn generation(&self) -> u64 { self.generation }
+
+    /// What switched-off plugins left to undo (see [`Plugin::undo`]), once.
+    pub fn take_undone(&mut self) -> Vec<Effect> { std::mem::take(&mut self.undone) }
 
     /// Everything running plugins queued with [`Plugin::take_later`].
     pub fn take_later(&self) -> Vec<Effect> {
@@ -884,6 +935,30 @@ impl Runtime {
             }
         }
         MenuPlan { items, hide }
+    }
+
+    /// The hover-toolbar buttons running plugins show on the message `target`, in plugin order.
+    pub fn hover_buttons(&self, target: &MenuSubject) -> Vec<HoverButton> {
+        let mut out = Vec::new();
+        for (i, e) in self.entries.iter().enumerate().filter(|(_, e)| e.running) {
+            for &(local, label, icon) in &e.hover_buttons {
+                if e.plugin.hover_button_visible(local, target, &e.config) {
+                    out.push(HoverButton { plugin: e.plugin.name(), tag: encode_tag(i, local), label, icon });
+                }
+            }
+        }
+        out
+    }
+
+    /// Every hover-toolbar button running plugins registered (visible or not), in plugin order.
+    pub fn hover_button_tags(&self) -> Vec<u32> {
+        self.entries.iter().enumerate().filter(|(_, e)| e.running)
+            .flat_map(|(i, e)| e.hover_buttons.iter().map(move |&(local, _, _)| encode_tag(i, local)))
+            .collect()
+    }
+
+    pub fn on_hover_button(&self, tag: u32, target: &MenuSubject) -> Vec<Effect> {
+        self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_hover_button(local, target, &e.config))
     }
 
     pub fn on_message_action(&self, tag: u32, child: Option<u32>, msg: &MessageInfo) -> Vec<Effect> {
@@ -1048,5 +1123,42 @@ pub mod tests {
     #[test]
     fn tags_round_trip() {
         assert_eq!(decode_tag(encode_tag(3, 65535)), (3, 65535));
+    }
+
+    /// A plugin with a hover-toolbar button on even message ids, which undoes one effect when switched off.
+    struct Hovering;
+    impl Plugin for Hovering {
+        fn name(&self) -> &'static str { "Hovering" }
+        fn description(&self) -> &'static str { "" }
+        fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.hover_button(4, "Clear history", HoverIcon::History) }
+        fn hover_button_visible(&self, _: u16, t: &MenuSubject, _: &Config) -> bool { t.message_id.is_some_and(|m| m % 2 == 0) }
+        fn on_hover_button(&self, tag: u16, t: &MenuSubject, _: &Config) -> Vec<Effect> {
+            vec![Effect::Toast(format!("{tag} on {:?}", t.message_id))]
+        }
+        fn undo(&self) -> Vec<Effect> { vec![Effect::Toast("undone".into())] }
+    }
+
+    #[test]
+    fn hover_buttons_follow_their_plugin() {
+        let mut rt = Runtime::new(vec![Box::new(Hovering)]);
+        let mut host = FakeHost::default();
+        let on = |m| MenuSubject { kind: MenuKind::Message, message_id: Some(m), ..MenuSubject::default() };
+        assert!(rt.hover_buttons(&on(2)).is_empty() && rt.hover_button_tags().is_empty(), "not running: none");
+        rt.set_enabled(&mut host, "Hovering", true);
+        let tag = encode_tag(0, 4);
+        assert_eq!(rt.hover_buttons(&on(2)), vec![HoverButton { plugin: "Hovering", tag, label: "Clear history", icon: HoverIcon::History }]);
+        assert!(rt.hover_buttons(&on(3)).is_empty(), "the plugin says where it shows");
+        assert_eq!(rt.hover_button_tags(), vec![tag], "registered, visible or not");
+        assert_eq!(rt.on_hover_button(tag, &on(2)), vec![Effect::Toast("4 on Some(2)".into())]);
+        assert!(rt.take_undone().is_empty(), "nothing to undo while it runs");
+        let g = rt.generation();
+        rt.reload(&mut host, &serde_json::json!({ "enabled": { "Hovering": true }, "options": {} }));
+        assert!(rt.take_undone().is_empty(), "left running: nothing undone");
+        rt.set_enabled(&mut host, "Hovering", false);
+        assert!(rt.generation() > g, "a stop is a new generation");
+        assert!(rt.hover_buttons(&on(2)).is_empty() && rt.hover_button_tags().is_empty(), "switched off: gone");
+        assert!(rt.on_hover_button(tag, &on(2)).is_empty(), "a late click is ignored");
+        assert_eq!(rt.take_undone(), vec![Effect::Toast("undone".into())], "switched off: undone (D25)");
+        assert!(rt.take_undone().is_empty(), "once");
     }
 }

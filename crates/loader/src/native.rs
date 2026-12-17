@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use vinny::core::{Effect, Handle, Host, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Param, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot};
+use vinny::core::{Effect, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Param, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot};
 
 pub const STORE_PLUGINS: &str = "vinny.plugins";
 const NOT_YET: &str = "not on Vinny's own hooks yet";
@@ -44,7 +44,67 @@ pub enum Work {
     MenuPlan(MenuSubject, std::sync::mpsc::SyncSender<MenuPlan>),
     /// A plugin's context-menu item was clicked.
     MenuClick(u32, MenuSubject),
+    /// A message is hovered: the hover-toolbar buttons running plugins show on it go back on `reply`.
+    HoverButtons(MenuSubject, std::sync::mpsc::SyncSender<Vec<HoverButton>>),
+    /// A plugin's hover-toolbar button was clicked.
+    HoverClick(u32, MenuSubject),
 }
+
+/// Whether any running plugin has a hover-toolbar button (kept by the vinny
+/// thread's loop): with none, hovering a message never asks the vinny thread.
+static HOVER_ANY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The plugins' hover-toolbar buttons per message, as last answered. The
+/// toolbar is drawn on Discord's UI thread whenever a hovered message redraws,
+/// so it reads this instead of asking every time. A message's entry goes when
+/// its look changes ([`hover_changed`]); all go when the set of buttons
+/// running plugins registered changes.
+static HOVER: Mutex<Option<HashMap<u64, Vec<HoverButton>>>> = Mutex::new(None);
+
+/// Messages whose hover-toolbar buttons the vinny thread was asked for and hasn't answered yet.
+static HOVER_ASKED: Mutex<Option<BTreeSet<u64>>> = Mutex::new(None);
+
+/// The hover-toolbar buttons plugins show on the message `subject` (kind
+/// Message, with its ids), from Discord's UI thread. The vinny thread is asked
+/// once per message and answers into [`HOVER`]; this waits for it 5 ms at most,
+/// so a busy vinny thread never holds Discord's UI up. A later answer redraws
+/// the message's row.
+pub fn hover_buttons(subject: MenuSubject) -> Vec<HoverButton> {
+    let Some(id) = subject.message_id else { return Vec::new() };
+    if !HOVER_ANY.load(std::sync::atomic::Ordering::Relaxed) { return Vec::new(); }
+    if let Some(b) = HOVER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&id)) { return b.clone(); }
+    if !HOVER_ASKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(BTreeSet::new).insert(id) { return Vec::new(); }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    send(Work::HoverButtons(subject, tx));
+    rx.recv_timeout(Duration::from_millis(5)).unwrap_or_else(|_| {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| crate::log("hover toolbar: the plugins answered after 5 ms; the row is redrawn when they do"));
+        Vec::new()
+    })
+}
+
+/// The vinny thread's answer for one message's hover-toolbar buttons.
+fn hover_answer(id: u64, buttons: Vec<HoverButton>) {
+    let mut cache = HOVER.lock().unwrap_or_else(|e| e.into_inner());
+    let cache = cache.get_or_insert_with(HashMap::new);
+    if cache.len() > 4096 { cache.clear(); }
+    cache.insert(id, buttons);
+    if let Some(asked) = HOVER_ASKED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { asked.remove(&id); }
+}
+
+/// A message's look changed (or every message's, with `None`): its hover-toolbar
+/// buttons are asked again on the next draw.
+pub fn hover_changed(id: Option<u64>) {
+    let mut cache = HOVER.lock().unwrap_or_else(|e| e.into_inner());
+    match (id, cache.as_mut()) {
+        (Some(id), Some(m)) => { m.remove(&id); }
+        (None, _) => *cache = None,
+        _ => {}
+    }
+}
+
+/// A plugin's hover-toolbar button was clicked (from Discord's UI thread; runs on the vinny thread).
+pub fn hover_click(tag: u32, subject: MenuSubject) { send(Work::HoverClick(tag, subject)); }
 
 /// What the plugins do to a context menu opening on `subject`, asked from
 /// Discord's UI thread. Waits a short while at most; if the vinny thread doesn't
@@ -514,6 +574,8 @@ pub struct Vinny {
     store_seen: Option<SystemTime>,
     held: Held,
     timers: Vec<(Instant, Vec<Effect>)>,
+    /// The runtime's generation at the last [`Vinny::follow_plugins`] (`u64::MAX`: never looked).
+    generation: u64,
 }
 
 impl Vinny {
@@ -526,7 +588,7 @@ impl Vinny {
         }
         let mut host = NativeHost::default();
         rt.start_enabled(&mut host);
-        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![] }
+        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], generation: u64::MAX }
     }
 
     /// Writes only ever change one choice in what is on disk (`write_enabled`).
@@ -625,7 +687,7 @@ impl Vinny {
                     self.apply(next);
                 }
                 Effect::Delay { ms, then } => self.timers.push((Instant::now() + Duration::from_millis(ms as u64), then)),
-                Effect::MessageLook { id, deleted, edits } => crate::message_row::set(id, crate::message_row::Look { deleted, edits }),
+                Effect::MessageLook { id, deleted, plain, edits } => crate::message_row::set(id, crate::message_row::Look { deleted, plain, edits }),
                 Effect::DropMessage { channel_id, message_id } => crate::forget::request(channel_id, message_id),
                 other => crate::log(&format!("skipped effect ({NOT_YET}): {}", effect_name(&other))),
             }
@@ -633,9 +695,20 @@ impl Vinny {
     }
 
     /// Keeps what Vinny changed in Discord for a plugin in step with that plugin
-    /// running (D25): CustomRPC's Streaming patch.
+    /// running (D25): what switched-off plugins undo is done, CustomRPC's
+    /// Streaming patch, MessageLogger's looks, and the hover toolbar's buttons.
     fn follow_plugins(&mut self) {
+        let undone = self.rt.take_undone();
+        if !undone.is_empty() { self.apply(undone); }
         crate::rpc::streaming(self.rt.is_running("CustomRPC"));
+        crate::message_row::follow(self.rt.is_running("MessageLogger"));
+        // A plugin started or stopped (or restarted, which resets what it
+        // knows): the hover toolbar's buttons are asked again.
+        if self.rt.generation() != self.generation {
+            self.generation = self.rt.generation();
+            HOVER_ANY.store(!self.rt.hover_button_tags().is_empty(), std::sync::atomic::Ordering::Relaxed);
+            hover_changed(None);
+        }
     }
 
     /// The vinny thread's loop.
@@ -657,6 +730,18 @@ impl Vinny {
                 }
                 Ok(Work::MenuClick(tag, subject)) => {
                     let fx = self.rt.on_menu_item(tag, &subject);
+                    self.apply(fx);
+                }
+                Ok(Work::HoverButtons(subject, reply)) => {
+                    let buttons = self.rt.hover_buttons(&subject);
+                    if let Some(id) = subject.message_id {
+                        hover_answer(id, buttons.clone());
+                        // The toolbar was drawn without them: draw it again.
+                        if reply.try_send(buttons).is_err() { crate::message_row::redraw_soon(id); }
+                    }
+                }
+                Ok(Work::HoverClick(tag, subject)) => {
+                    let fx = self.rt.on_hover_button(tag, &subject);
                     self.apply(fx);
                 }
                 Ok(Work::Gateway(events)) => {
@@ -748,6 +833,7 @@ pub fn start(store_path: PathBuf) {
     if let Err(e) = spawned { crate::log(&format!("couldn't start the vinny thread: {e}")); }
 }
 
+/// The signed-in user's ID from READY (whole payload or just "d"). Once a session.
 fn effect_name(e: &Effect) -> &'static str {
     match e {
         Effect::Copy(_) => "Copy", Effect::Toast(_) => "Toast", Effect::InsertComposer(_) => "InsertComposer", Effect::OpenUrl(_) => "OpenUrl",

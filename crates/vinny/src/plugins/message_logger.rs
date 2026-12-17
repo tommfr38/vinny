@@ -21,7 +21,7 @@ use std::collections::{HashMap, VecDeque};
 
 use serde_json::Value;
 
-use crate::core::{Category, Config, Ctx, Effect, MenuIcon, MenuKind, MenuStyle, MenuSubject, Opt, OptKind, Plugin, Rewrite, RewriteVerdict, QUICK_REACTIONS};
+use crate::core::{Category, Config, Ctx, Effect, HoverIcon, MenuIcon, MenuKind, MenuStyle, MenuSubject, Opt, OptKind, Plugin, Rewrite, RewriteVerdict, QUICK_REACTIONS};
 
 const KEEP: usize = 5_000;
 
@@ -47,14 +47,14 @@ const OFF_DELETED: [&str; 12] = [QUICK_REACTIONS, "add-reaction", "edit", "reply
 
 /// What a menu item clears.
 #[derive(Clone, Copy)]
-enum Scope { Message(u64), Channel(u64), Guild(u64) }
+enum Scope { Message(u64), Channel(u64), Guild(u64), All }
 
 impl Scope {
     /// The scope an item with `tag` clears for `t`; none if the target doesn't say
     /// (a user menu without its DM channel has nothing to match).
     fn of(tag: u16, t: &MenuSubject) -> Option<Scope> {
         match tag {
-            TAG_MESSAGE | TAG_TOGGLE => t.message_id.map(Scope::Message),
+            TAG_MESSAGE | TAG_TOGGLE | TAG_HOVER_CLEAR => t.message_id.map(Scope::Message),
             TAG_CHANNEL | TAG_USER | TAG_GROUP_DM => t.channel_id.map(Scope::Channel),
             TAG_GUILD => t.guild_id.map(Scope::Guild),
             _ => None,
@@ -65,6 +65,7 @@ impl Scope {
             Scope::Message(m) => id == m,
             Scope::Channel(c) => a.channel == c,
             Scope::Guild(g) => a.guild == Some(g),
+            Scope::All => true,
         }
     }
 }
@@ -119,7 +120,7 @@ impl Log {
             self.altered_order.retain(|x| *x != id);
             if a.deleted { fx.push(Effect::DropMessage { channel_id: a.channel, message_id: id }); }
             else if let Some(l) = self.messages.get_mut(&id.to_string()) { l.history.clear(); }
-            fx.push(Effect::MessageLook { id, deleted: false, edits: vec![] });
+            fx.push(Effect::MessageLook { id, deleted: false, plain: false, edits: vec![] });
         }
         fx
     }
@@ -163,6 +164,8 @@ const TAG_USER: u16 = 12;
 const TAG_GROUP_DM: u16 = 13;
 const TAG_GUILD: u16 = 14;
 const TAG_TOGGLE: u16 = 15;
+/// The hover toolbar's "Clear history" (Vencord's `messagePopoverButton`).
+const TAG_HOVER_CLEAR: u16 = 16;
 
 impl MessageLogger {
     /// The message a message menu is on, if the logger kept it after a delete.
@@ -184,7 +187,7 @@ impl MessageLogger {
         let edits = if cfg.bool("inlineEdits") { logged.history } else { vec![] };
         log.alter(n, &json, true, edits.clone());
         if !cfg.bool("logDeletedAttachments") { json["attachments"] = Value::Array(vec![]); }
-        let look = Effect::MessageLook { id: n, deleted: true, edits };
+        let look = Effect::MessageLook { id: n, deleted: true, plain: false, edits };
         Some((("MESSAGE_UPDATE".into(), json), look))
     }
 }
@@ -214,6 +217,9 @@ impl Plugin for MessageLogger {
         // on channels, DMs and group DMs holding any. Vencord has no server item; this is Vinny's.
         // The clears are red ("danger"); the message one has Vencord's history icon, Discord's nearest is its clock.
         ctx.menu_item(TAG_TOGGLE, MenuKind::Message, "Toggle Deleted Highlight", TOGGLE_STYLE)?;
+        // Vencord's hover-toolbar button, on every message with history; on a
+        // deleted one it is the only button left (its messageLogger.css).
+        ctx.hover_button(TAG_HOVER_CLEAR, "Clear history", HoverIcon::History)?;
         ctx.menu_item(TAG_MESSAGE, MenuKind::Message, "Clear Message History", MESSAGE_STYLE)?;
         for (t, k) in [(TAG_CHANNEL, MenuKind::Channel), (TAG_USER, MenuKind::User), (TAG_GROUP_DM, MenuKind::GroupDm), (TAG_GUILD, MenuKind::Guild)] {
             ctx.menu_item(t, k, "Clear Message Log", CHANNEL_STYLE)?;
@@ -235,7 +241,7 @@ impl Plugin for MessageLogger {
             let mut log = self.log.borrow_mut();
             let Some(a) = log.altered.get_mut(&id) else { return Vec::new() };
             a.plain = !a.plain;
-            return vec![Effect::MessageLook { id, deleted: !a.plain, edits: a.edits.clone() }];
+            return vec![Effect::MessageLook { id, deleted: true, plain: a.plain, edits: a.edits.clone() }];
         }
         Scope::of(tag, t).map_or_else(Vec::new, |sc| self.log.borrow_mut().clear(sc))
     }
@@ -243,6 +249,17 @@ impl Plugin for MessageLogger {
     fn menu_hidden(&self, t: &MenuSubject, _: &Config) -> Vec<&'static str> {
         if self.kept_delete(t).is_some() { OFF_DELETED.to_vec() } else { Vec::new() }
     }
+    /// Vencord's `doesMessageHaveHistory`: deleted (kept) or edited.
+    fn hover_button_visible(&self, tag: u16, t: &MenuSubject, _: &Config) -> bool {
+        tag == TAG_HOVER_CLEAR && t.message_id.is_some_and(|id| self.log.borrow().altered.contains_key(&id))
+    }
+    /// Vencord's `clearMessageHistory`, as the menu's Clear Message History.
+    fn on_hover_button(&self, tag: u16, t: &MenuSubject, _: &Config) -> Vec<Effect> {
+        Scope::of(tag, t).map_or_else(Vec::new, |sc| self.log.borrow_mut().clear(sc))
+    }
+    /// Switched off: what Discord would show without the logger. Kept deletes
+    /// go (Discord would have dropped them) and every look is reset.
+    fn undo(&self) -> Vec<Effect> { self.log.borrow_mut().clear(Scope::All) }
     fn stop(&mut self) { *self.log.borrow_mut() = Log::default(); }
     fn on_rewrite(&self, _: u16, event: &str, d: &Value, me: Option<u64>, cfg: &Config) -> Rewrite {
         match event {
@@ -268,7 +285,7 @@ impl Plugin for MessageLogger {
                 let (history, json) = (logged.history.clone(), logged.json.clone());
                 log.alter(id, &json, false, vec![]);
                 if !cfg.bool("inlineEdits") { return Rewrite::keep(); }
-                Rewrite { later: vec![Effect::MessageLook { id, deleted: false, edits: history }], ..Rewrite::default() }
+                Rewrite { later: vec![Effect::MessageLook { id, deleted: false, plain: false, edits: history }], ..Rewrite::default() }
             }
             "MESSAGE_DELETE" => match s(d, "id").and_then(|id| self.deleted(id, me, cfg)) {
                 Some((update, look)) => Rewrite { verdict: RewriteVerdict::Drop, enqueue: vec![update], later: vec![look] },
@@ -321,7 +338,7 @@ mod tests {
         assert_eq!(r.verdict, RewriteVerdict::Drop);
         assert_eq!(r.enqueue[0].0, "MESSAGE_UPDATE");
         assert_eq!(r.enqueue[0].1["content"], "hi", "the text Discord keeps is unchanged");
-        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: true, edits: vec![] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: true, plain: false, edits: vec![] }]);
         assert_eq!(delete(&p, "1", &cfg()), Rewrite::keep(), "only once");
         assert_eq!(delete(&p, "404", &cfg()), Rewrite::keep(), "never seen");
     }
@@ -371,7 +388,7 @@ mod tests {
         create(&p, msg("1", "5", "helo"));
         let r = delete(&p, "1", &cfg());
         assert_eq!(r.enqueue[0].1["content"], "hello", "the latest text, not the replayed one");
-        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: true, edits: vec!["helo".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: true, plain: false, edits: vec!["helo".into()] }]);
     }
 
     #[test]
@@ -382,13 +399,13 @@ mod tests {
         assert_eq!(upd(json!({"id": "1", "embeds": []}), &cfg()), Rewrite::keep(), "embed-only update");
         let r = upd(json!({"id": "1", "content": "hello"}), &cfg());
         assert_eq!(r.verdict, RewriteVerdict::Keep, "Discord gets the edit as it is");
-        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: false, edits: vec!["helo".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: false, plain: false, edits: vec!["helo".into()] }]);
         let r = upd(json!({"id": "1", "content": "hello!"}), &cfg());
-        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: false, edits: vec!["helo".into(), "hello".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: false, plain: false, edits: vec!["helo".into(), "hello".into()] }]);
         assert_eq!(upd(json!({"id": "1", "content": "hello?"}), &with("inlineEdits", false.into())), Rewrite::keep(), "Inline Edits off");
         let r = delete(&p, "1", &cfg());
         assert_eq!(r.enqueue[0].1["content"], "hello?");
-        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: true, edits: vec!["helo".into(), "hello".into(), "hello!".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: true, plain: false, edits: vec!["helo".into(), "hello".into(), "hello!".into()] }]);
         assert_eq!(r.enqueue[0].1["embeds"], json!([]), "merged updates are kept");
     }
 
@@ -398,7 +415,7 @@ mod tests {
         create(&p, msg("1", "5", "a"));
         let off = with("logEdits", false.into());
         assert_eq!(p.on_rewrite(0, "MESSAGE_UPDATE", &json!({"id": "1", "content": "b"}), Some(9), &off), Rewrite::keep());
-        assert_eq!(delete(&p, "1", &cfg()).later, vec![Effect::MessageLook { id: 1, deleted: true, edits: vec![] }]);
+        assert_eq!(delete(&p, "1", &cfg()).later, vec![Effect::MessageLook { id: 1, deleted: true, plain: false, edits: vec![] }]);
     }
 
     #[test]
@@ -416,7 +433,7 @@ mod tests {
     fn target(kind: MenuKind, message: Option<u64>, channel: Option<u64>, guild: Option<u64>) -> MenuSubject {
         MenuSubject { kind, message_id: message, channel_id: channel, guild_id: guild, user_id: None }
     }
-    fn reset(id: u64) -> Effect { Effect::MessageLook { id, deleted: false, edits: vec![] } }
+    fn reset(id: u64) -> Effect { Effect::MessageLook { id, deleted: false, plain: false, edits: vec![] } }
     fn drop_in(channel_id: u64, message_id: u64) -> Effect { Effect::DropMessage { channel_id, message_id } }
 
     /// Messages: 1 deleted and 2 edited in channel 2 (guild 3); 4 deleted in channel 6 (guild 3); 7 deleted in DM 8.
@@ -532,17 +549,54 @@ mod tests {
             assert!(p.menu_hidden(&s, &c).is_empty());
             assert!(!p.menu_item_visible(TAG_TOGGLE, &s, &c));
         }
-        // The toggle redraws it plain, then red again, with its earlier version both times.
-        let look = |deleted| vec![Effect::MessageLook { id: 1, deleted, edits: vec!["a".into()] }];
-        assert_eq!(p.on_menu_item(TAG_TOGGLE, &t(1), &c), look(false));
+        // The toggle redraws it plain, then red again, with its earlier version
+        // both times; it stays a kept delete either way (Up arrow passes over it).
+        let look = |plain| vec![Effect::MessageLook { id: 1, deleted: true, plain, edits: vec!["a".into()] }];
+        assert_eq!(p.on_menu_item(TAG_TOGGLE, &t(1), &c), look(true));
         assert_eq!(p.menu_hidden(&t(1), &c), OFF_DELETED.to_vec(), "still deleted: still no edit, reply...");
         assert!(p.menu_item_visible(TAG_TOGGLE, &t(1), &c), "and it can be turned back on");
-        assert_eq!(p.on_menu_item(TAG_TOGGLE, &t(1), &c), look(true));
+        assert_eq!(p.on_menu_item(TAG_TOGGLE, &t(1), &c), look(false));
         assert!(p.on_menu_item(TAG_TOGGLE, &t(2), &c).is_empty(), "not deleted: nothing to toggle");
         // A clear still drops it, highlighted or not.
         p.on_menu_item(TAG_TOGGLE, &t(1), &c);
         assert_eq!(p.on_menu_item(TAG_MESSAGE, &t(1), &c), vec![drop_in(2, 1), reset(1)]);
         assert!(p.menu_hidden(&t(1), &c).is_empty() && !p.menu_item_visible(TAG_TOGGLE, &t(1), &c), "gone");
+    }
+
+    #[test]
+    fn the_hover_toolbar_clears_history_like_vencord() {
+        let p = MessageLogger::default();
+        let c = cfg();
+        create(&p, msg("1", "5", "a"));
+        delete(&p, "1", &c);
+        create(&p, msg("2", "5", "b"));
+        edit(&p, "2", "b2");
+        create(&p, msg("3", "5", "c"));
+        let t = |id| target(MenuKind::Message, Some(id), Some(2), Some(3));
+        // Vencord's doesMessageHaveHistory: deleted or edited, not an untouched one.
+        assert!(p.hover_button_visible(TAG_HOVER_CLEAR, &t(1), &c), "deleted");
+        assert!(p.hover_button_visible(TAG_HOVER_CLEAR, &t(2), &c), "edited");
+        assert!(!p.hover_button_visible(TAG_HOVER_CLEAR, &t(3), &c), "no history");
+        assert!(!p.hover_button_visible(TAG_HOVER_CLEAR, &t(99), &c), "unknown");
+        assert!(!p.hover_button_visible(TAG_MESSAGE, &t(1), &c), "only its own button");
+        // Clearing: a kept delete is dropped, an edited one keeps its text and loses its history.
+        assert_eq!(p.on_hover_button(TAG_HOVER_CLEAR, &t(1), &c), vec![drop_in(2, 1), reset(1)]);
+        assert_eq!(p.on_hover_button(TAG_HOVER_CLEAR, &t(2), &c), vec![reset(2)]);
+        assert!(!p.hover_button_visible(TAG_HOVER_CLEAR, &t(1), &c) && !p.hover_button_visible(TAG_HOVER_CLEAR, &t(2), &c));
+        assert!(p.on_hover_button(TAG_HOVER_CLEAR, &t(3), &c).is_empty(), "nothing to clear");
+    }
+
+    #[test]
+    fn switched_off_it_leaves_discord_as_it_was() {
+        let p = MessageLogger::default();
+        let c = cfg();
+        create(&p, msg("1", "5", "a"));
+        delete(&p, "1", &c);
+        create(&p, msg("2", "5", "b"));
+        edit(&p, "2", "b2");
+        // D25: kept deletes go (Discord would have dropped them), edits lose their lines.
+        assert_eq!(p.undo(), vec![drop_in(2, 1), reset(1), reset(2)]);
+        assert!(p.undo().is_empty(), "once");
     }
 
     #[test]
