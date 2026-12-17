@@ -3,6 +3,8 @@
 //! `vinny-locate <binary> --survey`: which of Vinny's hook points this build has.
 //! `vinny-locate <new binary> --rematch <old binary> <offset>...`: where each of the old
 //!   build's addresses is in the new one (the patch helper's matcher).
+//! `vinny-locate <binary> --lines <file>...`: the functions that name a source file
+//!   (their panic locations), by line: what survives an update, so where to look first.
 //! Offline: reads the file on disk, so it works without running Discord.
 
 use std::time::Instant;
@@ -139,6 +141,25 @@ fn main() {
             let size = m.functions.get(i).map_or(0, |&e| e - f);
             let s: Vec<String> = vinny_hook::locate::strings_in(&m, &refs, f).into_iter().map(|(_, d)| d.chars().take(70).collect()).take(4).collect();
             println!("+{:#x} in +{:#x} ({size} bytes): {}", a - m.text_base, f - m.text_base, s.join(" | "));
+        }
+        return;
+    }
+    if needles.first().map(String::as_str) == Some("--lines") {
+        for n in &needles[1..] {
+            let mut rows: Vec<(String, u64, u64)> = Vec::new();
+            for f in refs.functions_using(&m, n.as_bytes()) {
+                for (at, d) in vinny_hook::locate::strings_in(&m, &refs, f) {
+                    let Some((path, line)) = d.strip_prefix("&\"").and_then(|d| d.rsplit_once("\":")) else { continue };
+                    let Ok(line) = line.parse::<u64>() else { continue };
+                    if path.contains(n.as_str()) { rows.push((path.to_string(), line, at)); }
+                }
+            }
+            rows.sort();
+            for (path, line, at) in rows {
+                let f = m.function_of(at).unwrap_or(0);
+                let end = m.functions.get(m.functions.partition_point(|&x| x <= f)).copied().unwrap_or(f);
+                println!("{path}:{line}  +{:#x} ({} bytes)  at +{:#x}", f - m.text_base, end - f, at - m.text_base);
+            }
         }
         return;
     }

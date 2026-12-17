@@ -47,8 +47,13 @@ pub struct Switch([u64; 75]);
 struct Field([u64; 98]);
 /// gpui's `Entity<T>`: the id, a weak handle to the entity map, the type.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct Entity([u64; 4]);
+#[cfg(test)]
+impl Entity {
+    /// A made-up handle, for tests that only compare them.
+    pub fn sample(id: u64) -> Entity { Entity([id, 0, 0, 0]) }
+}
 /// Where a text field keeps its placeholder, an `Option<SharedString>` (in words).
 const PLACEHOLDER: usize = 0x1d8 / 8;
 
@@ -185,8 +190,6 @@ impl Style {
         self
     }
     pub unsafe fn padding_top(&self, px: f32) -> &Self { self.pixels(&[0x198], px); self }
-    /// Children lined up along their bottom edge.
-    pub unsafe fn items_end(&self) -> &Self { self.byte(0x279, 1); self }
     pub unsafe fn radius(&self, px: f32) -> &Self { self.pixels(&[0x130, 0x138, 0x140, 0x148], px); self }
     pub unsafe fn border(&self, px: f32, color: Color) -> &Self {
         self.pixels(&[0x110, 0x118, 0x120, 0x128], px);
@@ -219,6 +222,16 @@ impl Style {
         self
     }
     pub unsafe fn height(&self, px: f32) -> &Self { self.word(0x1f0, pixels(px)); self }
+    /// Children one under the other, each as tall as what is in it (a flex column
+    /// would squeeze them instead).
+    pub unsafe fn block(&self) -> &Self { self.byte(0x277, 0); self }
+    /// At most this share of the parent's height (max_size.height, after
+    /// max_size.width at 0x208).
+    pub unsafe fn max_height_fraction(&self, share: f32) -> &Self { self.word(0x210, (share.to_bits() as u64) << 32 | 2); self }
+    /// What doesn't fit is cut off and scrolls up and down (overflow.y, after
+    /// overflow.x at 0x270; 3 is Scroll). Without an element id gpui keeps no
+    /// scroll position and the rest could never be reached: see [`scrolling`].
+    unsafe fn scroll_down(&self) -> &Self { self.byte(0x271, 3); self }
 }
 
 /// A gpui length in pixels.
@@ -315,6 +328,46 @@ unsafe fn group_hover_at(interactivity: *mut u8, name: &'static str) -> Option<S
 /// Stops the mouse reaching anything behind this box.
 pub unsafe fn block_mouse(div: &mut Div) {
     interactivity(div).add(a().hitbox_behavior).write(1);
+}
+
+/// Like [`block_mouse`], but the wheel still reaches the box behind: for a box in
+/// one that scrolls. (gpui's hit test stops at a 1; a 2 only ends what is hovered.)
+pub unsafe fn block_presses(div: &mut Div) {
+    interactivity(div).add(a().hitbox_behavior).write(if can_scroll() { 2 } else { 1 });
+}
+
+/// Whether [`scrolling`] can be used on this build of Discord.
+pub fn can_scroll() -> bool { a().element_id != 0 }
+
+/// Gives an `Interactivity`'s empty id slot a name. False if it has an id already.
+unsafe fn name_slot(slot: *mut u8, name: &'static str) -> bool {
+    // 0xff: no id. 2: a name, the string 8 bytes in.
+    if *slot != 0xff { return false; }
+    (slot.add(8) as *mut Name).write(static_string(name));
+    slot.write(2);
+    true
+}
+
+/// `content` in a box that takes the room its parent column has left and scrolls
+/// with the wheel or trackpad when it is taller than that. It is at least
+/// `at_least` pixels tall while there is room, which never adds to what scrolls.
+///
+/// gpui remembers how far it is scrolled under `name`, for as long as a box with
+/// that name is drawn: another name starts at the top. Only if [`can_scroll`].
+pub unsafe fn scrolling(name: &'static str, content: Div, at_least: f32) -> Div {
+    let mut view = div();
+    style(&mut view).block().width_fraction(1.0).min_height(0.0);
+    let at = a().element_id;
+    if at != 0 && name_slot(interactivity(&mut view).add(at), name) { style(&mut view).scroll_down(); }
+    add_div(&mut view, content);
+    let mut strut = div();
+    style(&mut strut).size(0.0, at_least);
+    // As tall as the taller of the two; the view is stretched to it.
+    let mut row = div();
+    style(&mut row).flex_row().min_height(0.0);
+    add_div(&mut row, view);
+    add_div(&mut row, strut);
+    row
 }
 
 /// Pressing the mouse anywhere on the box calls
@@ -725,6 +778,36 @@ mod tests {
         assert_eq!(bytes[0x1b8..0x1c0], 0x4100_0000_0000_0000u64.to_le_bytes(), "8px, as Discord's gap setter writes it");
         assert_eq!(bytes[0x1e8..0x1f0], 0x3f00_0000_0000_0002u64.to_le_bytes(), "half of the parent");
         assert_eq!(bytes[0x100..0x108], 0x3f00_0000_0000_0001u64.to_le_bytes());
+    }
+
+    #[test]
+    fn a_scrolling_boxs_style_is_gpuis() {
+        // Offsets and values as gpui's own `Debug` for StyleRefinement names them in
+        // both builds: overflow 0x270 (x, then y; 3 Scroll), max_size 0x208 (width,
+        // then height), display 0x277 (0 Block). Everything else stays unset.
+        let mut bytes = vec![0xffu8; 640];
+        let style = Style(bytes.as_mut_ptr());
+        unsafe { style.block().scroll_down().max_height_fraction(1.0) };
+        assert_eq!(bytes[0x210..0x218], 0x3f80_0000_0000_0002u64.to_le_bytes(), "all of the parent, as Discord writes it");
+        assert_eq!((bytes[0x270], bytes[0x271]), (0xff, 3), "only up and down");
+        assert_eq!(bytes[0x277], 0);
+        let set: Vec<usize> = (0..640).filter(|&i| bytes[i] != 0xff).collect();
+        assert_eq!(set, (0x210..0x218).chain([0x271, 0x277]).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_box_is_named_once() {
+        // Option<ElementId>: 0x28 bytes, 0xff first while there is none.
+        let mut slot = [u64::MAX; 5];
+        let at = slot.as_mut_ptr() as *mut u8;
+        assert!(unsafe { name_slot(at, "People") });
+        assert_eq!(slot[0] as u8, 2);
+        let name: Name = unsafe { std::ptr::read(slot[1..4].as_ptr() as *const Name) };
+        assert_eq!(unsafe { take_string(std::mem::transmute::<Name, [u64; 3]>(name)) }, "People");
+        assert_eq!(slot[4], u64::MAX, "nothing past the name");
+        assert!(!unsafe { name_slot(at, "Places") }, "one that has an id keeps it");
+        let name: Name = unsafe { std::ptr::read(slot[1..4].as_ptr() as *const Name) };
+        assert_eq!(unsafe { take_string(std::mem::transmute::<Name, [u64; 3]>(name)) }, "People");
     }
 
     #[test]

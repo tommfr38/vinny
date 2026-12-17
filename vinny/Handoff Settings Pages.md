@@ -6,7 +6,8 @@ For plugin work start at [[Handoff Plugins]]. Goal: each Vinny row opens a Vinny
 - Every page works: Vinny, Plugins, Themes, Updater, Backup & Restore, Patch Helper. Runs on vanilla stable Phoenix, no Sunbird ([[Decisions]] D18), so "in front of Sunbird's hook" below now means "on Discord's own function". Addresses below are from the Development build.
 - Plugin popups now have real controls: Discord text boxes **filled with the saved value** (`replace_text_in_range`), dropdowns for choices, tabs for big plugins, a "Reset everything" row. Details and offsets: [[Handoff Plugins]].
 - Search filtering is confirmed on stable. The sidebar jump fix still holds.
-- Open: popups can't scroll yet; number settings have no control.
+- Popups scroll since 2026-12-17: at most the window less 40 px above and below, name and X stay put (`ui::scrolling`, `TALLEST_TAB`), a click on the dark area closes ([[Research/Port UI]]). TextReplace has a rule editor (`OptKind::Rules`).
+- Open: number settings have no control.
 
 ## Where it stands (2026-12-12, night)
 **The Plugins page works** (owner): tiles, red restart banner and restart, cog and info buttons, plugin popup, "Uh Oh!" popup, search and filters. The other pages are still a placeholder line, except the **Vinny** page (installed, not yet checked in Discord).

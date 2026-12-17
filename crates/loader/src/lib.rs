@@ -13,8 +13,13 @@ pub mod builds;
 pub mod gateway;
 pub mod message_row;
 mod account;
+mod ready;
 mod own_delete;
 mod edit_last;
+mod send_hook;
+mod edit_hook;
+mod emoji_facts;
+mod server_names;
 mod hover_bar;
 mod forget;
 mod menus;
@@ -56,21 +61,24 @@ const LOG_MAX: u64 = 512 * 1024;
 pub fn log(line: &str) {
     let line = &scrub::scrub(line);
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    eprintln!("[vinny-loader] {line}");
-    let path = LOG_PATH.lock().ok().and_then(|p| p.clone()).or_else(|| data_dir().map(|d| d.join("loader.log")));
+    // Not eprintln!: that panics when stderr can't be written.
+    let _ = writeln!(std::io::stderr(), "[vinny-loader] {line}");
+    // Unit tests never write to the real log: their made-up events read like live ones.
+    let path = LOG_PATH.lock().ok().and_then(|p| p.clone()).or_else(|| if cfg!(test) { None } else { data_dir().map(|d| d.join("loader.log")) });
     if let Some(path) = path {
         use std::os::unix::fs::OpenOptionsExt;
         if std::fs::metadata(&path).is_ok_and(|m| m.len() > LOG_MAX) {
-            if let Ok(old) = std::fs::read_to_string(&path) {
-                let keep = &old[old.len() / 2..];
-                let keep = keep.find('\n').map_or("", |i| &keep[i + 1..]);
+            if let Ok(old) = std::fs::read(&path) {
+                let half = &old[old.len() / 2..];
+                let keep = half.iter().position(|&b| b == b'\n').map_or(&[][..], |i| &half[i + 1..]);
                 let _ = std::fs::write(&path, keep);
             }
         }
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(&path) {
             use std::os::unix::fs::PermissionsExt;
             let _ = f.set_permissions(std::fs::Permissions::from_mode(0o600));
-            let _ = writeln!(f, "{secs} {line}");
+            // One write for the whole line: lines from two threads can't mix.
+            let _ = f.write_all(format!("{secs} {line}\n").as_bytes());
         }
     }
 }
@@ -111,7 +119,7 @@ static PROBE_CALLS: [std::sync::atomic::AtomicU64; 16] = [const { std::sync::ato
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
-    // Discord is about to parse a batch of gateway events (x3): plugins may rewrite them.
+    // Discord is about to apply a batch of gateway events (its first in x1): plugins may rewrite them.
     if id == GATEWAY_SCAN {
         let r = unsafe { *regs };
         let _ = std::panic::catch_unwind(|| gateway::scan("raw", &r));
@@ -139,7 +147,9 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
             let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
             if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log(&format!("gateway.apply panicked: {}", why.chars().take(160).collect::<String>())); }
         }
-        let events = gateway::read_batch(batch);
+        // READY holds your token and more: only its reduced form leaves here.
+        // An event about a server you lost gets the server's name, read before it was applied.
+        let events = server_names::add(ready::settle(gateway::read_batch(batch)));
         if !events.is_empty() { native::send(native::Work::Gateway(events)); }
     }
     if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "ops.typing") {
@@ -351,6 +361,14 @@ fn install_hooks() {
         Ok(()) => log("hooked READY's user: Vinny learns your account itself, with any plugins on or off"),
         Err(e) => log(&format!("account: Vinny won't know your account (Ignore Self can't tell your messages apart): {e}")),
     }
+    match ready::install(&m, slide) {
+        Ok(()) => log("READY goes to plugins, reduced (no token, session, e-mail or phone)"),
+        Err(e) => log(&format!("ready: plugins don't learn your servers, emoji or Nitro: {e}")),
+    }
+    match server_names::install(&m) {
+        Ok(()) => log("server names: a plugin told that you lost a server is told its name"),
+        Err(e) => log(&format!("server names: a server you lose may be named by its number: {e}")),
+    }
     match own_delete::install(&m, slide) {
         Ok(()) => log("hooked Discord's own message drop: messages you delete can stay"),
         Err(e) => log(&format!("MessageLogger: messages you delete will vanish: {e}")),
@@ -358,6 +376,18 @@ fn install_hooks() {
     match edit_last::install(&m, slide) {
         Ok(()) => log("hooked Discord's \"may you edit this message\": Up and s/// pass over kept deletes"),
         Err(e) => log(&format!("MessageLogger: Up arrow may open a kept delete for editing: {e}")),
+    }
+    match send_hook::install(&m, slide) {
+        Ok(()) => log("hooked message sending: plugins can change what you send"),
+        Err(e) => log(&format!("send: plugins can't change what you send: {e}")),
+    }
+    match edit_hook::install(&m, slide) {
+        Ok(()) => log("hooked saving an edit: plugins can change the text you save"),
+        Err(e) => log(&format!("edit: plugins can't change the edits you save: {e}")),
+    }
+    match emoji_facts::install(&m, slide) {
+        Ok(()) => log("found Discord's own answers about emoji, your permissions and Nitro: FakeNitro can ask"),
+        Err(e) => log(&format!("FakeNitro: Vinny can't ask Discord about emoji, so it leaves every message alone: {e}")),
     }
     match forget::install(&m, slide) {
         Ok(()) => log("found Discord's own message remove: MessageLogger can clear what it kept"),

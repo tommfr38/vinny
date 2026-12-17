@@ -2,13 +2,14 @@
 //! MessageLogger: a deleted message it kept is passed over, as Vencord's patch
 //! on Discord web's `getLastEditableMessage` does (`.find(m => !m.deleted && …)`).
 //!
-//! Stable 687742 (research: `vinny/Research/Edit Last Message.md`): Up runs
-//! the chat pane's EditLastMessage handler (pane_edit.rs:422, `+0x3c7cd30`).
-//! Under Discord's cache read lock it walks the channel's loaded messages,
-//! newest first (`+0x82eec54`), and asks `+0x82e4310(message, you)` of each:
-//! "may you edit this one?". The first yes is opened for editing; a no moves
-//! on to the next older message. The `s/old/new` edit asks the same function
-//! (from `+0x82efc54`).
+//! Stable 2.0.101652 (`vinny/Research/Port Rows.md`; how it was first found, on
+//! 687742: `vinny/Research/Edit Last Message.md`): Up runs the chat pane's
+//! EditLastMessage handler (pane_edit.rs:420, `+0x5236790`). Under Discord's
+//! cache read lock it walks the channel's loaded messages, newest first
+//! (`+0xbaf082c`), and asks `+0xbaef620(message, you)` of each: "may you edit
+//! this one?". The first yes is opened for editing; a no moves on to the next
+//! older message. The `s/old/new` edit asks the same function (its own walk,
+//! `+0xbae9f00`).
 //!
 //! Vinny stands in for that function: Discord's own answer, turned into a no
 //! for a delete MessageLogger kept. So Up lands on your next older editable
@@ -20,13 +21,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// "May you edit this message?": `(message data, your user id) -> x0`, 0 = no.
 /// The one function replaced.
-const CAN_EDIT: (u64, u64, u64) = (0x82e4310, 0x82e43b0, 0x87cecc1c2bfaeab9);
+const CAN_EDIT: (u64, u64, u64) = (0xbaef620, 0xbaef6cc, 0x3e6a9921cdfb7853);
 /// Up's walk: calls `CAN_EDIT` once per message, newest first, and goes on to
 /// the next older message on a no. Checked, not patched.
-const LAST_EDITABLE: (u64, u64, u64) = (0x82eec54, 0x82eee10, 0x6589200b04b24136);
-/// `s/old/new`'s test: passes the same message data to `CAN_EDIT`. Checked,
-/// not patched.
-const SED_TEST: (u64, u64, u64) = (0x82efc54, 0x82efc98, 0xe01a181c9b7b76cc);
+const LAST_EDITABLE: (u64, u64, u64) = (0xbaf082c, 0xbaf0a98, 0xb312021f1411d8a7);
+/// `s/old/new`'s walk: newest first too, passes the same message data to
+/// `CAN_EDIT`. Checked, not patched.
+const SED_WALK: (u64, u64, u64) = (0xbae9f00, 0xbae9fdc, 0xc1fe06b19a4db04f);
 
 /// The message id in the message data `CAN_EDIT` gets (the `Arc`'s data;
 /// `+0x1f8` from the `Arc` itself). Seen live: the kept delete's id.
@@ -73,7 +74,7 @@ extern "C" fn can_edit(message: u64, me: u64) -> u64 {
 /// knows. Runs before Discord's main (no other threads yet), like the other
 /// hooks: the function is never running while it is patched.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
-    for range in [CAN_EDIT, LAST_EDITABLE, SED_TEST] {
+    for range in [CAN_EDIT, LAST_EDITABLE, SED_WALK] {
         if crate::settings_menu::section_hash(m, range) != Some(range.2) {
             return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
         }

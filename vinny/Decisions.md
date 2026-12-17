@@ -66,10 +66,10 @@ Only a few settings pages go through a renderer Vinny can intercept. So a Vinny 
 Like Vencord: a switch is saved at once but applied when Discord restarts, and the page shows "Restart required!". Changes made with the `vinny` command still apply live.
 
 ## D18: Vanilla Phoenix, no Sunbird (owner, 2026-12-13)
-Vinny is tested and run on stable Phoenix 687742 alone. Sunbird is no longer loaded, so every hook that used to chain in front of Sunbird's now hooks Discord's own function. Addresses live per build in `builds.rs` (stable and "Development 2026-12-12"), and as reviewed JSON tables in `builds/`. A build Vinny doesn't know runs with its pages off. Release order: signed tables → signed updates → string finders → installer last.
+Vinny is tested and run on stable Phoenix alone (687742 then, 2.0.101652 since Discord updated itself on 2026-12-17: [[Research/Port 2.0.101652]]). Sunbird is no longer loaded, so every hook that used to chain in front of Sunbird's now hooks Discord's own function. Addresses live per build in `builds.rs` (stable and "Development 2026-12-12"), and as reviewed JSON tables in `builds/`. A build Vinny doesn't know runs with its pages off. Release order: signed tables → signed updates → string finders → installer last.
 
 ## D19: Some plugins apply their settings live (2026-12-13)
-An exception to D17. Plugins listed in `LIVE` (`native.rs`: SilentTyping, CustomRPC) apply switches, text and choices the moment they change, with no restart banner. They have to cope with being restarted at any time (`Runtime::set_option` restarts them). The rest still wait for a restart.
+An exception to D17. Plugins listed in `LIVE` (`native.rs`: SilentTyping, CustomRPC, GameActivityToggle, and since 2026-12-17 ClearURLs, TextReplace, SendTimestamps) apply switches, text and choices the moment they change, with no restart banner. They have to cope with being restarted at any time (`Runtime::set_option` restarts them). The rest still wait for a restart. The last three follow Vencord: there they need no restart, while Unindent and FakeNitro change Discord's code there and do, so in Vinny those two wait as well.
 
 ## D20: Change Discord's code only after checking what is there (2026-12-13)
 When Vinny changes an instruction instead of hooking a function (first case: CustomRPC's Streaming, `mov w4, #4` → `#6` in Phoenix's activity check), it finds the place by strings and data, checks the exact instruction and the data it guards, and does nothing if either differs (`vinny_hook::inline::patch_word` refuses if the instruction isn't the expected one). A failed check is logged ("rpc: Streaming off: …"), never guessed around.
@@ -99,3 +99,11 @@ Plugins declare toolbar buttons (`Ctx::hover_button(tag, label, icon)`), say per
 ## D27: Two flags for a kept delete (2026-12-16)
 `deleted` (MessageLogger kept it; Vencord's `m.deleted`) and `plain` (its highlight toggled off). Up arrow follows `deleted` only, as Vencord's patch; the red and the toolbar follow `deleted && !plain`, as Vencord's `.messagelogger-deleted` class.
 
+## D28: A message is never lost or changed by accident (2026-12-17)
+The send and edit hooks ask the plugins before Discord's own function runs, and only for a text the user is sending. Any doubt (unknown build, an answer later than 250 ms, a panic in Vinny) sends what was typed. A plugin that drops a message leaves the box, the reply and the files as they were. With no plugin for sends on, the hook makes one check and calls Discord's function.
+
+## D29: Plugins ask Discord's own cache, they don't keep a copy (2026-12-17)
+READY comes nearly without servers, channels and emoji on 2.0.101652. FakeNitro therefore asks Discord's cache at the moment of sending (which emoji, which server it belongs to, your Nitro, your permissions here: `emoji_facts.rs`), with Discord's own lock held and every offset guarded. If something can't be read, the text stays as it is. No account event (which carries your e-mail and phone) goes to FakeNitro any more.
+
+## D30: Settings from an older Vinny are converted when read and saved in today's form (2026-12-17)
+`Plugin::upgrade` converts them in memory at every start. Saving any setting of that plugin writes the converted ones with it and takes the old key away, so nothing is converted twice.

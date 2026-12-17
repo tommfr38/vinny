@@ -27,6 +27,12 @@ fn parse(kind: &OptKind, raw: &str) -> Result<Value, String> {
                 options.iter().map(|o| o.0).collect::<Vec<_>>().join(", ")
             ))
         }
+        // Vencord's rules, `[{"name","find","replace","onlyIfIncludes"}]`; nothing at all is no rules.
+        OptKind::Rules => match serde_json::from_str::<Value>(raw) {
+            _ if raw.trim().is_empty() => Ok(raw.into()),
+            Ok(Value::Array(rules)) if rules.iter().all(Value::is_object) => Ok(raw.into()),
+            _ => Err(r#"expected a JSON list of rules: [{"name":"","find":"","replace":"","onlyIfIncludes":""}]"#.into()),
+        },
         _ => Ok(raw.into()),
     }
 }
@@ -34,7 +40,7 @@ fn parse(kind: &OptKind, raw: &str) -> Result<Value, String> {
 pub(super) fn status(name: &str, available: bool) -> &'static str {
     match (available, name) {
         (true, _) => "available",
-        (false, "NewGuildSettings") => "needs Discord API",
+        (false, "NewGuildSettings" | "ValidUser") => "needs Discord API",
         _ => "needs hooks",
     }
 }
@@ -208,6 +214,11 @@ mod tests {
         assert_eq!(parse(&OptKind::Number(1.), "2.5").unwrap(), 2.5);
         assert!(parse(&OptKind::Bool(true), "maybe").is_err());
         assert_eq!(parse(&OptKind::Multiline(""), "a\nb").unwrap(), "a\nb");
+        let rules = r#"[{"name":"","find":"a","replace":"b","onlyIfIncludes":""}]"#;
+        assert_eq!(parse(&OptKind::Rules, rules).unwrap(), rules);
+        assert_eq!(parse(&OptKind::Rules, "[]").unwrap(), "[]");
+        assert_eq!(parse(&OptKind::Rules, "").unwrap(), "");
+        for bad in ["a => b", "{}", "[1]", "[{]", "null"] { assert!(parse(&OptKind::Rules, bad).is_err(), "{bad}"); }
         let choices = OptKind::Select {
             options: &[("one", "One")],
             default: "one",

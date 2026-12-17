@@ -107,6 +107,12 @@ pub const QUICK_REACTIONS: &str = "quick-reactions";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict { Keep, Drop, Replace(String) }
 
+/// Text on its way out: a new message (Vencord's pre-send listeners) or the
+/// saved text of an edit (its pre-edit listeners). A plugin asks for each on
+/// its own: Vencord's TextReplace, for one, leaves edits alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outgoing { Send, Edit }
+
 /// What to do with an intercepted request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RequestVerdict {
@@ -128,7 +134,7 @@ pub struct RequestInfo {
     pub content: Option<String>,
 }
 
-/// Where something happened.
+/// Where something happened. No server means a DM, or that Vinny doesn't know it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Place { pub channel: Option<u64>, pub guild: Option<u64> }
 
@@ -171,11 +177,51 @@ pub struct Clock<'a> {
     pub offset_min: &'a dyn Fn(u64) -> Option<i32>,
     /// Where the message is being sent.
     pub place: Place,
+    /// What Discord knows about the custom emoji in the text, for plugins that
+    /// asked ([`Ctx::emoji_facts`]). `None`: nothing is known, so change nothing.
+    pub emoji: Option<&'a EmojiFacts>,
+}
+
+/// What Discord itself knows about the custom emoji in outgoing text, and about
+/// you in the channel it goes to, at that moment. Facts only: what they mean is
+/// the plugin's to say.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmojiFacts {
+    /// You have Nitro of any kind.
+    pub nitro: bool,
+    /// The server the text goes to. `None` is a DM or a group, and only that.
+    pub server: Option<u64>,
+    /// You may use other servers' emoji in this channel.
+    pub external: bool,
+    /// Links you send in this channel get a preview.
+    pub embed: bool,
+    /// The text's custom emoji, as far as Discord has them.
+    pub emojis: Vec<EmojiFact>,
+}
+
+/// One custom emoji, as Discord has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmojiFact {
+    pub id: u64,
+    pub server: u64,
+    pub name: String,
+    pub animated: bool,
+    pub available: bool,
+    /// Managed by an integration (Twitch).
+    pub managed: bool,
+    /// You have one of the roles the emoji is limited to.
+    pub my_role: bool,
+    /// It comes with a role subscription you don't have.
+    pub no_subscription: bool,
+}
+
+impl EmojiFacts {
+    pub fn emoji(&self, id: u64) -> Option<&EmojiFact> { self.emojis.iter().find(|e| e.id == id) }
 }
 
 impl Clock<'_> {
     /// A fixed clock: `now_ms` in a zone `offset_min` from UTC (for tests).
-    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min, place: Place::default() } }
+    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min, place: Place::default(), emoji: None } }
 }
 
 /// What a plugin does with an intercepted gateway event (before Discord sees it).
@@ -335,10 +381,16 @@ pub struct Handle(pub u32);
 /// What Vinny needs from the client. The real one wraps Sunbird (`sunbird.rs`).
 pub trait Host {
     fn require_requests(&self) -> Result<(), String>;
+    /// Whether plugins can hand Discord an event of their own ([`Effect::Enqueue`]).
+    fn require_events(&self) -> Result<(), String>;
     fn log(&self, level: Level, text: &str);
     fn now_ms(&self) -> u64;
     fn decorate(&mut self, tag: u32, slot: Slot, priority: i32) -> Result<Handle, String>;
     fn hook_send(&mut self, tag: u32) -> Result<Handle, String>;
+    /// Text of an edit being saved goes to the plugin ([`Plugin::on_edit_at`]).
+    fn hook_edit(&mut self, _tag: u32) -> Result<Handle, String> { Err("can't change edits here".into()) }
+    /// Outgoing text with custom emoji comes with what Discord knows about them ([`Clock::emoji`]).
+    fn emoji_facts(&mut self, _tag: u32) -> Result<Handle, String> { Err("can't ask Discord about emoji here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -374,6 +426,9 @@ pub enum OptKind {
     Bool(bool),
     Text(&'static str),
     Multiline(&'static str),
+    /// A list of rules kept as JSON text (empty: none, nothing saved yet), edited by the popup's
+    /// rule editor; the plugin says what a rule is.
+    Rules,
     Number(f64),
     Select { options: &'static [(&'static str, &'static str)], default: &'static str },
 }
@@ -387,6 +442,7 @@ impl Opt {
         match &self.kind {
             OptKind::Bool(b) => Value::Bool(*b),
             OptKind::Text(s) | OptKind::Multiline(s) => Value::String((*s).into()),
+            OptKind::Rules => Value::String(String::new()),
             OptKind::Number(n) => serde_json::Number::from_f64(*n).map(Value::Number).unwrap_or(Value::Null),
             OptKind::Select { default, .. } => Value::String((*default).into()),
         }
@@ -408,6 +464,8 @@ impl Config {
     pub fn str(&self, key: &str) -> &str { self.get(key).and_then(Value::as_str).unwrap_or("") }
     pub fn num(&self, key: &str) -> f64 { self.get(key).and_then(Value::as_f64).unwrap_or(0.0) }
     pub fn set(&mut self, key: &str, value: Value) { self.values.insert(key.into(), value); }
+    /// Forgets a saved value (it falls back to its default, or to nothing for a key no option has).
+    pub fn remove(&mut self, key: &str) { self.values.remove(key); }
     pub fn saved(&self) -> Value { Value::Object(self.values.clone()) }
 }
 
@@ -441,6 +499,8 @@ pub struct Ctx<'a> {
 
 impl Ctx<'_> {
     pub fn require_requests(&self) -> Result<(), String> { self.host.require_requests() }
+    /// For a plugin whose work ends in [`Effect::Enqueue`]: without it, it would run and do nothing.
+    pub fn require_events(&self) -> Result<(), String> { self.host.require_events() }
     fn tag(&self, local: u16) -> u32 { encode_tag(self.plugin, local) }
     fn own(&mut self, r: Result<Handle, String>) -> Result<(), String> { r.map(|h| self.owned.push(h)) }
 
@@ -462,6 +522,16 @@ impl Ctx<'_> {
     /// Sees outgoing message text; Vinny calls [`Plugin::on_send`].
     pub fn hook_send(&mut self, local_tag: u16) -> Result<(), String> {
         let r = self.host.hook_send(self.tag(local_tag));
+        self.own(r)
+    }
+    /// Sees the text of an edit as it is saved; Vinny calls [`Plugin::on_edit_at`].
+    pub fn hook_edit(&mut self, local_tag: u16) -> Result<(), String> {
+        let r = self.host.hook_edit(self.tag(local_tag));
+        self.own(r)
+    }
+    /// Has [`Clock::emoji`] filled in for text with custom emoji.
+    pub fn emoji_facts(&mut self) -> Result<(), String> {
+        let r = self.host.emoji_facts(self.tag(0));
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -547,6 +617,9 @@ pub trait Plugin {
     fn vencord(&self) -> Option<&'static str> { None }
     fn enabled_by_default(&self) -> bool { false }
     fn options(&self) -> Vec<Opt> { Vec::new() }
+    /// Called with the saved settings each time they are read (load or reload): turns what an
+    /// older Vinny saved into today's options, in memory; it is saved with the next save.
+    fn upgrade(&self, _config: &mut Config) {}
 
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String>;
     /// Extra cleanup. Hooks registered through `Ctx` are released for you.
@@ -571,6 +644,8 @@ pub trait Plugin {
     fn on_send(&self, _tag: u16, _text: &str, _cfg: &Config) -> Verdict { Verdict::Keep }
     /// Like [`Plugin::on_send`], with the time; defaults to `on_send`.
     fn on_send_at(&self, tag: u16, text: &str, _clock: &Clock, cfg: &Config) -> Verdict { self.on_send(tag, text, cfg) }
+    /// The text of an edit being saved (after [`Ctx::hook_edit`]).
+    fn on_edit_at(&self, _tag: u16, _text: &str, _clock: &Clock, _cfg: &Config) -> Verdict { Verdict::Keep }
     fn on_request(&self, _tag: u16, _route: Route, _req: &RequestInfo, _cfg: &Config) -> RequestVerdict { RequestVerdict::Keep }
     fn on_command(&self, _tag: u16, _args: &Value, _place: Place, _cfg: &Config) -> Outcome { Outcome::None }
     fn on_double_tap(&self, _tag: u16, _msg: &MessageInfo, _me: Option<u64>, _cfg: &Config) -> Option<Gesture> { None }
@@ -708,6 +783,7 @@ impl Runtime {
             let name = e.plugin.name();
             if let Some(on) = saved.pointer(&format!("/enabled/{name}")).and_then(Value::as_bool) { e.enabled = on; }
             e.config = Config::new(&e.plugin.options(), saved.pointer(&format!("/options/{name}")));
+            e.plugin.upgrade(&mut e.config);
         }
     }
 
@@ -719,7 +795,8 @@ impl Runtime {
             let name = e.plugin.name();
             let enabled = saved["enabled"][name].as_bool().unwrap_or_else(|| e.plugin.enabled_by_default());
             let opts = e.plugin.options();
-            let config = Config::new(&opts, saved["options"].get(name));
+            let mut config = Config::new(&opts, saved["options"].get(name));
+            e.plugin.upgrade(&mut config);
             let changed = opts.iter().any(|o| config.get(o.key) != e.config.get(o.key));
             let restart = enabled && (changed || !e.enabled);
             // Off: stopped for good (its undo runs). Changed: restarted below.
@@ -875,6 +952,28 @@ impl Runtime {
         self.running(tag).map_or(Verdict::Keep, |(e, local)| e.plugin.on_send_at(local, text, clock, &e.config))
     }
 
+    /// Runs outgoing text through the plugins behind `tags`, in that order, each
+    /// seeing what the one before made of it (Vencord's `_handlePreSend` and
+    /// `_handlePreEdit` loops). A `Drop` stops there: nothing is sent. A plugin
+    /// that panics is passed over, as Vencord passes over a listener that throws.
+    pub fn outgoing(&self, kind: Outgoing, tags: &[u32], text: &str, clock: &Clock) -> Verdict {
+        let mut now: Option<String> = None;
+        for &tag in tags {
+            let Some((e, local)) = self.running(tag) else { continue };
+            let seen = now.as_deref().unwrap_or(text);
+            let asked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match kind {
+                Outgoing::Send => e.plugin.on_send_at(local, seen, clock, &e.config),
+                Outgoing::Edit => e.plugin.on_edit_at(local, seen, clock, &e.config),
+            }));
+            match asked {
+                Ok(Verdict::Replace(new)) => now = Some(new),
+                Ok(Verdict::Drop) => return Verdict::Drop,
+                Ok(Verdict::Keep) | Err(_) => {}
+            }
+        }
+        match now { Some(new) if new != text => Verdict::Replace(new), _ => Verdict::Keep }
+    }
+
     pub fn on_request(&self, tag: u32, route: Route, req: &RequestInfo) -> RequestVerdict {
         self.running(tag).map_or(RequestVerdict::Keep, |(e, local)| e.plugin.on_request(local, route, req, &e.config))
     }
@@ -995,10 +1094,13 @@ pub mod tests {
 
     impl Host for FakeHost {
         fn require_requests(&self) -> Result<(), String> { Ok(()) }
+        fn require_events(&self) -> Result<(), String> { Ok(()) }
         fn log(&self, _: Level, _: &str) {}
         fn now_ms(&self) -> u64 { 0 }
         fn decorate(&mut self, tag: u32, _: Slot, _: i32) -> Result<Handle, String> { self.grant(tag) }
         fn hook_send(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
+        fn hook_edit(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
+        fn emoji_facts(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
@@ -1123,6 +1225,41 @@ pub mod tests {
     #[test]
     fn tags_round_trip() {
         assert_eq!(decode_tag(encode_tag(3, 65535)), (3, 65535));
+    }
+
+    /// Adds its letter to what you send; to edits too if `edits`. 'x' cancels, 'p' panics.
+    struct Letter(&'static str, &'static str, bool);
+    impl Plugin for Letter {
+        fn name(&self) -> &'static str { self.0 }
+        fn description(&self) -> &'static str { "" }
+        fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.hook_send(1)?; if self.2 { ctx.hook_edit(2)?; } Ok(()) }
+        fn on_send(&self, _: u16, text: &str, _: &Config) -> Verdict {
+            match self.1 { "x" => Verdict::Drop, "p" => panic!("a plugin's bug"), l => Verdict::Replace(format!("{text}{l}")) }
+        }
+        fn on_edit_at(&self, _: u16, text: &str, _: &Clock, _: &Config) -> Verdict { Verdict::Replace(format!("{text}{}!", self.1)) }
+    }
+
+    #[test]
+    fn outgoing_text_goes_through_every_plugin_in_order() {
+        let clock = Clock::fixed(0, &|_| Some(0));
+        let run = |plugins: Vec<Box<dyn Plugin>>, kind, off: Option<&str>| {
+            let mut rt = Runtime::new(plugins);
+            let mut host = FakeHost::default();
+            let names: Vec<&'static str> = rt.plugins().map(|p| p.name).collect();
+            for n in &names { if Some(*n) != off { rt.set_enabled(&mut host, n, true); } }
+            let local = if kind == Outgoing::Send { 1 } else { 2 };
+            let tags: Vec<u32> = (0..names.len()).map(|i| encode_tag(i, local)).collect();
+            rt.outgoing(kind, &tags, "hi", &clock)
+        };
+        let three = || -> Vec<Box<dyn Plugin>> { vec![Box::new(Letter("A", "a", true)), Box::new(Letter("B", "b", false)), Box::new(Letter("C", "c", true))] };
+        assert_eq!(run(three(), Outgoing::Send, None), Verdict::Replace("hiabc".into()), "each sees the one before");
+        assert_eq!(run(three(), Outgoing::Send, Some("B")), Verdict::Replace("hiac".into()), "a switched-off plugin is passed over");
+        let stop: Vec<Box<dyn Plugin>> = vec![Box::new(Letter("A", "a", false)), Box::new(Letter("X", "x", false)), Box::new(Letter("C", "c", false))];
+        assert_eq!(run(stop, Outgoing::Send, None), Verdict::Drop, "a cancel stops the message");
+        let bug: Vec<Box<dyn Plugin>> = vec![Box::new(Letter("P", "p", false)), Box::new(Letter("C", "c", false))];
+        assert_eq!(run(bug, Outgoing::Send, None), Verdict::Replace("hic".into()), "a plugin that panics is passed over");
+        assert_eq!(run(vec![Box::new(Letter("N", "", false))], Outgoing::Send, None), Verdict::Keep, "unchanged text is kept");
+        assert_eq!(run(three(), Outgoing::Edit, None), Verdict::Replace("hia!b!c!".into()), "edits have their own answer");
     }
 
     /// A plugin with a hover-toolbar button on even message ids, which undoes one effect when switched off.

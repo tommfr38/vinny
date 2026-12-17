@@ -9,8 +9,13 @@
 //!
 //! Vinny hooks the lookup: for kind 0 it hands back its own draw function,
 //! which draws the keyboard button and then the original kind-0 button beside it.
+//!
+//! Stable 2.0.101652 differs in two ways:
+//! - The lookup gets a pointer to the kind, not the kind ([`passes_pointer`]).
+//! - In an announcement channel the loop draws every kind but keeps only 1 and
+//!   3. The button then goes with kind 1 instead ([`LOOPS`]).
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use crate::settings_page::Element;
 use crate::ui;
@@ -19,23 +24,54 @@ use crate::ui;
 pub const SILENT_TOGGLE: u64 = 0x7a11_0001;
 
 static LOOKUP: AtomicU64 = AtomicU64::new(0);
-/// Kind 0's own draw function, from the latest lookup (main thread only).
-static FIRST: AtomicU64 = AtomicU64::new(0);
+/// Kind 0's and kind 1's own draw functions, from the latest lookup of each
+/// (main thread only; 0: none).
+static THEIRS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+/// Whether this build's lookup gets a pointer to the kind.
+static BY_POINTER: AtomicBool = AtomicBool::new(false);
+/// Where the draw functions' second argument says "announcement channel", in
+/// bytes (0: not known on this build).
+static ANNOUNCEMENT_AT: AtomicUsize = AtomicUsize::new(0);
+
+/// The button loop of each build whose announcement channels were read:
+/// (start, end, FNV-1a), and where the draw functions' second argument has the
+/// flag. 2.0.101652: the flag (`+0x518fce4`: the channel's type is 5) is stored
+/// at `+0x522f074` in the struct passed at `+0x522f118`, 0x27 bytes in, and the
+/// loop tests the same flag at `+0x522f144` before it keeps kinds 1 and 3 only.
+const LOOPS: [((u64, u64, u64), usize); 1] = [((0x522f050, 0x522f288, 0xcacb1849d9df8dab), 0x27)];
 
 #[repr(C)]
 struct Found { draw: u64, flag: u64 }
 
 type Draw = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> Element;
 
+/// Which button a lookup is for. `None`: the argument isn't what this build's
+/// code passes, so nothing is changed.
+unsafe fn kind_of(arg: u64, by_pointer: bool) -> Option<u8> {
+    // A kind is a small number, and a pointer never is.
+    match (by_pointer, arg >> 32 != 0) {
+        (true, true) => Some(unsafe { *(arg as *const u8) }),
+        (false, false) => Some(arg as u8),
+        _ => None,
+    }
+}
+
 unsafe extern "C-unwind" fn lookup(state: u64, kind: u64) -> Found { unsafe {
     let original: unsafe extern "C-unwind" fn(u64, u64) -> Found = std::mem::transmute(LOOKUP.load(Ordering::Relaxed));
+    let which = kind_of(kind, BY_POINTER.load(Ordering::Relaxed));
     let found = original(state, kind);
     static SEEN: AtomicU64 = AtomicU64::new(0);
-    if SEEN.fetch_add(1, Ordering::Relaxed) < 12 { crate::log(&format!("composer: lookup kind {} -> {}, builders {}, shown {}", kind as u8, found.flag as u8, ui::enabled(), button_shown())); }
-    if kind as u8 != 0 || !ui::enabled() || !button_shown() { return found; }
+    if SEEN.fetch_add(1, Ordering::Relaxed) < 12 { crate::log(&format!("composer: lookup kind {which:?} -> {}, builders {}, shown {}", found.flag as u8, ui::enabled(), button_shown())); }
+    let ours: Draw = match which {
+        Some(0) => draw_first,
+        Some(1) if ANNOUNCEMENT_AT.load(Ordering::Relaxed) != 0 => draw_second,
+        _ => return found,
+    };
+    if !ui::enabled() || !button_shown() { return found; }
     let none = found.flag as u8 == 0xff;
-    FIRST.store(if none { 0 } else { found.draw }, Ordering::Relaxed);
-    Found { draw: draw as *const () as u64, flag: if none { 0 } else { found.flag } }
+    let i = which.unwrap_or(0);
+    THEIRS[i as usize].store(if none { 0 } else { found.draw }, Ordering::Relaxed);
+    Found { draw: ours as *const () as u64, flag: if none { i as u64 } else { found.flag } }
 } }
 
 fn silent_typing() -> Option<crate::native::PluginRow> {
@@ -110,9 +146,36 @@ pub(crate) fn themed(name: &str, fallback: ui::Color) -> ui::Color {
     })
 }
 
-unsafe extern "C-unwind" fn draw(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) -> Element { unsafe {
-    let first = FIRST.load(Ordering::Relaxed);
-    let theirs = if first != 0 { Some(std::mem::transmute::<u64, Draw>(first)(a0, a1, a2, a3, a4, a5, a6, a7)) } else { None };
+/// Whether the bar being drawn is an announcement channel's, from the draw
+/// functions' second argument.
+unsafe fn announcement(props: u64) -> bool {
+    let at = ANNOUNCEMENT_AT.load(Ordering::Relaxed);
+    at != 0 && unsafe { *((props as usize + at) as *const u8) } != 0
+}
+
+/// Kind 0: Vinny's button, then Discord's. In an announcement channel this one
+/// is thrown away, so it stays Discord's own.
+unsafe extern "C-unwind" fn draw_first(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) -> Element { unsafe {
+    let theirs = original_button(0, [a0, a1, a2, a3, a4, a5, a6, a7]);
+    if announcement(a1) { theirs } else { with_button(theirs) }
+} }
+
+/// Kind 1: the first one an announcement channel keeps. Elsewhere it stays
+/// Discord's own.
+unsafe extern "C-unwind" fn draw_second(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) -> Element { unsafe {
+    let theirs = original_button(1, [a0, a1, a2, a3, a4, a5, a6, a7]);
+    if announcement(a1) { with_button(theirs) } else { theirs }
+} }
+
+/// Discord's own button of that kind (first word 0: none).
+unsafe fn original_button(kind: usize, a: [u64; 8]) -> Element {
+    let at = THEIRS[kind].load(Ordering::Relaxed);
+    if at == 0 { return Element([0; 4]); }
+    unsafe { std::mem::transmute::<u64, Draw>(at)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]) }
+}
+
+/// Vinny's button, then `theirs`, in one row.
+unsafe fn with_button(theirs: Element) -> Element { unsafe {
     let on = hiding();
     static SHOWN: AtomicU64 = AtomicU64::new(2);
     if SHOWN.swap(on as u64, Ordering::Relaxed) != on as u64 {
@@ -137,7 +200,7 @@ unsafe extern "C-unwind" fn draw(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5
     ui::block_mouse(&mut button);
     ui::on_press(&mut button, SILENT_TOGGLE);
     ui::add_div(&mut row, button);
-    if let Some(el) = theirs { if el.0[0] != 0 { ui::add_element(&mut row, el); } }
+    if theirs.0[0] != 0 { ui::add_element(&mut row, theirs); }
     ui::finish(row)
 } }
 
@@ -168,8 +231,25 @@ pub fn toggle(args: [u64; 3]) {
     redraw(args);
 }
 
-/// Finds the lookup from the composer view and hooks it.
-pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+/// Whether the code before a call (latest last) makes the second argument a
+/// pointer: `add x1, <x1 or sp>, #n` is the last thing that sets it. 2.0.101652
+/// has `add x1, sp, #0x1000; add x1, x1, #0x800`.
+fn passes_pointer(before: &[u32]) -> bool {
+    let sets_x1 = |w: u32| w & 0x1f == 1 && (
+        w & 0x7f80_0000 == 0x1100_0000        // add w1/x1, _, #n
+        || w & 0x7fe0_0000 == 0x2a00_0000     // mov w1/x1, _ (orr)
+        || w & 0x7f80_0000 == 0x5280_0000     // mov w1/x1, #n
+        || w & 0x7f80_0000 == 0x1200_0000     // and w1/x1, _, #n
+        || w & 0x3fc0_0000 == 0x3940_0000     // ldr(b/h) w1/x1, [_, #n]
+        || w & 0x3fe0_0c00 == 0x3860_0800);   // ldr(b/h) w1/x1, [_, _]
+    before.iter().rev().find(|&&w| sets_x1(w)).is_some_and(|w| w & 0xff80_0000 == 0x9100_0000)
+}
+
+/// What [`find`] read in this build (addresses as linked).
+struct Bar { view: u64, lookup: u64, by_pointer: bool, announcement_at: usize }
+
+/// Finds the composer view, its button lookup and how the lookup is called.
+fn find(m: &vinny_hook::macho::MachO) -> Result<Bar, String> {
     let refs = vinny_hook::locate::Refs::build(m);
     let views = refs.functions_using(m, b"composer-send-fg");
     let [view] = views[..] else { return Err(format!("{} functions use composer-send-fg", views.len())) };
@@ -186,12 +266,22 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         let (w, next) = (word(a), word(a + 4));
         if w >> 26 == 0b100101 && next & 0xffff_fc1f == 0x6a21_001f {
             let off = (((w & 0x03ff_ffff) << 6) as i32 >> 6) as i64 * 4;
-            found.push((a as i64 + off) as u64);
+            let before: Vec<u32> = (1..=8).rev().map(|i| a - i * 4).filter(|&p| p >= view).map(word).collect();
+            found.push(((a as i64 + off) as u64, passes_pointer(&before)));
         }
         a += 4;
     }
-    let [target] = found[..] else { return Err(format!("{} button lookups in the composer", found.len())) };
+    let [(target, by_pointer)] = found[..] else { return Err(format!("{} button lookups in the composer", found.len())) };
+    let announcement_at = LOOPS.iter().find(|(l, _)| by_pointer && crate::settings_menu::section_hash(m, *l) == Some(l.2)).map_or(0, |&(_, at)| at);
+    Ok(Bar { view, lookup: target, by_pointer, announcement_at })
+}
+
+/// Hooks the lookup.
+pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    let Bar { view, lookup: target, by_pointer, announcement_at } = find(m)?;
     vinny_hook::points::hookable(m, target)?;
+    BY_POINTER.store(by_pointer, Ordering::Relaxed);
+    ANNOUNCEMENT_AT.store(announcement_at, Ordering::Relaxed);
     let hook = unsafe { vinny_hook::inline::install((target + slide) as usize, lookup as *const () as usize)? };
     LOOKUP.store(hook.original as u64, Ordering::Relaxed);
     std::mem::forget(hook);
@@ -199,6 +289,57 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         Ok(h) => std::mem::forget(h),
         Err(e) => crate::log(&format!("message bar: no instant redraw: {e}")),
     }
-    crate::log(&format!("hooked the message bar's buttons at +{:#x}", target - m.text_base));
+    crate::log(&format!("hooked the message bar's buttons at +{:#x} (kind {}, announcement channels {})", target - m.text_base,
+        if by_pointer { "by pointer" } else { "by value" }, if announcement_at != 0 { "too" } else { "not read on this build" }));
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_kind_is_read_the_way_the_build_passes_it() {
+        for kind in 0..6u8 {
+            let at = &kind as *const u8 as u64;
+            assert_eq!(unsafe { kind_of(at, true) }, Some(kind));
+            assert_eq!(unsafe { kind_of(kind as u64, false) }, Some(kind));
+            // The wrong way round is left alone, not read as kind 0.
+            assert_eq!(unsafe { kind_of(at, false) }, None);
+            assert_eq!(unsafe { kind_of(kind as u64, true) }, None);
+        }
+    }
+
+    #[test]
+    fn a_pointer_argument_is_told_from_a_value() {
+        // 2.0.101652, +0x522f0ec: ldrb w22; ldr x0; strb w22; add x1, sp, #1, lsl #12; add x1, x1, #0x800
+        assert!(passes_pointer(&[0x3873_6b36, 0xf940_02a0, 0x3900_02f6, 0x9140_07e1, 0x9120_0021]));
+        assert!(!passes_pointer(&[0x9120_0021, 0x2a16_03e1]), "mov w1, w22 after it");
+        assert!(!passes_pointer(&[0x9120_0021, 0xaa13_03e1]), "mov x1, x19 after it");
+        assert!(!passes_pointer(&[0x9120_0021, 0x3940_0101]), "ldrb w1, [x8] after it");
+        assert!(!passes_pointer(&[0xf940_02a0]), "nothing sets it");
+    }
+
+    static FLAG: AtomicU64 = AtomicU64::new(0);
+    unsafe extern "C-unwind" fn discords(_: u64, a1: u64, _: u64, _: u64, _: u64, _: u64, _: u64, _: u64) -> Element {
+        FLAG.store(a1, Ordering::Relaxed);
+        Element([7, 8, 9, 10])
+    }
+
+    #[test]
+    fn discords_own_button_passes_through_where_vinnys_is_not_shown() {
+        ANNOUNCEMENT_AT.store(0x27, Ordering::Relaxed);
+        for t in &THEIRS { t.store(discords as *const () as u64, Ordering::Relaxed); }
+        let props = [const { std::sync::atomic::AtomicU8::new(0) }; 0x38];
+        let at = props.as_ptr() as u64;
+        // Any other channel: kind 1 is Discord's own, unchanged.
+        assert_eq!(unsafe { draw_second(1, at, 3, 4, 5, 6, 7, 8) }.0, [7, 8, 9, 10]);
+        assert_eq!(FLAG.load(Ordering::Relaxed), at, "with its arguments");
+        // An announcement channel: kind 0 is.
+        props[0x27].store(1, Ordering::Relaxed);
+        assert_eq!(unsafe { draw_first(1, at, 3, 4, 5, 6, 7, 8) }.0, [7, 8, 9, 10]);
+        // Discord has no such button: none, not a leftover.
+        THEIRS[0].store(0, Ordering::Relaxed);
+        assert_eq!(unsafe { draw_first(1, at, 3, 4, 5, 6, 7, 8) }.0[0], 0);
+    }
 }

@@ -10,7 +10,7 @@ All Rust. The repo is the root of `vinny-vencord/` (this vault is its `vinny/` f
 
 ## How it's built
 All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D14).
-- `vinny` (launcher) makes a signed copy of Phoenix (`Vinny.app`) whose Info.plist inserts `libvinny_loader.dylib`. Since 2026-12-13 Vinny runs on vanilla stable Phoenix (687742) with no Sunbird.
+- `vinny` (launcher) makes a signed copy of Phoenix (`Vinny.app`) whose Info.plist inserts `libvinny_loader.dylib`. Since 2026-12-13 Vinny runs on vanilla stable Phoenix with no Sunbird (2.0.101652 since 2026-12-17). The launcher keeps the newest three Discord builds, so a port can be compared with the build before it; `VINNY_PHOENIX` starts a given copy.
 - `libvinny_loader.dylib` runs before Discord's `main()`: finds Vinny's hook points in this Phoenix build, hooks them, and starts Vinny's core + plugins natively on a "vinny" thread.
 
 ## Layout
@@ -20,6 +20,9 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
   - `native.rs`: native `Host`, effects, settings storage (`Work` messages), the vinny thread, `LIVE` plugins.
   - `gateway.rs` (events from `gateway.apply`), `typing.rs` (SilentTyping on `ops.typing`), `rpc.rs` (CustomRPC over `discord-ipc`, Streaming patch).
   - `account.rs`: your account id, read from READY's user on every connect (no plugin needed).
+  - `ready.rs`: READY for plugins, cut down to a list of allowed fields (no token, session, e-mail, phone) before any plugin sees it ([[Research/Ready For Plugins]]).
+  - `send_hook.rs`: your message just before Discord sends it; plugins can change or hold back its text ([[Research/Message Send]]). `edit_hook.rs`: the same for saving an edit ([[Research/Message Edit Save]]).
+  - `emoji_facts.rs`: what Discord knows about the emoji in a text, your Nitro and permissions, for FakeNitro. `server_names.rs`: the name of a server you lost, read before Discord forgets it, for RelationshipNotifier ([[Research/Server Names]]).
   - MessageLogger's side: `message_row.rs` (deleted/edited look on the message row), `own_delete.rs` (keeps your own deletes), `forget.rs` (drops messages from Discord's cache on a Vinny thread), `menus.rs` (plugin items in the server, channel, DM, group DM and message menus; taking Discord's own items out), `edit_last.rs` (Up arrow and `s/old/new` pass over kept deletes).
   - `hover_bar.rs`: the message hover toolbar: plugins' buttons (generic, like menu items) and none of Discord's on a message drawn deleted.
   - UI: `ui.rs` (Discord's gpui builders: div, text, icons, buttons, switches, text boxes incl. filling them, hover/group styles), `settings_menu.rs` (sidebar rows), `settings_page.rs` (pages and popups), `composer.rs` (message bar button), `theme.rs` / `colours.rs` (themes).
@@ -46,7 +49,7 @@ See [[Claude Handoff 2026-12-13]] for the latest test results and the macOS perm
 
 ## Running it
 `cargo xtask install`, then `~/Library/Application Support/Vinny/vinny`. Log: `~/Library/Application Support/Vinny/loader.log`. Settings: `storage.json` next to it.
-BetterSessions, RelationshipNotifier, SilentTyping and CustomRPC are available (4 of 58). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
+11 of 58 plugins are available (`vinny plugins` lists them). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
 
 Settings are changed in Discord (Plugins page popups) or with the `vinny` command. The loader polls for changes every two seconds and preserves unrelated plugins’ state.
 

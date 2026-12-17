@@ -6,7 +6,11 @@
 > **Working solo:** when the owner says "work solo/alone", ask for full system control (full-screen computer use) right away, since they will be away and can't accept or decline prompts, then do the full testing yourself on screen.
 > **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
 
-Start here for plugin work. Vinny runs on vanilla Phoenix (stable 687742) without Sunbird. Read [[Master Prompt]] first. Latest session: [[Log/2026-12-16]]. **Available:** BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC, GameActivityToggle (owner-verified 2026-12-14), MessageLogger (owner-verified 2026-12-16: red deletes, edit history, clear menus). **On as of 2026-12-16:** all but CustomRPC (5 of 58). The rest wait on hooks ([[Vencord Parity]]). Day log: [[Log/2026-12-13]].
+Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.101652** since 2026-12-17) without Sunbird. Read [[Master Prompt]] first. Latest session: [[Log/2026-12-17]].
+
+> [!warning] Offsets below are from stable 687742 unless a line says otherwise
+> Discord updated itself on 2026-12-17 and that build is gone. The current offsets and guards: [[Research/Port 2.0.101652]] (how the port was done) with [[Research/Port Gateway]], [[Research/Port Rows]], [[Research/Port Menus]], [[Research/Port UI]]. What the hooks do, and why, still holds.
+ **Available:** BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC, GameActivityToggle (owner-verified 2026-12-14), MessageLogger (owner-verified 2026-12-16: red deletes, edit history, clear menus), and since 2026-12-17 ClearURLs, TextReplace, Unindent, SendTimestamps, FakeNitro (seen by Claude, not yet by the owner). **On as of 2026-12-17:** BetterSessions, RelationshipNotifier, SilentTyping, GameActivityToggle, MessageLogger (5 of 58). The rest wait on hooks ([[Vencord Parity]]). Day log: [[Log/2026-12-13]].
 
 ## Loop
 ```sh
@@ -22,11 +26,22 @@ A plugin counts as working only once the owner has seen it work in Discord.
 ## How a plugin reaches Discord
 - Core (`crates/vinny`): `Plugin` trait, `Ctx`, options (`Bool`, `Text`, `Multiline`, `Number`, `Select`). `Runtime::set_option` restarts a running plugin.
 - Native host (`crates/loader/src/native.rs`): each `Host` call is either on an own hook or fails with "not on Vinny's own hooks yet" (that plugin then shows as "needs hooks").
-- Plugins in `LIVE` (SilentTyping, CustomRPC, GameActivityToggle) apply changes at once. Others are saved and wait for a restart ("Restart required!").
+- Plugins in `LIVE` (SilentTyping, CustomRPC, GameActivityToggle, ClearURLs, TextReplace, SendTimestamps) apply changes at once. Others are saved and wait for a restart ("Restart required!").
 - Popup controls by kind: Bool → switch, Text → Discord text box (filled, saved as typed), Select → dropdown, Number → "Not changeable here yet". Big plugins can split their settings into tabs (`tabs_of` in `settings_page.rs`); `@reset` in a tab adds the "Reset everything" row.
+
+## Sending and editing messages (2026-12-17)
+- **Sending** (`crates/loader/src/send_hook.rs`, [[Research/Message Send]]): Vinny asks the plugins that are on (`Plugin::on_send_at`) right before Discord's send function `+0x5202de0`, for the main chat box, replies, threads, DMs and messages with files. A plugin keeps, replaces or drops the text. Dropping leaves the box, the reply and the files as they were. A text that gets too long is refused with Discord's own notice before the box is emptied.
+- **Editing** (`edit_hook.rs`, [[Research/Message Edit Save]]): the same when you save an edit (`Plugin::on_edit_at`). Which plugins change edits follows Vencord: ClearURLs and Unindent do, TextReplace and SendTimestamps don't.
+- **Not covered:** the first message of a new thread or forum post, GIFs from the picker, stickers, forwards, polls.
+- No plugin for sends on: one check, then Discord's function. Any doubt (another build, an answer later than 250 ms, a panic in Vinny): the message goes out as typed.
+- The log has lengths only, never text (D15).
+
+## READY for plugins (2026-12-17)
+Discord 2.0.101652 does bring READY to `gateway.apply`, with your token, e-mail and phone in it. `ready.rs` cuts it down to a list of allowed fields before any plugin sees it, and keeps it for plugins that start later. It comes nearly without server names, channels and emoji on this build, so anything that needs those has to ask Discord's own cache: emoji, your Nitro and permissions in `emoji_facts.rs` (FakeNitro), the name of a server you lost in `server_names.rs` (RelationshipNotifier, [[Research/Server Names]]).
 
 ## SilentTyping
 - Hook: `ops.typing` task, `crates/loader/src/typing.rs`. Swaps the inner future's `poll` for "ready, nothing" before the first poll. Discord ends the task without sending.
+- Since 2026-12-17 (2.0.101652): the task's 1.5 s wait runs out, then Vinny calls Discord's own "typing stopped", so switching it off in the middle of a message shows your typing again. Before, Discord believed a typing notice was still planned and stayed silent.
 - Settings: **Is enabled** (what actually hides typing), **Show the keyboard button**. The plugin's own switch is separate.
 - Message bar button: `crates/loader/src/composer.rs`. Keyboard icon, red slash when hiding. Clicking it switches **Is enabled** only, and redraws at once through `App::notify` on the composer view.
 
@@ -115,7 +130,7 @@ The text-box and style offsets live in the build table (`UiBuild`: `text_replace
 - Discord frees boxes with the system `free`, so Vinny's own boxed styles use `malloc`.
 - Measure UI bugs with lldb before guessing: [[Research/lldb_watch.py]] (breakpoints on offsets; raw registers, chosen memory words, return values, offset backtraces; detaches by itself).
 - Don't drive the owner's screen while they are using it: clicks land in other windows.
-- **loader.log lines can glue together** (found 2026-12-16, not fixed): `lib.rs::log` uses `writeln!` on an unbuffered `File`, which writes the timestamp, the space and the text as separate writes, so two threads can mix them (`17974321941797432194  A…B…`). Fix: build the whole line first and write it with one `write_all` (append writes of one buffer don't interleave). Until then, `awk '$1>=t'` filters can let glued lines through.
+- **loader.log lines could glue together** until 2026-12-17 (timestamp, space and text were separate writes). `lib.rs::log` now writes a whole line at once. Lines from before that day can still start with two timestamps.
 - **Bulk deletes aren't kept yet:** MESSAGE_DELETE_BULK (a moderator purging messages) can't be rewritten, so those messages vanish even with MessageLogger on. Log: "a plugin wanted a MESSAGE_DELETE_BULK dropped, which Vinny can't do yet". Seen live once on 2026-12-16. Vencord marks every message in it deleted. Needs adding events to a batch ([[Roadmap]]).
 
 ## Notifications

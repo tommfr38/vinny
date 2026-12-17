@@ -1,5 +1,7 @@
 # Message hover toolbar (stable 687742)
 
+> [!warning] Offsets here are from stable **687742**, which is gone. For 2.0.101652 see [[Research/Port Rows]]. How it works and how to find it again still hold.
+
 Research by a subagent, 2026-12-16: static reading of the binary, plus the integrator's live lldb results (marked [L]). Offsets are from __TEXT vmaddr 0x100000000. Hash guards are `(start, end, FNV)` from `vinny-locate --hash`. Confidence: **[V]** read in the code, **[L]** seen live, **[G]** guess. Read [[Research/Message Menu]] and [[Research/Context Menus and Clearing]] first.
 
 Goal (MessageLogger, as Vencord): on a message drawn as deleted, none of Discord's hover-bar buttons, separators or quick reactions, only the plugins' buttons (no bar at all if there are none). On any message, the plugins' buttons (Vencord's `messagePopoverButton`) after the quick reactions and their divider, before Add Reaction, with Discord's own look and tooltip. A click reaches Vinny with the message id.

@@ -80,7 +80,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(replace_google_search::ReplaceGoogleSearch),
         Box::new(show_connections::ShowConnections::default()),
         Box::new(user_messages_pronouns::UserMessagesPronouns::default()),
-        Box::new(fake_nitro::FakeNitro::default()),
+        Box::new(fake_nitro::FakeNitro),
         Box::new(valid_user::ValidUser::default()),
         Box::new(dearrow::Dearrow::default()),
         Box::new(blur_nsfw::BlurNsfw::default()),

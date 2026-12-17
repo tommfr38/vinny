@@ -62,6 +62,8 @@ impl Plugin for ValidUser {
     fn category(&self) -> Category { Category::Chat }
     fn vencord(&self) -> Option<&'static str> { Some("validUser") }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
+        ctx.require_requests()?;
+        ctx.require_events()?;
         ctx.rewrite(0, "MESSAGE_CREATE")?;
         ctx.rewrite(1, "MESSAGE_UPDATE")
     }

@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use vinny::core::{Effect, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Param, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot};
+use vinny::core::{Clock, Config, Effect, EmojiFacts, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Outgoing, Param, Place, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot, Verdict};
 
 pub const STORE_PLUGINS: &str = "vinny.plugins";
 const NOT_YET: &str = "not on Vinny's own hooks yet";
@@ -48,6 +48,48 @@ pub enum Work {
     HoverButtons(MenuSubject, std::sync::mpsc::SyncSender<Vec<HoverButton>>),
     /// A plugin's hover-toolbar button was clicked.
     HoverClick(u32, MenuSubject),
+    /// Text about to be sent, or saved as an edit, with what Discord knows about
+    /// its emoji: what plugins make of it goes back on `reply`.
+    Outgoing(Outgoing, String, Place, Option<EmojiFacts>, std::sync::mpsc::SyncSender<Verdict>),
+}
+
+/// Whether a running plugin changes what you send, or the edits you save (kept
+/// by the host): with none, the hooks never ask the vinny thread (D25).
+static SEND_WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static EDIT_WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a running plugin wants to know about the emoji in outgoing text.
+static EMOJI_FACTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The same, for the hooks: with none, Discord is never asked.
+pub fn emoji_facts_wanted() -> bool { EMOJI_FACTS.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// Whether a running plugin asked to hear of servers you lose.
+static SERVER_NAMES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The same, for the gateway hook: with none, no server's name is read.
+pub fn server_names_wanted() -> bool { SERVER_NAMES.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// Whether any running plugin changes what you send: one atomic load, for the
+/// hook to leave Discord's message unread when none does.
+pub fn sends_watched() -> bool { SEND_WATCHED.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// What plugins make of text about to be sent or saved, asked from Discord's
+/// thread before it uses the text. Waits a quarter of a second at most; if the
+/// vinny thread doesn't answer in time, the text goes out as it was written.
+/// The text is never logged (D15).
+pub fn outgoing(kind: Outgoing, text: &str, place: Place, emoji: Option<EmojiFacts>) -> Verdict {
+    let watched = match kind { Outgoing::Send => &SEND_WATCHED, Outgoing::Edit => &EDIT_WATCHED };
+    if !watched.load(std::sync::atomic::Ordering::Relaxed) { return Verdict::Keep; }
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    send(Work::Outgoing(kind, text.to_string(), place, emoji, tx));
+    rx.recv_timeout(Duration::from_millis(250)).unwrap_or_else(|_| {
+        crate::log(match kind {
+            Outgoing::Send => "send: the plugins didn't answer in time; the message went out as written",
+            Outgoing::Edit => "edit: the plugins didn't answer in time; the edit was saved as written",
+        });
+        Verdict::Keep
+    })
 }
 
 /// Whether any running plugin has a hover-toolbar button (kept by the vinny
@@ -165,10 +207,17 @@ pub struct Setting {
 pub enum Kind {
     Switch,
     Text,
+    /// A list of rules kept as JSON text, edited with the popup's rule editor.
+    Rules,
     /// (value, label) of each choice.
     Choice(&'static [(&'static str, &'static str)]),
     /// Numbers and anything else: not changeable on the page yet.
     Other,
+}
+
+impl Kind {
+    /// Settings whose value the page keeps as text: boxes, choices and lists of rules.
+    pub fn holds_text(self) -> bool { matches!(self, Kind::Text | Kind::Rules | Kind::Choice(_)) }
 }
 
 /// The text and choice settings' values, by (plugin, setting): what the page shows.
@@ -198,7 +247,7 @@ pub fn reset_settings(index: usize) -> Option<&'static str> {
                     s.value = value.as_bool();
                     if live { s.applied = s.value; }
                 }
-                Kind::Text | Kind::Choice(_) => {
+                Kind::Text | Kind::Rules | Kind::Choice(_) => {
                     TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((name, s.key), value.as_str().unwrap_or_default().to_string());
                 }
                 Kind::Other => {}
@@ -275,8 +324,9 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 }
 
 /// Plugins whose hooks follow their switches and settings at once (the rest
-/// wait for a restart).
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle"];
+/// wait for a restart). The last three are asked about every message anyway, and
+/// in Vencord they need no restart either (Unindent and FakeNitro do).
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -343,10 +393,11 @@ fn describe(rt: &Runtime) -> Vec<PluginRow> {
                 vinny::core::OptKind::Bool(_) => Kind::Switch,
                 vinny::core::OptKind::Text(_) | vinny::core::OptKind::Multiline(_) => Kind::Text,
                 vinny::core::OptKind::Select { options, .. } => Kind::Choice(options),
+                vinny::core::OptKind::Rules => Kind::Rules,
                 vinny::core::OptKind::Number(_) => Kind::Other,
             };
             DEFAULTS.lock().unwrap_or_else(|e| e.into_inner()).insert((p.name, o.key), o.default_value());
-            if matches!(kind, Kind::Text | Kind::Choice(_)) {
+            if kind.holds_text() {
                 TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((p.name, o.key), p.config.str(o.key).to_string());
             }
             Setting { key: o.key, title: o.title, description: o.description, id: leak(format!("vinny-setting-{}-{}", p.name, o.key)), value, applied: value, default, kind }
@@ -372,8 +423,11 @@ fn refresh(rows: &mut [PluginRow], saved: &mut Value, held: &Held) {
             row.applied = row.enabled;
         }
         for s in &mut row.settings {
-            if matches!(s.kind, Kind::Text | Kind::Choice(_)) {
-                if let Some(v) = saved["options"][row.name][s.key].as_str() {
+            if s.kind.holds_text() {
+                // A list of rules saved as nothing leaves what the page shows: an older Vinny's
+                // lines are read (and turned into JSON) when the settings are loaded, not here.
+                let saved_text = saved["options"][row.name][s.key].as_str().filter(|v| s.kind != Kind::Rules || !v.is_empty());
+                if let Some(v) = saved_text {
                     TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((row.name, s.key), v.to_string());
                 }
                 continue;
@@ -416,6 +470,19 @@ pub fn write_enabled(path: &std::path::Path, name: &str, on: bool) -> Result<(),
     write_choice(path, |saved| saved["enabled"][name] = on.into())
 }
 
+/// Saves settings of one plugin. What an older Vinny saved in another form goes to disk in
+/// today's form with it: left there, it would be converted again at the next start, on top of
+/// the new value.
+fn write_options(path: &std::path::Path, name: &str, values: Vec<(&'static str, Value)>) -> Result<(), String> {
+    write_choice(path, |saved| {
+        let plugin = vinny::plugins::all().into_iter().find(|p| p.name() == name);
+        let mut config = Config::new(&plugin.as_ref().map(|p| p.options()).unwrap_or_default(), saved["options"].get(name));
+        if let Some(plugin) = &plugin { plugin.upgrade(&mut config); }
+        for (key, value) in values { config.set(key, value); }
+        saved["options"][name] = config.saved();
+    })
+}
+
 fn write_choice(path: &std::path::Path, change: impl FnOnce(&mut Value)) -> Result<(), String> {
     let lock = std::fs::File::create(path.with_file_name("settings.lock")).map_err(|e| e.to_string())?;
     lock.lock().map_err(|e| e.to_string())?;
@@ -441,6 +508,10 @@ pub struct NativeHost {
     intercepts: HashMap<u32, (u32, Route)>,
     /// handle → (tag, event): gateway events plugins rewrite.
     rewrites: HashMap<u32, (u32, String)>,
+    /// handle → (tag, kind): plugins that change outgoing text.
+    outgoing: HashMap<u32, (u32, Outgoing)>,
+    /// Handles of plugins that want to know about the emoji in outgoing text.
+    emoji_facts: std::collections::HashSet<u32>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -460,6 +531,30 @@ impl NativeHost {
         if self.quiet { return; }
         TYPING_WATCHED.store(!self.tags_for_route(Route::Typing).is_empty(), std::sync::atomic::Ordering::Relaxed);
     }
+    /// Tags of plugins that change outgoing text of this `kind`, in plugin order.
+    pub fn tags_for_outgoing(&self, kind: Outgoing) -> Vec<u32> {
+        let mut t: Vec<u32> = self.outgoing.values().filter(|(_, k)| *k == kind).map(|(t, _)| *t).collect();
+        t.sort_unstable();
+        t
+    }
+    fn publish_outgoing(&self) {
+        if self.quiet { return; }
+        SEND_WATCHED.store(!self.tags_for_outgoing(Outgoing::Send).is_empty(), std::sync::atomic::Ordering::Relaxed);
+        EDIT_WATCHED.store(!self.tags_for_outgoing(Outgoing::Edit).is_empty(), std::sync::atomic::Ordering::Relaxed);
+    }
+    fn publish_emoji_facts(&self) {
+        if !self.quiet { EMOJI_FACTS.store(!self.emoji_facts.is_empty(), std::sync::atomic::Ordering::Relaxed); }
+    }
+    fn publish_server_names(&self) {
+        if !self.quiet { SERVER_NAMES.store(!self.tags_for(crate::server_names::LOST).is_empty(), std::sync::atomic::Ordering::Relaxed); }
+    }
+    fn hook_outgoing(&mut self, tag: u32, kind: Outgoing) -> Result<Handle, String> {
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.outgoing.insert(h.0, (tag, kind));
+        self.publish_outgoing();
+        Ok(h)
+    }
     /// Tags rewriting `event`.
     pub fn tags_for_rewrite(&self, event: &str) -> Vec<u32> {
         let mut t: Vec<u32> = self.rewrites.values().filter(|(_, e)| e == event).map(|(t, _)| *t).collect();
@@ -473,8 +568,10 @@ impl NativeHost {
         names.dedup();
         if let Ok(mut w) = crate::gateway::REWRITTEN.lock() { *w = names; }
     }
-    pub fn tags_for(&self, event: &str) -> Vec<u32> {
-        let mut t: Vec<u32> = self.subs.values().filter(|(_, e)| e == event).map(|(t, _)| *t).collect();
+    pub fn tags_for(&self, event: &str) -> Vec<u32> { Self::since(&self.subs, event, 0) }
+    /// Tags that asked for `event` with a handle newer than `from`.
+    fn since(asked: &HashMap<u32, (u32, String)>, event: &str, from: u32) -> Vec<u32> {
+        let mut t: Vec<u32> = asked.iter().filter(|(h, (_, e))| **h > from && e == event).map(|(_, (t, _))| *t).collect();
         t.sort_unstable();
         t
     }
@@ -482,6 +579,7 @@ impl NativeHost {
 
 impl Host for NativeHost {
     fn require_requests(&self) -> Result<(), String> { Err("Discord API requests unavailable".into()) }
+    fn require_events(&self) -> Result<(), String> { Err(NOT_YET.into()) }
     fn log(&self, level: Level, text: &str) {
         // Plugin messages can name people (friends, servers), which no pattern
         // can reliably spot: they go to stderr only, never the log file.
@@ -491,12 +589,15 @@ impl Host for NativeHost {
     fn subscribe(&mut self, tag: u32, event: &str) -> Result<Handle, String> {
         let h = self.grant();
         self.subs.insert(h.0, (tag, event.to_string()));
+        self.publish_server_names();
         Ok(h)
     }
     fn release(&mut self, handle: Handle) {
-        self.subs.remove(&handle.0);
+        if self.subs.remove(&handle.0).is_some() { self.publish_server_names(); }
         if self.intercepts.remove(&handle.0).is_some() { self.publish_intercepts(); }
         if self.rewrites.remove(&handle.0).is_some() { self.publish_rewrites(); }
+        if self.outgoing.remove(&handle.0).is_some() { self.publish_outgoing(); }
+        if self.emoji_facts.remove(&handle.0) { self.publish_emoji_facts(); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -507,7 +608,16 @@ impl Host for NativeHost {
     }
     fn local_offset_ms(&self) -> i64 { crate::rpc::local_offset_ms() }
     fn decorate(&mut self, _: u32, _: Slot, _: i32) -> Result<Handle, String> { Err(NOT_YET.into()) }
-    fn hook_send(&mut self, _: u32) -> Result<Handle, String> { Err(NOT_YET.into()) }
+    // The hooks go in after the plugins start; where one is refused the log says so.
+    fn hook_send(&mut self, tag: u32) -> Result<Handle, String> { self.hook_outgoing(tag, Outgoing::Send) }
+    fn hook_edit(&mut self, tag: u32) -> Result<Handle, String> { self.hook_outgoing(tag, Outgoing::Edit) }
+    fn emoji_facts(&mut self, _: u32) -> Result<Handle, String> {
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.emoji_facts.insert(h.0);
+        self.publish_emoji_facts();
+        Ok(h)
+    }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {
         // Only "you're typing" is on Vinny's own hooks so far (ops.typing).
         if route != Route::Typing { return Err(NOT_YET.into()); }
@@ -576,6 +686,11 @@ pub struct Vinny {
     timers: Vec<(Instant, Vec<Effect>)>,
     /// The runtime's generation at the last [`Vinny::follow_plugins`] (`u64::MAX`: never looked).
     generation: u64,
+    /// The last READY and READY_SUPPLEMENTAL (reduced, see `ready.rs`), for
+    /// plugins that start after they came.
+    ready: Vec<(String, String)>,
+    /// The newest handle when those were last given out.
+    served: u32,
 }
 
 impl Vinny {
@@ -588,7 +703,7 @@ impl Vinny {
         }
         let mut host = NativeHost::default();
         rt.start_enabled(&mut host);
-        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], generation: u64::MAX }
+        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], generation: u64::MAX, ready: vec![], served: 0 }
     }
 
     /// Writes only ever change one choice in what is on disk (`write_enabled`).
@@ -621,12 +736,25 @@ impl Vinny {
 
     /// Delivers one gateway event to the plugins subscribed to it; returns their effects.
     pub fn gateway(&mut self, event: &str, json: &str) -> Vec<Effect> {
-        let tags = self.host.tags_for(event);
-        if tags.is_empty() { return vec![]; }
+        if crate::ready::is_ready(event) {
+            // READY starts over; READY_SUPPLEMENTAL adds to it.
+            self.ready.retain(|(e, _)| event != "READY" && e != event);
+            self.ready.push((event.to_string(), json.to_string()));
+        }
+        self.deliver(event, json, 0)
+    }
+
+    /// Gives an event to the plugins that asked for it with a handle newer than `from`.
+    fn deliver(&mut self, event: &str, json: &str, from: u32) -> Vec<Effect> {
+        let tags = NativeHost::since(&self.host.subs, event, from);
+        // Plugins that rewrite events only see READY: it isn't theirs to change.
+        let watching = if crate::ready::is_ready(event) { NativeHost::since(&self.host.rewrites, event, from) } else { vec![] };
+        if tags.is_empty() && watching.is_empty() { return vec![]; }
         let data: Value = serde_json::from_str(json).unwrap_or(Value::Null);
         // Gateway payloads arrive whole ({"t","s","op","d"}) or as just "d".
         let d = if data.get("op").is_some() && data.get("d").is_some() { &data["d"] } else { &data };
         let mut fx: Vec<Effect> = tags.into_iter().flat_map(|t| self.rt.on_gateway(t, event, d)).collect();
+        for t in watching { fx.extend(self.rt.on_rewrite(t, event, d, crate::gateway::me()).later); }
         fx.extend(self.rt.take_later());
         fx
     }
@@ -637,7 +765,7 @@ impl Vinny {
     /// possible yet (they are kept, and the log says so).
     pub fn rewrite_event(&mut self, event: &str, json: &str) -> Option<(String, String)> {
         let tags = self.host.tags_for_rewrite(event);
-        if tags.is_empty() { return None; }
+        if tags.is_empty() || crate::ready::is_ready(event) { return None; }
         let data: Value = serde_json::from_str(json).ok()?;
         // Gateway payloads arrive whole ({"t","s","op","d"}) or as just "d".
         let whole = data.get("op").is_some() && data.get("d").is_some();
@@ -708,7 +836,28 @@ impl Vinny {
             self.generation = self.rt.generation();
             HOVER_ANY.store(!self.rt.hover_button_tags().is_empty(), std::sync::atomic::Ordering::Relaxed);
             hover_changed(None);
+            self.catch_up();
         }
+    }
+
+    /// A plugin that started after Discord connected, or restarted (a changed
+    /// setting does that, and it clears what the plugin knew), gets the READY
+    /// it missed. The others don't get it again.
+    fn catch_up(&mut self) {
+        let from = std::mem::replace(&mut self.served, self.host.next);
+        let kept = std::mem::take(&mut self.ready);
+        for (event, json) in &kept {
+            let fx = self.deliver(event, json, from);
+            self.apply(fx);
+        }
+        self.ready = kept;
+    }
+
+    /// What running plugins make of outgoing text.
+    pub fn outgoing(&self, kind: Outgoing, text: &str, place: Place, emoji: Option<&EmojiFacts>) -> Verdict {
+        let offset_min = |at_ms: u64| crate::rpc::local_offset_s((at_ms / 1000) as i64).map(|s| (s / 60) as i32);
+        let clock = Clock { now_ms: self.host.now_ms(), offset_min: &offset_min, place, emoji };
+        self.rt.outgoing(kind, &self.host.tags_for_outgoing(kind), text, &clock)
     }
 
     /// The vinny thread's loop.
@@ -760,6 +909,7 @@ impl Vinny {
                         .unwrap_or(RequestVerdict::Keep);
                     let _ = reply.try_send(v);
                 }
+                Ok(Work::Outgoing(kind, text, place, emoji, reply)) => { let _ = reply.try_send(self.outgoing(kind, &text, place, emoji.as_ref())); }
                 Ok(Work::Live(name, on)) => {
                     self.rt.set_enabled(&mut self.host, name, on);
                     self.held.remove(&(name, ""));
@@ -769,7 +919,7 @@ impl Vinny {
                 Ok(Work::LiveSetting(name, key, on)) => {
                     self.rt.set_option(&mut self.host, name, key, on.into());
                     self.held.remove(&(name, key));
-                    let wrote = write_choice(&self.store_path, |saved| saved["options"][name][key] = on.into());
+                    let wrote = write_options(&self.store_path, name, vec![(key, on.into())]);
                     self.saved(wrote);
                 }
                 Ok(Work::Reset(name, values, live)) => {
@@ -781,9 +931,7 @@ impl Vinny {
                             self.held.insert((name, *key));
                         }
                     }
-                    let wrote = write_choice(&self.store_path, |saved| {
-                        for (key, value) in values { saved["options"][name][key] = value; }
-                    });
+                    let wrote = write_options(&self.store_path, name, values);
                     self.saved(wrote);
                 }
                 Ok(Work::SetValue(name, key, value, live)) => {
@@ -792,7 +940,7 @@ impl Vinny {
                     } else {
                         self.held.insert((name, key));
                     }
-                    let wrote = write_choice(&self.store_path, |saved| saved["options"][name][key] = value);
+                    let wrote = write_options(&self.store_path, name, vec![(key, value)]);
                     self.saved(wrote);
                 }
                 Ok(Work::SetEnabled(name, on)) => {
@@ -802,7 +950,7 @@ impl Vinny {
                 }
                 Ok(Work::SetSetting(name, key, on)) => {
                     self.held.insert((name, key));
-                    let wrote = write_choice(&self.store_path, |saved| saved["options"][name][key] = on.into());
+                    let wrote = write_options(&self.store_path, name, vec![(key, on.into())]);
                     self.saved(wrote);
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -864,6 +1012,148 @@ fn fetch(url: &str) -> (u16, String) {
 mod tests {
     use super::*;
 
+    const READY: &str = r#"{"user":{"id":"1","premium_type":0},"relationships":[{"id":"9","type":2}],"guilds":[{"id":"100","emojis":[{"id":"500"}],"channels":[{"id":"201","nsfw":true}]},{"id":"101","emojis":[{"id":"600"}]}]}"#;
+
+    /// Vinny with these plugins on, saving to a file of its own.
+    fn vinny_with(test: &str, on: &[&str]) -> (Vinny, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("vinny-{test}-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("storage.json");
+        let enabled: serde_json::Map<String, Value> = on.iter().map(|n| (n.to_string(), true.into())).collect();
+        std::fs::write(&path, serde_json::json!({ STORE_PLUGINS: serde_json::json!({"enabled": enabled, "options": {}}).to_string() }).to_string()).unwrap();
+        let mut v = Vinny::boot(path);
+        v.host.quiet = true;
+        (v, dir)
+    }
+
+    /// What Discord says about the emoji 600 of server 101, sent in server 100 without Nitro.
+    fn emoji_of_another_server() -> EmojiFacts {
+        let e = vinny::core::EmojiFact { id: 600, server: 101, name: "x".into(), animated: false, available: true, managed: false, my_role: false, no_subscription: false };
+        EmojiFacts { nitro: false, server: Some(100), external: true, embed: true, emojis: vec![e] }
+    }
+
+    #[test]
+    fn fake_nitro_goes_by_what_discord_says() {
+        let (mut v, dir) = vinny_with("emoji-facts", &[]);
+        let facts = emoji_of_another_server();
+        let send = |v: &Vinny, facts| v.outgoing(Outgoing::Send, "<:x:600>", Place { channel: Some(201), guild: Some(100) }, facts);
+        assert_eq!(send(&v, Some(&facts)), Verdict::Keep, "off");
+        v.rt.set_enabled(&mut v.host, "FakeNitro", true);
+        assert_eq!(v.host.emoji_facts.len(), 1, "it asks for the facts");
+        assert!(matches!(send(&v, Some(&facts)), Verdict::Replace(_)), "another server's emoji becomes a link, with no READY and no other plugin");
+        assert_eq!(send(&v, None), Verdict::Keep, "Discord couldn't say: as written");
+        v.rt.set_option(&mut v.host, "FakeNitro", "emojiSize", 64.into());
+        assert!(matches!(send(&v, Some(&facts)), Verdict::Replace(t) if t.contains("size=64")), "a changed setting counts at once");
+        assert_eq!(v.host.emoji_facts.len(), 1);
+        v.rt.set_enabled(&mut v.host, "FakeNitro", false);
+        assert!(v.host.emoji_facts.is_empty(), "off again: Discord isn't asked");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// On its own, with every other plugin off.
+    #[test]
+    fn a_lost_servers_name_is_only_read_for_a_plugin_that_asked() {
+        let (mut v, dir) = vinny_with("server-names", &[]);
+        assert!(v.host.tags_for(crate::server_names::LOST).is_empty(), "off: nobody asks");
+        v.rt.set_enabled(&mut v.host, "RelationshipNotifier", true);
+        assert_eq!(v.host.tags_for(crate::server_names::LOST).len(), 1);
+        let fx = v.gateway("GUILD_DELETE", r#"{"id":"7","name":"Rust"}"#);
+        assert!(matches!(fx.as_slice(), [Effect::Notify { body: Some(b), .. }] if b == "You're no longer in Rust."), "{fx:?}");
+        assert!(v.gateway("GUILD_DELETE", r#"{"id":"7","unavailable":true}"#).is_empty(), "only down");
+        v.rt.set_enabled(&mut v.host, "RelationshipNotifier", false);
+        assert!(v.host.tags_for(crate::server_names::LOST).is_empty());
+        assert!(v.gateway("GUILD_DELETE", r#"{"id":"7","name":"Rust"}"#).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_new_ready_replaces_the_old_one() {
+        let (mut v, dir) = vinny_with("new-ready", &[]);
+        v.gateway("READY", READY);
+        v.gateway("READY_SUPPLEMENTAL", r#"{"merged_presences":{}}"#);
+        v.gateway("READY", READY);
+        assert_eq!(v.ready.iter().map(|(e, _)| e.as_str()).collect::<Vec<_>>(), ["READY"], "and the supplement goes with it");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    type Seen = std::rc::Rc<std::cell::RefCell<Vec<(&'static str, String)>>>;
+    /// Watches READY both ways, and answers a rewrite with something else.
+    struct Watcher(&'static str, Seen);
+    impl vinny::core::Plugin for Watcher {
+        fn name(&self) -> &'static str { self.0 }
+        fn description(&self) -> &'static str { "" }
+        fn category(&self) -> vinny::core::Category { vinny::core::Category::Chat }
+        fn start(&mut self, ctx: &mut vinny::core::Ctx) -> Result<(), String> { ctx.subscribe(0, "READY")?; ctx.rewrite(1, "READY") }
+        fn on_gateway(&self, _: u16, e: &str, d: &Value, _: &vinny::core::Config) -> Vec<Effect> {
+            self.1.borrow_mut().push((self.0, format!("{e} {}", d["guilds"].as_array().map_or(0, Vec::len))));
+            vec![]
+        }
+        fn on_rewrite(&self, _: u16, e: &str, d: &Value, _: Option<u64>, _: &vinny::core::Config) -> vinny::core::Rewrite {
+            self.1.borrow_mut().push((self.0, format!("rewrite {e} {}", d["guilds"].as_array().map_or(0, Vec::len))));
+            vinny::core::Rewrite::replace(Value::Null)
+        }
+    }
+
+    #[test]
+    fn each_plugin_sees_ready_once_and_cant_change_it() {
+        let (mut v, dir) = vinny_with("ready-once", &[]);
+        let seen = Seen::default();
+        v.rt = Runtime::new(vec![Box::new(Watcher("A", seen.clone())), Box::new(Watcher("B", seen.clone()))]);
+        let took = || std::mem::take(&mut *seen.borrow_mut());
+        v.rt.set_enabled(&mut v.host, "A", true);
+        v.catch_up();
+        assert_eq!(v.rewrite_event("READY", READY), None, "never asked to change it");
+        assert!(took().is_empty());
+        v.gateway("READY", READY);
+        assert_eq!(took(), [("A", "READY 2".into()), ("A", "rewrite READY 2".into())], "it sees it after, and its answer counts for nothing");
+        v.catch_up();
+        assert!(took().is_empty(), "not again");
+        v.rt.set_enabled(&mut v.host, "B", true);
+        v.catch_up();
+        assert_eq!(took(), [("B", "READY 2".into()), ("B", "rewrite READY 2".into())], "only the one that just started");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A changed setting restarts its plugin at once, which clears what it knew.
+    #[test]
+    fn a_plugin_restarted_by_a_changed_setting_is_given_the_kept_ready_again() {
+        let (mut v, dir) = vinny_with("ready-restart", &[]);
+        let seen = Seen::default();
+        v.rt = Runtime::new(["A", "B", "Off"].map(|name| Box::new(Watcher(name, seen.clone())) as Box<dyn vinny::core::Plugin>).into());
+        let took = || std::mem::take(&mut *seen.borrow_mut());
+        for name in ["A", "B"] { v.rt.set_enabled(&mut v.host, name, true); }
+        v.catch_up();
+        v.gateway("READY", READY);
+        assert_eq!(took().len(), 4, "both saw it, both ways");
+        for name in ["B", "Off"] { v.rt.set_option(&mut v.host, name, "size", 64.into()); }
+        assert!(took().is_empty());
+        v.catch_up();
+        assert_eq!(took(), [("B", "READY 2".into()), ("B", "rewrite READY 2".into())], "only the one that restarted");
+        v.catch_up();
+        assert!(took().is_empty(), "once");
+        // Discord connected again since: it gets the newest, not the first.
+        v.gateway("READY", r#"{"guilds":[{"id":"100"}]}"#);
+        took();
+        v.rt.set_option(&mut v.host, "B", "size", 48.into());
+        v.catch_up();
+        assert_eq!(took(), [("B", "READY 1".into()), ("B", "rewrite READY 1".into())]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn relationship_notifier_knows_the_names_again_after_a_changed_setting() {
+        let (mut v, dir) = vinny_with("names-restart", &["RelationshipNotifier"]);
+        let said = |fx: Vec<Effect>| match fx.as_slice() { [Effect::Notify { body: Some(b), .. }] => b.clone(), other => format!("{other:?}") };
+        v.catch_up();
+        v.gateway("READY", r#"{"relationships":[{"id":"42","type":1,"user":{"username":"amy"}}],"guilds":[{"id":"7","name":"Rust"}]}"#);
+        v.rt.set_option(&mut v.host, "RelationshipNotifier", "duration", "10".into());
+        assert_eq!(said(v.gateway("RELATIONSHIP_REMOVE", r#"{"id":"42","type":1}"#)), "User 42 is no longer your friend.", "the restart cleared them");
+        v.catch_up();
+        assert_eq!(said(v.gateway("RELATIONSHIP_REMOVE", r#"{"id":"42","type":1}"#)), "amy is no longer your friend.");
+        assert_eq!(said(v.gateway("GUILD_DELETE", r#"{"id":"7"}"#)), "You're no longer in Rust.");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn message_logger_turns_a_delete_into_an_update() {
         let dir = std::env::temp_dir().join(format!("vinny-rewrite-test-{}", std::process::id()));
@@ -896,6 +1186,59 @@ mod tests {
         assert!(rows.iter().any(|r| r.works) && rows.iter().any(|r| !r.works));
         assert!(rows.iter().all(|r| ["Appearance", "Chat", "Fun", "Privacy", "Utility"].contains(&r.tag)), "the tag filter knows every tag");
         assert!(!restart_needed(&rows));
+    }
+
+    #[test]
+    fn text_replace_has_lists_of_rules_and_reads_an_older_vinnys_lines() {
+        let rows = describe(&Runtime::new(vinny::plugins::all()));
+        let row = rows.iter().find(|r| r.name == "TextReplace").unwrap();
+        assert_eq!(row.settings.iter().map(|s| (s.key, s.title, s.kind)).collect::<Vec<_>>(), vec![
+            ("stringRules", "Simple Replacements", Kind::Rules),
+            ("regexRules", "Regex Replacements", Kind::Rules),
+        ]);
+        assert!(Kind::Rules.holds_text() && Kind::Text.holds_text() && !Kind::Switch.holds_text() && !Kind::Other.holds_text());
+        // What the page shows comes from the loaded settings, so from the converted old lines.
+        let mut rt = Runtime::new(vinny::plugins::all());
+        rt.load(&serde_json::json!({ "options": { "TextReplace": { "rules": "brb => be right back", "regexRules": "/a+/ => b" } } }));
+        let info = rt.plugins().find(|p| p.name == "TextReplace").unwrap();
+        let rules = |key| vinny::plugins::text_replace::data_from_json(info.config.str(key)).unwrap();
+        assert_eq!((rules("stringRules").len(), rules("regexRules").len()), (1, 1));
+        assert_eq!(rules("stringRules")[0].find, "brb");
+    }
+
+    #[test]
+    fn saving_one_setting_also_saves_what_was_converted_from_an_older_form() {
+        let dir = std::env::temp_dir().join(format!("vinny-options-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("storage.json");
+        let old = serde_json::json!({ "enabled": { "TextReplace": true }, "options": {
+            "TextReplace": { "rules": "brb => be right back\n/a+/ => b", "kept": 1 }, "Unknown": { "x": 2 } } });
+        std::fs::write(&path, serde_json::json!({ STORE_PLUGINS: old.to_string() }).to_string()).unwrap();
+        // The regex list as the page has it (the old `/a+/` line in it), with one rule more.
+        let list = r#"[{"name":"","find":"/a+/","replace":"b","onlyIfIncludes":""},{"name":"","find":"/c/","replace":"d","onlyIfIncludes":""}]"#;
+        write_options(&path, "TextReplace", vec![("regexRules", list.into())]).unwrap();
+        let (_, saved) = load_store(&path).unwrap();
+        assert_eq!((&saved["enabled"], &saved["options"]["Unknown"]), (&old["enabled"], &old["options"]["Unknown"]));
+        let now = &saved["options"]["TextReplace"];
+        assert_eq!((now.get("rules"), &now["kept"], now["regexRules"].as_str()), (None, &Value::from(1), Some(list)));
+        // The next start finds each rule once.
+        let mut rt = Runtime::new(vinny::plugins::all());
+        rt.load(&saved);
+        let info = rt.plugins().find(|p| p.name == "TextReplace").unwrap();
+        let count = |key| vinny::plugins::text_replace::data_from_json(info.config.str(key)).unwrap().len();
+        assert_eq!((count("stringRules"), count("regexRules")), (1, 2));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_plugins_that_say_they_work_are_the_ones_that_do() {
+        // Each was seen working in Discord. A plugin that starts but whose effects this host
+        // skips (`apply`) must fail to start instead, so the page never offers it.
+        let rows = describe(&Runtime::new(vinny::plugins::all()));
+        let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
+        works.sort_unstable();
+        assert_eq!(works, ["BetterSessions", "ClearURLs", "CustomRPC", "FakeNitro", "GameActivityToggle", "MessageLogger",
+            "RelationshipNotifier", "SendTimestamps", "SilentTyping", "TextReplace", "Unindent"]);
     }
 
     #[test]

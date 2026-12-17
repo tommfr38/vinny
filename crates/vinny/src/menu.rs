@@ -232,7 +232,7 @@ impl Menu {
                 OptKind::Select { options, .. } => out.push(View::Row(
                     options.iter().map(|(value, label)| pill(*label, current.as_str() == Some(value), Action::OptSelect(p.name, opt.key, value))).collect(),
                 )),
-                OptKind::Text(_) | OptKind::Multiline(_) | OptKind::Number(_) => {
+                OptKind::Text(_) | OptKind::Multiline(_) | OptKind::Rules | OptKind::Number(_) => {
                     let shown = match &current {
                         Value::String(s) => s.clone(),
                         // 30.0 shows as "30".
@@ -243,7 +243,7 @@ impl Menu {
                     out.push(View::Input {
                         initial,
                         placeholder: String::new(),
-                        multiline: matches!(opt.kind, OptKind::Multiline(_)),
+                        multiline: matches!(opt.kind, OptKind::Multiline(_) | OptKind::Rules),
                         search: false,
                         action: Action::OptDraft(p.name, opt.key),
                     });

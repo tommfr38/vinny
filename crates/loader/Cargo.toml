@@ -13,6 +13,7 @@ name = "vinny-loader-check"
 path = "src/check.rs"
 
 [dependencies]
+serde = { version = "1", default-features = false }
 serde_json = "1"
 vinny = { path = "../vinny" }
 vinny-hook = { path = "../hook" }

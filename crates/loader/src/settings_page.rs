@@ -28,6 +28,7 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use crate::settings_menu::{fnv, CLICKED, ROWS};
+use vinny::plugins::text_replace::{self as text_rules, RuleData};
 use crate::{native, ui};
 
 /// Offsets from the start of Discord's executable, for one build (see `builds`).
@@ -1341,11 +1342,42 @@ unsafe fn title_sized(parent: &mut ui::Div, line: &'static str, size: f32) {
     ui::add_div(parent, title);
 }
 
+/// Room inside a popup's card, around what is in it.
+const POPUP_PADDING: f32 = 24.0;
+/// The least room between a popup and the window's top and bottom edges.
+const POPUP_MARGIN: f32 = 40.0;
+/// How far a popup rises while it fades in.
+const POPUP_RISE: f32 = 24.0;
+/// What is under a popup's title when its tallest tab is open (CustomRPC's Presence,
+/// measured on screen), with the description, the tag and the padding below. Every
+/// tab is at least this tall, so the popup doesn't jump between them.
+const TALLEST_TAB: f32 = 754.0;
+
+/// The padding above and below a popup's card that puts it in its place, `shown` of
+/// the way in (0 to 1). The two always add up to the same, so a card as tall as the
+/// window allows keeps its height while it rises.
+fn popup_room(shown: f32) -> (f32, f32) {
+    let below = (1.0 - shown) * POPUP_RISE;
+    (POPUP_MARGIN + below, POPUP_MARGIN - below)
+}
+
+/// What gpui remembers a popup's scrolling under: one name per plugin and tab, so each
+/// tab starts at its top. None of Discord's own ids start like this.
+fn scroll_name(plugin: &str, tab: &str) -> String { format!("vinny-popup-{plugin}-{tab}") }
+
 /// A plugin's popup, laid out like Vencord's: name and a cross to close, what it
-/// does, its tag, then its settings with their switches down the right.
+/// does, its tag, then its settings with their switches down the right. Everything
+/// under the name scrolls once the window is too low for it.
 unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
+    let scrolls = ui::can_scroll();
     let mut top = ui::div();
     ui::style(&mut top).flex_row().center().gap(12.0);
+    if scrolls {
+        // The padding moves inside, so the wheel works (and nothing is cut off) up to
+        // the card's edges.
+        ui::style(window).padding(0.0).padding_top(POPUP_PADDING);
+        ui::style(&mut top).padding_sides(0.0, POPUP_PADDING);
+    }
     let mut name = ui::div();
     ui::style(&mut name).width_fraction(1.0);
     title_sized(&mut name, plugin.name, 20.0);
@@ -1356,14 +1388,16 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     ui::on_press(&mut cross, CLOSE);
     ui::add_div(&mut top, cross);
     ui::add_div(window, top);
-    note(window, plugin.description);
+    let mut body = ui::column(12.0);
+    if scrolls { ui::style(&mut body).padding_sides(0.0, POPUP_PADDING).padding_bottom(POPUP_PADDING); }
+    note(&mut body, plugin.description);
     let mut tags = ui::div();
     ui::style(&mut tags).flex_row();
     let mut tag = ui::div();
     ui::style(&mut tag).padding_sides(4.0, 14.0).radius(999.0).border(1.0, OUTLINE).text_size(14.0);
     ui::add_text(&mut tag, plugin.tag);
     ui::add_div(&mut tags, tag);
-    ui::add_div(window, tags);
+    ui::add_div(&mut body, tags);
 
     let mut settings = ui::column(16.0);
     ui::style(&mut settings).padding_top(12.0);
@@ -1371,10 +1405,12 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     if plugin.settings.is_empty() { note(&mut settings, "This mod has no settings."); }
     // Big plugins split their settings over tabs.
     let tabs = tabs_of(plugin.name);
+    let mut open_tab = "";
     // None: the "Reset everything" row.
     let shown: Vec<(usize, Option<&native::Setting>)> = match tabs {
         Some(tabs) => {
             let tab = (TAB.load(Ordering::Relaxed) as usize).min(tabs.len() - 1);
+            open_tab = tabs[tab].0;
             let mut bar = ui::div();
             ui::style(&mut bar).flex_row().gap(8.0);
             for (t, &(label, _)) in tabs.iter().enumerate() {
@@ -1383,13 +1419,15 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
                 style.padding_sides(6.0, 14.0).radius(999.0).border(1.0, OUTLINE).text_size(14.0);
                 if t == tab { style.background(OUTLINE).bold(); }
                 ui::add_text(&mut chip, label);
-                ui::block_mouse(&mut chip);
+                ui::block_presses(&mut chip);
                 ui::on_press(&mut chip, TAB_PICK + t as u64);
                 ui::add_div(&mut bar, chip);
             }
             ui::add_div(&mut settings, bar);
             // As tall as the tallest tab, so the popup stays put when the tab changes.
-            ui::style(&mut settings).min_height(580.0);
+            // (Scrolling, the room for it is set below instead, so that a short tab
+            // never scrolls to nothing.)
+            if !scrolls { ui::style(&mut settings).min_height(580.0); }
             // In the tab's order, which pairs the boxes that belong together.
             tabs[tab].1.iter().filter_map(|key| match *key {
                 RESET_ROW => Some((0, None)),
@@ -1409,6 +1447,12 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
             i += 1;
             continue;
         };
+        // A list of rules: its own editor, all the way across.
+        if setting.kind == native::Kind::Rules {
+            ui::add_div(&mut settings, rules_setting(plugin.name, n, k, setting, app));
+            i += 1;
+            continue;
+        }
         // Text boxes two to a row, like Vencord's.
         if setting.kind == native::Kind::Text {
             let mut pair = ui::div();
@@ -1465,7 +1509,15 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
             }
         }
     }
-    ui::add_div(window, settings);
+    // Vencord's TextReplace ends with its Rule Tester.
+    if plugin.name == "TextReplace" && plugin.settings.iter().any(|s| s.kind == native::Kind::Rules) {
+        ui::add_div(&mut settings, rule_tester(plugin.name, app));
+    }
+    ui::add_div(&mut body, settings);
+    if scrolls {
+        body = ui::scrolling(keep(&scroll_name(plugin.name, open_tab)), body, if tabs.is_some() { TALLEST_TAB } else { 0.0 });
+    }
+    ui::add_div(window, body);
 }
 
 /// A text setting: its title over its box. What is typed is saved as it is
@@ -1484,6 +1536,319 @@ unsafe fn text_setting(plugin: &'static str, setting: &native::Setting, app: Opt
         _ => note(&mut block, "Can't be edited here on this Discord yet"),
     }
     if !setting.description.is_empty() { note(&mut block, setting.description); }
+    block
+}
+
+// ------------------------------------------------------------------ the rule editor
+
+/// Rule editor actions: `RULES + op << 24 | plugin << 12 | setting << 8 | rule`. Its own
+/// range, clear of every other action (see the test).
+const RULES: u64 = 0x400_0000;
+const RULES_END: u64 = 0x800_0000;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum RuleOp {
+    /// Delete the rule.
+    Delete = 0,
+    /// "Add Rule": makes boxes (every click does).
+    Add = 1,
+    /// Any click in the popup: tops up the spare boxes.
+    TopUp = 2,
+    /// Open the rule's boxes.
+    Toggle = 3,
+}
+
+fn rule_action(op: RuleOp, plugin: usize, setting: usize, rule: usize) -> u64 {
+    RULES + ((op as u64) << 24 | (plugin as u64 & 0xfff) << 12 | (setting as u64 & 0xf) << 8 | rule as u64 & 0xff)
+}
+
+fn rule_op(action: u64) -> Option<(RuleOp, usize, usize, usize)> {
+    let at = action.checked_sub(RULES).filter(|_| action < RULES_END)?;
+    let op = match at >> 24 { 0 => RuleOp::Delete, 1 => RuleOp::Add, 2 => RuleOp::TopUp, _ => RuleOp::Toggle };
+    Some((op, (at >> 12 & 0xfff) as usize, (at >> 8 & 0xf) as usize, (at & 0xff) as usize))
+}
+
+/// Most rules a list has here (the action number holds the rule as one byte).
+const MAX_RULES: usize = 200;
+/// Boxes made ahead, past the empty rule at the end of a list.
+const SPARE: usize = 4;
+
+/// The four boxes of a rule: Name, Find, Replace, Only if includes.
+#[derive(Clone, Copy)]
+struct RuleBoxes([Field; 4]);
+
+/// One list of rules in a popup: as many sets of boxes as it needs and a few spare, and
+/// which rule is open.
+struct Editor { slots: Vec<RuleBoxes>, open: usize, too_many: bool }
+
+static EDITORS: Mutex<std::collections::BTreeMap<(&'static str, &'static str), Editor>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// The Rule Tester's box, by plugin.
+static TESTERS: Mutex<std::collections::BTreeMap<&'static str, Field>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// How many rules count: up to the last with anything in it.
+fn used(rules: &[RuleData]) -> usize { rules.iter().rposition(|r| !r.is_blank()).map_or(0, |p| p + 1) }
+
+/// How many sets of boxes a list wants: its rules, the empty one at the end and the spares.
+fn wanted_slots(used: usize) -> usize { (used + 1 + SPARE).min(MAX_RULES) }
+
+/// Whether two lists differ in what they say (rules with nothing in them don't count).
+fn changed(stored: &[RuleData], drawn: &[RuleData]) -> bool {
+    let strip = |rules: &[RuleData]| rules.iter().filter(|r| !r.is_blank()).cloned().collect::<Vec<_>>();
+    strip(stored) != strip(drawn)
+}
+
+/// What a rule is called in its heading, as Vencord's.
+fn rule_title(index: usize, rule: &RuleData) -> String {
+    if !rule.name.is_empty() { rule.name.clone() }
+    else if rule.find.is_empty() { format!("Empty Rule {}", index + 1) }
+    else { format!("Rule {} - {}", index + 1, rule.find) }
+}
+
+/// A list with its `index`th rule gone, as long as before (empty rules fill the end).
+fn without(mut rules: Vec<RuleData>, index: usize) -> Vec<RuleData> {
+    if index < rules.len() { rules.remove(index); rules.push(RuleData::default()); }
+    rules
+}
+
+/// How many strings [`transient`] keeps.
+const TRANSIENT_SLOTS: usize = 4096;
+/// Those strings, the one used longest ago first.
+static TRANSIENT: Mutex<std::collections::VecDeque<Box<str>>> = Mutex::new(std::collections::VecDeque::new());
+
+/// Text made while drawing that changes with what is typed (a rule's title, the tester's
+/// result): the last few thousand used are kept, older ones freed. Drawn text must be
+/// `'static` (see [`keep`]); this is that for text that can't be kept for good. Safe because
+/// a string is only read while the frame that drew it is built, painted and compared with the
+/// next one, and it is freed only after 4096 others were used since: every use, also of a
+/// string that is already there, puts it at the end again.
+fn transient(text: &str) -> &'static str {
+    let mut kept = TRANSIENT.lock().unwrap_or_else(|e| e.into_inner());
+    let at = kept.iter().rposition(|k| &**k == text);
+    let string = at.and_then(|at| kept.remove(at)).unwrap_or_else(|| text.into());
+    if kept.len() >= TRANSIENT_SLOTS { kept.pop_front(); }
+    // SAFETY: see above. The text is on the heap: moving its box doesn't move it.
+    let shown: &'static str = unsafe { &*(&*string as *const str) };
+    kept.push_back(string);
+    shown
+}
+
+/// The app and window of a click, if they are the popup's own.
+fn click_context(args: [u64; 3]) -> Option<(u64, u64)> {
+    let window = SETTINGS_WINDOW.load(Ordering::Relaxed);
+    let app = view()?.app;
+    let has = |x: u64| x != 0 && args.contains(&x);
+    (ui::enabled() && has(app) && has(window) && app != window).then_some((app, window))
+}
+
+/// A new text box with nothing in it.
+fn empty_box(app: u64, window: u64) -> Field {
+    let input = unsafe { ui::new_input(app, window) };
+    Field { input, filled: unsafe { ui::set_field_text(&input, app, window, "") } }
+}
+
+/// Makes sets of boxes until there are `want`.
+fn grow(editor: &mut Editor, want: usize, mut make: impl FnMut() -> Field) {
+    while editor.slots.len() < want.min(MAX_RULES) {
+        // One call per box: a `Field` is a handle, so `[make(); 4]` would put the same
+        // box in all four places.
+        editor.slots.push(RuleBoxes(std::array::from_fn(|_| make())));
+    }
+}
+
+/// Puts `rule` in a set of boxes.
+fn fill_slot(slot: &mut RuleBoxes, rule: &RuleData, app: u64, window: u64) {
+    let texts = [&rule.name, &rule.find, &rule.replace, &rule.only_if];
+    for (b, text) in slot.0.iter_mut().zip(texts) { b.filled = unsafe { ui::set_field_text(&b.input, app, window, text) }; }
+}
+
+/// What is typed in every set of boxes (none if a box couldn't be filled, so isn't the
+/// rule's text).
+unsafe fn typed_rules(editor: &Editor, app: u64) -> Option<Vec<RuleData>> {
+    if editor.slots.is_empty() || editor.slots.iter().any(|s| s.0.iter().any(|b| !b.filled)) { return None; }
+    Some(editor.slots.iter().map(|s| {
+        let text = |i: usize| ui::field_text(&s.0[i].input, app);
+        RuleData { name: text(0), find: text(1), replace: text(2), only_if: text(3) }
+    }).collect())
+}
+
+/// Opens (or reopens) a list's editor with the saved rules in its boxes, from the click that
+/// opens the popup.
+fn fill_editor(plugin: &'static str, key: &'static str, app: u64, window: u64) {
+    let stored = text_rules::data_from_json(&native::text_setting(plugin, key)).unwrap_or_default();
+    let mut editors = EDITORS.lock().unwrap_or_else(|e| e.into_inner());
+    let editor = editors.entry((plugin, key)).or_insert_with(|| Editor { slots: Vec::new(), open: 0, too_many: false });
+    editor.too_many = stored.len() > MAX_RULES;
+    if editor.too_many { return; }
+    grow(editor, wanted_slots(used(&stored)).max(stored.len()), || empty_box(app, window));
+    for (i, slot) in editor.slots.iter_mut().enumerate() {
+        fill_slot(slot, stored.get(i).unwrap_or(&RuleData::default()), app, window);
+    }
+    editor.open = used(&stored);
+}
+
+/// The settings of the nth plugin that are lists of rules: (index, key).
+fn rule_lists(n: usize) -> Vec<(usize, &'static str)> {
+    native::plugins().get(n).map_or_else(Vec::new, |p| {
+        p.settings.iter().enumerate().filter(|(_, s)| s.kind == native::Kind::Rules).map(|(k, s)| (k, s.key)).collect()
+    })
+}
+
+/// Any click in the open popup: makes boxes for the rules typed since, so there is always
+/// an empty rule at the end and a few more ready (boxes can only be made from a click).
+fn top_up(args: [u64; 3]) {
+    let Some(n) = POPUP.load(Ordering::Relaxed).checked_sub(2) else { return };
+    let Some((app, window)) = click_context(args) else { return };
+    let plugin = native::plugins().get(n as usize).map(|p| p.name);
+    let Some(plugin) = plugin else { return };
+    let mut editors = EDITORS.lock().unwrap_or_else(|e| e.into_inner());
+    for (_, key) in rule_lists(n as usize) {
+        let Some(editor) = editors.get_mut(&(plugin, key)) else { continue };
+        let Some(drawn) = (unsafe { typed_rules(editor, app) }) else { continue };
+        grow(editor, wanted_slots(used(&drawn)), || empty_box(app, window));
+    }
+}
+
+/// A rule's Delete Rule button: the rules after it move up into its boxes.
+fn delete_rule(n: usize, k: usize, i: usize, args: [u64; 3]) {
+    let Some((app, window)) = click_context(args) else { return };
+    let plugins = native::plugins();
+    let Some((p, s)) = plugins.get(n).and_then(|p| p.settings.get(k).map(|s| (p, s))) else { return };
+    let mut editors = EDITORS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(editor) = editors.get_mut(&(p.name, s.key)) else { return };
+    let Some(drawn) = (unsafe { typed_rules(editor, app) }) else { return };
+    let list = without(drawn, i);
+    for (at, slot) in editor.slots.iter_mut().enumerate().skip(i) { fill_slot(slot, &list[at], app, window); }
+    native::set_text_setting(p.name, s.key, text_rules::data_to_json(&list));
+    crate::log(&format!("settings: {} {} rule {} deleted", p.name, s.key, i + 1));
+}
+
+/// A rule editor action was pressed.
+fn rule_action_pressed(action: u64, args: [u64; 3]) -> bool {
+    let Some((op, n, k, i)) = rule_op(action) else { return false };
+    match op {
+        // Boxes are made by the top-up that every click gets.
+        RuleOp::Add | RuleOp::TopUp => {}
+        RuleOp::Delete => delete_rule(n, k, i, args),
+        RuleOp::Toggle => {
+            let plugins = native::plugins();
+            if let Some(key) = plugins.get(n).and_then(|p| p.settings.get(k).map(|s| (p.name, s.key))) {
+                if let Some(editor) = EDITORS.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&key) { editor.open = i; }
+            }
+        }
+    }
+    true
+}
+
+/// A label over one of a rule's boxes.
+unsafe fn rule_box(label: &'static str, field: &Field, hint: &'static str) -> ui::Div {
+    let mut block = ui::column(4.0);
+    ui::style(&mut block).width_fraction(0.5);
+    let mut words = ui::div();
+    ui::style(&mut words).medium().text_size(14.0);
+    ui::add_text(&mut words, label);
+    ui::add_div(&mut block, words);
+    ui::add_field(&mut block, &field.input, hint);
+    block
+}
+
+/// A list of rules: its title and what it does, then a block per rule (open: its four
+/// boxes and Delete Rule; shut: its heading), always ending in an empty one. What is typed is
+/// saved as it is drawn, but only if it differs from what is saved.
+unsafe fn rules_setting(plugin: &'static str, n: u64, k: usize, setting: &native::Setting, app: Option<u64>) -> ui::Div {
+    let regex = setting.key == "regexRules";
+    let mut block = ui::column(8.0);
+    ui::style(&mut block).width_fraction(1.0);
+    title_sized(&mut block, setting.title, 16.0);
+    if !setting.description.is_empty() { note(&mut block, setting.description); }
+    let mut editors = EDITORS.lock().unwrap_or_else(|e| e.into_inner());
+    let (Some(editor), Some(app)) = (editors.get_mut(&(plugin, setting.key)), app) else {
+        note(&mut block, "Can't be edited here on this Discord yet");
+        return block;
+    };
+    if editor.too_many {
+        note(&mut block, "More rules than can be edited here (200 at most). Change them with the vinny command.");
+        return block;
+    }
+    let Some(drawn) = typed_rules(editor, app) else {
+        note(&mut block, "Can't be edited here on this Discord yet");
+        return block;
+    };
+    let stored = text_rules::data_from_json(&native::text_setting(plugin, setting.key)).unwrap_or_default();
+    if changed(&stored, &drawn) { native::set_text_setting(plugin, setting.key, text_rules::data_to_json(&drawn)); }
+    let count = used(&drawn);
+    let shown = (count + 1).min(editor.slots.len());
+    let open = editor.open.min(shown.saturating_sub(1));
+    for i in 0..shown {
+        let rule = &drawn[i];
+        let slot = editor.slots[i];
+        let mut card = ui::column(8.0);
+        ui::style(&mut card).width_fraction(1.0).padding_sides(8.0, 12.0).radius(8.0).border(1.0, if i == open { BLURPLE } else { OUTLINE });
+        let mut head = ui::div();
+        ui::style(&mut head).medium();
+        ui::add_text(&mut head, transient(&rule_title(i, rule)));
+        ui::block_presses(&mut head);
+        ui::on_press(&mut head, rule_action(RuleOp::Toggle, n as usize, k, i));
+        ui::add_div(&mut card, head);
+        if i == open {
+            let mut top = ui::div();
+            ui::style(&mut top).flex_row().gap(12.0).width_fraction(1.0);
+            ui::add_div(&mut top, rule_box("Name", &slot.0[0], "An optional name to help you identify this rule."));
+            ui::add_div(&mut top, rule_box("Find", &slot.0[1], if regex { "The regex pattern" } else { "The text to replace" }));
+            ui::add_div(&mut card, top);
+            if regex {
+                if let Some(error) = text_rules::find_error(&rule.find) {
+                    let mut line = ui::div();
+                    ui::style(&mut line).text_size(14.0).text_color(RED);
+                    ui::add_text(&mut line, transient(&error));
+                    ui::add_div(&mut card, line);
+                }
+            }
+            let mut bottom = ui::div();
+            ui::style(&mut bottom).flex_row().gap(12.0).width_fraction(1.0);
+            ui::add_div(&mut bottom, rule_box("Replace", &slot.0[2], "The text to replace the found text with"));
+            ui::add_div(&mut bottom, rule_box("Only if includes", &slot.0[3], "Optionally, only apply this rule if the message includes this text."));
+            ui::add_div(&mut card, bottom);
+            if i < count {
+                let id = keep(&format!("vinny-rule-delete-{n}-{k}-{i}"));
+                ui::add_button(&mut card, ui::danger(ui::button(id, "Delete Rule", rule_action(RuleOp::Delete, n as usize, k, i))));
+            }
+        }
+        ui::add_div(&mut block, card);
+    }
+    // No boxes left for the empty rule at the end (a click makes more).
+    if count + 1 > editor.slots.len() {
+        if editor.slots.len() >= MAX_RULES {
+            note(&mut block, "That's the most rules a list has here (200).");
+        } else {
+            let id = keep(&format!("vinny-rule-add-{n}-{k}"));
+            ui::add_button(&mut block, ui::button(id, "Add Rule", rule_action(RuleOp::Add, n as usize, k, 0)));
+        }
+    }
+    block
+}
+
+/// Vencord's Rule Tester: a message typed in a box, the same with the rules applied under it.
+unsafe fn rule_tester(plugin: &'static str, app: Option<u64>) -> ui::Div {
+    let mut block = ui::column(8.0);
+    ui::style(&mut block).width_fraction(1.0);
+    title_sized(&mut block, "Rule Tester", 16.0);
+    let field = TESTERS.lock().unwrap_or_else(|e| e.into_inner()).get(plugin).copied();
+    let (Some(field), Some(app)) = (field.filter(|f| f.filled), app) else {
+        note(&mut block, "Can't be edited here on this Discord yet");
+        return block;
+    };
+    ui::add_field(&mut block, &field.input, "Type a message to test rules on");
+    let typed = ui::field_text(&field.input, app);
+    let result = if typed.is_empty() { String::new() } else {
+        text_rules::test_rules(&native::text_setting(plugin, "stringRules"), &native::text_setting(plugin, "regexRules"), &typed)
+    };
+    let mut out = ui::div();
+    ui::style(&mut out).width_fraction(1.0).padding_sides(8.0, 12.0).radius(8.0).border(1.0, OUTLINE).opacity(0.7);
+    // A message is at most a few thousand characters.
+    let shown: String = result.chars().take(4000).collect();
+    ui::add_text(&mut out, if shown.is_empty() { "Message with rules applied" } else { transient(&shown) });
+    ui::add_div(&mut block, out);
     block
 }
 
@@ -1537,10 +1902,20 @@ fn make_fields(n: usize, args: [u64; 3]) {
         if !field.filled { unfilled += 1; }
     }
     if unfilled > 0 { crate::log(&format!("settings: {unfilled} text box(es) of {} couldn't be filled", p.name)); }
+    drop(fields);
+    for s in p.settings.iter().filter(|s| s.kind == native::Kind::Rules) { fill_editor(p.name, s.key, app, window); }
+    if p.name == "TextReplace" && p.settings.iter().any(|s| s.kind == native::Kind::Rules) {
+        let mut testers = TESTERS.lock().unwrap_or_else(|e| e.into_inner());
+        let field = testers.entry(p.name).or_insert_with(|| Field { input: unsafe { ui::new_input(app, window) }, filled: false });
+        field.filled = unsafe { ui::set_field_text(&field.input, app, window, "") };
+    }
 }
 
 /// A plugin popup's tab, dropdown or choice was pressed.
 fn setting_action(action: u64, args: [u64; 3]) -> bool {
+    if rule_op(action).is_some() {
+        return rule_action_pressed(action, args);
+    }
     if let Some(t) = action.checked_sub(TAB_PICK).filter(|&t| t < 8) {
         TAB.store(t, Ordering::Relaxed);
         MENU.store(0, Ordering::Relaxed);
@@ -1573,19 +1948,34 @@ fn setting_action(action: u64, args: [u64; 3]) -> bool {
 }
 
 /// The open popup: a box in the middle of the screen over everything else,
-/// `shown` of the way in (0 to 1): it fades in while rising into place.
+/// `shown` of the way in (0 to 1): it fades in while rising into place. A press on
+/// the dark area around it closes it, like Vencord's.
 unsafe fn popup(open: u64, shown: f32) -> ui::Div {
     let mut shade = ui::div();
     let style = ui::style(&mut shade);
     style.cover().flex_row().center().justify_center().background(SHADE);
-    // Padding above moves the centred box down by half of it.
-    style.opacity(shown).padding_top((1.0 - shown) * 48.0);
+    style.opacity(shown);
+    if ui::can_scroll() {
+        let (above, below) = popup_room(shown);
+        style.padding_top(above).padding_bottom(below);
+    } else {
+        // Padding above moves the centred box down by half of it.
+        style.padding_top((1.0 - shown) * 2.0 * POPUP_RISE);
+    }
     ui::block_mouse(&mut shade);
+    ui::on_press(&mut shade, CLOSE);
     let plugins = native::plugins();
     let chosen = open.checked_sub(2).and_then(|n| plugins.get(n as usize).map(|p| (n, p)));
     let mut window = card(OUTLINE);
     let width = if chosen.is_some() { 640.0 } else { 440.0 };
-    ui::style(&mut window).width(width).padding(24.0).radius(12.0).gap(12.0).background(PANEL).text_color(TEXT);
+    ui::style(&mut window).width(width).padding(POPUP_PADDING).radius(12.0).gap(12.0).background(PANEL).text_color(TEXT);
+    // All of the room the shade's padding leaves, and never more.
+    if ui::can_scroll() { ui::style(&mut window).max_height_fraction(1.0); }
+    // gpui's hit test stops here: a press on the card, or on anything in it, is never
+    // also on the dark area behind.
+    ui::block_mouse(&mut window);
+    // A click anywhere in a popup with lists of rules makes the next boxes (see `top_up`).
+    if chosen.is_some_and(|(n, _)| !rule_lists(n as usize).is_empty()) { ui::on_press(&mut window, rule_action(RuleOp::TopUp, 0, 0, 0)); }
     if let Some((n, plugin)) = chosen {
         details(&mut window, n, plugin);
     } else {
@@ -1664,6 +2054,8 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
 /// new value, window, app).
 pub(crate) fn clicked(action: u64, args: [u64; 3]) {
     let on_off = |on: bool| if on { "on" } else { "off" };
+    // Boxes for rules typed since the last click (a box can only be made from a click).
+    top_up(args);
     if let Some(popup) = popup_for(action) {
         if popup == 0 {
             let mut fade = fade();
@@ -1942,5 +2334,156 @@ mod tests {
         unsafe { release(&Element([other.as_mut_ptr() as u64, 0, 0, 0])) };
         assert_eq!(unsafe { std::ptr::read_volatile(&other[0]) }, 1, "a last count is never taken");
         unsafe { release(&Element([8, 0, 0, 0])) };
+    }
+
+    fn rd(find: &str) -> RuleData { RuleData { find: find.into(), ..RuleData::default() } }
+
+    #[test]
+    fn rule_actions_have_a_range_of_their_own() {
+        // Every other action: what they are and the room each takes.
+        let others: &[(&str, u64, u64)] = &[
+            ("REVEAL_ROW and the small ones", 0, 0x100),
+            ("PLUGIN_SWITCH", PLUGIN_SWITCH, DETAILS),
+            ("DETAILS", DETAILS, SETTING),
+            ("SETTING", SETTING, RESET_PLUGIN),
+            ("RESET_PLUGIN", RESET_PLUGIN, CHOICE_MENU),
+            ("CHOICE_MENU", CHOICE_MENU, CHOICE_PICK),
+            ("CHOICE_PICK", CHOICE_PICK, CHOICE_PICK + 0x1000 * 0x400),
+            ("the buttons of the other pages", 0x400, PICK_AREA + AREA_COLUMNS * AREA_ROWS),
+            ("SILENT_TOGGLE", crate::composer::SILENT_TOGGLE, crate::composer::SILENT_TOGGLE + 1),
+            ("GAME_ACTIVITY_TOGGLE", crate::panel::GAME_ACTIVITY_TOGGLE, crate::panel::GAME_ACTIVITY_TOGGLE + 1),
+        ];
+        for &(name, from, to) in others {
+            assert!(to <= RULES || from >= RULES_END, "{name} overlaps the rule editor's range");
+        }
+        // SETTING's actions: SETTING + 0x100 * plugin + setting stays below RESET_PLUGIN for every plugin there can be.
+        assert!(SETTING + 0x100 * 0xfff + 0xff < RESET_PLUGIN);
+        // Round trip at the corners, and no other part of the page takes one.
+        for op in [RuleOp::Delete, RuleOp::Add, RuleOp::TopUp, RuleOp::Toggle] {
+            for (n, k, i) in [(0, 0, 0), (0xfff, 0xf, 0xff), (57, 3, 199), (1, 0, 255)] {
+                let a = rule_action(op, n, k, i);
+                assert!((RULES..RULES_END).contains(&a), "{a:#x}");
+                assert_eq!(rule_op(a), Some((op, n, k, i)));
+                assert_eq!(popup_for(a), None);
+                assert_eq!(opens(a), None);
+                assert!(!filter(a) && !themes_action(a) && !updater_action(a) && !backup_action(a) && !patch_action(a), "{a:#x} belongs to a page");
+            }
+        }
+        for other in [0, 1, 0x100, SETTING + 5, RESET_PLUGIN + 3, CHOICE_PICK + 9, RULES - 1, RULES_END, u64::MAX] {
+            assert_eq!(rule_op(other), None, "{other:#x}");
+        }
+        assert!(MAX_RULES <= 0x100, "a rule's number is one byte of the action");
+    }
+
+    #[test]
+    fn every_box_of_a_list_is_its_own() {
+        let mut made = 0;
+        let mut make = || { made += 1; Field { input: ui::Entity::sample(made), filled: true } };
+        let mut editor = Editor { slots: Vec::new(), open: 0, too_many: false };
+        grow(&mut editor, 2, &mut make);
+        let first: Vec<_> = editor.slots.iter().flat_map(|s| s.0).collect();
+        grow(&mut editor, 5, &mut make);
+        grow(&mut editor, 3, &mut make);
+        let boxes: Vec<_> = editor.slots.iter().flat_map(|s| s.0).collect();
+        assert_eq!(boxes.len(), 5 * 4, "never fewer than before");
+        assert!(boxes.iter().zip(&first).all(|(a, b)| a.input == b.input), "growing keeps the boxes there are");
+        for (i, a) in boxes.iter().enumerate() {
+            assert!(boxes[i + 1..].iter().all(|b| a.input != b.input), "box {i} is in two places: typing in one would fill both");
+        }
+        grow(&mut editor, MAX_RULES + 5, &mut make);
+        assert_eq!((editor.slots.len(), made), (MAX_RULES, MAX_RULES as u64 * 4));
+    }
+
+    #[test]
+    fn a_popup_rises_without_changing_its_height() {
+        for shown in [0.0, 0.3, 1.0] {
+            let (above, below) = popup_room(shown);
+            assert_eq!(above + below, 2.0 * POPUP_MARGIN, "the room left for the card");
+            assert!(below > 0.0, "never over the window's edge");
+        }
+        assert_eq!(popup_room(1.0), (POPUP_MARGIN, POPUP_MARGIN));
+        assert!(popup_room(0.0).0 > popup_room(0.5).0, "starts lower");
+    }
+
+    #[test]
+    fn every_tab_scrolls_on_its_own() {
+        let mut names = vec![scroll_name("TextReplace", ""), scroll_name("SilentTyping", "")];
+        for p in ["CustomRPC", "MessageLogger"] {
+            names.extend(tabs_of(p).unwrap().iter().map(|t| scroll_name(p, t.0)));
+        }
+        let all = names.len();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), all);
+    }
+
+    #[test]
+    fn a_list_always_ends_in_an_empty_rule_with_spares() {
+        assert_eq!(used(&[]), 0);
+        assert_eq!(used(&[rd("a"), RuleData::default()]), 1);
+        assert_eq!(used(&[RuleData::default(), rd("a"), RuleData::default(), rd("b"), RuleData::default()]), 4);
+        assert_eq!(wanted_slots(0), 1 + SPARE);
+        assert_eq!(wanted_slots(3), 4 + SPARE);
+        assert_eq!(wanted_slots(MAX_RULES + 5), MAX_RULES, "never more than the action number holds");
+        let name_only = RuleData { name: "n".into(), ..RuleData::default() };
+        assert_eq!(used(&[name_only]), 1, "a rule with only a name is still a rule");
+    }
+
+    #[test]
+    fn opening_and_closing_changes_nothing() {
+        let stored = text_rules::data_from_json(r#"[{"name":"a","find":"x","replace":"y","onlyIfIncludes":"","id":"1"},{"find":"z"}]"#).unwrap();
+        // The boxes hold what was stored, plus empty ones: nothing to save.
+        let mut drawn = stored.clone();
+        drawn.extend(vec![RuleData::default(); 5]);
+        assert!(!changed(&stored, &drawn));
+        // A rule in the middle that is empty doesn't count either.
+        drawn.insert(1, RuleData::default());
+        assert!(!changed(&stored, &drawn));
+        assert!(!changed(&[], &vec![RuleData::default(); 5]), "an empty list stays whatever it was saved as");
+        // Typing, and typing it back.
+        drawn[0].find = "xx".into();
+        assert!(changed(&stored, &drawn));
+        drawn[0].find = "x".into();
+        assert!(!changed(&stored, &drawn));
+        assert!(changed(&[], &[rd("a")]) && changed(&[rd("a")], &[]));
+    }
+
+    #[test]
+    fn rules_are_titled_like_vencords() {
+        assert_eq!(rule_title(0, &RuleData::default()), "Empty Rule 1");
+        assert_eq!(rule_title(2, &rd("brb")), "Rule 3 - brb");
+        let named = RuleData { name: "Shrug".into(), find: "x".into(), ..RuleData::default() };
+        assert_eq!(rule_title(1, &named), "Shrug");
+        assert_eq!(rule_title(4, &RuleData { replace: "only a replacement".into(), ..RuleData::default() }), "Empty Rule 5");
+    }
+
+    #[test]
+    fn deleting_a_rule_moves_the_rest_up() {
+        let list = vec![rd("a"), rd("b"), rd("c"), RuleData::default(), RuleData::default()];
+        let out = without(list.clone(), 1);
+        assert_eq!(out, vec![rd("a"), rd("c"), RuleData::default(), RuleData::default(), RuleData::default()]);
+        assert_eq!(out.len(), list.len());
+        assert_eq!(without(list.clone(), 9), list, "past the end changes nothing");
+        assert_eq!(text_rules::data_to_json(&without(vec![rd("only")], 0)), "[]");
+    }
+
+    #[test]
+    fn changing_text_is_kept_while_it_is_used() {
+        let a = transient("hello");
+        assert_eq!(a, "hello");
+        assert!(std::ptr::eq(a, transient("hello")), "the same text is the same string");
+        // A key press makes new text every time: far more than is kept. "hello" is drawn in
+        // every one of those frames, so it must stay where it is.
+        for n in 0..20_000 {
+            assert!(std::ptr::eq(a, transient("hello")), "text still being drawn was freed");
+            assert_eq!(transient(&format!("result {n}")), format!("result {n}"));
+        }
+        let kept = TRANSIENT.lock().unwrap();
+        assert_eq!(kept.len(), TRANSIENT_SLOTS);
+        assert!(!kept.iter().any(|k| &**k == "result 0"), "unused text goes");
+        assert!(kept.iter().any(|k| &**k == "result 19999"));
+        drop(kept);
+        assert_eq!(transient(""), "");
+        assert_eq!(transient("ünïcode ✓ 😀"), "ünïcode ✓ 😀");
     }
 }

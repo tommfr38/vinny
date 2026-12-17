@@ -1,30 +1,37 @@
 //! Gateway events: read out of Phoenix's event batches, and rewritten before
-//! Discord parses them.
+//! Discord applies them.
 //!
-//! Layout (found with `vinny --inspect`, Phoenix build of 2026-12): a batch is a
-//! Vec of events `{cap, ptr, len}`; each event starts
-//! `[?, seq, name.cap, name.ptr, name.len, ?, ?, json.ptr, json.len, ...]`.
-//! The name is a `String`; the JSON is its own `malloc` block (allocated by the
-//! gateway's reader, `+0x884fb00`). Everything is read with `safe_read` and
+//! An event is 9 words (stable 2.0.101652, read in the code that builds it,
+//! `+0xc1ee7e4`, and the code that frees it, `+0xae06c48`):
+//! `[has seq (0/1; 2 = no event), seq, name.cap, name.ptr, name.len, ?, json tag, json, json.len]`.
+//! The name is a `String`. The JSON (the payload's "d") has three forms, told
+//! apart by the low byte of word 6 (`+0xc1ea084` reads them):
+//! 0 = its own text, pointer and length in words 7 and 8 (any payload up to
+//! 1 MB); 1 = word 7 points at a box `{cap, ptr, len, start, end}`, a slice of
+//! the whole payload (bigger ones); 2 = the same behind an `Arc` (16 bytes
+//! further on). In a batch after applying, each event is followed by its
+//! outcome, 0xb0 bytes in all. Everything is read with `safe_read` and
 //! validated (an uppercase event name, JSON that starts with `{` or `[`), so a
 //! layout change yields no events instead of a crash.
 //!
-//! Order inside Discord's batch function (`+0x76dc878`, stable 687742): a
-//! batch holds the events that arrived together (often one, sometimes two to
-//! five). `+0x7929d18` ("gateway.parse", the first event in x1) runs once per
-//! batch and loops over ALL its events: for each, it copies the event to its
-//! stack, calls connection.rs's per-event "dispatch" closure (`+0x76b86a4`,
-//! the copy in x1), then decides the kind from the name (`+0x9810094`) and
-//! parses the JSON into Discord's types (`+0x7f50e70`) and applies it. It
-//! returns the batch, which `gateway.apply` (batch in x1) only finishes
-//! (seen with lldb 2026-12-15: two JSON parses in one parse call for a batch
-//! of two; renaming a later event at `gateway.apply` is too late, it's gone
-//! from the screen). So the first event is changed when `+0x7929d18` starts
-//! (tested 2026-12-14: renaming it at `+0x7f50e70` is too late), and every
-//! later one when the dispatch closure starts, in the loop's copies; the batch
-//! `gateway.apply` gets is then brought in line. Vinny points every copy of an
-//! event it finds at the new text and never frees the old: a copy it missed
-//! then still holds valid memory (at worst a few KB leak).
+//! Order inside Discord's connection task (`+0xaeb3758`): "apply_batch"
+//! (`+0xb0f9cc4`, `gateway.parse` here: the client in x0, the batch's first
+//! event in x1) loops over events, taking the next one from a queue or
+//! straight from the gateway's channel until the batch is full. For each it
+//! calls connection.rs's "dispatch" closure (`+0xae8f334`: the event in x1,
+//! x2 = 0 before applying, 1 after), and only then decides the kind from the
+//! name (`+0xd597d54`), reads the JSON and applies it. It returns a Vec of the
+//! applied events, which `gateway.apply` (in x1) finishes. An event has one
+//! owner all the way: it is moved from x1 to the loop's next slot, to the
+//! loop's current slot (`sp+0x260`, the closure's x1) and into that Vec, so
+//! changing the one in x1 is enough. The first event is changed when
+//! apply_batch starts (before it takes the cache lock), every later one when
+//! the closure starts: under that lock, so plugins must answer fast
+//! (`native::rewrite` waits 150 ms at most) and never wait for Discord's cache.
+//!
+//! Vinny gives the event new blocks and never frees the old ones: a few
+//! hundred bytes per rewritten event, or the whole payload if it was over 1 MB. Discord frees the new ones itself: its
+//! allocator ends in the system `free` (`+0x5cac458`).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -33,19 +40,55 @@ use vinny_hook::inline::safe_read;
 
 fn word(b: &[u8], i: usize) -> u64 { u64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()) }
 
-/// (seq, name, json) of one event at `addr`, if it looks right.
-fn event_at(addr: u64) -> Option<(u64, String, String)> {
-    let w = safe_read(addr, 9 * 8)?;
-    let (seq, name_ptr, name_len, json_ptr, json_len) = (word(&w, 1), word(&w, 3), word(&w, 4), word(&w, 7), word(&w, 8));
-    if name_len == 0 || name_len > 64 || json_len == 0 || json_len > 64 << 20 { return None; }
-    let name = safe_read(name_ptr, name_len as usize)?;
-    if !name.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_') { return None; }
-    let json = safe_read(json_ptr, json_len as usize)?;
-    if !matches!(json.first(), Some(b'{') | Some(b'[')) { return None; }
-    Some((seq, String::from_utf8(name).ok()?, String::from_utf8(json).ok()?))
+/// The 9 words of the event at `addr`, if it is one.
+fn words(addr: u64) -> Option<[u64; 9]> {
+    let b = safe_read(addr, 9 * 8)?;
+    let w: [u64; 9] = std::array::from_fn(|i| word(&b, i));
+    (w[0] <= 1).then_some(w)
 }
 
-/// Size of one event in the batch, learned from the first batch with two events.
+fn name_of(w: &[u64; 9]) -> Option<String> {
+    let (ptr, len) = (w[3], w[4]);
+    if len == 0 || len > 64 { return None; }
+    let name = safe_read(ptr, len as usize)?;
+    if !name.iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == b'_') { return None; }
+    String::from_utf8(name).ok()
+}
+
+/// Where an event's JSON text is: (address, length), as Discord's own
+/// `+0xc1ea084` finds it.
+fn json_span(w: &[u64; 9]) -> Option<(u64, u64)> {
+    let slice = |at: u64| {
+        let b = safe_read(at, 4 * 8)?;
+        let (ptr, len, start, end) = (word(&b, 0), word(&b, 1), word(&b, 2), word(&b, 3));
+        (start <= end && end <= len).then(|| (ptr.wrapping_add(start), end - start))
+    };
+    match w[6] as u8 {
+        0 => Some((w[7], w[8])),
+        1 => slice(w[7].wrapping_add(0x08)),
+        2 => slice(w[7].wrapping_add(0x18)),
+        _ => None,
+    }
+}
+
+fn json_of(w: &[u64; 9]) -> Option<String> {
+    let (ptr, len) = json_span(w)?;
+    if len == 0 || len > 64 << 20 { return None; }
+    if !matches!(safe_read(ptr, 1)?.first(), Some(b'{') | Some(b'[')) { return None; }
+    String::from_utf8(safe_read(ptr, len as usize)?).ok()
+}
+
+/// (seq, name, json) of one event at `addr`, if it looks right.
+fn event_at(addr: u64) -> Option<(u64, String, String)> {
+    let w = words(addr)?;
+    Some((w[1], name_of(&w)?, json_of(&w)?))
+}
+
+/// Size of one event in the batch `gateway.apply` gets (stable 2.0.101652:
+/// the 9 words, then what applying it gave).
+const IN_BATCH: usize = 0xb0;
+/// The same, once known: set when the hooks go in, or (on a build they refuse)
+/// learned from the first batch with two events.
 static STRIDE: AtomicUsize = AtomicUsize::new(0);
 
 /// Addresses of the events in one batch (`batch` = the address of its Vec).
@@ -53,23 +96,21 @@ fn event_addrs(batch: u64) -> Vec<u64> {
     let Some(v) = safe_read(batch, 24) else { return vec![] };
     let (ptr, len) = (word(&v, 1), word(&v, 2) as usize);
     if len == 0 || len > 4096 { return vec![]; }
-    let Some(first) = event_at(ptr) else { return vec![] };
-    let mut out = vec![ptr];
-    if len > 1 {
-        let mut stride = STRIDE.load(Ordering::Relaxed);
-        if stride == 0 {
+    if len == 1 { return if event_at(ptr).is_some() { vec![ptr] } else { vec![] }; }
+    let mut stride = STRIDE.load(Ordering::Relaxed);
+    if stride == 0 {
+        // An event has a tag word of 0 or 1 and a name wherever its size is right.
+        let named = |a: u64| words(a).is_some_and(|w| name_of(&w).is_some());
+        stride = if named(ptr + IN_BATCH as u64) { IN_BATCH } else {
             // The next event is the one whose sequence number follows the first's.
-            stride = (8..=128).map(|k| k * 8).find(|&s| event_at(ptr + s as u64).is_some_and(|e| e.0 == first.0 + 1)).unwrap_or(0);
-            if stride == 0 { return out; }
-            STRIDE.store(stride, Ordering::Relaxed);
-        }
-        for i in 1..len {
-            let a = ptr + (i * stride) as u64;
-            if event_at(a).is_none() { break; }
-            out.push(a);
-        }
+            let Some(first) = event_at(ptr) else { return vec![] };
+            (9..=128).map(|k| k * 8).find(|&s| event_at(ptr + s as u64).is_some_and(|e| e.0 == first.0 + 1)).unwrap_or(0)
+        };
+        if stride == 0 { return vec![ptr]; }
+        STRIDE.store(stride, Ordering::Relaxed);
     }
-    out
+    // One whose JSON isn't an object (`null`) is passed over; the next still counts.
+    (0..len).map(|i| ptr + (i * stride) as u64).filter(|&a| event_at(a).is_some()).collect()
 }
 
 /// The events in one `gateway.apply` call: (name, json).
@@ -101,53 +142,26 @@ fn malloc_copy(bytes: &[u8]) -> Option<u64> {
     Some(p as u64)
 }
 
-/// Gives the event (every copy in `copies`, which share one name and JSON) a
-/// new name and JSON. The old blocks are left alone (see the module notes).
-unsafe fn replace(copies: &[u64], name: &str, json: &str) -> bool {
-    let Some(first) = copies.first().and_then(|&a| safe_read(a, 9 * 8)) else { return false };
-    let (name_ptr, name_len) = (word(&first, 3), word(&first, 4));
+/// Gives the event at `event` a new name and JSON, as text it owns (tag 0).
+/// The old blocks are left alone (see the module notes).
+unsafe fn replace(event: u64, name: &str, json: &str) -> bool {
+    let Some(w) = words(event) else { return false };
+    let same_name = name_of(&w).is_some_and(|n| n == name);
     let Some(new_json) = malloc_copy(json.as_bytes()) else { return false };
-    let same_name = safe_read(name_ptr, name_len as usize).is_some_and(|b| b == name.as_bytes());
-    let new_name = if same_name || name.len() as u64 == name_len {
-        // Same length (MESSAGE_DELETE → MESSAGE_UPDATE): in place, so every copy sees it.
-        if !same_name { unsafe { std::ptr::copy_nonoverlapping(name.as_ptr(), name_ptr as *mut u8, name.len()) }; }
-        None
-    } else {
+    let new_name = if same_name { None } else {
         match malloc_copy(name.as_bytes()) {
             Some(p) => Some(p),
             None => { unsafe { c_free(new_json as *mut _) }; return false }
         }
     };
-    for &a in copies {
-        let slot = |i: usize| (a + i as u64 * 8) as *mut u64;
-        unsafe {
-            if let Some(p) = new_name { *slot(2) = name.len() as u64; *slot(3) = p; *slot(4) = name.len() as u64; }
-            *slot(7) = new_json;
-            *slot(8) = json.len() as u64;
-        }
+    let slot = |i: usize| (event + i as u64 * 8) as *mut u64;
+    unsafe {
+        if let Some(p) = new_name { *slot(2) = name.len() as u64; *slot(3) = p; *slot(4) = name.len() as u64; }
+        *slot(6) = 0;
+        *slot(7) = new_json;
+        *slot(8) = json.len() as u64;
     }
     true
-}
-
-/// Copies of the one event a parse call is about (x1 points at it): inside the
-/// first 64 words of x0 and x1, or pointed to from them. Old copies of earlier events can lie
-/// around too, so the copies are grouped by JSON block: the biggest group is
-/// the event (seen: 5 to 7 copies); if two groups tie, none is.
-fn copies(regs: &[u64; 9]) -> Vec<u64> {
-    let mut found: Vec<(u64, u64)> = vec![];
-    for &r in &regs[..2] {
-        let Some(b) = safe_read(r, 64 * 8) else { continue };
-        for k in 0..62 {
-            for a in [r + k as u64 * 8, word(&b, k)] {
-                if found.iter().any(|(x, _)| *x == a) || event_at(a).is_none() { continue; }
-                if let Some(j) = safe_read(a + 7 * 8, 8) { found.push((a, word(&j, 0))); }
-            }
-        }
-    }
-    let size = |j: u64| found.iter().filter(|(_, x)| *x == j).count();
-    let Some(&(_, best)) = found.iter().max_by_key(|(_, j)| size(*j)) else { return vec![] };
-    if found.iter().any(|(_, j)| *j != best && size(*j) == size(best)) { return vec![]; }
-    found.iter().filter(|(_, j)| *j == best).map(|(a, _)| *a).collect()
 }
 
 /// Message ids whose MESSAGE_CREATE came by here (the latest few thousand).
@@ -192,19 +206,24 @@ type Rewrite<'a> = &'a dyn Fn(Vec<(String, String)>) -> Vec<Option<(String, Stri
 struct Done { seq: u64, old_json: u64, name: String, json: String }
 
 thread_local! {
-    /// The event the parse hook settled (sequence number), so the dispatch
-    /// hook doesn't ask plugins about it a second time.
-    static SETTLED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
-    /// Events rewritten in the current batch (parse, then apply, run on one thread).
+    /// The client whose batch this thread is applying (`parse`'s x0).
+    static CLIENT: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// The event the parse hook settled (its sequence number and JSON block as
+    /// it left them), so the dispatch hook doesn't ask plugins a second time.
+    static SETTLED: std::cell::Cell<Option<(u64, u64)>> = const { std::cell::Cell::new(None) };
+    /// Events rewritten in the batch this thread is applying. `gateway.apply`
+    /// nearly always runs next on the same thread; if the task waits in between
+    /// (`settle_owed_access`) it may run on another, which then finds nothing
+    /// here. That is fine: the batch already holds the new events.
     static DONE: std::cell::RefCell<Vec<Done>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Runs the plugins on one event and writes their answer into every copy of
-/// it (`copies`, all holding `name` and `json`). A delete you made in Vinny
-/// may have been answered already, when Discord went to drop the message
-/// itself (see `own_delete`).
-fn rewrite_at(copies: &[u64], name: String, json: String, at: &str, rewrite: Rewrite) {
-    let Some((seq, old_json)) = copies.first().and_then(|&a| safe_read(a, 9 * 8)).map(|w| (word(&w, 1), word(&w, 7))) else { return };
+/// Runs the plugins on the event at `event` (which holds `name` and `json`)
+/// and writes their answer into it. A delete you made in Vinny may have been
+/// answered already, when Discord went to drop the message itself (see
+/// `own_delete`).
+fn rewrite_at(event: u64, name: String, json: String, at: &str, rewrite: Rewrite) {
+    let Some((seq, old_json)) = words(event).map(|w| (w[1], w[7])) else { return };
     let deleted = if name == "MESSAGE_DELETE" { crate::own_delete::delete_id(&json) } else { None };
     let verdict = match deleted.and_then(crate::own_delete::answered) {
         Some(answer) => Some(answer),
@@ -215,102 +234,108 @@ fn rewrite_at(copies: &[u64], name: String, json: String, at: &str, rewrite: Rew
         }
     };
     if std::env::var_os("VINNY_GATEWAY_LOG").is_some() {
-        crate::log(&format!("gateway.{at}: {name}, {} copies, {}", copies.len(), if verdict.is_some() { "changed" } else { "kept" }));
+        crate::log(&format!("gateway.{at}: {name}, {}", if verdict.is_some() { "changed" } else { "kept" }));
     }
     let Some((new_name, json)) = verdict else { return };
-    if unsafe { replace(copies, &new_name, &json) } {
+    if unsafe { replace(event, &new_name, &json) } {
         let n = REWRITES.fetch_add(1, Ordering::Relaxed);
         if n < 20 { crate::log(&format!("gateway: rewrote a {name} as {new_name} (json {} bytes, at {at})", json.len())); }
         DONE.with(|d| d.borrow_mut().push(Done { seq, old_json, name: new_name, json }));
     }
 }
 
-/// Discord is about to parse a batch (`+0x7929d18`, its first event in x1).
-/// The first event is rewritten here, in every copy of it around: if a plugin
-/// rewrites events of its kind, it goes to the vinny thread and comes back
-/// changed or not. If its copies aren't clear, `dispatch` handles it.
+/// One event through the plugins that want it. Its JSON is only read if
+/// somebody looks at it. READY isn't theirs to change, and its raw text goes
+/// nowhere: they see it after, reduced (`ready.rs`).
+fn handle(event: u64, wanted: &[String], at: &str, rewrite: Rewrite) {
+    let Some(w) = words(event) else { return };
+    let Some(name) = name_of(&w) else { return };
+    let (watched, asked) = (matches!(name.as_str(), "MESSAGE_CREATE" | "MESSAGE_UPDATE" | "MESSAGE_DELETE"), wanted.contains(&name) && !crate::ready::is_ready(&name));
+    if !watched && !asked { return; }
+    let Some(json) = json_of(&w) else { return };
+    if watched { watch(&name, &json); }
+    if asked { rewrite_at(event, name, json, at, rewrite); }
+}
+
+/// Discord is about to apply a batch (`+0xb0f9cc4`, the client in x0, its
+/// first event in x1): that event is settled here, before Discord takes its
+/// cache lock.
 pub fn parse(regs: &[u64; 9]) {
     DONE.with(|d| d.borrow_mut().clear());
     SETTLED.with(|s| s.set(None));
+    CLIENT.with(|c| c.set(regs[0]));
     crate::forget::seen(regs[0]);
     let wanted = REWRITTEN.lock().map(|w| w.clone()).unwrap_or_default();
     if wanted.is_empty() { return; }
-    let Some((seq, here, _)) = event_at(regs[1]) else { return };
-    let copies = copies(regs);
-    let first_is_other = copies.first().and_then(|&a| event_at(a)).is_some_and(|(_, n, _)| n != here);
-    if !copies.contains(&regs[1]) || first_is_other { return; }
-    let Some((_, name, json)) = copies.first().and_then(|&a| event_at(a)) else { return };
-    watch(&name, &json);
-    SETTLED.with(|s| s.set(Some(seq)));
-    if !wanted.contains(&name) { return; }
-    rewrite_at(&copies, name, json, "parse", &crate::native::rewrite);
+    first(regs[1], &wanted, &crate::native::rewrite);
 }
 
-/// Discord's parse loop is about to handle one event (connection.rs's
-/// dispatch closure, `+0x76b86a4`, the loop's copy of the event in x1).
-/// Every event but the one `parse` settled is rewritten here.
+fn first(event: u64, wanted: &[String], rewrite: Rewrite) {
+    handle(event, wanted, "parse", rewrite);
+    SETTLED.with(|s| s.set(words(event).map(|w| (w[1], w[7]))));
+}
+
+/// The event connection.rs's dispatch closure (`+0xae8f334`) was called with,
+/// if it is about to be applied (x2 = 0; it is called again after, x2 = 1).
+fn about_to_apply(regs: &[u64; 9]) -> Option<u64> { (regs[2] == 0).then_some(regs[1]) }
+
+/// Discord's loop is about to handle one event. Every event but the one
+/// `parse` settled is rewritten here.
 pub fn dispatch(regs: &[u64; 9]) {
+    let Some(event) = about_to_apply(regs) else { return };
+    if crate::native::server_names_wanted() && let Some(name) = words(event).and_then(|w| name_of(&w)) {
+        crate::server_names::before(CLIENT.with(|c| c.get()), &name, || words(event).and_then(|w| json_of(&w)));
+    }
     let wanted = REWRITTEN.lock().map(|w| w.clone()).unwrap_or_default();
     if wanted.is_empty() { return; }
-    in_loop(regs[1], &wanted, &crate::native::rewrite);
+    in_loop(event, &wanted, &crate::native::rewrite);
 }
 
-/// Where the parse loop keeps the event it's on, from its copy at `sp+0x260`
-/// (x1 of the dispatch closure): another copy at `x26+0x128` = `sp+0x218`,
-/// and the one it was taken from (`[sp+0xa0]` points at its second word).
-/// Offsets of `+0x7929d18` in stable 687742, guarded by `PARSE`'s hash.
-fn loop_copies(event: u64) -> Vec<u64> {
-    let Some(w) = safe_read(event, 9 * 8) else { return vec![] };
-    let (seq, name_ptr, json_ptr) = (word(&w, 1), word(&w, 3), word(&w, 7));
-    let source = safe_read(event.wrapping_sub(0x260 - 0xa0), 8).map(|b| word(&b, 0).wrapping_sub(8));
-    let same = |a: u64| safe_read(a, 9 * 8).is_some_and(|c| word(&c, 1) == seq && word(&c, 3) == name_ptr && word(&c, 7) == json_ptr);
-    let mut out = vec![event];
-    for a in [Some(event.wrapping_sub(0x48)), source].into_iter().flatten() {
-        if !out.contains(&a) && same(a) { out.push(a); }
-    }
-    out
-}
-
-/// One event of the parse loop, through the plugins that want it.
+/// One event of the loop, through the plugins that want it.
 fn in_loop(event: u64, wanted: &[String], rewrite: Rewrite) {
-    let Some((seq, name, json)) = event_at(event) else { return };
-    if SETTLED.with(|s| s.get()) == Some(seq) { return; }
-    watch(&name, &json);
-    if wanted.contains(&name) { rewrite_at(&loop_copies(event), name, json, "dispatch", rewrite); }
+    let settled = SETTLED.with(|s| s.take());
+    if settled.is_some() && settled == words(event).map(|w| (w[1], w[7])) { return; }
+    handle(event, wanted, "dispatch", rewrite);
 }
 
-/// Discord is about to apply a batch (`gateway.apply`, the batch in x1): an
-/// event rewritten in the loop may still be the old one in the batch (a copy
-/// the loop didn't show); it gets the same new name and JSON, so what Discord
-/// keeps matches what it applied. Plugins aren't asked again.
+/// Discord has applied a batch and is about to finish it (`gateway.apply`, the
+/// Vec of events in x1). They are the events the loop had, so one rewritten
+/// there is already new; if one still has its old JSON, it gets the same new
+/// name and JSON, so what Discord keeps matches what it applied. Plugins
+/// aren't asked again.
 pub fn apply(batch: u64) {
     let done = DONE.with(|d| std::mem::take(&mut *d.borrow_mut()));
     if done.is_empty() { return; }
     for a in event_addrs(batch) {
-        let Some(w) = safe_read(a, 9 * 8) else { continue };
-        let Some(d) = done.iter().find(|d| d.seq == word(&w, 1) && d.old_json == word(&w, 7)) else { continue };
-        if unsafe { replace(&[a], &d.name, &d.json) } {
+        let Some(w) = words(a) else { continue };
+        let Some(d) = done.iter().find(|d| d.seq == w[1] && d.old_json == w[7]) else { continue };
+        if unsafe { replace(a, &d.name, &d.json) } {
             static N: AtomicU64 = AtomicU64::new(0);
             if N.fetch_add(1, Ordering::Relaxed) < 5 { crate::log(&format!("gateway.apply: the batch still held the old event; now a {} too", d.name)); }
         }
     }
 }
 
-/// Discord's per-event step for stable 687742: (start, end, FNV of its code),
-/// the call to it in the batch function, and the per-event dispatch closure
-/// its loop calls.
-const PARSE: (u64, u64, u64) = (0x7929d18, 0x792bdb4, 0xb25f41e85bddbc11);
-const PARSE_CALL: (u64, u64, u64) = (0x76e06fc, 0x76e0720, 0x744c6bf92079a0c8);
-const DISPATCH: (u64, u64, u64) = (0x76b86a4, 0x76b8810, 0xba6202e8e5a81e3b);
+/// Stable 2.0.101652, (start, end, FNV of its code): "apply_batch" (whole),
+const PARSE: (u64, u64, u64) = (0xb0f9cc4, 0xb0fc04c, 0xe257f22a71834b28);
+/// the gateway task's call to it (the client, the first event, the closures),
+const PARSE_CALL: (u64, u64, u64) = (0xaeb51ac, 0xaeb52d0, 0x763ce3b0623fb946);
+/// the per-event "dispatch" closure its loop calls (whole),
+const DISPATCH: (u64, u64, u64) = (0xae8f334, 0xae8f4a0, 0x449d35f5718c9974);
+/// how an event's JSON is read (its three forms),
+const JSON: (u64, u64, u64) = (0xc1ea084, 0xc1ea16c, 0x6507f889304959a6);
+/// and how it is freed (form 0: the pointer, through the system `free`).
+const JSON_DROP: (u64, u64, u64) = (0xae0671c, 0xae067bc, 0x8c524bcb23908060);
 
 /// Hooks the parse step and its per-event closure, if this is the build
 /// Vinny knows. `ids` are two free probe ids (parse, dispatch).
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64, ids: (u64, u64), hit: extern "C" fn(u64, *const [u64; 9])) -> Result<(), String> {
-    for range in [PARSE, PARSE_CALL, DISPATCH] {
+    for range in [PARSE, PARSE_CALL, DISPATCH, JSON, JSON_DROP] {
         if crate::settings_menu::section_hash(m, range) != Some(range.2) {
             return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
         }
     }
+    STRIDE.store(IN_BATCH, Ordering::Relaxed);
     vinny_hook::points::hookable(m, m.text_base + PARSE.0)?;
     vinny_hook::points::hookable(m, m.text_base + DISPATCH.0)?;
     std::mem::forget(unsafe { vinny_hook::inline::probe((m.text_base + slide + DISPATCH.0) as usize, ids.1, hit)? });
@@ -346,59 +371,70 @@ pub fn scan(label: &str, regs: &[u64; 9]) {
 mod tests {
     use super::*;
 
-    /// A fake event in memory, laid out like Discord's.
-    fn fake(name: &str, json: &str) -> Box<[u64; 16]> {
-        let n = malloc_copy(name.as_bytes()).unwrap();
-        let j = malloc_copy(json.as_bytes()).unwrap();
-        Box::new([1, 7, name.len() as u64, n, name.len() as u64, 0, 0, j, json.len() as u64, 0, 0, 0, 0, 0, 0, 0])
+    /// A fake event in memory, laid out like Discord's, at the size it has in a batch.
+    type Event = [u64; IN_BATCH / 8];
+    fn fake(seq: u64, name: &str, json: &str) -> Box<Event> {
+        let mut e = Box::new([0u64; IN_BATCH / 8]);
+        e[..9].copy_from_slice(&[1, seq, name.len() as u64, text(name), name.len() as u64, 0, 0, text(json), json.len() as u64]);
+        e
     }
+    fn text(s: &str) -> u64 { malloc_copy(s.as_bytes()).unwrap() }
+    fn at(e: &mut [u64]) -> u64 { e.as_mut_ptr() as u64 }
     fn free_all(ps: &[u64]) { for &p in ps { unsafe { c_free(p as *mut _) } } }
 
     #[test]
-    fn replaces_name_and_json_in_every_copy() {
-        let f = fake("MESSAGE_DELETE", r#"{"id":"1"}"#);
-        // Each copy at the start of a zeroed 64-word block: `copies` reads 64
-        // words from each, which must not run into other tests' memory.
-        let (mut e, mut copy) = (Box::new([0u64; 64]), Box::new([0u64; 64]));
-        e[..16].copy_from_slice(&f[..]);
-        copy[..16].copy_from_slice(&f[..]);
-        let (old_name, old_json) = (e[3], e[7]);
-        let (a, b) = (e.as_mut_ptr() as u64, copy.as_mut_ptr() as u64);
-        let found = copies(&[a, b, 0, 0, 0, 0, 0, 0, 0]);
-        assert!(found.contains(&a) && found.contains(&b));
-        assert!(unsafe { replace(&[a, b], "MESSAGE_UPDATE", r#"{"id":"1","content":"hi"}"#) });
-        for x in [a, b] {
-            let (seq, name, json) = event_at(x).unwrap();
-            assert_eq!((seq, name.as_str(), json.as_str()), (7, "MESSAGE_UPDATE", r#"{"id":"1","content":"hi"}"#));
-        }
-        assert_eq!(e[3], old_name, "same length: written in place");
-        let first_new = e[7];
-        assert!(unsafe { replace(&[a, b], "MESSAGE_DELETE_BULK", "{}") });
-        assert_eq!(event_at(b).unwrap().1, "MESSAGE_DELETE_BULK", "longer: a new block");
-        assert_eq!(e[3], copy[3]);
-        free_all(&[old_name, old_json, first_new, e[3], e[7]]);
+    fn replaces_name_and_json() {
+        let mut e = fake(7, "MESSAGE_DELETE", r#"{"id":"1"}"#);
+        let (old_name, old_json, a) = (e[3], e[7], at(&mut e[..]));
+        assert!(unsafe { replace(a, "MESSAGE_UPDATE", r#"{"id":"1","content":"hi"}"#) });
+        assert_eq!(event_at(a).unwrap(), (7, "MESSAGE_UPDATE".into(), r#"{"id":"1","content":"hi"}"#.into()));
+        assert_eq!(safe_read(old_name, 14).unwrap(), b"MESSAGE_DELETE", "the old blocks are left alone");
+        assert_eq!((e[2], e[4]), (14, 14), "a String that owns exactly its text");
+        let (name2, json2) = (e[3], e[7]);
+        assert!(unsafe { replace(a, "MESSAGE_UPDATE", "{}") });
+        assert_eq!(e[3], name2, "the same name stays");
+        assert!(unsafe { replace(a, "MESSAGE_DELETE_BULK", "{}") });
+        assert_eq!((e[2], e[4], event_at(a).unwrap().1.as_str()), (19, 19, "MESSAGE_DELETE_BULK"));
+        free_all(&[old_name, old_json, name2, json2, e[3], e[7]]);
     }
 
     #[test]
-    fn copies_are_the_biggest_group() {
-        // x0: two copies of the event and one old event; x1 points at a third copy.
-        let e = fake("MESSAGE_CREATE", "{}");
-        let old = fake("MESSAGE_DELETE", "{}");
-        let mut x0 = [0u64; 64];
-        x0[..16].copy_from_slice(&e[..]);
-        x0[16..32].copy_from_slice(&e[..]);
-        x0[32..48].copy_from_slice(&old[..]);
-        let third = e.clone();
-        let mut x1 = [0u64; 64];
-        x1[5] = third.as_ptr() as u64;
-        let found = copies(&[x0.as_ptr() as u64, x1.as_ptr() as u64, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(found, [x0.as_ptr() as u64, x0.as_ptr() as u64 + 128, third.as_ptr() as u64]);
-        // A tie: don't guess.
-        let mut tie = [0u64; 64];
-        tie[..16].copy_from_slice(&e[..]);
-        tie[16..32].copy_from_slice(&old[..]);
-        assert!(copies(&[tie.as_ptr() as u64, 0, 0, 0, 0, 0, 0, 0, 0]).is_empty());
-        free_all(&[e[3], e[7], old[3], old[7]]);
+    fn reads_json_that_is_a_slice_of_the_payload() {
+        let payload = r#"{"t":"MESSAGE_CREATE","d":{"id":"5"}}"#;
+        let (start, end) = (26u64, 36u64);
+        let p = text(payload);
+        // {cap, ptr, len, start, end}; behind an Arc, the two counts come first.
+        let boxed = [99u64, p, payload.len() as u64, start, end, 0];
+        let shared = [1u64, 1, 99, p, payload.len() as u64, start, end, 0];
+        for (tag, block) in [(1u64, boxed.as_ptr() as u64), (2, shared.as_ptr() as u64)] {
+            let mut e = fake(3, "MESSAGE_CREATE", "{}");
+            let own = e[7];
+            // Only the low byte is the tag; the rest of the word is whatever was there.
+            (e[6], e[7], e[8]) = (0xabcd_ef00 | tag, block, 0xdead);
+            let a = at(&mut e[..]);
+            assert_eq!(event_at(a).unwrap().2, r#"{"id":"5"}"#);
+            assert!(unsafe { replace(a, "MESSAGE_CREATE", r#"{"id":"6"}"#) });
+            assert_eq!(e[6], 0, "now text of its own");
+            assert_eq!(event_at(a).unwrap().2, r#"{"id":"6"}"#);
+            free_all(&[own, e[3], e[7]]);
+        }
+        // A slice past the payload's end isn't read.
+        let bad = [99u64, p, 10, start, end, 0];
+        assert_eq!(json_span(&[1, 1, 0, 0, 0, 0, 1, bad.as_ptr() as u64, 0]), None);
+        free_all(&[p]);
+    }
+
+    #[test]
+    fn what_isnt_an_event_is_left_alone() {
+        let mut e = fake(7, "MESSAGE_DELETE", "{}");
+        let a = at(&mut e[..]);
+        e[0] = 2; // the loop's "no more events"
+        assert!(event_at(a).is_none() && !unsafe { replace(a, "MESSAGE_UPDATE", "{}") });
+        e[0] = 0; // an event without a sequence number
+        assert!(event_at(a).is_some());
+        e[6] = 3;
+        assert!(event_at(a).is_none(), "a form of JSON Vinny doesn't know");
+        free_all(&[e[3], e[7]]);
     }
 
     /// Plugins that keep creates and turn deletes into updates, recording what they were asked.
@@ -408,85 +444,65 @@ mod tests {
             (n == "MESSAGE_DELETE").then(|| ("MESSAGE_UPDATE".to_string(), j.replace('}', r#","deleted":true}"#)))
         }).collect()
     }
-    const WANTED: [&str; 2] = ["MESSAGE_CREATE", "MESSAGE_DELETE"];
-
-    /// A fake parse-loop frame: the event at +0x260, its copy at +0x218, and
-    /// at +0xa0 a pointer to the second word of the event it was taken from.
-    fn loop_frame(e: &[u64; 16], source: &[u64; 16]) -> Box<[u64; 0x100]> {
-        let mut f = Box::new([0u64; 0x100]);
-        f[0x260 / 8..0x260 / 8 + 16].copy_from_slice(&e[..]);
-        f[0x218 / 8..0x218 / 8 + 9].copy_from_slice(&e[..9]);
-        f[0xa0 / 8] = source.as_ptr() as u64 + 8;
-        f
-    }
+    fn wanted() -> Vec<String> { ["MESSAGE_CREATE", "MESSAGE_DELETE"].map(String::from).to_vec() }
 
     #[test]
-    fn the_loop_rewrites_every_copy_of_its_event() {
-        let e = fake("MESSAGE_DELETE", r#"{"id":"900003"}"#);
-        let source = e.clone();
-        let mut frame = loop_frame(&e, &source);
-        let at = frame.as_mut_ptr() as u64;
+    fn a_batch_is_rewritten_event_by_event() {
+        // As Discord's loop: the first event at the start of the batch, then
+        // each one (the first too, moved) as the closure is called with it.
+        let mut evs = [fake(7, "MESSAGE_DELETE", r#"{"id":"900003"}"#), fake(8, "MESSAGE_CREATE", r#"{"id":"900004"}"#), fake(9, "MESSAGE_DELETE", r#"{"id":"900005"}"#)];
+        let old: Vec<u64> = evs.iter().flat_map(|e| [e[3], e[7]]).collect();
         let asked = Mutex::new(vec![]);
-        let wanted = WANTED.map(String::from);
-        in_loop(at + 0x260, &wanted, &deletes_kept(&asked));
-        assert_eq!(*asked.lock().unwrap(), ["MESSAGE_DELETE"]);
-        for copy in [at + 0x260, at + 0x218, source.as_ptr() as u64] {
-            let (_, name, json) = event_at(copy).unwrap();
-            assert_eq!((name.as_str(), json.as_str()), ("MESSAGE_UPDATE", r#"{"id":"900003","deleted":true}"#));
+        let keep = deletes_kept(&asked);
+        first(at(&mut evs[0][..]), &wanted(), &keep);
+        assert_eq!(event_at(at(&mut evs[0][..])).unwrap().1, "MESSAGE_UPDATE");
+        let mut batch = vec![];
+        for e in &evs {
+            let mut slot = e.clone();
+            in_loop(at(&mut slot[..]), &wanted(), &keep);
+            batch.extend_from_slice(&slot[..]);
         }
-        // A copy of another event at +0x218 (an earlier one) is left alone.
-        let other = fake("MESSAGE_CREATE", r#"{"id":"900004"}"#);
-        let mut frame2 = loop_frame(&fake("MESSAGE_DELETE", r#"{"id":"900005"}"#), &source);
-        frame2[0x218 / 8..0x218 / 8 + 9].copy_from_slice(&other[..9]);
-        let at2 = frame2.as_mut_ptr() as u64;
-        assert_eq!(loop_copies(at2 + 0x260), [at2 + 0x260]);
-        DONE.with(|d| d.borrow_mut().clear());
-        free_all(&[e[3], e[7], frame[0x260 / 8 + 7], other[3], other[7], frame2[0x260 / 8 + 3], frame2[0x260 / 8 + 7]]);
+        assert_eq!(*asked.lock().unwrap(), ["MESSAGE_DELETE", "MESSAGE_CREATE", "MESSAGE_DELETE"], "each asked once");
+        let vec = [3u64, batch.as_ptr() as u64, 3];
+        apply(vec.as_ptr() as u64);
+        let got = read_batch(vec.as_ptr() as u64);
+        assert_eq!(got.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["MESSAGE_UPDATE", "MESSAGE_CREATE", "MESSAGE_UPDATE"]);
+        assert_eq!(got[2].1, r#"{"id":"900005","deleted":true}"#);
+        assert!(DONE.with(|d| d.borrow().is_empty()));
+        let w = IN_BATCH / 8;
+        free_all(&old);
+        free_all(&[batch[3], batch[7], batch[2 * w + 3], batch[2 * w + 7]]);
     }
 
     #[test]
-    fn the_event_parse_settled_isnt_asked_again() {
-        let e = fake("MESSAGE_DELETE", r#"{"id":"900006"}"#);
-        let mut frame = loop_frame(&e, &e);
-        SETTLED.with(|s| s.set(Some(7)));
-        let asked = Mutex::new(vec![]);
-        in_loop(frame.as_mut_ptr() as u64 + 0x260, &WANTED.map(String::from), &deletes_kept(&asked));
-        assert!(asked.lock().unwrap().is_empty());
-        assert_eq!(event_at(frame.as_ptr() as u64 + 0x260).unwrap().1, "MESSAGE_DELETE");
-        SETTLED.with(|s| s.set(None));
-        free_all(&[e[3], e[7]]);
+    fn only_before_applying() {
+        assert_eq!(about_to_apply(&[1, 0x1000, 0, 0, 0, 0, 0, 0, 0]), Some(0x1000));
+        assert_eq!(about_to_apply(&[1, 0x1000, 1, 0, 0, 0, 0, 0, 0]), None, "the closure's second call, after");
     }
 
     #[test]
     fn apply_brings_the_batch_in_line() {
-        // The loop rewrote an event; the batch holds a copy it didn't show.
-        let e = fake("MESSAGE_DELETE", r#"{"id":"900007"}"#);
-        let mut in_batch = [0u64; 22];
-        in_batch[..16].copy_from_slice(&e[..]);
-        let elsewhere = fake("MESSAGE_CREATE", "{}");
-        let mut frame = loop_frame(&e, &elsewhere);
+        // An event rewritten in the loop, and a batch that still has the old one.
+        let mut e = fake(7, "MESSAGE_DELETE", r#"{"id":"900007"}"#);
+        let (name, json) = (e[3], e[7]);
+        let in_batch = e.clone();
         let asked = Mutex::new(vec![]);
-        in_loop(frame.as_mut_ptr() as u64 + 0x260, &WANTED.map(String::from), &deletes_kept(&asked));
-        assert_eq!(event_at(in_batch.as_ptr() as u64).unwrap().2, r#"{"id":"900007"}"#, "not reached by the loop");
+        in_loop(at(&mut e[..]), &wanted(), &deletes_kept(&asked));
         let vec = [1u64, in_batch.as_ptr() as u64, 1];
+        assert_eq!(read_batch(vec.as_ptr() as u64)[0].0, "MESSAGE_DELETE");
         apply(vec.as_ptr() as u64);
-        let (_, name, json) = event_at(in_batch.as_ptr() as u64).unwrap();
-        assert_eq!((name.as_str(), json.as_str()), ("MESSAGE_UPDATE", r#"{"id":"900007","deleted":true}"#));
+        assert_eq!(read_batch(vec.as_ptr() as u64), [("MESSAGE_UPDATE".to_string(), r#"{"id":"900007","deleted":true}"#.to_string())]);
         assert_eq!(asked.lock().unwrap().len(), 1, "plugins asked once");
-        assert!(DONE.with(|d| d.borrow().is_empty()));
-        free_all(&[e[3], e[7], frame[0x260 / 8 + 7], in_batch[7], elsewhere[3], elsewhere[7]]);
+        free_all(&[name, json, e[3], e[7], in_batch[3], in_batch[7]]);
     }
 
     #[test]
     fn reads_a_batch() {
-        let events = [fake("MESSAGE_CREATE", "{}"), fake("TYPING_START", "{}")];
-        let mut buf = [0u64; 32];
-        buf[..16].copy_from_slice(&events[0][..]);
-        buf[16..].copy_from_slice(&events[1][..]);
-        buf[17] = 8;
-        let vec = [2u64, buf.as_ptr() as u64, 2];
+        let events = [fake(7, "MESSAGE_CREATE", "{}"), fake(8, "RESUMED", "null"), fake(12, "TYPING_START", "{}")];
+        let buf: Vec<u64> = events.iter().flat_map(|e| e.iter().copied()).collect();
+        let vec = [3u64, buf.as_ptr() as u64, 3];
         let got: Vec<String> = read_batch(vec.as_ptr() as u64).into_iter().map(|(n, _)| n).collect();
-        assert_eq!(got, ["MESSAGE_CREATE", "TYPING_START"]);
+        assert_eq!(got, ["MESSAGE_CREATE", "TYPING_START"], "the one without an object is passed over");
         for e in &events { free_all(&[e[3], e[7]]); }
     }
 }

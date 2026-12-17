@@ -95,7 +95,7 @@ fn executable(app: &Path) -> String {
 fn stamp(app: &Path) -> String {
     let exe = app.join("Contents/MacOS").join(executable(app));
     let build = fs::metadata(&exe).map(|m| format!("{BUNDLE_ID}|{:?} {}", m.modified().ok(), m.len())).unwrap_or_default();
-    format!("{build}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", signing_identity(), sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok(), env::var("VINNY_PROBE_DUMP").ok(), env::var("VINNY_MENU_DUMP").ok(), env::var("VINNY_MENU_PAGE").ok(), env::var("VINNY_TEST_ID").ok(), env::var("VINNY_PROBE_LR").ok(), env::var("VINNY_PAGE_LOG").ok(), env::var("MallocStackLogging").ok(), env::var("VINNY_GATEWAY_LOG").ok(), env::var("VINNY_SCAN_ADDR").ok(), env::var("VINNY_ROW_MAP").ok(), env::var("VINNY_ROW_FAKE_EDITS").ok())
+    format!("{build}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", signing_identity(), sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok(), env::var("VINNY_PROBE_DUMP").ok(), env::var("VINNY_MENU_DUMP").ok(), env::var("VINNY_MENU_PAGE").ok(), env::var("VINNY_TEST_ID").ok(), env::var("VINNY_PROBE_LR").ok(), env::var("VINNY_PAGE_LOG").ok(), env::var("MallocStackLogging").ok(), env::var("VINNY_GATEWAY_LOG").ok(), env::var("VINNY_SCAN_ADDR").ok(), env::var("VINNY_ROW_MAP").ok(), env::var("VINNY_ROW_FAKE_EDITS").ok(), env::var("VINNY_PREMIUM").ok())
 }
 
 /// `--inspect`, `--probe`, or nothing.
@@ -110,7 +110,57 @@ fn find_loader() -> Option<PathBuf> {
     [dir.join(LOADER_NAME), support().join(LOADER_NAME)].into_iter().find(|p| p.exists())
 }
 
+/// Copies of the Discord builds Vinny ran on, newest few. Discord's updater
+/// deletes the old build, and the patch helper can only move Vinny's places to a
+/// new one by comparing the two (2026-12-17: an update left no old copy).
+const KEPT: usize = 3;
+
+/// "2.0.101652" → [2, 0, 101652], to order builds by.
+fn version_key(v: &str) -> Vec<u64> { v.split('.').map(|n| n.parse().unwrap_or(0)).collect() }
+
+/// Which kept builds (folder names `stable-<version>`) are past the newest [`KEPT`].
+fn to_drop(mut names: Vec<String>) -> Vec<String> {
+    names.retain(|n| n.strip_prefix("stable-").is_some_and(|v| v.contains('.')));
+    names.sort_by_key(|n| std::cmp::Reverse(version_key(&n["stable-".len()..])));
+    names.split_off(names.len().min(KEPT))
+}
+
+/// Keeps a copy of `phoenix` in `reference/stable-<version>/Discord.app` (an APFS
+/// clone: no disk space until Discord deletes its own). Start one again with
+/// `VINNY_PHOENIX=<that path> vinny`.
+fn keep(phoenix: &Path) -> Result<(), String> {
+    let out = Command::new("/usr/bin/plutil").args(["-extract", "CFBundleVersion", "raw"]).arg(phoenix.join("Contents/Info.plist")).output().map_err(|e| e.to_string())?;
+    let version = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !version.contains('.') || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.') { return Err("this Discord has no version number".into()); }
+    let dir = support().join("reference");
+    let to = dir.join(format!("stable-{version}"));
+    if phoenix.starts_with(&dir) || to.join("Discord.app").exists() { return Ok(()); }
+    fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+    let tmp = to.join("Discord.app.copying");
+    let _ = fs::remove_dir_all(&tmp);
+    run(Command::new("/bin/cp").arg("-cR").arg(phoenix).arg(&tmp))?;
+    fs::rename(&tmp, to.join("Discord.app")).map_err(|e| e.to_string())?;
+    // Only folders this function made (they hold a Discord.app) are ever dropped.
+    let names = fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten().filter(|e| e.path().join("Discord.app").exists()).filter_map(|e| e.file_name().into_string().ok()).collect();
+    for old in to_drop(names) { let _ = fs::remove_dir_all(dir.join(old).join("Discord.app")); }
+    Ok(())
+}
+
+#[cfg(test)]
+mod kept_builds {
+    use super::to_drop;
+
+    #[test]
+    fn only_the_oldest_numbered_builds_go() {
+        let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(to_drop(names(&["stable-2.0.1", "stable-2.0.2", "stable-2.0.3"])).is_empty());
+        assert_eq!(to_drop(names(&["stable-2.0.99", "stable-2.0.101652", "stable-2.0.100", "stable-2.1.0"])), names(&["stable-2.0.99"]), "by number, not by text");
+        assert!(to_drop(names(&["stable-687742", "notes", "stable-2.0.1", "stable-2.0.2", "stable-2.0.3"])).is_empty(), "anything else is left alone");
+    }
+}
+
 fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
+    if let Err(e) = keep(phoenix) { eprintln!("vinny: couldn't keep a copy of this Discord build: {e}"); }
     let dir = support();
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let tmp = dir.join("Vinny.app.building");
@@ -145,7 +195,7 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
     }
     // Research only: hook raw offsets / find a marker word (see vinny-loader).
     // MallocStackLogging=1 lets `malloc_history` show who allocated a block.
-    for key in ["VINNY_PROBE_ADDRS", "VINNY_PROBE_MATCH", "VINNY_PROBE_DUMP", "VINNY_MENU_DUMP", "VINNY_MENU_PAGE", "VINNY_TEST_ID", "VINNY_PROBE_LR", "VINNY_PAGE_LOG", "MallocStackLogging", "VINNY_GATEWAY_LOG", "VINNY_SCAN_ADDR", "VINNY_ROW_MAP", "VINNY_ROW_FAKE_EDITS"] {
+    for key in ["VINNY_PROBE_ADDRS", "VINNY_PROBE_MATCH", "VINNY_PROBE_DUMP", "VINNY_MENU_DUMP", "VINNY_MENU_PAGE", "VINNY_TEST_ID", "VINNY_PROBE_LR", "VINNY_PAGE_LOG", "MallocStackLogging", "VINNY_GATEWAY_LOG", "VINNY_SCAN_ADDR", "VINNY_ROW_MAP", "VINNY_ROW_FAKE_EDITS", "VINNY_PREMIUM"] {
         match env::var(key) {
             Ok(v) => plist(&info, &["-replace", &format!("LSEnvironment.{key}"), "-string", &v])?,
             Err(_) => { let _ = plist(&info, &["-remove", &format!("LSEnvironment.{key}")]); }

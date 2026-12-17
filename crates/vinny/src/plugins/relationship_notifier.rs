@@ -2,7 +2,8 @@
 //! a friend request is cancelled, or you're removed from a server.
 //!
 //! Names come from what the gateway already sent this session (READY / GUILD_CREATE /
-//! RELATIONSHIP_ADD); otherwise the ID is shown.
+//! RELATIONSHIP_ADD). A server it didn't name comes with one when you lose it: Vinny
+//! adds it to GUILD_DELETE from Discord's own list. Otherwise the ID is shown.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -86,7 +87,8 @@ impl Plugin for RelationshipNotifier {
                 // unavailable = an outage, not a removal.
                 if d.get("unavailable").and_then(Value::as_bool) == Some(true) || !cfg.bool("servers") { return vec![]; }
                 let Some(id) = s(d, "id") else { return vec![] };
-                let name = self.names.borrow_mut().guilds.remove(id).unwrap_or_else(|| format!("Server {id}"));
+                let remembered = self.names.borrow_mut().guilds.remove(id);
+                let name = remembered.or_else(|| s(d, "name").filter(|n| !n.is_empty()).map(str::to_string)).unwrap_or_else(|| format!("Server {id}"));
                 notify("Removed from a server", format!("You're no longer in {name}."))
             }
             _ => vec![],
@@ -135,5 +137,30 @@ mod tests {
         p.on_gateway(0, "GUILD_CREATE", &json!({"id":"7","properties":{"name":"Rust"}}), &cfg());
         assert!(p.on_gateway(0, "GUILD_DELETE", &json!({"id":"7","unavailable":true}), &cfg()).is_empty(), "outage");
         assert_eq!(body(&p.on_gateway(0, "GUILD_DELETE", &json!({"id":"7"}), &cfg())), "You're no longer in Rust.");
+    }
+
+    #[test]
+    fn a_lost_server_is_named_from_memory_then_from_the_event() {
+        let p = RelationshipNotifier::default();
+        p.on_gateway(0, "GUILD_CREATE", &json!({"id":"7","properties":{"name":"Rust"}}), &cfg());
+        let lost = |d: Value| body(&p.on_gateway(0, "GUILD_DELETE", &d, &cfg()));
+        assert_eq!(lost(json!({"id":"7","name":"Other"})), "You're no longer in Rust.", "its own memory first");
+        assert_eq!(lost(json!({"id":"7","name":"Other"})), "You're no longer in Other.", "then the event's name");
+        for unnamed in [json!({"id":"8"}), json!({"id":"8","name":null}), json!({"id":"8","name":""})] {
+            assert_eq!(lost(unnamed), "You're no longer in Server 8.");
+        }
+    }
+
+    #[test]
+    fn a_server_that_is_only_down_stays_silent() {
+        let p = RelationshipNotifier::default();
+        p.on_gateway(0, "GUILD_CREATE", &json!({"id":"7","properties":{"name":"Rust"}}), &cfg());
+        for d in [json!({"id":"7","unavailable":true}), json!({"id":"8","unavailable":true,"name":"Other"})] {
+            assert!(p.on_gateway(0, "GUILD_DELETE", &d, &cfg()).is_empty());
+        }
+        assert_eq!(body(&p.on_gateway(0, "GUILD_DELETE", &json!({"id":"7"}), &cfg())), "You're no longer in Rust.", "and is still remembered");
+        let mut off = cfg();
+        off.set("servers", json!(false));
+        assert!(p.on_gateway(0, "GUILD_DELETE", &json!({"id":"8","name":"Other"}), &off).is_empty(), "option off");
     }
 }

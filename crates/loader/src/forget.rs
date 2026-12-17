@@ -1,16 +1,17 @@
 //! Making Discord forget messages on demand: MessageLogger's "Clear Message
 //! History" / "Clear Message Log" on a message it kept after a delete.
 //!
-//! Discord's own step for that (stable 687742): `+0x7527eb4(client, &key,
+//! Discord's own step for that (stable 2.0.101652): `+0xacfba5c(client, &key,
 //! &channel, &message, &Location)` removes a message from its channel if the
-//! channel is loaded (a lookup, never an insert), and `+0x77e6138(client,
-//! &event, 0, 0)` with local event 9 `{channel}` tells the views. That is how
-//! Discord removes AutoMod-blocked messages (automod_blocked.rs:132, the loop
-//! at `+0x77f1708`); the redraw follows by itself.
+//! channel is loaded (`+0xd273434`: a lookup, never an insert), and
+//! `+0xafb4fb8(client, &event, 0, 0)` with local event 9 `{channel}` tells the
+//! views (its last two are a list, none here, that only event 6 reads). That
+//! is how Discord removes AutoMod-blocked messages (automod_blocked.rs:132,
+//! the loop at `+0xafc0e5c`); the redraw follows by itself.
 //!
 //! The remove takes Discord's cache write lock, and its lock-order check
 //! panics (a panic in Discord's code aborts the app) if the thread already
-//! holds a cache guard. So it runs on its own thread ("vinny-forget"), never
+//! holds a cache guard (`+0xb77b784`, cache_lock.rs). So it runs on its own thread ("vinny-forget"), never
 //! from a draw, a click or a gateway hook.
 //!
 //! `client` is `&Client`: a pointer to one word, the `Arc<ClientInner>`. The
@@ -24,11 +25,15 @@ use std::sync::{mpsc, Mutex, OnceLock};
 
 use vinny_hook::inline::safe_read;
 
-/// Remove a message if its channel is loaded; local event dispatch.
-const REMOVE: (u64, u64, u64) = (0x7527eb4, 0x7527f64, 0x8a9eacaccd8ea303);
-const LOCAL_EVENT: (u64, u64, u64) = (0x77e6138, 0x77e69e4, 0xf796ca5a1b8aa884);
+/// Remove a message if its channel is loaded; the lookup it does that with;
+/// local event dispatch.
+const REMOVE: (u64, u64, u64) = (0xacfba5c, 0xacfbb0c, 0x65d492864624e2aa);
+const LOOKUP: (u64, u64, u64) = (0xd273434, 0xd2735c0, 0x6729e2dc0fd1e29d);
+const LOCAL_EVENT: (u64, u64, u64) = (0xafb4fb8, 0xafb5a14, 0xd525d03c71247c3b);
 /// `core::panic::Location` of ops/messages.rs:1301 (Discord's own drop), for the remove's lock.
-const LOCATION: u64 = 0x13dadd78;
+const LOCATION: u64 = 0x18e819b0;
+/// Where `ClientInner` keeps its cache (a pointer; the lock is 0x10 into it).
+const CACHE: u64 = 0x798;
 
 /// (remove, local event, location) addresses, once checked.
 static FNS: OnceLock<(u64, u64, u64)> = OnceLock::new();
@@ -51,7 +56,7 @@ fn count(at: u64) -> &'static AtomicUsize { unsafe { AtomicUsize::from_ptr(at as
 fn looks_alive(inner: u64) -> bool {
     let Some(c) = safe_read(inner, 16) else { return false };
     let (strong, weak) = (word(&c, 0), word(&c, 1));
-    (1..1 << 20).contains(&strong) && (1..1 << 20).contains(&weak) && safe_read(inner + 0x7a0, 8).is_some_and(|p| safe_read(word(&p, 0), 8).is_some())
+    (1..1 << 20).contains(&strong) && (1..1 << 20).contains(&weak) && safe_read(inner + CACHE, 8).is_some_and(|p| safe_read(word(&p, 0), 0x18).is_some())
 }
 
 /// `gateway.parse` is about to run with `client` (x0). Cheap when it's a client already known.
@@ -190,7 +195,7 @@ fn forget(pairs: &[(u64, u64)]) {
 
 /// Checks Discord's functions are the ones Vinny knows (nothing is patched).
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
-    for range in [REMOVE, LOCAL_EVENT] {
+    for range in [REMOVE, LOOKUP, LOCAL_EVENT] {
         if crate::settings_menu::section_hash(m, range) != Some(range.2) {
             return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
         }

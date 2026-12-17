@@ -5,10 +5,11 @@
 //! When Discord connects, its gateway session reads the head of READY
 //! (`ReadyHead`: session_id, resume_gateway_url, auth_token, qos_token,
 //! user) before the rest goes to its state. `user` is a `ReadyUser { id }`,
-//! and one function builds it: the serde visitor `+0x8844404` (it holds the
-//! "struct ReadyUser with 1 element" message; stable 687742). It writes
-//! `Result<ReadyUser, Error>` through x8: the id as a String (cap, ptr, len),
-//! or -1 and the error. An `around` hook reads the id when it returns, on
+//! and one function builds it: the serde visitor `+0xc1c3968` (the only one
+//! with the "struct ReadyUser with 1 element" message; stable 2.0.101652). It
+//! writes `Result<ReadyUser, Error>` through x8: the id as a String (cap, ptr,
+//! len; stored at `+0xc1c3c18`), or -1 and the error (`+0xc1c39a0`; both its
+//! callers compare the first word with -1). An `around` hook reads the id when it returns, on
 //! every connect and reconnect, so a switch to another account is followed.
 //!
 //! The id itself is never logged (D15).
@@ -18,8 +19,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use vinny_hook::inline::safe_read;
 
-/// The READY user visitor, the whole function (stable 687742).
-const READY_USER: (u64, u64, u64) = (0x8844404, 0x88447bc, 0xa1e8084171f432c1);
+/// The READY user visitor, the whole function (stable 2.0.101652).
+const READY_USER: (u64, u64, u64) = (0xc1c3968, 0xc1c3d9c, 0x5f78b3efe46d2369);
 /// Error results start with this word.
 const ERR: u64 = u64::MAX;
 

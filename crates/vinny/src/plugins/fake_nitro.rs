@@ -1,22 +1,36 @@
-//! FakeNitro (port of Vencord's emoji part): emojis you can't use without Nitro
-//! (animated ones, or ones from other servers) are sent as image links instead,
-//! which Discord shows as the emoji's picture.
-//! Vencord also fakes stickers and streaming quality; Phoenix doesn't expose those yet.
-
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+//! FakeNitro (port of Vencord's emoji part): an emoji you can't use (one from another server
+//! without Nitro or without "Use External Emoji", an animated one without Nitro, an unavailable
+//! one) is sent as a link to its picture, which Discord shows as the emoji. This runs on new
+//! messages and on edits, as in Vencord.
+//!
+//! Not ported, and why: stickers and the stream quality (they need the send request's sticker ids,
+//! uploads and Discord's stream settings, which the send hook doesn't give), and "transform
+//! emojis" (drawing a link as an emoji when others read it: a rendering patch). The popup that asks
+//! before sending a link you can't embed isn't there either: with no way to ask, such a message is
+//! not sent (see [`Outcome`]) unless "Disable embed permission check" is on.
+//!
+//! Who has the emoji, whether you have Nitro and what you may do in the channel is Discord's own
+//! knowledge at that moment ([`Clock::emoji`], see `Research/Message Send`). What Discord doesn't
+//! know stays as it is: a text without facts, an emoji without one.
 
 use serde_json::Value;
 
-use crate::core::{Category, Clock, Config, Ctx, Opt, OptKind, Plugin, Verdict};
+use crate::core::{Category, Clock, Config, Ctx, EmojiFact, EmojiFacts, Level, Opt, OptKind, Plugin, Verdict};
+use crate::plugins::unindent::is_js_space;
 
-#[derive(Default)]
-struct Known {
-    /// Nitro tier (0 = none) once READY arrives.
-    premium: Option<u64>,
-    /// guild id → its emoji ids
-    guild_emojis: HashMap<u64, HashSet<u64>>,
+const DEFAULT_EMOJI_SIZE: u64 = 48;
+/// Vencord's `mediaSizes`.
+const SIZES: &[(&str, &str)] = &[("16", "16px"), ("32", "32px"), ("48", "48px"), ("56", "56px"), ("64", "64px"), ("96", "96px"), ("128", "128px"), ("160", "160px"), ("256", "256px"), ("512", "512px"), ("1024", "1024px")];
+
+/// Vencord's `canUseEmote(emoji, channelId)`.
+fn can_use(e: &EmojiFact, facts: &EmojiFacts) -> bool {
+    if !e.available || e.no_subscription { return false; }
+    let this_server = facts.server == Some(e.server);
+    let usable_twitch_sub = e.managed && e.my_role;
+    if facts.nitro || usable_twitch_sub { this_server || facts.external } else { !e.animated && this_server }
 }
+
+// ------------------------------------------------------------------ text
 
 /// A custom emoji in message text: `<:name:id>` or `<a:name:id>`.
 #[derive(Debug, PartialEq, Eq)]
@@ -40,90 +54,182 @@ pub fn emojis(text: &str) -> Vec<Emoji<'_>> {
     out
 }
 
-pub fn link(e: &Emoji, size: u64) -> String {
-    let ext = if e.animated { "gif" } else { "webp" };
-    format!("https://cdn.discordapp.com/emojis/{}.{ext}?size={size}&quality=lossless&name={}", e.id, e.name)
+/// Vencord's `/(?<!\\)<a?:(?:\w+):(\d+)>/ig`: (start, end, id) of each match, `a` in any case.
+fn tokens(text: &str) -> Vec<(usize, usize, u64, &str)> {
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'<' && !(i > 0 && b[i - 1] == b'\\') {
+            let mut j = i + 1;
+            if b.get(j).is_some_and(|c| c.eq_ignore_ascii_case(&b'a')) && b.get(j + 1) == Some(&b':') { j += 1; }
+            if b.get(j) == Some(&b':') {
+                let name_start = j + 1;
+                let name_len = b[name_start..].iter().take_while(|c| c.is_ascii_alphanumeric() || **c == b'_').count();
+                let colon = name_start + name_len;
+                if name_len > 0 && b.get(colon) == Some(&b':') {
+                    let digits = b[colon + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+                    if digits > 0 && b.get(colon + 1 + digits) == Some(&b'>') {
+                        let end = colon + 2 + digits;
+                        // An id too long for a number isn't one Discord has.
+                        if let Ok(emoji_id) = text[colon + 1..colon + 1 + digits].parse() { out.push((i, end, emoji_id, &text[name_start..colon])); }
+                        i = end;
+                        continue;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    out
 }
 
-#[derive(Default)]
-pub struct FakeNitro { known: RefCell<Known> }
+/// The custom emoji in `text`, each once: the ones to ask Discord about.
+pub fn emoji_ids(text: &str) -> Vec<u64> {
+    let mut ids: Vec<u64> = tokens(text).into_iter().map(|(_, _, id, _)| id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
+/// `getWordBoundary(origStr, offset)`, for the character before (`before`) or after: a space
+/// when there is a character that isn't white space.
+fn boundary(c: Option<char>) -> &'static str { if c.is_none_or(is_js_space) { "" } else { " " } }
+
+/// `[text](url)` or the bare url, for an emoji you can't use.
+fn link_for(e: &EmojiFact, size: u64, cfg: &Config) -> String {
+    // `IconUtils.getEmojiURL`, then `size`, `name` and `lossless` set on it.
+    let url = format!("https://cdn.discordapp.com/emojis/{}.{}?size={size}&quality=lossless&name={}&lossless=true", e.id, if e.animated { "gif" } else { "webp" }, e.name);
+    if cfg.bool("useHyperLinks") { format!("[{}]({url})", cfg.str("hyperLinkText").replace("{{NAME}}", &e.name)) } else { url }
+}
+
+fn emoji_size(cfg: &Config) -> u64 {
+    let n = match cfg.get("emojiSize") { Some(Value::String(s)) => s.parse().unwrap_or(f64::NAN), Some(v) => v.as_f64().unwrap_or(f64::NAN), None => f64::NAN };
+    // An old Vinny kept a free number here; Vencord offers these sizes.
+    if SIZES.iter().any(|(v, _)| v.parse::<f64>() == Ok(n)) { n as u64 } else { DEFAULT_EMOJI_SIZE }
+}
+
+/// What the plugin makes of a text.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Keep,
+    Replace(String),
+    /// Vencord asks first ("Hold on!": no permission to embed links): there is no way to ask, so the text isn't sent.
+    NoEmbedPermission,
+}
+
+// ------------------------------------------------------------------ the plugin
+
+pub struct FakeNitro;
 
 impl FakeNitro {
-    fn usable(&self, e: &Emoji, guild: Option<u64>) -> bool {
-        let k = self.known.borrow();
-        // Nitro (or not knowing yet): leave everything alone.
-        if k.premium.is_none_or(|p| p > 0) { return true; }
-        !e.animated && guild.is_some_and(|g| k.guild_emojis.get(&g).is_some_and(|ids| ids.contains(&e.id)))
+    /// Vencord's pre-send listener, emoji part. An emoji Discord doesn't have isn't touched (it isn't
+    /// in Vencord's `validNonShortcutEmojis`).
+    fn on_send(&self, text: &str, facts: Option<&EmojiFacts>, cfg: &Config) -> Outcome {
+        let Some(facts) = facts.filter(|_| cfg.bool("enableEmojiBypass")) else { return Outcome::Keep };
+        let size = emoji_size(cfg);
+        let mut content = text.to_string();
+        let mut bypass = false;
+        for (_, _, emoji_id, token_name) in tokens(text) {
+            let Some(e) = facts.emoji(emoji_id) else { continue };
+            if can_use(e, facts) { continue; }
+            bypass = true;
+            // The first occurrence of the emoji as Discord writes it, in what has become of the text so far.
+            let emoji_string = format!("<{}:{token_name}:{emoji_id}>", if e.animated { "a" } else { "" });
+            if let Some(at) = content.find(&emoji_string) {
+                let (before, after) = (content[..at].chars().next_back(), content[at + emoji_string.len()..].chars().next());
+                let link = format!("{}{}{}", boundary(before), link_for(e, size, cfg), boundary(after));
+                content.replace_range(at..at + emoji_string.len(), &link);
+            }
+        }
+        Self::finish(text, content, bypass, facts, cfg)
     }
 
-    fn learn_guild(&self, g: &Value) {
-        let Some(id) = g.get("id").and_then(|i| i.as_str()?.parse().ok()) else { return };
-        let ids = g.get("emojis").and_then(Value::as_array).into_iter().flatten().filter_map(|e| e.get("id")?.as_str()?.parse().ok()).collect();
-        self.known.borrow_mut().guild_emojis.insert(id, ids);
-    }
-
-    pub fn rewrite(&self, text: &str, guild: Option<u64>, size: u64) -> Option<String> {
-        let found = emojis(text);
+    /// Vencord's pre-edit listener: every emoji token at once, looking at the text as it was.
+    fn on_edit(&self, text: &str, facts: Option<&EmojiFacts>, cfg: &Config) -> Outcome {
+        let Some(facts) = facts.filter(|_| cfg.bool("enableEmojiBypass")) else { return Outcome::Keep };
+        let size = emoji_size(cfg);
         let mut out = String::with_capacity(text.len());
-        let mut last = 0;
-        let mut changed = false;
-        for e in found.iter().filter(|e| !self.usable(e, guild)) {
-            out.push_str(&text[last..e.start]);
-            // Links need whitespace around them to embed.
-            if !out.is_empty() && !out.ends_with(char::is_whitespace) { out.push(' '); }
-            out.push_str(&link(e, size));
-            last = e.end;
-            changed = true;
-            if text[last..].starts_with(|c: char| !c.is_whitespace()) { out.push(' '); }
+        let (mut last, mut bypass) = (0, false);
+        for (start, end, emoji_id, _) in tokens(text) {
+            let Some(e) = facts.emoji(emoji_id) else { continue };
+            if can_use(e, facts) { continue; }
+            bypass = true;
+            out.push_str(&text[last..start]);
+            out.push_str(boundary(text[..start].chars().next_back()));
+            out.push_str(&link_for(e, size, cfg));
+            out.push_str(boundary(text[end..].chars().next()));
+            last = end;
         }
         out.push_str(&text[last..]);
-        changed.then_some(out)
+        Self::finish(text, out, bypass, facts, cfg)
+    }
+
+    fn finish(text: &str, content: String, bypass: bool, facts: &EmojiFacts, cfg: &Config) -> Outcome {
+        if bypass && !cfg.bool("disableEmbedPermissionCheck") && !facts.embed { return Outcome::NoEmbedPermission; }
+        if content == text { Outcome::Keep } else { Outcome::Replace(content) }
+    }
+
+    fn verdict(o: Outcome) -> Verdict {
+        match o { Outcome::Keep => Verdict::Keep, Outcome::Replace(s) => Verdict::Replace(s), Outcome::NoEmbedPermission => Verdict::Drop }
     }
 }
+
+const SEND_TAG: u16 = 100;
+const EDIT_TAG: u16 = 101;
 
 impl Plugin for FakeNitro {
     fn name(&self) -> &'static str { "FakeNitro" }
-    fn description(&self) -> &'static str { "Sends emojis you can't use without Nitro as image links" }
+    fn description(&self) -> &'static str { "Allows you to send fake emojis (also bypasses missing permission to use custom emojis)" }
     fn category(&self) -> Category { Category::Chat }
     fn vencord(&self) -> Option<&'static str> { Some("fakeNitro") }
     fn options(&self) -> Vec<Opt> {
-        vec![Opt { key: "emojiSize", title: "Emoji size", description: "Size of the emoji image in pixels (48 matches normal emojis)", kind: OptKind::Number(48.0) }]
+        vec![
+            Opt { key: "enableEmojiBypass", title: "Enable emoji bypass", description: "Allows sending fake emojis (also bypasses missing permission to use custom emojis)", kind: OptKind::Bool(true) },
+            Opt { key: "emojiSize", title: "Emoji size", description: "Size of the emojis when sending", kind: OptKind::Select { options: SIZES, default: "48" } },
+            Opt { key: "useHyperLinks", title: "Use hyperlinks", description: "Whether to use hyperlinks when sending fake emojis and stickers", kind: OptKind::Bool(true) },
+            Opt { key: "hyperLinkText", title: "Hyperlink text", description: "What text the hyperlink should use. {{NAME}} will be replaced with the emoji/sticker name.", kind: OptKind::Text("{{NAME}}") },
+            Opt { key: "disableEmbedPermissionCheck", title: "Disable embed permission check", description: "Whether to disable the embed permission check when sending fake emojis and stickers", kind: OptKind::Bool(false) },
+        ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
-        ctx.subscribe(0, "READY")?;
-        ctx.subscribe(1, "GUILD_CREATE")?;
-        ctx.subscribe(2, "GUILD_EMOJIS_UPDATE")?;
-        ctx.subscribe(3, "USER_UPDATE")?;
-        ctx.hook_send(4)
+        // Vencord: with the emoji bypass off, no listener at all.
+        if !ctx.config.bool("enableEmojiBypass") { return Ok(()); }
+        ctx.emoji_facts()?;
+        ctx.hook_send(SEND_TAG)?;
+        // Vencord also changes the text of an edit. A host that can't see edits still gets sends.
+        if let Err(e) = ctx.hook_edit(EDIT_TAG) { ctx.log(Level::Warn, &format!("edits are not changed: {e}")); }
+        Ok(())
     }
-    fn stop(&mut self) { *self.known.borrow_mut() = Known::default(); }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<crate::core::Effect> {
-        match event {
-            "READY" => {
-                self.known.borrow_mut().premium = Some(d.get("user").and_then(|u| u.get("premium_type")).and_then(Value::as_u64).unwrap_or(0));
-                for g in d.get("guilds").and_then(Value::as_array).into_iter().flatten() { self.learn_guild(g); }
-            }
-            "USER_UPDATE" => if let Some(p) = d.get("premium_type").and_then(Value::as_u64) { self.known.borrow_mut().premium = Some(p) },
-            "GUILD_CREATE" => self.learn_guild(d),
-            "GUILD_EMOJIS_UPDATE" => {
-                let mut g = d.clone();
-                g["id"] = d.get("guild_id").cloned().unwrap_or(Value::Null);
-                self.learn_guild(&g);
-            }
-            _ => {}
-        }
-        vec![]
-    }
-    fn on_send_at(&self, _: u16, text: &str, clock: &Clock, cfg: &Config) -> Verdict {
-        let size = match cfg.num("emojiSize") { n if n.is_finite() && n >= 16.0 => (n as u64).min(4096), _ => 48 };
-        self.rewrite(text, clock.place.guild, size).map_or(Verdict::Keep, Verdict::Replace)
-    }
+    fn on_send_at(&self, _: u16, text: &str, clock: &Clock, cfg: &Config) -> Verdict { Self::verdict(self.on_send(text, clock.emoji, cfg)) }
+    fn on_edit_at(&self, _: u16, text: &str, clock: &Clock, cfg: &Config) -> Verdict { Self::verdict(self.on_edit(text, clock.emoji, cfg)) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn plugin() -> (FakeNitro, Config) {
+        let cfg = Config::new(&Plugin::options(&FakeNitro), None);
+        (FakeNitro, cfg)
+    }
+    fn emoji(server: u64, id: u64, name: &str) -> EmojiFact {
+        EmojiFact { id, server, name: name.into(), animated: false, available: true, managed: false, my_role: false, no_subscription: false }
+    }
+    /// Server 1 has `here` (100) and the animated `dance` (101); server 2 has `there` (200),
+    /// `gone` (201), which isn't available, and `sub` (202).
+    fn facts(nitro: bool, server: Option<u64>, external: bool) -> EmojiFacts {
+        EmojiFacts { nitro, server, external, embed: true, emojis: vec![
+            emoji(1, 100, "here"), EmojiFact { animated: true, ..emoji(1, 101, "dance") },
+            emoji(2, 200, "there"), EmojiFact { available: false, ..emoji(2, 201, "gone") }, emoji(2, 202, "sub"),
+        ] }
+    }
+    fn link(file: &str, name: &str) -> String { format!("[{name}](https://cdn.discordapp.com/emojis/{file}?size=48&quality=lossless&name={name}&lossless=true)") }
+    const URL_THERE: &str = "https://cdn.discordapp.com/emojis/200.webp?size=48&quality=lossless&name=there&lossless=true";
+
+    // The send and edit expectations below follow Vencord's `fakeNitro` listeners
+    // (src/plugins/fakeNitro/index.tsx), run in node on the same store.
 
     #[test]
     fn parses_emojis() {
@@ -135,23 +241,128 @@ mod tests {
     }
 
     #[test]
-    fn links_only_what_you_cant_use() {
-        let owned = FakeNitro::default();
-        let p: &dyn Plugin = &owned;
-        let cfg = Config::new(&p.options(), None);
-        p.on_gateway(0, "READY", &json!({"user": {"premium_type": 0}, "guilds": [{"id": "1", "emojis": [{"id": "123"}]}]}), &cfg);
-        let here = |g| Clock { place: crate::core::Place { channel: None, guild: g }, ..Clock::fixed(0, &|_| None) };
-        assert_eq!(p.on_send_at(0, "yo <:wave:123>", &here(Some(1)), &cfg), Verdict::Keep, "this server's emoji");
-        assert_eq!(p.on_send_at(0, "yo <:wave:123>!", &here(Some(2)), &cfg),
-            Verdict::Replace("yo https://cdn.discordapp.com/emojis/123.webp?size=48&quality=lossless&name=wave !".into()));
-        assert_eq!(p.on_send_at(0, "<a:dance:456>", &here(Some(1)), &cfg),
-            Verdict::Replace("https://cdn.discordapp.com/emojis/456.gif?size=48&quality=lossless&name=dance".into()), "animated needs Nitro");
-        p.on_gateway(0, "USER_UPDATE", &json!({"premium_type": 2}), &cfg);
-        assert_eq!(p.on_send_at(0, "<a:dance:456>", &here(Some(1)), &cfg), Verdict::Keep, "has Nitro now");
+    fn tokens_like_the_edit_regex() {
+        let t = "<:a:1> <A:b:2> \\<:c:3> x<:d:4>y <:e f:5> <a:g:> <:h:99999999999999999999999> <:a:1>";
+        let found: Vec<_> = tokens(t).into_iter().map(|(s, e, id, n)| (&t[s..e], id, n)).collect();
+        assert_eq!(found, vec![("<:a:1>", 1, "a"), ("<A:b:2>", 2, "b"), ("<:d:4>", 4, "d"), ("<:a:1>", 1, "a")]);
+        assert_eq!(emoji_ids(t), [1, 2, 4], "what Discord is asked about: the same ones, each once");
+        assert!(emoji_ids("no emoji :here: <@5> <#6>").is_empty());
     }
 
     #[test]
-    fn does_nothing_before_ready() {
-        assert_eq!(FakeNitro::default().rewrite("<a:x:1>", None, 48), None);
+    fn what_isnt_known_stays_as_it_is() {
+        let (p, cfg) = plugin();
+        for text in ["<a:x:1>", "<:there:200>"] {
+            assert_eq!(p.on_send(text, None, &cfg), Outcome::Keep, "no facts");
+            assert_eq!(p.on_edit(text, None, &cfg), Outcome::Keep);
+        }
+        // An emoji Discord has no record of (a server you aren't in) is not touched; neither is an
+        // escaped one. Not even where links get no preview: there is nothing to ask about.
+        let f = facts(false, Some(1), false);
+        for f in [f.clone(), EmojiFacts { embed: false, ..f.clone() }] {
+            assert_eq!(p.on_send("<:zzz:999> \\<:there:200>", Some(&f), &cfg), Outcome::Keep);
+            assert_eq!(p.on_edit("<:zzz:999> \\<:there:200>", Some(&f), &cfg), Outcome::Keep);
+        }
+        let mut off = cfg.clone();
+        off.set("enableEmojiBypass", Value::Bool(false));
+        assert_eq!(p.on_send("<:there:200>", Some(&f), &off), Outcome::Keep);
+        assert_eq!(p.on_edit("<:there:200>", Some(&f), &off), Outcome::Keep);
+    }
+
+    #[test]
+    fn without_nitro_only_this_servers_still_emoji_work() {
+        let (p, cfg) = plugin();
+        // "Use External Emoji" is no help without Nitro.
+        for external in [false, true] {
+            let here = facts(false, Some(1), external);
+            let send = |t| p.on_send(t, Some(&here), &cfg);
+            assert_eq!(send("yo <:here:100>"), Outcome::Keep, "this server's emoji");
+            // Another server's: a link, [name](url), with a space where it touches other text.
+            assert_eq!(send("yo<:there:200>!"), Outcome::Replace(format!("yo [there]({URL_THERE}) !")));
+            assert_eq!(send("<:there:200>"), Outcome::Replace(format!("[there]({URL_THERE})")));
+            // Animated needs Nitro even here.
+            assert_eq!(send("<a:dance:101>"), Outcome::Replace(link("101.gif", "dance")));
+        }
+        // In a DM there is no "this server".
+        assert_eq!(p.on_send("<:here:100>", Some(&facts(false, None, true)), &cfg), Outcome::Replace(link("100.webp", "here")));
+    }
+
+    #[test]
+    fn with_nitro_emoji_work_everywhere_you_may_use_external_emoji() {
+        let (p, cfg) = plugin();
+        let text = "<:there:200> <a:dance:101>";
+        assert_eq!(p.on_send(text, Some(&facts(true, Some(2), false)), &cfg), Outcome::Replace(format!("<:there:200> {}", link("101.gif", "dance"))), "server 2: no 'use external emoji'");
+        assert_eq!(p.on_send(text, Some(&facts(true, Some(1), true)), &cfg), Outcome::Keep);
+        assert_eq!(p.on_send(text, Some(&facts(true, None, true)), &cfg), Outcome::Keep, "a DM");
+        // An emoji that isn't available is a link for everyone, Nitro or not, its own server or not.
+        assert_eq!(p.on_send("<:gone:201>", Some(&facts(true, Some(2), true)), &cfg), Outcome::Replace(link("201.webp", "gone")));
+    }
+
+    #[test]
+    fn subscriptions_have_their_own_rules() {
+        let (p, cfg) = plugin();
+        let with = |nitro, server, external, change: &dyn Fn(&mut EmojiFact)| {
+            let mut f = facts(nitro, Some(server), external);
+            change(&mut f.emojis[4]);
+            p.on_send(if f.emojis[4].animated { "<a:sub:202>" } else { "<:sub:202>" }, Some(&f), &cfg)
+        };
+        let as_link = Outcome::Replace(link("202.webp", "sub"));
+        // A Twitch emoji whose role you have works as with Nitro, animated or not.
+        assert_eq!(with(false, 1, true, &|e| (e.managed, e.my_role) = (true, true)), Outcome::Keep);
+        assert_eq!(with(false, 1, true, &|e| (e.managed, e.my_role, e.animated) = (true, true, true)), Outcome::Keep);
+        assert_eq!(with(false, 1, false, &|e| (e.managed, e.my_role) = (true, true)), as_link, "only where you may use external emoji");
+        assert_eq!(with(false, 2, false, &|e| (e.managed, e.my_role) = (true, true)), Outcome::Keep, "or in its own server");
+        assert_eq!(with(false, 1, true, &|e| e.managed = true), as_link, "a role you don't have");
+        assert_eq!(with(false, 1, true, &|e| e.my_role = true), as_link, "a role alone isn't enough");
+        // A role subscription you don't have: Nitro doesn't help.
+        assert_eq!(with(true, 2, true, &|e| e.no_subscription = true), as_link);
+    }
+
+    #[test]
+    fn options_change_the_link() {
+        let (p, mut cfg) = plugin();
+        let f = facts(false, Some(1), false);
+        let send = |cfg: &Config| p.on_send("<:there:200>", Some(&f), cfg);
+        cfg.set("emojiSize", json!("96"));
+        cfg.set("hyperLinkText", json!(":{{NAME}}: {{NAME}}"));
+        assert_eq!(send(&cfg), Outcome::Replace("[:there: there](https://cdn.discordapp.com/emojis/200.webp?size=96&quality=lossless&name=there&lossless=true)".into()));
+        cfg.set("useHyperLinks", json!(false));
+        assert_eq!(send(&cfg), Outcome::Replace("https://cdn.discordapp.com/emojis/200.webp?size=96&quality=lossless&name=there&lossless=true".into()));
+        // An old Vinny saved a number; a size Vencord doesn't offer is the default.
+        cfg.set("emojiSize", json!(32.0));
+        assert!(matches!(send(&cfg), Outcome::Replace(s) if s.contains("size=32")));
+        cfg.set("emojiSize", json!(33));
+        assert!(matches!(send(&cfg), Outcome::Replace(s) if s.contains("size=48")));
+    }
+
+    #[test]
+    fn send_and_edit_space_neighbours_differently() {
+        let (p, mut cfg) = plugin();
+        let here = facts(false, Some(1), false);
+        let here = Some(&here);
+        cfg.set("useHyperLinks", json!(false));
+        let l = URL_THERE;
+        // Send looks at the text as it has become, so the second link sees the space after the first; edit looks at the original.
+        assert_eq!(p.on_send("<:there:200><:there:200>", here, &cfg), Outcome::Replace(format!("{l} {l}")));
+        assert_eq!(p.on_edit("<:there:200><:there:200>", here, &cfg), Outcome::Replace(format!("{l}  {l}")));
+        // Send replaces one occurrence per emoji in the list, edit every match.
+        assert_eq!(p.on_edit("a <:there:200> b <:there:200> c", here, &cfg), Outcome::Replace(format!("a {l} b {l} c")));
+        // The token's own name is kept for finding it; the link uses the name Discord has.
+        assert_eq!(p.on_send("<:Old_Name:200>", here, &cfg), Outcome::Replace(l.to_string()));
+        assert_eq!(p.on_edit("<:Old_Name:200>", here, &cfg), Outcome::Replace(l.to_string()));
+    }
+
+    #[test]
+    fn the_embed_permission() {
+        let (p, mut cfg) = plugin();
+        let mut f = facts(false, Some(2), false);
+        assert!(matches!(p.on_send("<:here:100>", Some(&f), &cfg), Outcome::Replace(_)), "links get a preview here");
+        f.embed = false;
+        assert_eq!(p.on_send("<:here:100>", Some(&f), &cfg), Outcome::NoEmbedPermission);
+        assert_eq!(p.on_edit("<:here:100>", Some(&f), &cfg), Outcome::NoEmbedPermission);
+        assert_eq!(p.on_send("no emoji, no question", Some(&f), &cfg), Outcome::Keep);
+        assert_eq!(p.on_send("<:there:200>", Some(&f), &cfg), Outcome::Keep, "nothing to link: nothing to ask");
+        cfg.set("disableEmbedPermissionCheck", json!(true));
+        assert!(matches!(p.on_send("<:here:100>", Some(&f), &cfg), Outcome::Replace(_)));
     }
 }

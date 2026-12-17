@@ -1,5 +1,7 @@
 # Edit Last Message (Up in an empty message bar), stable 687742
 
+> [!warning] Offsets here are from stable **687742**, which is gone. For 2.0.101652 see [[Research/Port Rows]]. How it works and how to find it again still hold.
+
 Research of 2026-12-16: static reading by an agent, plus lldb runs by the integrator (marked [L]). Goal: make Phoenix's "edit your last message" pick skip messages MessageLogger kept after a delete and land on your next older editable message, as Vencord's patch does. Offsets are from __TEXT vmaddr 0x100000000. Hash guards are `(start, end, FNV)` as `settings_menu::section_hash` / `vinny-locate --hash` compute them. Confidence: **[V]** read in the code, **[L]** seen live with lldb, **[G]** guess.
 
 **Module:** `crates/loader/src/edit_last.rs`, drafted by the agent. The integrator wired it into `lib.rs` and now owns it. **Seen working on screen [L]** (2026-12-16, plain launch, pid 18617): in #test-channel, with "up a" followed by "up c" (a kept delete, drawn red), Up in the empty bar opened **"up a"** for editing, and the log said "edit_last: passed over a kept delete".

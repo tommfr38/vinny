@@ -4,7 +4,7 @@
 //!   cargo xtask install   build the loader and the `vinny` launcher into ~/Library/Application Support/Vinny
 //!   cargo xtask icons     icons/*.png → transparent versions in icons/out and crates/vinny/assets
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::{env, fs};
 
@@ -26,7 +26,10 @@ fn main() -> ExitCode {
 }
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap().to_path_buf()
+    // Cargo names the folder at run time: a copied target/ keeps the xtask built in
+    // the original, whose compiled-in path would install the wrong tree.
+    let here = env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    here.ancestors().nth(2).unwrap().to_path_buf()
 }
 
 /// `cargo`, preferring rustup's toolchain.

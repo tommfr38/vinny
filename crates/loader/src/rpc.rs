@@ -55,6 +55,14 @@ pub fn streaming(on: bool) {
 /// just before the call. The words after the table are 0 and 1 (the next
 /// field's own list), so a count of 6 adds 1 and changes nothing else.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    COUNT_AT.store((find_count(m)? + slide) as usize, Ordering::Relaxed);
+    // CustomRPC may have started before Discord's code was found.
+    streaming(WANTED.load(Ordering::Relaxed));
+    Ok(())
+}
+
+/// The address (unslid) of the instruction that sets the type list's count.
+fn find_count(m: &vinny_hook::macho::MachO) -> Result<u64, String> {
     let refs = vinny_hook::locate::Refs::build(m);
     let fns = refs.functions_using(m, b"secrets cannot match the party id");
     let [check] = fns[..] else { return Err(format!("{} activity checks", fns.len())) };
@@ -63,27 +71,34 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         let o = a.checked_sub(m.text_base)? as usize;
         m.data.get(o..o + len)
     };
-    let word = |a: u64| at(a, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-    let mut a = check;
-    while a + 8 < end {
-        // adrp x3 / add x3, x3 / bl / mov w2, #4 ("type") / mov w4, #4
-        let (adrp, add) = (word(a).ok_or("out of range")?, word(a + 4).ok_or("out of range")?);
-        if adrp & 0x9f00_001f == 0x9000_0003 && add & 0xffc0_03ff == 0x9100_0063
-            && word(a + 12) == Some(0x5280_0082) && word(a + 16) == Some(COUNT_4) {
-            let imm = (((adrp >> 29) & 3) | (((adrp >> 5) & 0x7ffff) << 2)) as i64;
-            let table = ((a & !0xfff) as i64 + (((imm << 43) >> 43) << 12)) as u64 + ((add >> 10) & 0xfff) as u64;
-            let values: Vec<u64> = at(table, 48).ok_or("table out of range")?
-                .chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
-            if values == [0, 2, 3, 5, 0, 1] {
-                COUNT_AT.store((a + 16 + slide) as usize, Ordering::Relaxed);
-                // CustomRPC may have started before Discord's code was found.
-                streaming(WANTED.load(Ordering::Relaxed));
-                return Ok(());
-            }
-        }
-        a += 4;
+    let words: Vec<u32> = at(check, (end - check) as usize).ok_or("out of range")?
+        .chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    let is_types = |table: u64| at(table, 48).is_some_and(|b| {
+        b.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).eq([0, 2, 3, 5, 0, 1])
+    });
+    let [count] = type_counts(&words, check, is_types)[..] else {
+        return Err("no [0, 2, 3, 5] type list in the activity check".into());
+    };
+    Ok(check + count as u64 * 4)
+}
+
+/// Where in `words` (the check's code, which starts at `start`) the count of
+/// the type list is set: `adrp x3` / `add x3, x3` with a table that `is_types`,
+/// then `mov w2, #4` ("type") / `mov w4, #4`. Between the two pairs the compiler
+/// puts the other arguments, in place (2.0.101652) or in a call (687742).
+fn type_counts(words: &[u32], start: u64, is_types: impl Fn(u64) -> bool) -> Vec<usize> {
+    const TYPE_LEN: u32 = 0x5280_0082; // mov w2, #4
+    let mut out = Vec::new();
+    for (i, pair) in words.windows(2).enumerate() {
+        let (adrp, add) = (pair[0], pair[1]);
+        if adrp & 0x9f00_001f != 0x9000_0003 || add & 0xffc0_03ff != 0x9100_0063 { continue; }
+        let imm = (((adrp >> 29) & 3) | (((adrp >> 5) & 0x7ffff) << 2)) as i64;
+        let page = (start + i as u64 * 4) & !0xfff;
+        let table = (page as i64 + (((imm << 43) >> 43) << 12)) as u64 + ((add >> 10) & 0xfff) as u64;
+        if !is_types(table) { continue; }
+        out.extend((i + 2..i + 6).find(|&j| words.get(j..j + 2) == Some(&[TYPE_LEN, COUNT_4])).map(|j| j + 1));
     }
-    Err("no [0, 2, 3, 5] type list in the activity check".into())
+    out
 }
 
 static TX: OnceLock<Mutex<Sender<Option<Value>>>> = OnceLock::new();
@@ -242,10 +257,61 @@ struct Tm { sec: i32, min: i32, hour: i32, mday: i32, mon: i32, year: i32, wday:
 
 unsafe extern "C" { fn localtime_r(t: *const i64, out: *mut Tm) -> *mut Tm; }
 
+/// Local time minus UTC at `at_s` (seconds since 1970), in seconds: summer time
+/// counts as it is at that moment.
+pub fn local_offset_s(at_s: i64) -> Option<i64> {
+    let mut tm: Tm = unsafe { std::mem::zeroed() };
+    if unsafe { localtime_r(&at_s, &mut tm) }.is_null() { return None; }
+    Some(tm.gmtoff)
+}
+
 /// Local time minus UTC now, in milliseconds.
 pub fn local_offset_ms() -> i64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    let mut tm: Tm = unsafe { std::mem::zeroed() };
-    if unsafe { localtime_r(&now, &mut tm) }.is_null() { return 0; }
-    tm.gmtoff * 1000
+    local_offset_s(now).unwrap_or(0) * 1000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const START: u64 = 0x10d9a4130;
+    const TABLE: u64 = 0x113600af0;
+    const CALL: u32 = 0x9400_08ac;
+    /// `adrp x3` / `add x3, x3` for TABLE from START, as 2.0.101652 has them.
+    fn load() -> [u32; 2] {
+        let pages = ((TABLE >> 12) - (START >> 12)) as u32;
+        [0x9000_0003 | (pages & 3) << 29 | (pages >> 2) << 5, 0x9100_0063 | 0xaf0 << 10]
+    }
+    const TYPE: u32 = 0x5280_0082;
+
+    #[test]
+    fn the_count_is_found_in_both_shapes() {
+        let [adrp, add] = load();
+        // 687742: the other arguments are set in a call.
+        assert_eq!(type_counts(&[adrp, add, CALL, TYPE, COUNT_4, CALL], START, |t| t == TABLE), [4]);
+        // 2.0.101652: they are set in place (add x8, sp, .. / add x0, sp, ..).
+        assert_eq!(type_counts(&[adrp, add, 0x9106_83e8, 0x9100_a3e0, TYPE, COUNT_4, CALL], START, |t| t == TABLE), [5]);
+    }
+
+    #[test]
+    fn anything_else_is_left_alone() {
+        let [adrp, add] = load();
+        // Another table, another count, the pair too far away, cut off.
+        assert!(type_counts(&[adrp, add, CALL, TYPE, COUNT_4], START, |_| false).is_empty());
+        assert!(type_counts(&[adrp, add, CALL, TYPE, COUNT_6], START, |t| t == TABLE).is_empty());
+        assert!(type_counts(&[adrp, add, CALL, CALL, CALL, CALL, TYPE, COUNT_4], START, |t| t == TABLE).is_empty());
+        assert!(type_counts(&[adrp, add, CALL, TYPE], START, |t| t == TABLE).is_empty());
+    }
+
+    /// `cargo test -- --ignored the_frozen_build`, on a Mac with Vinny's kept
+    /// copy of stable 2.0.101652.
+    #[test]
+    #[ignore]
+    fn the_frozen_build_has_its_type_list() {
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        assert_eq!(find_count(&m).map(|a| a - m.text_base), Ok(0xd9a4144));
+    }
 }

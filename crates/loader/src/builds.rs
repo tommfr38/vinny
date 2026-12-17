@@ -65,6 +65,11 @@ pub struct UiBuild {
     pub check: [(u64, u64, u64); 22],
     /// Byte in an `Interactivity` saying how it blocks the mouse (1 blocks).
     pub hitbox_behavior: usize,
+    /// Where an `Interactivity` keeps its element id, an `Option<ElementId>`
+    /// (first byte 0xff: none; a name: a 2, then the string 8 bytes in). gpui
+    /// only remembers how far a box is scrolled if it has one. 0: unknown on this
+    /// build, Vinny's boxes don't scroll.
+    pub element_id: usize,
     /// Where an Img keeps what it shows, in bytes.
     pub source: usize,
     /// Where an Svg keeps its `Option<Transformation>`: a u32 tag (non-zero:
@@ -92,6 +97,33 @@ pub struct UiBuild {
     pub downgrade: u64,
 }
 
+/// Discord's numbers for the icons Vinny uses: each one's place in its list of
+/// icon names, which is in alphabetical order ("A Accessibility Achievements
+/// ..." in the executable). A new icon moves every later one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Icons {
+    /// Settings (the gear).
+    pub settings: u16,
+    /// PuzzlePiece.
+    pub puzzle: u16,
+    /// PaintbrushThick.
+    pub paintbrush: u16,
+    /// Download.
+    pub download: u16,
+    /// Refresh.
+    pub refresh: u16,
+    /// Wrench.
+    pub wrench: u16,
+    /// GameController.
+    pub controller: u16,
+    /// Slash.
+    pub slash: u16,
+}
+
+/// Development 2026-12-12 and stable 687742 have the same list. Tables saved
+/// before they had icons were made with these too.
+const FIRST_ICONS: Icons = Icons { settings: 547, puzzle: 506, paintbrush: 431, download: 166, refresh: 524, wrench: 696, controller: 311, slash: 566 };
+
 pub struct Build {
     pub name: &'static str,
     pub menu: MenuBuild,
@@ -102,9 +134,10 @@ pub struct Build {
     /// Where a theme record's colour table starts, and its size in bytes (the
     /// lookup's last offset + 4).
     pub colour_table: (usize, usize),
+    pub icons: Icons,
 }
 
-pub static BUILDS: [Build; 2] = [
+pub static BUILDS: [Build; 3] = [
     // "Discord Development" 2.0.101321, the build Vinny was first made on (2026-12-12).
     Build {
         name: "Development 2026-12-12",
@@ -186,6 +219,8 @@ pub static BUILDS: [Build; 2] = [
                 (0x625f9c0, 0x625fa08, 0x3686a2d28706db8c),
             ],
             hitbox_behavior: 0x4df,
+            // The box's layout request (+0x6865e24) loads [+0x390] as its id.
+            element_id: 0x390,
             source: 0x4e8,
             svg_transform: 0x4e8,
             // No Development build to read them from since Stable: no hover style.
@@ -198,6 +233,7 @@ pub static BUILDS: [Build; 2] = [
         },
         theme: [(0x5e40f54, 0x5e410bc, 0x9b98b75ce7726978), (0x6667974, 0x666c154, 0x149d1200695032b5)],
         colour_table: (48, 3000),
+        icons: FIRST_ICONS,
     },
     // Stable 687742, Phoenix 2.0.101321 (Discord's own install, no Sunbird), 2026-12-13.
     // Moved from the Development table with the patch helper; checked by hand:
@@ -285,6 +321,8 @@ pub static BUILDS: [Build; 2] = [
                 (0x63516c0, 0x6351708, 0x6cecff17464f879b),
             ],
             hitbox_behavior: 0x4e7,
+            // No 687742 left to read it from: its boxes don't scroll.
+            element_id: 0,
             source: 0x4f0,
             svg_transform: 0x4f0,
             // gpui's compute_style lays [+0x460] over the base style when the
@@ -305,6 +343,113 @@ pub static BUILDS: [Build; 2] = [
         // The record's header doubled (colours at +96, seen in set_global's
         // argument) and three colours were added (last at +3000).
         colour_table: (96, 3004),
+        icons: FIRST_ICONS,
+    },
+    // Stable 2.0.101652 (2026-12-17). Found by reading the code, not by the matcher:
+    // each address, the code that proves it and how to find it again are in the
+    // vault, "Port UI". Several look-alikes there would crash or lose rows.
+    Build {
+        name: "Stable 2.0.101652",
+        menu: MenuBuild {
+            row: 0x12ee6c,
+            ctx: 0x4d3b3f8,
+            // The sidebar's own push is inlined here. This is another list's push
+            // of 0xa8-byte items: same contract, and it doesn't look inside them.
+            push: 0xd2bcff0,
+            logout_id: 0xe22897b,
+            list_from_slot: 0x1c8 - 0x1100,
+            check: (0x2fdd94, 0x2fdea0, 0x935935c8a963648e),
+        },
+        page: PageBuild {
+            content: 0x1227f4,
+            page_at: 0x614,
+            section_page: 25,
+            sidebar: 0x159630,
+            title: 0x87421c0,
+            set_page: 0x2e7950,
+            notify: 0xa0eb220,
+            check: [
+                (0x1227f4, 0x1228d8, 0x0390d5067bdb7a96),
+                (0x2ea888, 0x2eba28, 0x6325c459eb993fc6),
+                (0x9f19c14, 0x9f19de4, 0x0367cbe3da877e61),
+                (0x159630, 0x159768, 0xa298ab192abfe62e),
+                (0x2e7950, 0x2e79b0, 0x235245c3d9bf8e3a),
+                (0xa0eb220, 0xa0ebb04, 0x9d11e27373acea45),
+                (0x87421c0, 0x8742888, 0x7695d974a965f62f),
+            ],
+            layer: (0x6135efc, 0x613771c, 0x238b2406e1d88c18),
+            scroll: (0x60ce93c, 0x60cf36c, 0x8bb56a61887ec25c),
+            next_frame: (0x97dd668, 0x97dd700, 0xd3189a623f6df19e),
+        },
+        ui: UiBuild {
+            div_new: 0x9fe8108,
+            style_mut: 0x9ffaaf4,
+            push: 0x9f55cfc,
+            child_div: 0x9f59414,
+            child_button: 0x756e0d8,
+            into_any: 0x9f19de4,
+            button_new: 0x8aceefc,
+            row: 0x13c09c,
+            switch_new: 0x71f7bb0,
+            switch_into_div: 0x126650,
+            interactivity_mut: 0x9ffb30c,
+            // gpui's own is inlined here: another crate's push of a boxed closure,
+            // with the same contract.
+            listen: 0xcfa131c,
+            hovered: 0xa0f0998,
+            input_new: 0x47e9e04,
+            field_new: 0x8d8f4d0,
+            field_into_any: 0x8f5d870,
+            field_text: 0x9512198,
+            img_new: 0x9658d28,
+            img_into_any: 0x9b43ad0,
+            svg_new: 0xa1240c4,
+            svg_path: 0x93ff688,
+            svg_into_any: 0x95f2520,
+            text: 0x9f19c14,
+            check: [
+                (0x9fe8108, 0x9fe8268, 0xf23ba13ebfc977c5),
+                (0x9ffaaf4, 0x9ffab30, 0xf1287059cef00b72),
+                (0x47e9e04, 0x47ea064, 0x079a1f422bd4802c),
+                (0x8d8f4d0, 0x8d8f5a0, 0xe569a5a542851ba9),
+                (0x8f5d870, 0x8f5d8f8, 0xc45bfbfa3387b733),
+                (0x9512198, 0x95122d8, 0xbd2e337c031eaeb1),
+                (0x9ffb30c, 0x9ffb348, 0x82a59fcf6dc3d06b),
+                (0xcfa131c, 0xcfa1398, 0xcc76ad463c21290c),
+                (0xa0f0998, 0xa0f0a58, 0x3a650064fcdbaa97),
+                (0x9f55cfc, 0x9f55f14, 0xdc9cdb53fbc63a7c),
+                (0x9f59414, 0x9f5949c, 0x5f73158e13567101),
+                (0x756e0d8, 0x756e160, 0x60b813c0b9cf8e2e),
+                (0x9f19de4, 0x9f19ff4, 0x5e776132c19d2b1a),
+                (0x8aceefc, 0x8acf008, 0xcf58e1b3ec660761),
+                (0x13c09c, 0x13c300, 0xdc96d853fdbdbd2f),
+                (0x71f7bb0, 0x71f7c78, 0xd57e5d52af23619f),
+                (0x126650, 0x126708, 0xd0ba27f046e4d104),
+                (0x9658d28, 0x9658e20, 0x79348f05d9d4fb35),
+                (0x9b43ad0, 0x9b43b14, 0x2303dda57caf2189),
+                (0xa1240c4, 0xa124100, 0x9dced0056d092cb0),
+                (0x93ff688, 0x93ff760, 0xd4000fa4cb257d3b),
+                (0x95f2520, 0x95f2568, 0x04525d924082f156),
+            ],
+            hitbox_behavior: 0x4e7,
+            // The box's layout request (+0x9fac990) loads [+0x390] as its id.
+            element_id: 0x390,
+            source: 0x4f0,
+            svg_transform: 0x4f0,
+            style_default: 0xa139030,
+            hover_style: 0x460,
+            group: 0x3b8,
+            group_hover: 0x3d0,
+            text_replace: 0x95cae40,
+            downgrade: 0xa0d8db4,
+        },
+        // The lookup that returns the colour's address. Its twin at +0x9d26170
+        // returns (found, colour) instead.
+        theme: [(0x960fe84, 0x960ffbc, 0xf6a218b73bc88a89), (0x9d30020, 0x9d39ee4, 0x0e7519734065ed29)],
+        // One more colour than 687742 (last at +3004).
+        colour_table: (96, 3008),
+        // Seven new Experimental* icons, so everything from Eye on is 7 further.
+        icons: Icons { settings: 554, puzzle: 513, paintbrush: 438, download: 166, refresh: 531, wrench: 703, controller: 318, slash: 573 },
     },
 ];
 
@@ -373,12 +518,14 @@ pub fn to_json(b: &Build) -> Value {
                 "interactivity_mut": h(u.interactivity_mut), "listen": h(u.listen), "hovered": h(u.hovered), "input_new": h(u.input_new), "field_new": h(u.field_new),
                 "field_into_any": h(u.field_into_any), "field_text": h(u.field_text), "img_new": h(u.img_new), "img_into_any": h(u.img_into_any), "svg_new": h(u.svg_new),
                 "svg_path": h(u.svg_path), "svg_into_any": h(u.svg_into_any), "text": h(u.text), "check": u.check.iter().map(|&c| t3(c)).collect::<Vec<_>>(),
-                "hitbox_behavior": h(u.hitbox_behavior as u64), "source": h(u.source as u64), "svg_transform": h(u.svg_transform as u64),
+                "hitbox_behavior": h(u.hitbox_behavior as u64), "element_id": h(u.element_id as u64), "source": h(u.source as u64), "svg_transform": h(u.svg_transform as u64),
                 "style_default": h(u.style_default), "hover_style": h(u.hover_style as u64),
                 "group": h(u.group as u64), "group_hover": h(u.group_hover as u64),
                 "text_replace": h(u.text_replace), "downgrade": h(u.downgrade) },
         "theme": [t3(b.theme[0]), t3(b.theme[1])],
         "colour_table": [b.colour_table.0, b.colour_table.1],
+        "icons": { "settings": b.icons.settings, "puzzle": b.icons.puzzle, "paintbrush": b.icons.paintbrush, "download": b.icons.download,
+                   "refresh": b.icons.refresh, "wrench": b.icons.wrench, "controller": b.icons.controller, "slash": b.icons.slash },
     })
 }
 
@@ -427,12 +574,19 @@ pub fn from_json(v: &Value) -> Result<Build, String> {
             check: many::<22>(&u["check"], "ui check", &tri)?,
             hitbox_behavior: nz(u, "hitbox_behavior")? as usize, source: nz(u, "source")? as usize, svg_transform: nz(u, "svg_transform")? as usize,
             // Newer than format 1's first tables: missing means unknown.
+            element_id: n(u, "element_id").unwrap_or(0) as usize,
             style_default: n(u, "style_default").unwrap_or(0), hover_style: n(u, "hover_style").unwrap_or(0) as usize,
             group: n(u, "group").unwrap_or(0) as usize, group_hover: n(u, "group_hover").unwrap_or(0) as usize,
             text_replace: n(u, "text_replace").unwrap_or(0), downgrade: n(u, "downgrade").unwrap_or(0),
         },
         theme: many::<2>(&v["theme"], "theme", &tri)?,
         colour_table: (num(&ct[0], "colour_table")? as usize, num(&ct[1], "colour_table")? as usize),
+        // Newer than format 1's first tables: missing means the first builds' numbers.
+        icons: if v["icons"].is_null() { FIRST_ICONS } else {
+            let icon = |k: &str| nz(&v["icons"], k).and_then(|x| u16::try_from(x).map_err(|_| format!("icon {k}: too big")));
+            Icons { settings: icon("settings")?, puzzle: icon("puzzle")?, paintbrush: icon("paintbrush")?, download: icon("download")?,
+                    refresh: icon("refresh")?, wrench: icon("wrench")?, controller: icon("controller")?, slash: icon("slash")? }
+        },
     })
 }
 
@@ -496,11 +650,13 @@ pub fn by_hand(b: &Build) -> Vec<(&'static str, String)> {
         ("Where a page keeps its number", format!("{:#x}", b.page.page_at)),
         ("Vinny's page number", b.page.section_page.to_string()),
         ("A box's hover flag", format!("{:#x}", b.ui.hitbox_behavior)),
+        ("Where a box keeps its element id", format!("{:#x}", b.ui.element_id)),
         ("Where a picture keeps its file", format!("{:#x}", b.ui.source)),
         ("Where an icon keeps its turn", format!("{:#x}", b.ui.svg_transform)),
         ("Where a box keeps its hover style", format!("{:#x}", b.ui.hover_style)),
         ("Where a box keeps its group, and its group hover style", format!("{:#x}, {:#x}", b.ui.group, b.ui.group_hover)),
         ("Theme record size, colour table size", format!("{}, {}", b.colour_table.0, b.colour_table.1)),
+        ("Icon numbers, by place in Discord's list of icon names", format!("{:?}", b.icons)),
     ]
 }
 
@@ -532,6 +688,16 @@ mod tests {
             let back = from_json(&v).unwrap();
             assert_eq!(to_json(&back), to_json(b), "{}", b.name);
         }
+    }
+
+    #[test]
+    fn icons_survive_json_and_old_tables_keep_the_first_numbers() {
+        let mut v = to_json(&BUILDS[2]);
+        assert_eq!(from_json(&v).unwrap().icons, BUILDS[2].icons);
+        v.as_object_mut().unwrap().remove("icons");
+        assert_eq!(from_json(&v).unwrap().icons, FIRST_ICONS, "saved before tables had icons");
+        v["icons"] = json!({ "settings": 547 });
+        assert!(from_json(&v).is_err(), "some but not all");
     }
 
     #[test]

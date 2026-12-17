@@ -3,27 +3,31 @@
 //!
 //! Research and hook recipe: `vinny/Research/Hover Toolbar.md`.
 //!
-//! All measured on stable 687742, by reading the binary (the note tags each
-//! claim [V] read, [L] seen live, [G] guess):
-//! - Discord builds the bar in `+0x45529b0 (&props, theme, scale byte)`,
-//!   called from the desktop row renderer `+0x3c13f38` only while the row is
-//!   hovered, inside the row draw `+0x3bdb734` [L]. `props+0x38` is the
-//!   message id [L]. It returns the "hover-bar" wrapper box, which the caller
-//!   always makes a child of the row, so a replacement must return a box.
+//! Stable 2.0.101652 (`vinny/Research/Port Rows.md`, section 3; first measured on
+//! 687742, where [L] was seen live; everything below was read again in the new code):
+//! - Discord builds the bar in `+0x6ac6928 (&props, theme, scale byte)`,
+//!   reached only from the desktop row renderer `+0x51a9ee4` (through
+//!   `+0x6ac7070`) while the row is hovered, inside the row draw [L].
+//!   `props+0x38` is the message id [L]. It returns the "hover-bar" wrapper box,
+//!   which the caller always makes a child of the row, so a replacement must
+//!   return a box.
 //! - Inside, the pill gets: the extras (props Vec at +0x18/+0x20/+0x28), the
 //!   quick reactions and their divider (+0x31), then one adder per button,
 //!   each skipped when its byte is 0: react +0x44, edit +0x45, reply +0x46,
 //!   forward +0x49, thread +0x32, view thread +0x33, official +0x61, publish
 //!   +0x69 (2 = none), delete +0x34, "..." +0x35. +0x4c set: a different bar
-//!   (+0x4552228) is built instead.
-//! - Every button is Discord's `+0x452900c (&env, id, id_len, icon, &label,
-//!   kind)`: the look, hover, tooltip and keyboard come with it. It carries
-//!   two of Discord's `MessagesMsg`: variant 50 `{id, kind}` at box data
-//!   +0x90, sent once per click or Enter/Space [L]; and a factory that sends
-//!   variant 57 `{id, bounds, kind}` on every layout while the bar shows [L].
-//!   Both reach `+0x3d37de8`, which downcasts and aborts on any other type.
-//!   No other message carries a button's kind [V] (the bar's hover message,
-//!   variant 58, carries the id and a bool).
+//!   (+0x6ac6684) is built instead.
+//! - Every button is Discord's `+0x6b04a9c (env, id, id_len, icon, &spec, kind,
+//!   danger, enabled)`: the look, hover, tooltip and keyboard come with it. It
+//!   carries two of Discord's `MessagesMsg`: variant 50 `{id, kind}`, sent once
+//!   per click or Enter/Space [L]; and a factory that sends variant 57
+//!   `{id, bounds, kind}` on every layout while the bar shows [L]. No other
+//!   message carries a button's kind (the bar's hover message, variant 58,
+//!   carries the id and a bool).
+//! - Discord tests for that type in one place, `+0x6d2dd30`, called only by
+//!   `+0x6aa4cdc` (which aborts on any other type), and that only by three
+//!   handlers: the chat crate's, the quests crate's copy of it, and the flagged
+//!   message view's. So no message reaches Discord's code around those three.
 //!
 //! What Vinny does:
 //! - Replaces the bar builder. Not deleted and no plugin buttons: Discord's
@@ -39,8 +43,8 @@
 //!   Reaction, where Vencord puts them.
 //! - Each plugin button is built by Discord's own button function with a
 //!   kind byte Vinny keeps for itself (0xC0 and up; Discord's own are under
-//!   0x10 and 0xff means none). Its two messages are caught in a replacement
-//!   of the deliver (tested with Discord's own downcast, then variant and
+//!   0x10 and 0xff means none). Its two messages are caught in replacements of
+//!   all three handlers (tested with Discord's own downcast, then variant and
 //!   kind), so Discord's code never sees that kind: in the builder it is only
 //!   compared with 8 and with the env's open-button byte, and copied into
 //!   the two messages [V]. Variant 50 is the click; variant 57 is dropped.
@@ -63,17 +67,20 @@ struct Build {
     bar: Range,
     /// (pill, &flag, &env) -> pill: the Add Reaction adder. Replaced.
     react: Range,
-    /// (&env, id, id_len, icon, &label, kind) -> a button box. Called.
+    /// (env, id, id_len, icon, &spec, kind, danger, enabled) -> a button box.
+    /// Called. It is also where variant 50 is laid out.
     button: Range,
-    /// The button itself (called by `button`): where variant 50 is laid out.
-    icon_button: Range,
     /// Variant 57's factory: its layout.
     factory: Range,
     /// Variant 50 into an `Rc`: its layout.
     attach: Range,
-    /// (&handler, &Rc<dyn Any> message, window, app): the messages view's
-    /// deliver. Replaced.
+    /// (window, app, &handler, &Rc<dyn Any> message): the chat's deliver, and
+    /// the quests crate's own copy of it. Both replaced.
     deliver: Range,
+    deliver_quests: Range,
+    /// (closure, &Rc<dyn Any> message, window, app): the flagged message
+    /// view's deliver. Replaced.
+    deliver_flagged: Range,
     /// (box, child box) -> box.
     child: Range,
     /// () -> an empty box.
@@ -85,46 +92,57 @@ struct Build {
     /// type has more than one vtable [L].)
     downcast: Range,
     /// Not called, but relied on: the caller that lays the props out (0x70
-    /// bytes, the id at +0x38); the parts that leave themselves out when
-    /// their byte says none (extras, quick reactions, every other button);
-    /// the button's factory (variant 57) and the bar's hover message
-    /// (variant 58, no kind).
-    relied: [Range; 15],
+    /// bytes, the id at +0x38) and what it does with the box it gets back; the
+    /// parts that leave themselves out when their byte says none (extras, quick
+    /// reactions, every other button); the button's factory (variant 57) and the
+    /// bar's hover message (variant 58, no kind); and the only ways to the
+    /// downcast.
+    relied: &'static [Range],
 }
 
-/// Stable 687742.
+/// Stable 2.0.101652.
 static BUILD: Build = Build {
-    bar: (0x45529b0, 0x4552c68, 0x8b8f30506244d902),
-    react: (0x4525000, 0x4525094, 0xb225764b8bc74396),
-    button: (0x452900c, 0x452905c, 0x9a66c73db0506407),
-    icon_button: (0x4528c74, 0x452900c, 0xbe7876808d22e99e),
-    factory: (0x4527b50, 0x4527bb0, 0x857ff23d2be15c84),
-    attach: (0x45326f0, 0x4532778, 0x300ea97a98714f35),
-    deliver: (0x3d37de8, 0x3d37e3c, 0xc99c59593c2346ff),
-    child: (0x540aedc, 0x540aefc, 0xdbe7d09b51494751),
-    new: (0x5b84694, 0x5b84774, 0xa3abf9808ef390ec),
-    style: (0x41b4358, 0x41b43f0, 0x1e421d6e5653348b),
-    downcast: (0x458c244, 0x458c2ac, 0x52532ddac39f04b4),
-    relied: [
-        (0x3c13f38, 0x3c1669c, 0x23ea5d1e51a9c218), // the row renderer: the props
-        (0x4508374, 0x4508714, 0x6777e7f7dcac1ccb), // extras
-        (0x4507bd4, 0x4508188, 0xca96e24e8adf1222), // quick reactions
-        (0x4525094, 0x4525154, 0x79bef31b4a406fe6), // edit
-        (0x4525154, 0x4525214, 0x1b61a845721ab866), // reply
-        (0x4525214, 0x45252c0, 0xb419f04652d9aed9), // forward
-        (0x45252c0, 0x4525360, 0x7cfab8b475613fe3), // thread
-        (0x4525360, 0x4525410, 0x208456774947b2b2), // view thread
-        (0x4525410, 0x452551c, 0xa73d640ab830e58e), // official
-        (0x4526224, 0x452632c, 0x4f32aaf764f65467), // publish (2 = none)
-        (0x452551c, 0x45255d8, 0x67d87173c6e1b1f0), // delete
-        (0x45255d8, 0x4525670, 0xe8bddce73c65ccf1), // "..."
-        (0x450785c, 0x45078e0, 0xb1d99ee5cde2f427), // a button's factory
-        (0x4508c14, 0x4508c88, 0x4d863b34da75e07f), // the bar's hover message
-        (0x4527c58, 0x4527ca8, 0x7f538bd47b1a9311), // its variant 58: id and a bool
+    bar: (0x6ac6928, 0x6ac6cf4, 0x881bcd1109a3d76f),
+    react: (0x6af60f8, 0x6af61fc, 0x42d30ff7c9c47635),
+    button: (0x6b04a9c, 0x6b05080, 0x58f1a8135bbf5c5b),
+    factory: (0x6b00fb8, 0x6b01090, 0xb84e618ec5ac326a),
+    attach: (0x6b2b764, 0x6b2b8bc, 0xcf079144d940a2cb),
+    deliver: (0x562a830, 0x562a8cc, 0x3fee9fcbf8e96cb1),
+    deliver_quests: (0x92db78, 0x92dc14, 0xe19f80c47cc7f0c0),
+    deliver_flagged: (0x6b05fb8, 0x6b06024, 0xd77a1935d4176f6a),
+    child: (0x85c44e8, 0x85c457c, 0xe4c14e58c23bb088),
+    new: (0x8ea9cec, 0x8ea9e0c, 0x744c015659291be0),
+    style: (0x8688f00, 0x8688f9c, 0x78848ca6cfa7f0dd),
+    downcast: (0x6d2dd30, 0x6d2ddac, 0xd97eea9de6331c69),
+    relied: &[
+        (0x51a9ee4, 0x51ab42c, 0xfa605306f35a9feb), // the row renderer: the props
+        (0x6ac7070, 0x6ac70ac, 0xf8253e41f0e979b3), // from it to the bar builder
+        (0x6b99150, 0x6b991c0, 0x75252cc6c93b83fe), // the same, inside a scale scope
+        (0x6b19638, 0x6b196a0, 0x5baf4ec324f0b786), // what it sets on the box it gets back
+        (0x6a9a744, 0x6a9ab98, 0x8ed97edceb0208cf), // extras
+        (0x6a9909c, 0x6a99bc0, 0x591fdc4e44bfa820), // quick reactions
+        (0x73b84bc, 0x73b8578, 0x551c7d02077c9564), // the divider: no box, no child
+        (0x6af61fc, 0x6af6304, 0xe9d5e7145715fa56), // edit
+        (0x6af6304, 0x6af641c, 0x47b33c850054193a), // reply
+        (0x6af641c, 0x6af6524, 0xc4de5840709daacf), // forward
+        (0x6af6524, 0x6af662c, 0x0d45b66c9d945252), // thread
+        (0x6af662c, 0x6af6734, 0x0bc6afae36bc325b), // view thread
+        (0x6af6734, 0x6af68b0, 0x0c69b90ce225445f), // official
+        (0x6af98e8, 0x6af9a68, 0x8fdcfc5d3fe70031), // publish (2 = none)
+        (0x6af68b0, 0x6af69b8, 0x717b6229faca7199), // delete
+        (0x6af69b8, 0x6af6ad0, 0x53dd4f36cc00e5df), // "..."
+        (0x6a97bb0, 0x6a97cc4, 0x3a51d11c48c55d4d), // a button's factory
+        (0x6a9c6c4, 0x6a9c7d0, 0x2533c9eaaa7ea569), // the bar's hover message
+        (0x6b015f0, 0x6b016bc, 0xf145bf678edc3340), // its variant 58: id and a bool
+        (0x6aa4cdc, 0x6aa4d14, 0xaee6f3e871547024), // the downcast's only caller
+        (0x5632840, 0x563285c, 0xdcf3d6e890e0f510), // the chat's handler: calls its deliver
+        (0x562c130, 0x562c1cc, 0xae5183112849f32d), // the chat's deliver, its other half
+        (0x966e80, 0x966e9c, 0xe737b4ff1dae2692), // the quests crate's handler: calls its deliver
+        (0x9329c4, 0x932a60, 0x0df75289d3725c40), // the quests crate's deliver, its other half
     ],
 };
 
-/// The props, as `+0x45529b0` reads them.
+/// The props, as `+0x6ac6928` reads them.
 mod props {
     /// Their size: the caller's last field is the byte at +0x6a.
     pub const SIZE: usize = 0x70;
@@ -141,11 +159,11 @@ mod props {
     pub const PUBLISH_NONE: u8 = 2;
 }
 
-/// A `MessagesMsg` as delivered (its `Rc` data): word 0 is 150 for the bar's
+/// A `MessagesMsg` as delivered (its `Rc` data): word 0 is 159 for the bar's
 /// messages, word 1 the variant, word 2 the message id; the kind byte is at
 /// +0x18 in variant 50 and +0x28 in variant 57 (after the 16-byte bounds).
 mod message {
-    pub const BAR: u64 = 150;
+    pub const BAR: u64 = 159;
     pub const CLICK: u64 = 0x8000_0000_0000_0032;
     pub const BOUNDS: u64 = 0x8000_0000_0000_0039;
     pub const KIND_IN_CLICK: usize = 0x18;
@@ -161,6 +179,8 @@ static BASE: AtomicU64 = AtomicU64::new(0);
 static BAR: AtomicU64 = AtomicU64::new(0);
 static REACT: AtomicU64 = AtomicU64::new(0);
 static DELIVER: AtomicU64 = AtomicU64::new(0);
+static DELIVER_QUESTS: AtomicU64 = AtomicU64::new(0);
+static DELIVER_FLAGGED: AtomicU64 = AtomicU64::new(0);
 pub static HOOKED: AtomicBool = AtomicBool::new(false);
 
 unsafe fn f<F: Copy>(at: Range) -> F {
@@ -300,14 +320,21 @@ unsafe extern "C-unwind" fn react(mut pill: u64, flag: *const u8, ctx: *const *c
     unsafe { original(pill, flag, ctx) }
 }
 
+/// What Discord's adders hand the button function: the label it takes over, then
+/// the same id, icon, danger, kind and enabled it also gets as arguments.
+#[repr(C)]
+struct Spec { label: [u64; 3], id: *const u8, id_len: usize, icon: u16, danger: u8, kind: u8, enabled: u8 }
+const _: () = assert!(size_of::<Spec>() == 0x30 && std::mem::offset_of!(Spec, icon) == 0x28 && std::mem::offset_of!(Spec, enabled) == 0x2c);
+
 /// One plugin button, built by Discord's own button function, into the pill.
 unsafe fn add(pill: u64, ctx: *const *const u64, b: &Planned) -> u64 {
     unsafe {
-        let button: unsafe extern "C-unwind" fn(*const *const u64, *const u8, usize, u32, *const [u64; 3], u32) -> u64 = f(BUILD.button);
+        let button: unsafe extern "C-unwind" fn(*const u64, *const u8, usize, u32, *const Spec, u32, u32, u32) -> u64 = f(BUILD.button);
         let child: unsafe extern "C-unwind" fn(u64, u64) -> u64 = f(BUILD.child);
         // A static SharedString: moved in, and nothing to free when Discord drops it.
         let label: [u64; 3] = std::mem::transmute(crate::settings_page::static_string(b.label));
-        let made = button(ctx, b.id.as_ptr(), b.id.len(), b.icon as u32, &label, b.kind as u32);
+        let spec = Spec { label, id: b.id.as_ptr(), id_len: b.id.len(), icon: b.icon, danger: 0, kind: b.kind, enabled: 1 };
+        let made = button(*ctx, spec.id, spec.id_len, b.icon as u32, &spec, b.kind as u32, 0, 1);
         child(pill, made)
     }
 }
@@ -347,12 +374,12 @@ unsafe fn ours(message: *const u64) -> Ours {
     }
 }
 
-/// The messages view's deliver, replaced: a plugin button's messages stop
-/// here, before Discord's handler; everything else goes on.
+/// Whether a message stops here: it is a plugin button's, and Discord's handler
+/// must never see it. A click is passed to its plugin.
 ///
-/// A panic in Vinny's part stops the message here: it may carry a kind
-/// Discord must never see, and losing one click is harmless.
-unsafe extern "C-unwind" fn deliver(handler: u64, message: *const u64, window: u64, app: u64) {
+/// A panic in Vinny's part stops the message too: it may carry a kind Discord
+/// must never see, and losing one click is harmless.
+unsafe fn caught(message: *const u64) -> bool {
     let caught = std::panic::catch_unwind(|| match unsafe { ours(message) } {
         Ours::Click(id, tag) => {
             crate::log("hover toolbar: a plugin button was clicked");
@@ -362,30 +389,52 @@ unsafe extern "C-unwind" fn deliver(handler: u64, message: *const u64, window: u
         Ours::Bounds => true,
         Ours::No => false,
     });
-    match caught {
-        Ok(false) => {}
-        Ok(true) => return,
-        Err(_) => {
-            crate::log("hover toolbar: Vinny's part failed on a message; it was dropped");
-            return;
-        }
-    }
-    let original: unsafe extern "C-unwind" fn(u64, *const u64, u64, u64) = unsafe { std::mem::transmute(DELIVER.load(Ordering::Relaxed) as usize) };
-    unsafe { original(handler, message, window, app) }
+    caught.unwrap_or_else(|_| {
+        crate::log("hover toolbar: Vinny's part failed on a message; it was dropped");
+        true
+    })
+}
+
+type Deliver = unsafe extern "C-unwind" fn(u64, u64, u64, *const u64);
+
+/// The chat's deliver, replaced: a plugin button's messages stop here, before
+/// Discord's handler; everything else goes on.
+unsafe extern "C-unwind" fn deliver(window: u64, app: u64, handler: u64, message: *const u64) {
+    if unsafe { caught(message) } { return; }
+    let original: Deliver = unsafe { std::mem::transmute(DELIVER.load(Ordering::Relaxed) as usize) };
+    unsafe { original(window, app, handler, message) }
+}
+
+/// The quests crate's copy of the same.
+unsafe extern "C-unwind" fn deliver_quests(window: u64, app: u64, handler: u64, message: *const u64) {
+    if unsafe { caught(message) } { return; }
+    let original: Deliver = unsafe { std::mem::transmute(DELIVER_QUESTS.load(Ordering::Relaxed) as usize) };
+    unsafe { original(window, app, handler, message) }
+}
+
+/// The flagged message view's: the message comes second.
+unsafe extern "C-unwind" fn deliver_flagged(closure: u64, message: *const u64, window: u64, app: u64) {
+    if unsafe { caught(message) } { return; }
+    let original: unsafe extern "C-unwind" fn(u64, *const u64, u64, u64) = unsafe { std::mem::transmute(DELIVER_FLAGGED.load(Ordering::Relaxed) as usize) };
+    unsafe { original(closure, message, window, app) }
 }
 
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     let b = &BUILD;
-    for range in [b.bar, b.react, b.button, b.icon_button, b.factory, b.attach, b.deliver, b.child, b.new, b.style, b.downcast].into_iter().chain(b.relied) {
+    for range in [b.bar, b.react, b.button, b.factory, b.attach, b.deliver, b.deliver_quests, b.deliver_flagged, b.child, b.new, b.style, b.downcast]
+        .into_iter().chain(b.relied.iter().copied()) {
         if crate::settings_menu::section_hash(m, range) != Some(range.2) {
             return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
         }
     }
     BASE.store(m.text_base + slide, Ordering::Relaxed);
-    for range in [b.bar, b.react, b.deliver] { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
-    // The deliver first: until a plugin button exists it passes everything on.
+    for range in [b.bar, b.react, b.deliver, b.deliver_quests, b.deliver_flagged] { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
+    // All three delivers before the bar: no plugin button may exist while one is
+    // missing. Until then they pass everything on.
     for (range, replacement, original) in [
         (b.deliver, deliver as *const () as usize, &DELIVER),
+        (b.deliver_quests, deliver_quests as *const () as usize, &DELIVER_QUESTS),
+        (b.deliver_flagged, deliver_flagged as *const () as usize, &DELIVER_FLAGGED),
         (b.react, react as *const () as usize, &REACT),
         (b.bar, bar as *const () as usize, &BAR),
     ] {

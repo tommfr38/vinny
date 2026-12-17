@@ -138,14 +138,15 @@ pub fn describe(m: &MachO, refs: &Refs, addr: u64) -> Option<String> {
     if sec.segment == "__TEXT" && sec.name != "__text" { return text(read(addr, 200)?); }
     if sec.segment.starts_with("__DATA") {
         // A &str (ptr, len) or a panic Location whose first field is one.
-        let w = read(addr, 16)?;
+        // (Shorter than asked for at the very end of a section.)
+        let w = read(addr, 16).filter(|w| w.len() == 16)?;
         let ptr = u64::from_le_bytes(w[0..8].try_into().ok()?) & 0xf_ffff_ffff;
         let ptr = if ptr < m.text_base { ptr + m.text_base } else { ptr };
         let len = u64::from_le_bytes(w[8..16].try_into().ok()?) as usize;
         if len > 0 && len < 512 {
             let t = read(ptr, len).and_then(text)?;
             // A panic Location: the line and column follow the file name.
-            let line = read(addr + 16, 8).map(|b| (u32::from_le_bytes(b[0..4].try_into().unwrap()), u32::from_le_bytes(b[4..8].try_into().unwrap())));
+            let line = read(addr + 16, 8).filter(|b| b.len() == 8).map(|b| (u32::from_le_bytes(b[0..4].try_into().unwrap()), u32::from_le_bytes(b[4..8].try_into().unwrap())));
             return Some(match line { Some((l, c)) if t.ends_with(".rs") && l > 0 && l < 100_000 && c < 1000 => format!("&{t:?}:{l}"), _ => format!("&{t:?}") });
         }
     }

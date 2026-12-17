@@ -1,10 +1,11 @@
-//! Plugins' items in Discord's context menus, stable 687742: MessageLogger's
+//! Plugins' items in Discord's context menus, stable 2.0.101652: MessageLogger's
 //! "Clear Message History" on messages and "Clear Message Log" on servers,
 //! channels, DMs and group DMs. Research: vault `Research/Context Menus and
-//! Clearing.md` and `Research/Message Menu.md`.
+//! Clearing.md` and `Research/Message Menu.md`; this build's addresses and
+//! layouts, with their evidence: `Research/Port Menus.md`.
 //!
 //! Each menu has one builder that returns its items as a `Vec<MenuItem>`
-//! (0x210 bytes each) through x8 and gets its target's ids in its arguments.
+//! (0x218 bytes each) through x8 and gets its target's ids in its arguments.
 //! An `around` hook on each builder notes the target and the Vec on the way in;
 //! on the way out it asks the plugins which items show there and adds them,
 //! built as Discord builds its own: `Entry::new` for the entry, the id, icon
@@ -19,7 +20,7 @@
 //! Plugins can also take Discord's own items out (by element id), as Vencord's
 //! MessageLogger does on a deleted message: each goes through Discord's drop
 //! for menu items, and the separators left around them are tidied. The message
-//! menu's quick-reaction row is built apart (`context_menu.rs:833`, by both the
+//! menu's quick-reaction row is built apart (`context_menu.rs:936`, by both the
 //! right-click and the "..." button) into the Vec the items are appended to; a
 //! hook on it empties it when a plugin hides [`QUICK_REACTIONS`].
 
@@ -30,68 +31,81 @@ use std::sync::{Mutex, OnceLock};
 use vinny::core::{MenuIcon, MenuItem, MenuKind, MenuPlan, MenuStyle, MenuSubject, QUICK_REACTIONS};
 use vinny_hook::inline::safe_read;
 
-const ITEM: usize = 0x210;
-const ENTRY: usize = 0x1e0;
+const ITEM: usize = 0x218;
+const ENTRY: usize = 0x1e8;
 /// Item kinds (first word): an action (handler, entry at +0x20), a separator.
 const ACTION: u64 = 2;
 const SEPARATOR: u64 = 4;
 /// In an `Entry`: its id (`Option<SharedString>`, first byte 0xff = none), its
 /// icon (u16, 0xffff = none), its colour (u8: 0 normal, 2 danger, as Delete Message).
 const ENTRY_ID: usize = 0xa8;
-const ENTRY_ICON: usize = 0x1c8;
-const ENTRY_COLOUR: usize = 0x1dd;
+const ENTRY_ICON: usize = 0x1d0;
+const ENTRY_COLOUR: usize = 0x1e6;
 const DANGER: u8 = 2;
 
 struct Builder { name: &'static str, kind: MenuKind, range: (u64, u64, u64) }
 const BUILDERS: [Builder; 5] = [
-    Builder { name: "server", kind: MenuKind::Guild, range: (0x20d1ed8, 0x20d1fc8, 0x2ba106800fa3c350) },
-    Builder { name: "channel", kind: MenuKind::Channel, range: (0x21263e4, 0x2127550, 0xe31bc26cd60cf25e) },
-    Builder { name: "DM", kind: MenuKind::User, range: (0xab6ec4, 0xab9734, 0xd57e73f86213e267) },
-    Builder { name: "group DM", kind: MenuKind::GroupDm, range: (0x184eb90, 0x184f108, 0x9d621dcaab824259) },
-    Builder { name: "message", kind: MenuKind::Message, range: (0x3c1da38, 0x3c1f32c, 0x6b755aec687af1d9) },
+    Builder { name: "server", kind: MenuKind::Guild, range: (0x3211c54, 0x3211da4, 0xd67b8fc66a1c5051) },
+    Builder { name: "channel", kind: MenuKind::Channel, range: (0x321a9a0, 0x321d6b0, 0x87bf001b68b04298) },
+    Builder { name: "DM", kind: MenuKind::User, range: (0xe1ff04, 0xe24ee4, 0x90da3b07b5b2a8a9) },
+    Builder { name: "group DM", kind: MenuKind::GroupDm, range: (0x248998c, 0x248a4cc, 0x20cb6f65a684f0d9) },
+    Builder { name: "message", kind: MenuKind::Message, range: (0x5531de4, 0x55343e0, 0xf933ca6da745c4ae) },
 ];
 /// `Entry::new(&label, checkable, checked) -> Entry` (it writes the defaults
 /// above), `Vec<MenuItem>::push(&mut vec, &item)` (the channel list's copy; the
 /// message menu's own does the same: one element type, one allocator), and
-/// Discord's allocator `alloc(align, size)`, for the handler's `Rc`.
-const ENTRY_NEW: (u64, u64, u64) = (0x544ecdc, 0x544ed78, 0x13a3f147c5020349);
-const PUSH: (u64, u64, u64) = (0x211e934, 0x211e988, 0xa368adf9004de8d2);
-const ALLOC: (u64, u64, u64) = (0x6c5dc8, 0x6c5e00, 0x13314bd12953d08d);
+/// Discord's allocator `alloc(size, align)` (null when it can't), for the
+/// handler's `Rc`. The size comes first: 687742's took the alignment first.
+const ENTRY_NEW: (u64, u64, u64) = (0x8623250, 0x86232f8, 0x15881bdcd3c4e394);
+const PUSH: (u64, u64, u64) = (0x321105c, 0x32110d4, 0xab9c7e17871e41ab);
+const ALLOC: (u64, u64, u64) = (0x5cac3ec, 0x5cac458, 0x6cfa2e52ed6002a1);
 /// What frees the handler: an item's handler drop (strong count at the
 /// pointer, `drop_slow` at zero), `drop_slow` (closure at +0x10, then the vtable's
-/// drop), and the dealloc it ends in. Checked, not called: they make the handler an `Rc`.
-const RC_WITNESSES: [(u64, u64, u64); 3] = [
-    (0x487088, 0x4870b0, 0xb38567b281ca8c2f),
-    (0x3f69000, 0x3f69050, 0x8068f3c1475e670f),
-    (0x296dd0, 0x296e10, 0x97394c7ac292780d),
+/// drop), the free of the allocation it ends in, and the dealloc that calls
+/// (`ALLOC`'s counterpart). Checked, not called: they make the handler an `Rc`.
+const RC_WITNESSES: [(u64, u64, u64); 4] = [
+    (0x3b3f4c, 0x3b3f88, 0x5a991de753ec747a),
+    (0x60cf758, 0x60cf7c4, 0xecb4e63c7f3430c1),
+    (0x335f7c, 0x335fcc, 0x6e927ec3a3c0b0d2),
+    (0x5cac458, 0x5cac4a4, 0x0f59bf328bdffe71),
+];
+/// What shows the layout above: Discord's constructor of an action item (its
+/// words and where the entry goes) and its setters of an item's id, icon and
+/// colour (each with the item's size and the entry's place). Checked, not called.
+const LAYOUT_WITNESSES: [(u64, u64, u64); 4] = [
+    (0x53c3dac, 0x53c3e3c, 0x0e4e192c5a488949),
+    (0x52e1ed0, 0x52e1fcc, 0x07a5c0e031baf52d),
+    (0x60c87a0, 0x60c87e4, 0xe8ed30a544414dbf),
+    (0x60c87e4, 0x60c8828, 0x8ceafaf8db60fa62),
 ];
 
 /// The message menu's quick-reaction row: `row(&message, _, _, cx) -> Vec<MenuItem>`
 /// (x8), the message's channel and id at +0x80 and +0x88 of x0, as in the
-/// builder's props. Its callers append the menu's items to the row's Vec (0x210 a piece).
-const QUICK_ROW: (u64, u64, u64) = (0x3c1c0b8, 0x3c1c168, 0xee7c63e7ee695b46);
+/// builder's props. Its callers append the menu's items to the row's Vec (0x218 a piece).
+const QUICK_ROW: (u64, u64, u64) = (0x553090c, 0x55309ec, 0x9f6f958c56ff6fc4);
 /// `CALLS` entries for the row (past the builders).
 const ROW: u64 = BUILDERS.len() as u64;
 
 /// Discord's drop for one menu item (`drop_in_place`, x0 = the item): by kind, the
 /// entry and the `Rc` handler (2), the entry and submenu (0, 1, 3), nothing for a
-/// separator (4). Its slice drop (`+0x3b192d0`) calls it every 0x210 bytes.
+/// separator (4). Its slice drop (`+0x538e938`) calls it every 0x218 bytes.
 /// Without it, nothing is taken out.
-const DROP_ITEM: (u64, u64, u64) = (0x3afade8, 0x3afaebc, 0x30f2870349db73fe);
+const DROP_ITEM: (u64, u64, u64) = (0x535b938, 0x535ba60, 0xead4d8c014662887);
 
 /// "Mark As Read"'s click handler (its `call`) where the item has no element id:
-/// the channel menu's (channel_menu.rs:1048) and the group DM menu's
-/// (group_dm.rs:36), both the first item, in a group of their own. They spawn
-/// the same task as the DM menu's `mark-channel-read` (user_menu/builders.rs:452).
+/// the channel menu's (channel_menu.rs:1051; threads too) and the group DM
+/// menu's (group_dm.rs:36), both the first item, in a group of their own.
+/// (A category's is another, but MessageLogger has nothing to clear there.)
 const MARK_READ_HANDLERS: [(u64, u64, u64); 2] = [
-    (0x211619c, 0x2116224, 0xf95172a46272c7db),
-    (0x18c7c54, 0x18c7cf4, 0xaf5ccba210abe7fe),
+    (0x31f830c, 0x31f83e8, 0xcf9703e4a11d39ad),
+    (0x235ea54, 0x235eb30, 0xdaebf2e7d0d47317),
 ];
 
 #[repr(C)] struct Item([u64; ITEM / 8]);
 #[repr(C)] struct Entry([u64; ENTRY / 8]);
 type EntryNew = unsafe extern "C-unwind" fn(*const [u64; 3], u32, u32) -> Entry;
 type Push = unsafe extern "C-unwind" fn(*mut [u64; 3], *const Item);
+/// Size, then alignment.
 type Alloc = unsafe extern "C-unwind" fn(usize, usize) -> *mut u8;
 type DropItem = unsafe extern "C-unwind" fn(*mut Item);
 
@@ -207,7 +221,7 @@ fn shape(out: u64, handlers: &[u64]) -> String {
     let Some((ptr, len)) = vec_at(out) else { return "unreadable".into() };
     let at = |i: usize| ptr + (i * ITEM) as u64;
     let seps = (0..len).filter(|&i| kind_of(at(i)) == Some(SEPARATOR)).count();
-    let by_id = |i: usize| item_id(at(i)).is_some_and(|id| id.starts_with("mark-") && id.ends_with("-read"));
+    let by_id = |i: usize| item_id(at(i)).is_some_and(|id| mark_read_id(&id));
     let mark = (0..len).find(|&i| is_mark_read(at(i), handlers)).map_or("Mark As Read not found".to_string(), |i| {
         format!("Mark As Read item {i}, by its {}", if by_id(i) { "id" } else { "handler" })
     });
@@ -263,10 +277,17 @@ fn item_id(item: u64) -> Option<String> {
     shared_string(at)
 }
 
-/// Whether an item is "Mark As Read": by its element id (Phoenix: `mark-channel-read`
-/// on DMs, `mark-guild-read` on servers), or, where it has none, by its click handler.
+/// Whether an element id is "Mark As Read"'s (`mark-channel-read` on DMs,
+/// `mark-guild-read` on servers) or that of the "Mark Unread" Discord puts in its
+/// place where there's nothing unread (channels, DMs and group DMs).
+fn mark_read_id(id: &str) -> bool {
+    (id.starts_with("mark-") && id.ends_with("-read")) || id == "mark-channel-unread"
+}
+
+/// Whether an item is "Mark As Read" (or "Mark Unread" in its place): by its
+/// element id, or, where it has none, by its click handler.
 fn is_mark_read(item: u64, handlers: &[u64]) -> bool {
-    item_id(item).is_some_and(|id| id.starts_with("mark-") && id.ends_with("-read"))
+    item_id(item).is_some_and(|id| mark_read_id(&id))
         || handler_call(item).is_some_and(|f| handlers.contains(&f))
 }
 
@@ -350,10 +371,10 @@ fn element_id(tag: u32) -> &'static str {
     ids.get_or_insert_with(HashMap::new).entry(tag).or_insert_with(|| Box::leak(format!("vinny-menu-{tag}").into_boxed_str()))
 }
 
-/// Discord's icon numbers (its icon table, as Sunbird lists it; Trash 0x281 and
-/// the others Discord's own items use match this build).
+/// Discord's icon numbers: the place in its alphabetical list of icon names.
+/// Clock and Trash are also what its own items use (Reminder, Delete Message).
 fn icon(i: MenuIcon) -> u16 {
-    match i { MenuIcon::Clock => 0x88, MenuIcon::Trash => 0x281, MenuIcon::Eye => 0x118 }
+    match i { MenuIcon::Clock => 0x88, MenuIcon::Trash => 0x288, MenuIcon::Eye => 0x11f }
 }
 
 /// Sets an entry's id, icon and colour where Discord's setters put them.
@@ -381,7 +402,7 @@ unsafe fn action(f: &Fns, i: &MenuItem, s: &MenuSubject) -> Option<Item> { unsaf
     let entry_new: EntryNew = std::mem::transmute(f.entry_new as usize);
     let alloc: Alloc = std::mem::transmute(f.alloc as usize);
     // Discord frees it (Rc drop → its dealloc with the vtable's size and align), so it allocates it.
-    let rc = alloc(8, std::mem::size_of::<RcBox>()) as *mut RcBox;
+    let rc = alloc(std::mem::size_of::<RcBox>(), std::mem::align_of::<RcBox>()) as *mut RcBox;
     if rc.is_null() { return None; }
     rc.write(RcBox {
         strong: 1,
@@ -414,7 +435,7 @@ unsafe fn action(f: &Fns, i: &MenuItem, s: &MenuSubject) -> Option<Item> { unsaf
 unsafe impl Sync for VTable {}
 unsafe extern "C" fn nothing_to_drop(_: *mut u8) {}
 /// A click on a Vinny item; after the closure come gpui's arguments (x3 = `&mut App`).
-/// Discord's handlers answer true when they handled it.
+/// 687742's handlers answered true when they handled it; this build's leave no answer.
 unsafe extern "C-unwind" fn clicked(data: *const Click, _: u64, _: u64, _: u64) -> bool {
     std::panic::catch_unwind(|| {
         let c = unsafe { data.read() };
@@ -432,7 +453,7 @@ static CLICK: VTable = VTable([
 
 /// Hooks the menu builders this Discord build has the code Vinny knows for.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<Vec<&'static str>, String> {
-    for range in [ENTRY_NEW, PUSH, ALLOC].into_iter().chain(RC_WITNESSES) {
+    for range in [ENTRY_NEW, PUSH, ALLOC].into_iter().chain(RC_WITNESSES).chain(LAYOUT_WITNESSES) {
         if crate::settings_menu::section_hash(m, range) != Some(range.2) {
             return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
         }
@@ -534,8 +555,11 @@ mod tests {
         // The group runs to the end of the menu.
         let items = menu(3, 2, "mark-guild-read", &[]);
         assert_eq!(end_of_mark_read_group(items.as_ptr() as u64, 3, &[]), Some(3));
-        // "Mark As Unread" isn't it.
-        let items = menu(3, 1, "mark-channel-unread", &[]);
+        // Nothing unread: Discord puts "Mark Unread" in its place.
+        let items = menu(4, 0, "mark-channel-unread", &[1]);
+        assert_eq!(end_of_mark_read_group(items.as_ptr() as u64, 4, &[]), Some(1));
+        // The message menu's "Mark Unread" isn't it.
+        let items = menu(3, 1, "mark-unread", &[]);
         assert_eq!(end_of_mark_read_group(items.as_ptr() as u64, 3, &[]), None);
     }
 

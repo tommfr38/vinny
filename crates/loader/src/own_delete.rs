@@ -2,9 +2,10 @@
 //!
 //! When your delete request succeeds, Discord drops the message itself,
 //! before (or after) the gateway's MESSAGE_DELETE comes back: in
-//! `ops/messages.rs:1301`, `+0x7919cb4(client, channel id, message id)`
-//! (stable 687742; found with lldb: the delete task `+0x39b9978`,
-//! `ops/messages.rs:962`, calls it when the request is done). Rewriting the
+//! `ops/messages.rs:1301`, `+0xb0f7014(client, channel id, message id)`
+//! (stable 2.0.101652). The delete task (`+0x5487b24`, `ops/messages.rs:962`)
+//! calls it through `+0xb0f6fd4` when the request succeeded; a message still
+//! in the outbox takes another way, before any request. Rewriting the
 //! gateway's event can't keep a message Discord has already dropped.
 //!
 //! So Vinny stands in for that function. If a plugin keeps the message (the
@@ -20,7 +21,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// `ops/messages.rs:1301`: Discord drops a message you deleted.
-const LOCAL_DELETE: (u64, u64, u64) = (0x7919cb4, 0x7919d98, 0x85a282cdb7851630);
+const LOCAL_DELETE: (u64, u64, u64) = (0xb0f7014, 0xb0f70f8, 0x0fb8dfb7fae23d3c);
 static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 
 /// What happened to a message's delete so far.

@@ -1,9 +1,10 @@
 //! How a message row looks, for MessageLogger: a deleted message is drawn in
 //! Discord's danger colour, like Vencord's "Red text" delete style.
 //!
-//! Measured on stable 687742: each message is its own row view, drawn by
-//! `+0x3bdb734` (`x0` = the row, its message id at `+0x88`). A row is drawn
-//! again when its message changes or the mouse moves over it. Vinny runs code
+//! Stable 2.0.101652 (`vinny/Research/Port Rows.md`; first measured on 687742):
+//! each message is its own row view, drawn by `+0x54f94ec` (`x0` = the row, its
+//! message id at `+0x88`). A row is drawn again when its message changes or the
+//! mouse moves over it. Vinny runs code
 //! around that function: while a deleted message's row is drawn, the theme
 //! colours Vencord's CSS changes for `.messagelogger-deleted` hold red, and
 //! they are put back as soon as the row is done.
@@ -14,9 +15,10 @@
 //!
 //! Edits: a message's earlier versions (`Look::edits`) are drawn above its
 //! text, under the name, dimmed (red once deleted), each with "(edited)", as
-//! Vencord's inline edits look. They go into Discord's message box while it
-//! is laid out: see "Earlier versions" below. The row's own draw can't place
-//! them: what it builds ends up above the whole row, at its left edge.
+//! Vencord's inline edits look. They go into Discord's own message column just
+//! before Discord adds the text to it: see "Earlier versions" below. The row's
+//! own draw can't place them: what it builds ends up above the whole row, at
+//! its left edge.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::cell::RefCell;
@@ -85,7 +87,7 @@ pub fn set(id: u64, look: Look) {
 
 /// Each message's row view as it last drew: (App, entity id). The row draw
 /// gets its Context in x2, which starts (&mut App, entity id, ..), as the
-/// composer's does (stable 687742).
+/// composer's does (stable 2.0.101652).
 static ROWS: Mutex<Option<HashMap<u64, (u64, u64)>>> = Mutex::new(None);
 
 fn remember_row(message: u64, cx: u64) {
@@ -198,8 +200,8 @@ pub fn look(id: u64) -> Option<Look> {
 static FAKE: AtomicBool = AtomicBool::new(false);
 fn fake_deleted(id: u64) -> bool { (id >> 22) % 3 == 0 }
 
-/// Discord's row draw for stable 687742: (start, end, FNV of its code).
-const ROW: (u64, u64, u64) = (0x3bdb734, 0x3bdbd44, 0xd1a2f1cc033139c7);
+/// Discord's row draw for stable 2.0.101652: (start, end, FNV of its code).
+const ROW: (u64, u64, u64) = (0x54f94ec, 0x54f9ea0, 0x28d52826e68447d1);
 const MESSAGE_ID: u64 = 0x88;
 
 /// Vencord's deleteStyleText.css: these colours turn red in a deleted message.
@@ -247,14 +249,16 @@ thread_local! {
     static BOXES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Research (VINNY_ROW_MAP), stable 687742: Div → AnyElement (`+0x6b78320`).
+/// Research (VINNY_ROW_MAP), stable 2.0.101652: Div → AnyElement.
 /// While a row with earlier versions draws, the k-th box Discord finishes gets
 /// a border of the k-th colour (1 px for k < 8, 2 px up to 15, ...), and the
 /// log says (k, where it was finished). Offsets only, no text.
-const INTO_ANY: u64 = 0x6b78320;
+const INTO_ANY: (u64, u64, u64) = (0x9f19de4, 0x9f19ff4, 0x5e776132c19d2b1a);
 
 extern "C" fn map_box(_: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| unsafe {
+        // The border is set by Discord's own style code, known only if `ui` is on.
+        if !crate::ui::enabled() { return; }
         let Some(id) = drawing() else { return };
         if look(id).is_none_or(|l| l.edits.is_empty()) { return; }
         let k = BOXES.with(|b| { let k = b.get(); b.set(k + 1); k });
@@ -281,7 +285,7 @@ extern "C" fn after(_: u64, _: *const [u64; 9]) {
     });
 }
 
-/// Each earlier text once, kept for good (Discord's text elements borrow it).
+/// Each earlier text once, kept for good (Discord's boxes borrow it).
 fn kept(text: &str) -> &'static str {
     static KEPT: Mutex<Option<std::collections::HashSet<&'static str>>> = Mutex::new(None);
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
@@ -298,71 +302,263 @@ fn colour_of(c: u32, scale: f32) -> crate::ui::Color {
     crate::ui::Color(h.h, h.s, h.l, h.a)
 }
 
-// Earlier versions (Inline Edits). The row's draw doesn't make the name and
-// text: it makes Discord's message box (an element of its own), which makes
-// avatar, name and text when it is laid out, after the draw (stable 687742):
-// its request_layout is `+0x3d3f7cc` (the box in x0; the message id at +0x78,
-// again at +0x318). In there the markdown renderer fills each text block's
-// box with `Div::children` (`+0x684dadc`) called at `+0x604cccc`; the first
-// such call is the message's text, and the earlier versions go into that box
-// before its text: under the name, in the text's column, as Vencord has them.
+// Earlier versions (Inline Edits), stable 2.0.101652 (`Port Rows.md`, section 4).
+//
+// Inside the row's draw, Discord's row renderer builds an ordinary message as a
+// column: name, then text. One function adds the text to that column:
+// `+0x506ca8c (column, &args) -> column`, called from one place. Vinny replaces
+// it: a message with earlier versions gets one line for each added to the
+// column, then Discord's function runs and adds the text under them. A message
+// without any goes straight to Discord's function.
+//
+// The column and everything in it are `leyline` boxes (Discord's UI kit): one
+// pointer each, an `Rc`, moved into and out of every function here. The lines
+// are built by Discord's own functions, with the ones it gives its own text and
+// its own "(edited)" mark, so size, zoom and font scale are Discord's.
 
-type Element = crate::settings_page::Element;
+/// A function of this build: where it starts and ends, and its code's FNV-1a.
+type Range = (u64, u64, u64);
 
-const BODY_LAYOUT: (u64, u64, u64) = (0x3d3f7cc, 0x3d3f7ec, 0x433306a5be22ecec);
-const BOX_ID: [u64; 2] = [0x78, 0x318];
-const CHILDREN: (u64, u64, u64) = (0x684dadc, 0x684dafc, 0x25d4859ff9a61c43);
-const CHILDREN_RETURN_AT: u64 = 0x604ccd0;
-static CHILDREN_RETURN: AtomicU64 = AtomicU64::new(0);
-
-thread_local! {
-    /// The message whose box is being laid out, if it has earlier versions
-    /// not drawn yet.
-    static LAYING: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+/// What the earlier versions need. Unless said otherwise a function takes a box
+/// and gives it back.
+struct Kit {
+    /// (column, &[`Args`]) -> column: adds the message's text. Replaced.
+    content: Range,
+    /// () -> an empty box.
+    new: Range,
+    /// (box, child box) -> box.
+    child: Range,
+    /// (box, &SharedString) -> box: adds a text, moved in.
+    text: Range,
+    /// (&SharedString) -> its copy, through x8. Used as Discord does, only for
+    /// the counted kind (first byte 0x19); the others are copied as they are.
+    copy_string: Range,
+    flex: Range,
+    column: Range,
+    wrap: Range,
+    items_end: Range,
+    full_width: Range,
+    /// min-width 0: without it a long text wouldn't wrap in a flex row.
+    can_shrink: Range,
+    /// flex: none.
+    flex_none: Range,
+    /// (box, px) -> box, each of these.
+    weight: Range,
+    text_size: Range,
+    line_height: Range,
+    margin_left: Range,
+    /// (box, &[h, s, l, a]) -> box.
+    colour: Range,
+    /// () -> &f32 (null once its thread ends): the zoom, and the chat font scale.
+    zoom: Range,
+    font_scale: Range,
+    /// () -> whether the font scale is off here.
+    font_fixed: Range,
+    /// Not called, but relied on.
+    relied: &'static [Range],
 }
 
-fn read_word(at: u64) -> Option<u64> { safe_read(at, 8).map(|b| u64::from_le_bytes(b[..8].try_into().unwrap())) }
+/// Stable 2.0.101652.
+static KIT: Kit = Kit {
+    content: (0x506ca8c, 0x506d0a4, 0x82015868c9c157aa),
+    new: (0x8ea9cec, 0x8ea9e0c, 0x744c015659291be0),
+    child: (0x85c44e8, 0x85c457c, 0xe4c14e58c23bb088),
+    text: (0x73b7e94, 0x73b7ee4, 0x80c94937e119c215),
+    copy_string: (0xe0b1834, 0xe0b18b4, 0x2824a157915f8df2),
+    flex: (0x86974fc, 0x8697560, 0xf7e0e8e1baebd6df),
+    column: (0x8697694, 0x86976f8, 0x0fb235c8276140a7),
+    wrap: (0x8697850, 0x86978b4, 0x79da18e3d78a84d1),
+    items_end: (0x742f1d4, 0x742f238, 0x2289a208b9c375bd),
+    full_width: (0x8697560, 0x86975c8, 0xb66b5112b16106e3),
+    can_shrink: (0x742f084, 0x742f0e4, 0xb0c4833cac1fc323),
+    flex_none: (0x86977cc, 0x8697850, 0xc4324b180ffd0e9d),
+    weight: (0x742ec8c, 0x742ed00, 0xeea87fcc9640e426),
+    text_size: (0x73e41c8, 0x73e4238, 0xe7541211af9c9c1f),
+    line_height: (0x73e3da8, 0x73e3e1c, 0xbf879b93ee5b8b15),
+    margin_left: (0x73e3e1c, 0x73e3e90, 0xd3a3d8d29c402707),
+    colour: (0x860bfe8, 0x860c058, 0x5b4c58f85298d62f),
+    zoom: (0x52a4c28, 0x52a4c48, 0xb144a0d2f65d72a2),
+    font_scale: (0x52a4c08, 0x52a4c28, 0xbea0e2139cedadf1),
+    font_fixed: (0x9d24dd4, 0x9d24de0, 0x85471c90c28baea5),
+    relied: &[
+        (0x50f1110, 0x50f16ec, 0x0b4fd63c5a7f059c), // the only caller: lays out the args
+        (0x51a7954, 0x51a98f0, 0x46934fcdfc3161f6), // an ordinary message: the column, the header, the mark
+        (0x51a9ee4, 0x51ab42c, 0xfa605306f35a9feb), // the row renderer: makes the column
+        (0x506d98c, 0x506da20, 0xb77d405e5726c6aa), // what it does to the column: padding only
+        (0x506da20, 0x506db30, 0x2bb27a40b06bce23),
+        (0x506db30, 0x506dbf0, 0xcd4370604b1a4697),
+        (0x506dbf0, 0x506dc88, 0x816472744ab9265f),
+        (0x506dc88, 0x506dd0c, 0x659af8ad6028eabe),
+        (0x506fdc4, 0x506fe54, 0xb0d26c92487da6ad),
+        (0x506dd0c, 0x506e77c, 0xe45c7e62cebe7f9d), // avatar and name into it
+        (0x506ca10, 0x506ca8c, 0xe3ebfbd9f3886beb), // the parts between name and text: absolute,
+        (0x506d0a4, 0x506d630, 0xd7e9a60b857ae24a), // so they take no room,
+        (0x506f67c, 0x506f70c, 0x6595ccf128fa1f74), // or the inline editor
+        (0x73b84bc, 0x73b8578, 0x551c7d02077c9564), // an optional child
+        (0x6aee6bc, 0x6aeeda4, 0x937657843c240339), // the text: the env's weight,
+        (0x6aedc1c, 0x6aeddf8, 0x93d6f2a53ad79464), // its size and line height
+        (0x4fb4fc4, 0x4fb507c, 0xc466254b7aae4663), // the mark: the env's label,
+        (0x6b9687c, 0x6b96884, 0xc56a0841bbb90546),
+        (0x6bfbbe8, 0x6bfbe80, 0x978431b02f51648d), // its size, line height and margin
+        (0x875335c, 0x8753728, 0x8c7996389d407906), // the env: label and weight
+        (0x9d1fb88, 0x9d1fc04, 0x5781a130a315ecd1), // font_fixed's other half
+        (0x8688f00, 0x8688f9c, 0x78848ca6cfa7f0dd), // the box's style, for every setter
+        (0x85c2890, 0x85c28f8, 0x1b906f98edc8a7eb), // text's other half
+        (0x742f55c, 0x742f5bc, 0x66fc826b519e94f2),
+        (0x8da3c3c, 0x8da3d48, 0xad7d7ce7ddaffe76), // box and text children: the same push
+    ],
+};
 
-extern "C" fn body_before(_: u64, regs: *const [u64; 9]) {
-    let at = unsafe { (*regs)[0] };
-    let (a, b) = (read_word(at + BOX_ID[0]), read_word(at + BOX_ID[1]));
-    let has_edits = |id: &Option<u64>| id.filter(|&id| look(id).is_some_and(|l| !l.edits.is_empty()));
-    if a != b && (has_edits(&a).is_some() || has_edits(&b).is_some()) {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| crate::log("MessageLogger: a message box's two ids differ; using the one with earlier versions"));
+/// What `+0x506ca8c` gets in x1: on its caller's stack, and its own from then on
+/// (it drops the two boxes or uses them up).
+#[repr(C)]
+struct Args {
+    /// 0: Discord draws no text here (something else takes its place, as the
+    /// inline editor does, or there is no text, name or mark to draw).
+    shown: *const u8,
+    /// The message as the row renderer has it: its id at +0x1f8.
+    message: *const u8,
+    _other: [u64; 2],
+    /// The theme, locale and labels: the text's weight (f32) at +0x234, the
+    /// "(edited)" label (SharedString) at +0x118.
+    env: *const u8,
+    _model: u64,
+    /// How far the leading box hangs out to the left (px, before the zoom).
+    hang: *const f32,
+    /// Compact mode: time and name, which the text then starts with. 0: none.
+    leading: u64,
+    /// Discord's own "(edited)" mark. 0: none.
+    _mark: u64,
+}
+const _: () = assert!(size_of::<Args>() == 0x48 && std::mem::offset_of!(Args, env) == 0x20 && std::mem::offset_of!(Args, leading) == 0x38);
+
+const ARGS_MESSAGE_ID: usize = 0x1f8;
+const ENV_WEIGHT: usize = 0x234;
+const ENV_EDITED: usize = 0x118;
+/// Discord's text: 16 px on 22 px lines; its "(edited)" 10 px, 4 px after the text.
+const TEXT_SIZE: f32 = 16.0;
+const LINE_HEIGHT: f32 = 22.0;
+const MARK_SIZE: f32 = 10.0;
+const MARK_GAP: f32 = 4.0;
+
+/// Where `+0` of Discord's executable is loaded, and the original of `content`.
+static BASE: AtomicU64 = AtomicU64::new(0);
+static CONTENT: AtomicU64 = AtomicU64::new(0);
+
+unsafe fn f<F: Copy>(at: Range) -> F {
+    let at = (BASE.load(Ordering::Relaxed) + at.0) as usize;
+    std::mem::transmute_copy(&at)
+}
+
+/// A box through functions that take it and give it back.
+#[derive(Clone, Copy)]
+struct Node(u64);
+
+impl Node {
+    unsafe fn new() -> Node { Node(f::<unsafe extern "C-unwind" fn() -> u64>(KIT.new)()) }
+    unsafe fn with(self, set: Range) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64) -> u64>(set)(self.0)) }
+    unsafe fn px(self, set: Range, value: f32) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64, f32) -> u64>(set)(self.0, value)) }
+    unsafe fn colour(self, c: crate::ui::Color) -> Node {
+        let hsla = [c.0, c.1, c.2, c.3];
+        Node(f::<unsafe extern "C-unwind" fn(u64, *const [f32; 4]) -> u64>(KIT.colour)(self.0, &hsla))
     }
-    LAYING.with(|c| c.set(has_edits(&a).or(has_edits(&b))));
+    unsafe fn child(self, child: Node) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64, u64) -> u64>(KIT.child)(self.0, child.0)) }
+    /// The string is moved in.
+    unsafe fn text(self, text: [u64; 3]) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64, *const [u64; 3]) -> u64>(KIT.text)(self.0, &text)) }
 }
-extern "C" fn body_after(_: u64, _: *const [u64; 9]) { LAYING.with(|c| c.set(None)); }
 
-/// The first text block's box gets the earlier versions before its text.
-extern "C" fn block_children(_: u64, regs: *const [u64; 9]) {
-    let _ = std::panic::catch_unwind(|| unsafe {
-        let lr = *(regs as *const u64).sub(1);
-        if lr != CHILDREN_RETURN.load(Ordering::Relaxed) { return; }
-        let Some(id) = LAYING.with(|c| c.take()) else { return };
-        let Some(look) = look(id) else { return };
-        if look.edits.is_empty() || !crate::ui::enabled() { return; }
-        let parent = &mut *((*regs)[0] as *mut crate::ui::Div);
-        let (old_colour, label) = edit_colours(look.drawn_deleted());
-        for old in &look.edits { crate::ui::add_element(parent, edit_line(old, old_colour, label)); }
+/// Discord's scales for sizes in pixels here: (zoom, zoom with the chat font scale).
+unsafe fn scales() -> Option<(f32, f32)> {
+    let read = |at: Range| {
+        let at = f::<unsafe extern "C-unwind" fn(u64) -> *const f32>(at)(0);
+        (!at.is_null()).then(|| *at)
+    };
+    let zoom = read(KIT.zoom)?;
+    let fixed = f::<unsafe extern "C-unwind" fn() -> u32>(KIT.font_fixed)() & 1 != 0;
+    Some((zoom, if fixed { zoom } else { zoom * read(KIT.font_scale)? }))
+}
+
+/// Discord's own "(edited)", in Discord's language: a copy to move into a box.
+unsafe fn edited_label(env: *const u8) -> [u64; 3] {
+    let label = env.add(ENV_EDITED);
+    let mut copy = std::mem::MaybeUninit::<[u64; 3]>::uninit();
+    if *label == 0x19 {
+        // Returned through x8, as Rust returns three words.
+        let copied: unsafe extern "C-unwind" fn(*const u8) -> [u64; 3] = f(KIT.copy_string);
+        copy.write(copied(label));
+    } else {
+        std::ptr::copy_nonoverlapping(label, copy.as_mut_ptr() as *mut u8, 24);
+    }
+    copy.assume_init()
+}
+
+/// An earlier text as the lines it is drawn on. An empty one is a space: it
+/// keeps its height, and its "(edited)" stays in the text's place.
+fn lines(text: &'static str) -> impl Iterator<Item = &'static str> {
+    text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).map(|l| if l.is_empty() { " " } else { l })
+}
+
+/// What to draw above a message's text.
+struct Earlier { texts: Vec<&'static str>, colour: crate::ui::Color, mark: crate::ui::Color }
+
+/// The earlier versions to draw with the text Discord is about to add, if any.
+unsafe fn earlier(args: *const Args) -> Option<Earlier> {
+    if *(*args).shown & 1 == 0 { return None; }
+    let id = ((*args).message.add(ARGS_MESSAGE_ID) as *const u64).read_unaligned();
+    let look = look(id).filter(|l| !l.edits.is_empty())?;
+    let (colour, mark) = edit_colours(look.drawn_deleted());
+    Some(Earlier { texts: look.edits.iter().map(|t| kept(t)).collect(), colour, mark })
+}
+
+/// Discord's "the text goes into the column", replaced.
+unsafe extern "C-unwind" fn content(column: u64, args: *mut Args) -> u64 {
+    let original: unsafe extern "C-unwind" fn(u64, *mut Args) -> u64 = std::mem::transmute(CONTENT.load(Ordering::Relaxed) as usize);
+    // Vinny's own part: a panic in it must not unwind into Discord's frames. If
+    // it fails, the message is drawn as Discord would.
+    let found = std::panic::catch_unwind(|| earlier(args)).unwrap_or_else(|_| {
+        static PANICKED: std::sync::Once = std::sync::Once::new();
+        PANICKED.call_once(|| crate::log("MessageLogger: earlier versions failed on a message; it is drawn without them"));
+        None
     });
+    let column = match found {
+        Some(e) => add_earlier(column, args, &e),
+        None => column,
+    };
+    original(column, args)
 }
 
-/// One earlier version: its text, then "(edited)", on a line of its own in
-/// the text box (which flows its children).
-unsafe fn edit_line(old: &str, old_colour: crate::ui::Color, label: crate::ui::Color) -> Element {
-    let mut line = crate::ui::div();
-    crate::ui::style(&mut line).flex_row().items_end().gap(4.0).width_fraction(1.0);
-    let mut text = crate::ui::div();
-    crate::ui::style(&mut text).text_color(old_colour);
-    crate::ui::add_text(&mut text, kept(old));
-    crate::ui::add_div(&mut line, text);
-    let mut tag = crate::ui::div();
-    crate::ui::style(&mut tag).text_color(label).text_size(10.0);
-    crate::ui::add_text(&mut tag, "(edited)");
-    crate::ui::add_div(&mut line, tag);
-    crate::ui::finish(line)
+/// The earlier versions into the message's column, oldest first.
+unsafe fn add_earlier(column: u64, args: *mut Args, e: &Earlier) -> u64 {
+    let Some((zoom, scale)) = scales() else { return column };
+    let mut column = Node(column);
+    // Compact mode: time and name lead the text, on its first line. They go on
+    // a line of their own above the earlier versions, as Discord puts them when
+    // something else comes before the text (`+0x51a8394`).
+    let leading = (*args).leading;
+    if leading != 0 {
+        let hang = *(*args).hang;
+        (*args).leading = 0;
+        let header = Node::new().with(KIT.flex_none).px(KIT.margin_left, -hang * zoom).child(Node(leading));
+        column = column.child(Node::new().with(KIT.flex).with(KIT.wrap).with(KIT.items_end).child(header));
+    }
+    let weight = ((*args).env.add(ENV_WEIGHT) as *const f32).read_unaligned();
+    for old in &e.texts {
+        let mut text = Node::new().px(KIT.weight, weight).with(KIT.flex).with(KIT.column).with(KIT.can_shrink)
+            .px(KIT.text_size, TEXT_SIZE * scale).px(KIT.line_height, LINE_HEIGHT * scale).colour(e.colour);
+        // Each line in a box of its own, as Discord's paragraphs are, so they
+        // stack. A static string: nothing to free when Discord drops it.
+        for line in lines(old) {
+            text = text.child(Node::new().text(std::mem::transmute::<_, [u64; 3]>(crate::settings_page::static_string(line))));
+        }
+        let mark = Node::new().with(KIT.flex_none).px(KIT.margin_left, MARK_GAP * zoom)
+            .px(KIT.text_size, MARK_SIZE * scale).px(KIT.line_height, LINE_HEIGHT * scale).colour(e.mark)
+            .text(edited_label((*args).env));
+        let line = Node::new().with(KIT.flex).with(KIT.full_width).with(KIT.can_shrink).with(KIT.items_end).child(text).child(mark);
+        column = column.child(line);
+    }
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| crate::log(&format!("MessageLogger: {} earlier version(s) drawn above a message's text", e.texts.len())));
+    column.0
 }
 
 /// Vencord's look: earlier versions in the message's colour at 80%
@@ -375,18 +571,19 @@ fn edit_colours(deleted: bool) -> (crate::ui::Color, crate::ui::Color) {
 }
 
 fn install_edits(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
-    for range in [BODY_LAYOUT, CHILDREN] {
+    let k = &KIT;
+    let used = [k.content, k.new, k.child, k.text, k.copy_string, k.flex, k.column, k.wrap, k.items_end, k.full_width, k.can_shrink,
+        k.flex_none, k.weight, k.text_size, k.line_height, k.margin_left, k.colour, k.zoom, k.font_scale, k.font_fixed];
+    for range in used.into_iter().chain(k.relied.iter().copied()) {
         if crate::settings_menu::section_hash(m, range) != Some(range.2) {
             return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
         }
-        vinny_hook::points::hookable(m, m.text_base + range.0)?;
     }
-    let at = |o: u64| (m.text_base + slide + o) as usize;
-    CHILDREN_RETURN.store(m.text_base + slide + CHILDREN_RETURN_AT, Ordering::Relaxed);
-    unsafe {
-        std::mem::forget(vinny_hook::inline::around(at(BODY_LAYOUT.0), 209, body_before, body_after)?);
-        std::mem::forget(vinny_hook::inline::probe(at(CHILDREN.0), 211, block_children)?);
-    }
+    vinny_hook::points::hookable(m, m.text_base + k.content.0)?;
+    BASE.store(m.text_base + slide, Ordering::Relaxed);
+    let hook = unsafe { vinny_hook::inline::install((m.text_base + slide + k.content.0) as usize, content as *const () as usize)? };
+    CONTENT.store(hook.original as u64, Ordering::Relaxed);
+    std::mem::forget(hook);
     Ok(())
 }
 
@@ -401,12 +598,15 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     std::mem::forget(hook);
     FAKE.store(std::env::var_os("VINNY_ROW_FAKE_EDITS").is_some(), Ordering::Relaxed);
     match install_edits(m, slide) {
-        Ok(()) => crate::log("hooked message boxes: MessageLogger can show earlier versions"),
+        Ok(()) => crate::log("hooked message text: MessageLogger can show earlier versions"),
         Err(e) => crate::log(&format!("MessageLogger: earlier versions won't be shown: {e}")),
     }
     if std::env::var_os("VINNY_ROW_MAP").is_some() {
-        vinny_hook::points::hookable(m, m.text_base + INTO_ANY)?;
-        let hook = unsafe { vinny_hook::inline::probe((m.text_base + slide + INTO_ANY) as usize, 207, map_box)? };
+        if crate::settings_menu::section_hash(m, INTO_ANY) != Some(INTO_ANY.2) {
+            return Err(format!("row map: this Discord's code at +{:#x} isn't what Vinny knows", INTO_ANY.0));
+        }
+        vinny_hook::points::hookable(m, m.text_base + INTO_ANY.0)?;
+        let hook = unsafe { vinny_hook::inline::probe((m.text_base + slide + INTO_ANY.0) as usize, 207, map_box)? };
         std::mem::forget(hook);
         crate::log("row map: on (research)");
     }
@@ -437,5 +637,13 @@ mod tests {
         assert!(!kept_delete(8) && !drawn_deleted(8), "cleared: an ordinary message again");
         set(9, Look { deleted: false, plain: false, edits: vec!["old".into()] });
         assert!(!kept_delete(9) && !drawn_deleted(9), "an edited message is neither");
+    }
+
+    #[test]
+    fn earlier_texts_keep_their_lines() {
+        let of = |t: &'static str| lines(t).collect::<Vec<_>>();
+        assert_eq!(of("one"), ["one"]);
+        assert_eq!(of("one\r\n\ntwo"), ["one", " ", "two"], "an empty line keeps its height");
+        assert_eq!(of(""), [" "], "an empty earlier version still has a line");
     }
 }

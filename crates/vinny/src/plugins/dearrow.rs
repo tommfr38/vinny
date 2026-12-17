@@ -74,6 +74,7 @@ impl Plugin for Dearrow {
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
+        ctx.require_events()?;
         ctx.rewrite(0, "MESSAGE_CREATE")?;
         ctx.rewrite(1, "MESSAGE_UPDATE")
     }

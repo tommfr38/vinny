@@ -31,16 +31,17 @@ pub struct MenuBuild {
 
 fn build() -> &'static MenuBuild { &crate::builds::get().menu }
 
+/// Picks a row's icon out of the running build's numbers.
+type RowIcon = fn(&crate::builds::Icons) -> u16;
+
 /// Rows, in Vencord's order (Cloud and Donate left out): id, label, icon.
-/// Discord's icon numbers are the alphabetical order of its icon names
-/// (DoorExit, Log Out's icon, is 162).
-pub(crate) const ROWS: &[(&str, &str, u32)] = &[
-    ("vinny-settings", "Vinny", 547),          // Settings (gear)
-    ("vinny-plugins", "Plugins", 506),         // PuzzlePiece
-    ("vinny-themes", "Themes", 431),           // PaintbrushThick
-    ("vinny-updater", "Updater", 166),         // Download
-    ("vinny-backup", "Backup & Restore", 524), // Refresh
-    ("vinny-patch-helper", "Patch Helper", 696), // Wrench
+pub(crate) const ROWS: &[(&str, &str, RowIcon)] = &[
+    ("vinny-settings", "Vinny", |i| i.settings),
+    ("vinny-plugins", "Plugins", |i| i.puzzle),
+    ("vinny-themes", "Themes", |i| i.paintbrush),
+    ("vinny-updater", "Updater", |i| i.download),
+    ("vinny-backup", "Backup & Restore", |i| i.refresh),
+    ("vinny-patch-helper", "Patch Helper", |i| i.wrench),
 ];
 
 const ROW_SIZE: usize = 0xa8;
@@ -162,7 +163,7 @@ unsafe fn add_rows(base: u64, regs: &[u64; 9]) {
     let heading = plain(2, Some(HEADING));
     push_fn(list as *mut RowVec, &heading);
     for (index, &(id, text, row_icon)) in ROWS.iter().enumerate() {
-        let icon = if std::env::var_os("VINNY_MENU_ICON").is_some() { icon } else { row_icon };
+        let icon = if std::env::var_os("VINNY_MENU_ICON").is_some() { icon } else { row_icon(&crate::builds::get().icons) as u32 };
         let mut lab = label;
         lab[1] = text.as_ptr() as u64;
         lab[2] = text.len() as u64;

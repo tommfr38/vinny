@@ -7,7 +7,7 @@ Read this first in every session, and give it to every agent. It gathers everyth
 
 ## 1. What Vinny is and why it matters
 - Vinny is **Vencord for Discord Phoenix**, Discord's new native client (Rust + gpui). The job is to port Vencord's plugins to Rust ("translate this mod to rust") and make them look and behave **1:1 like Vencord**.
-- It is 100% native Rust, with Vinny's own launcher, loader and hook engine, on vanilla Phoenix (stable 687742). There's no Sunbird, no JavaScript and no WebAssembly ([[Decisions]] D6, D12–D14, D18).
+- It is 100% native Rust, with Vinny's own launcher, loader and hook engine, on vanilla Phoenix (stable 2.0.101652 since 2026-12-17; offsets in older notes are for 687742). There's no Sunbird, no JavaScript and no WebAssembly ([[Decisions]] D6, D12–D14, D18).
 - Why: when Discord replaces the Electron app, people who rely on Vencord's plugins shouldn't lose them. The owner pays for this work so other people can use it. Treat it like a product people will depend on.
 
 ## 2. The rules
@@ -82,7 +82,7 @@ Agents start cold, so give each one everything:
 Goal: <one feature or one question>
 Why: <what the owner wants and how the result will be used>
 Read first: vinny/Master Prompt.md, vinny/Handoff Plugins.md, vinny/Research/<topic>.md
-Binary: ~/Library/Application Support/Vinny/Vinny.app/Contents/MacOS/Discord (stable 687742; offsets from vmaddr 0x100000000)
+Binary: ~/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord (a frozen copy of stable 2.0.101652; offsets from vmaddr 0x100000000). Porting to a new build: vinny/Research/Port 2.0.101652.md
 Tools: target/release/vinny-locate (--fn, --refs, --hash), xcrun llvm-objdump, Vencord on GitHub
 Rules: DONT CUT CORNERS. Never log personal data (D15). Hash-guard every address. Don't launch Discord, don't use computer use, don't commit. Only edit: <files>.
 Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vinny/Research/<note>.md, plus a short summary back.
@@ -96,11 +96,11 @@ Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vinny/R
 - **Process:** `pgrep -f "^$HOME/Library/Application Support/Vinny/Vinny.app/Contents/MacOS/Discord"`
 - **Plugins:** `vinny plugins`, `vinny enable <name>`, `vinny disable <name>`
 - **Computer-use tips:**
-  - Escape doesn't close Vinny's menus; click empty space instead.
+  - Escape pressed by computer use reaches no app (checked 2026-12-17 in the regular Discord too): click empty space instead, and leave anything with Escape to the owner.
   - Shift-click on Delete Message skips the confirm.
   - Rows shift after an edit, so take a new screenshot before right-clicking.
   - `hold_key` blocks the batch: to see the screen while Shift is held, run `screencapture -x` from the shell on a timer during the hold.
-  - The owner's other window (the owner's own client) is Discord with **Vencord** on the same account: a direct reference for how a Vencord feature looks, and a second client to delete from.
+  - The owner's other window (the owner's own client) is the regular Electron Discord. Since 2026-12-17 it is signed in to the **alt** (<alt>): use it as the receiving side and to delete or edit someone else's messages. Check the account in its bottom left corner first. (Before that it was Discord with Vencord on the main account.)
 - **lldb:** `vinny/Research/lldb_watch.py` (standalone watcher: breakpoints on offsets, raw registers, chosen memory words, return values, offset backtraces; detaches on its own). Agents can't run it (no process); the integrator does.
 
 ## 5. Open items (2026-12-16)

@@ -7,11 +7,11 @@
 > **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
 
 **Read first → [[Master Prompt]]**: how to work on Vinny (the owner's rules, agents, finishing).
-**Latest session → [[Log/2026-12-16]]** · MessageLogger: the hover toolbar of a kept delete shows only "Clear history" (and edited messages get it), Up arrow skips kept deletes; earlier that day: Clear Message History / Clear Message Log menus, Vencord's deleted-message menu. Older: [[Claude Handoff 2026-12-13]].
+**Latest session → [[Log/2026-12-17]]** · Discord updated itself to 2.0.101652 and every hook was moved over; plugins can now change a message before it is sent or an edit is saved (ClearURLs, TextReplace, Unindent, SendTimestamps, FakeNitro). Before that: [[Log/2026-12-16]]. Older: [[Claude Handoff 2026-12-13]].
 
 A client mod for **Discord Phoenix**, Discord's new native Rust client. It plays the role Vencord plays for the old Electron client. Vinny runs natively with its own launcher and loader.
 
-**As of 2026-12-16** · runs on vanilla Phoenix (stable 687742) with no Sunbird. 5 of 58 registered plugins on: BetterSessions, RelationshipNotifier, **SilentTyping** (with a keyboard button in the message bar), **GameActivityToggle** (controller button next to mute) and **MessageLogger** (deleted messages stay red, edits keep their old versions, clear items in the context menus). **CustomRPC** (your own Rich Presence status) works but is switched off; nothing else needs it. Discord's settings has a "Vinny Settings" section: Vinny, Plugins, Themes, Updater (signed releases), Backup & Restore and the Patch Helper.
+**As of 2026-12-17** · runs on vanilla Phoenix (stable 2.0.101652) with no Sunbird. 11 of 58 registered plugins work, 5 are on: BetterSessions, RelationshipNotifier, **SilentTyping** (with a keyboard button in the message bar), **GameActivityToggle** (controller button next to mute) and **MessageLogger** (deleted messages stay red, edits keep their old versions, clear items in the context menus). **CustomRPC** (your own Rich Presence status) works but is switched off; nothing else needs it. So are the five that change what you send: **ClearURLs**, **TextReplace**, **Unindent**, **SendTimestamps** and **FakeNitro**. Discord's settings has a "Vinny Settings" section: Vinny, Plugins, Themes, Updater (signed releases), Backup & Restore and the Patch Helper.
 
 ```sh
 "$HOME/Library/Application Support/Vinny/vinny"
@@ -35,4 +35,4 @@ A client mod for **Discord Phoenix**, Discord's new native Rust client. It plays
 - [[Roadmap]]: build order
 - [[Decisions]]: open questions and choices made
 - [[Risks]]: ToS, security, and breakage
-- Log: [[Log/2026-12-12]] · [[Log/2026-12-13]] · [[Log/2026-12-14]] · [[Log/2026-12-15]] · [[Log/2026-12-16]]
+- Log: [[Log/2026-12-12]] · [[Log/2026-12-13]] · [[Log/2026-12-14]] · [[Log/2026-12-15]] · [[Log/2026-12-16]] · [[Log/2026-12-17]]

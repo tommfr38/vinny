@@ -71,7 +71,10 @@
   - [ ] Sign tables and download them through the updater (release plan step 1, second half)
   - [x] Text boxes can be filled with a value (`replace_text_in_range`), so settings open with what's saved
 - [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
-- [ ] Step 4c · Connect message-send plugins to the composer.
+- [x] Step 4c · Message-send plugins: hooks on sending and on saving an edit (2026-12-17). ClearURLs, TextReplace, Unindent, SendTimestamps and FakeNitro (emoji) seen working: [[Log/2026-12-17]]
+  - [ ] FakeNitro: locked emoji in the picker, "Hold on!" dialog, stickers
+  - [ ] SendTimestamps: the message bar's calendar button
+  - [ ] The first message of a new thread or forum post goes through another Discord route: not changed yet
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
 
 ## Plugins on own hooks (2026-12-13, see [[Handoff Plugins]])
@@ -79,7 +82,7 @@
 - [x] CustomRPC: own Rich Presence through Discord's `discord-ipc` socket; popup with filled text boxes, dropdowns, tabs, Reset all; Streaming allowed
 - [x] GameActivityToggle: controller button next to mute, tooltips, SilentTyping-style settings (owner saw it work 2026-12-14)
 - [x] Plugin popups: text boxes, dropdowns, tabs; LIVE plugins apply at once (D19)
-- [ ] Scrolling popups (long ones run past the window)
+- [x] Scrolling popups: never taller than the window, name and X stay put, a click beside the popup closes it (2026-12-17)
 - [ ] Number settings in popups
 - [x] Gateway rewriting (`gateway.parse`, `+0x7929d18`): change an event or turn it into another before Discord parses it (2026-12-14)
 - [x] MessageLogger: deleted messages stay and are drawn red like Vencord (message row hook `+0x3bdb734`, 2026-12-15; seen by Claude on screen, owner to confirm)
