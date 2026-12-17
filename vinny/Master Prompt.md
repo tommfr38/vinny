@@ -96,7 +96,7 @@ Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vinny/R
 - **Process:** `pgrep -f "^$HOME/Library/Application Support/Vinny/Vinny.app/Contents/MacOS/Discord"`
 - **Plugins:** `vinny plugins`, `vinny enable <name>`, `vinny disable <name>`
 - **Computer-use tips:**
-  - Escape pressed by computer use reaches no app (checked 2026-12-17 in the regular Discord too): click empty space instead, and leave anything with Escape to the owner.
+  - Escape pressed by computer use did nothing in Vinny and nothing in the regular Discord either (2026-12-17), so it can't be tested that way: click empty space instead, and leave anything with Escape to the owner.
   - Shift-click on Delete Message skips the confirm.
   - Rows shift after an edit, so take a new screenshot before right-clicking.
   - `hold_key` blocks the batch: to see the screen while Shift is held, run `screencapture -x` from the shell on a timer during the hold.
