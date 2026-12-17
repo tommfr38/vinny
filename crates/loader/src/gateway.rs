@@ -82,9 +82,8 @@ pub static REWRITTEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Whether the hook in front of Discord's parsing is in place.
 pub static PARSE_HOOKED: AtomicBool = AtomicBool::new(false);
 static REWRITES: AtomicU64 = AtomicU64::new(0);
-/// Your account's id, once known (READY never reaches Vinny's hooks: it
-/// comes from Rich Presence's handshake instead, so only while a status is
-/// set); 0 until then. Only Ignore Self needs it.
+/// Your account's id, once known: read from READY's user each time Discord
+/// connects (`account.rs`), whatever plugins are on; 0 until then.
 static ME: AtomicU64 = AtomicU64::new(0);
 pub fn me() -> Option<u64> { Some(ME.load(Ordering::Relaxed)).filter(|&id| id != 0) }
 pub fn set_me(id: u64) { ME.store(id, Ordering::Relaxed); }

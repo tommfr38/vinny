@@ -514,8 +514,6 @@ pub struct Vinny {
     store_seen: Option<SystemTime>,
     held: Held,
     timers: Vec<(Instant, Vec<Effect>)>,
-    /// The signed-in user's ID, from READY.
-    me: Option<u64>,
 }
 
 impl Vinny {
@@ -528,7 +526,7 @@ impl Vinny {
         }
         let mut host = NativeHost::default();
         rt.start_enabled(&mut host);
-        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], me: None }
+        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![] }
     }
 
     /// Writes only ever change one choice in what is on disk (`write_enabled`).
@@ -585,7 +583,7 @@ impl Vinny {
         let mut name = event.to_string();
         let mut changed = false;
         for t in tags {
-            let r = self.rt.on_rewrite(t, &name, &d, self.me.or_else(crate::gateway::me));
+            let r = self.rt.on_rewrite(t, &name, &d, crate::gateway::me());
             self.apply(r.later);
             let extra = match r.verdict {
                 RewriteVerdict::Keep => r.enqueue.len(),
@@ -634,6 +632,12 @@ impl Vinny {
         }
     }
 
+    /// Keeps what Vinny changed in Discord for a plugin in step with that plugin
+    /// running (D25): CustomRPC's Streaming patch.
+    fn follow_plugins(&mut self) {
+        crate::rpc::streaming(self.rt.is_running("CustomRPC"));
+    }
+
     /// The vinny thread's loop.
     pub fn run(mut self, rx: Receiver<Work>) {
         let (mut seen, mut delivered, mut last_report) = (0u64, 0u64, Instant::now());
@@ -657,7 +661,6 @@ impl Vinny {
                 }
                 Ok(Work::Gateway(events)) => {
                     for (name, json) in events {
-                        if name == "READY" { self.me = ready_user(&json).or(self.me); }
                         seen += 1;
                         if !self.host.tags_for(&name).is_empty() { delivered += 1; }
                         let fx = self.gateway(&name, &json);
@@ -724,6 +727,7 @@ impl Vinny {
             let due: Vec<Vec<Effect>> = { let (due, keep) = std::mem::take(&mut self.timers).into_iter().partition(|(at, _)| *at <= now); self.timers = keep; due.into_iter().map(|(_, f)| f).collect() };
             for fx in due { self.apply(fx); }
             self.reload_if_changed();
+            self.follow_plugins();
         }
     }
 }
@@ -733,21 +737,15 @@ pub fn start(store_path: PathBuf) {
     let (tx, rx) = std::sync::mpsc::channel();
     let _ = TX.set(Mutex::new(tx));
     let spawned = std::thread::Builder::new().name("vinny".into()).spawn(move || {
-        let v = Vinny::boot(store_path);
+        let mut v = Vinny::boot(store_path);
         let rows = describe(&v.rt);
         *shown() = rows;
         let (running, total) = (v.rt.plugins().filter(|p| p.running).count(), v.rt.plugins().count());
         crate::log(&format!("Vinny {} running natively on its own hooks: {running} of {total} plugins started", vinny::VERSION));
+        v.follow_plugins();
         v.run(rx);
     });
     if let Err(e) = spawned { crate::log(&format!("couldn't start the vinny thread: {e}")); }
-}
-
-/// The signed-in user's ID from READY (whole payload or just "d"). Once a session.
-fn ready_user(json: &str) -> Option<u64> {
-    let v: Value = serde_json::from_str(json).ok()?;
-    let d = if v.get("op").is_some() { v.get("d")? } else { &v };
-    d.get("user")?.get("id")?.as_str()?.parse().ok()
 }
 
 fn effect_name(e: &Effect) -> &'static str {

@@ -8,12 +8,47 @@ use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde_json::{json, Value};
 
-/// Lets Discord's Rich Presence check take Streaming (type 1).
+const COUNT_4: u32 = 0x5280_0084; // mov w4, #4
+const COUNT_6: u32 = 0x5280_00c4; // mov w4, #6
+
+/// Where the count is (0 until found), and whether it says 6 now.
+static COUNT_AT: AtomicUsize = AtomicUsize::new(0);
+static ALLOWED: AtomicBool = AtomicBool::new(false);
+/// What CustomRPC wants: Streaming allowed while it runs, Discord's own
+/// check otherwise. A switched-off plugin leaves Discord as it was.
+static WANTED: AtomicBool = AtomicBool::new(false);
+static SWITCHING: Mutex<()> = Mutex::new(());
+
+/// Lets Discord's Rich Presence check take Streaming (type 1) while CustomRPC
+/// runs, and puts Discord's own check back when it stops. Called by the vinny
+/// thread whenever plugins may have changed; does nothing if nothing did.
+pub fn streaming(on: bool) {
+    WANTED.store(on, Ordering::Relaxed);
+    let _one = SWITCHING.lock().unwrap_or_else(|e| e.into_inner());
+    let at = COUNT_AT.load(Ordering::Relaxed);
+    if at == 0 || ALLOWED.load(Ordering::Relaxed) == on { return; }
+    let (from, to) = if on { (COUNT_4, COUNT_6) } else { (COUNT_6, COUNT_4) };
+    match unsafe { vinny_hook::inline::patch_word(at, from, to) } {
+        Ok(()) => {
+            ALLOWED.store(on, Ordering::Relaxed);
+            crate::log(if on { "rpc: Streaming allowed (CustomRPC is on)" } else { "rpc: Discord's own activity check is back (CustomRPC is off)" });
+        }
+        Err(e) => {
+            // Never guess around a changed instruction: stop switching (D20).
+            COUNT_AT.store(0, Ordering::Relaxed);
+            crate::log(&format!("rpc: Streaming switch stopped: {e}"));
+        }
+    }
+}
+
+/// Finds Discord's Rich Presence type check, without changing it; [`streaming`]
+/// changes it while CustomRPC runs.
 ///
 /// The check (in the function that also says "secrets cannot match the party
 /// id") is `one_of("type", &[0, 2, 3, 5])`: a table and a count of 4 loaded
@@ -29,8 +64,6 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         m.data.get(o..o + len)
     };
     let word = |a: u64| at(a, 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-    const COUNT_4: u32 = 0x5280_0084; // mov w4, #4
-    const COUNT_6: u32 = 0x5280_00c4; // mov w4, #6
     let mut a = check;
     while a + 8 < end {
         // adrp x3 / add x3, x3 / bl / mov w2, #4 ("type") / mov w4, #4
@@ -42,7 +75,10 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
             let values: Vec<u64> = at(table, 48).ok_or("table out of range")?
                 .chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
             if values == [0, 2, 3, 5, 0, 1] {
-                return unsafe { vinny_hook::inline::patch_word((a + 16 + slide) as usize, COUNT_4, COUNT_6) };
+                COUNT_AT.store((a + 16 + slide) as usize, Ordering::Relaxed);
+                // CustomRPC may have started before Discord's code was found.
+                streaming(WANTED.load(Ordering::Relaxed));
+                return Ok(());
             }
         }
         a += 4;
@@ -145,12 +181,6 @@ fn connect(app: &str) -> Result<Conn, Retry> {
             return Err(Retry::Never(format!("Discord didn't take the Application ID: {why}")));
         }
         crate::log(&format!("rpc: connected to Discord (discord-ipc-{i})"));
-        // The reply names who is logged in: MessageLogger needs it to tell
-        // your own messages apart.
-        match reply["data"]["user"]["id"].as_str().and_then(|id| id.parse().ok()) {
-            Some(id) => { crate::gateway::set_me(id); crate::log("rpc: your account is known"); }
-            None => crate::log("rpc: the reply doesn't say who is logged in"),
-        }
         return Ok(Conn { app: app.to_string(), stream });
     }
     Err(Retry::Later("Discord's Rich Presence socket isn't open yet".into()))

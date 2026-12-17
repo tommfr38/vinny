@@ -12,6 +12,7 @@ use std::sync::Mutex;
 pub mod builds;
 pub mod gateway;
 pub mod message_row;
+mod account;
 mod own_delete;
 mod forget;
 mod menus;
@@ -340,6 +341,10 @@ fn install_hooks() {
         Ok(()) => log("hooked message rows: MessageLogger can colour deleted messages"),
         Err(e) => log(&format!("message rows off: {e}")),
     }
+    match account::install(&m, slide) {
+        Ok(()) => log("hooked READY's user: Vinny learns your account itself, with any plugins on or off"),
+        Err(e) => log(&format!("account: Vinny won't know your account (Ignore Self can't tell your messages apart): {e}")),
+    }
     match own_delete::install(&m, slide) {
         Ok(()) => log("hooked Discord's own message drop: messages you delete can stay"),
         Err(e) => log(&format!("MessageLogger: messages you delete will vanish: {e}")),
@@ -366,7 +371,7 @@ fn install_hooks() {
                     if let Err(e) = composer::install(&m, slide) { log(&format!("message bar button off: {e}")); }
                     if let Err(e) = panel::install(&m, slide) { log(&format!("account panel button off: {e}")); }
                     match rpc::install(&m, slide) {
-                        Ok(()) => log("rpc: Streaming allowed"),
+                        Ok(()) => log("rpc: found Discord's activity check; Streaming is allowed only while CustomRPC is on"),
                         Err(e) => log(&format!("rpc: Streaming off: {e}")),
                     }
                 }
