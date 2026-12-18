@@ -43,7 +43,7 @@ impl Plugin for BiggerStreamPreview {
         ctx.menu_action(0, MenuTarget::User, "View Stream Preview", &[])
     }
     fn stop(&mut self) { self.streams.borrow_mut().clear(); }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
         match event {
             "GUILD_CREATE" => { let g = snow(d.get("id")); for v in d.get("voice_states").and_then(Value::as_array).into_iter().flatten() { self.voice(v, g); } }
             _ => self.voice(d, None),
@@ -79,12 +79,12 @@ mod tests {
         let p: &dyn Plugin = &owned;
         let cfg = Config::default();
         assert!(matches!(&p.on_menu(0, None, MenuTarget::User, 5, &cfg)[0], Effect::Toast(_)));
-        p.on_gateway(0, "GUILD_CREATE", &json!({"id": "1", "voice_states": [{"user_id": "5", "channel_id": "2", "self_stream": true}]}), &cfg);
+        p.on_gateway(0, "GUILD_CREATE", &json!({"id": "1", "voice_states": [{"user_id": "5", "channel_id": "2", "self_stream": true}]}), None, &cfg);
         let fx = p.on_menu(0, None, MenuTarget::User, 5, &cfg);
         let [Effect::Request { path, then, .. }] = &fx[..] else { panic!() };
         assert_eq!(path, "/streams/guild:1:2:5/preview");
         assert_eq!((then.0)(200, r#"{"url":"https://media/x.jpg"}"#), vec![Effect::ShowImage { title: "Stream Preview".into(), url: "https://media/x.jpg".into() }]);
-        p.on_gateway(0, "VOICE_STATE_UPDATE", &json!({"user_id": "5", "guild_id": "1", "channel_id": "2", "self_stream": false}), &cfg);
+        p.on_gateway(0, "VOICE_STATE_UPDATE", &json!({"user_id": "5", "guild_id": "1", "channel_id": "2", "self_stream": false}), None, &cfg);
         assert!(matches!(&p.on_menu(0, None, MenuTarget::User, 5, &cfg)[0], Effect::Toast(_)), "stopped");
         assert_eq!(stream_key(None, 3, 5), "call:3:5");
     }

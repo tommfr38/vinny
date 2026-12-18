@@ -51,7 +51,7 @@ impl Plugin for MutualGroupDms {
         ctx.profile_section(0, "Mutual Groups", 0)
     }
     fn stop(&mut self) { self.groups.borrow_mut().clear(); }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
         match event {
             "READY" => for c in d.get("private_channels").and_then(Value::as_array).into_iter().flatten() { self.learn(c) },
             "CHANNEL_CREATE" | "CHANNEL_UPDATE" => self.learn(d),
@@ -85,12 +85,12 @@ mod tests {
             {"id": "1", "type": 3, "name": "Weekend crew", "recipient_ids": ["5", "6"]},
             {"id": "2", "type": 3, "recipient_ids": ["5"]},
             {"id": "3", "type": 1, "recipient_ids": ["5"]},
-        ]}), &cfg);
+        ]}), None, &cfg);
         assert_eq!(p.render(0, 5, 0, &cfg).unwrap().text, "Weekend crew · Unnamed group (2 people)");
         assert_eq!(p.render(0, 6, 0, &cfg).unwrap().text, "Weekend crew");
-        p.on_gateway(0, "CHANNEL_RECIPIENT_REMOVE", &json!({"channel_id": "1", "user": {"id": "6"}}), &cfg);
+        p.on_gateway(0, "CHANNEL_RECIPIENT_REMOVE", &json!({"channel_id": "1", "user": {"id": "6"}}), None, &cfg);
         assert!(p.render(0, 6, 0, &cfg).is_none());
-        p.on_gateway(0, "CHANNEL_DELETE", &json!({"id": "2"}), &cfg);
+        p.on_gateway(0, "CHANNEL_DELETE", &json!({"id": "2"}), None, &cfg);
         assert_eq!(p.render(0, 5, 0, &cfg).unwrap().text, "Weekend crew");
     }
 }

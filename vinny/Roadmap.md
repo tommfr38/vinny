@@ -80,7 +80,8 @@
   - [ ] FakeNitro: `transformEmojis`/`transformStickers`; stream quality
   - [ ] Questions: Escape and Enter in the "Hold on!" dialog, and its colours from the theme
   - [x] GameActivityToggle read and wrote the other signed-in account's "Share my activity" (two stores); now only the store read in the window's draw, and matching Discord writes nothing back (2026-12-18; [[Log/2026-12-18]])
-  - [ ] With two accounts signed in, `set_me` keeps the last READY's id (the other account): Ignore Self may use the wrong id
+  - [x] With two accounts signed in, Ignore Self used the last READY's id (the other account). Each event now gets its own client's account; MessageLogger keeps a log per account and draws for the account on screen (2026-12-18, [[Log/2026-12-18]])
+  - [ ] `gateway`'s client→account list never drops a client after a logout or account removal
   - [ ] With other plugins on, the first click on the sticker button after a launch opens no picker (seen 2026-12-18; the last commit does it too, so not from the "Hold on!" work; not looked into)
   - [ ] SendTimestamps: the message bar's calendar button
   - [ ] The first message of a new thread or forum post goes through another Discord route: not changed yet
@@ -103,6 +104,10 @@
 - [ ] MessageLogger: confirm Clear Message Log on a thread's own menu (message menus in threads owner-tested 2026-12-16)
 - [ ] MessageLogger: switch on/off without a restart (not needed for parity: Vencord restarts for any plugin with patches, `pluginRequiresRestart`; would let its unit-tested `undo` be seen on screen)
 - [ ] Gateway rewriting: drop events and add events (bulk deletes)
+- [x] BetterSessions: the login list (`/auth/sessions`) read through Phoenix's own reader, a seen list kept across restarts (2026-12-18)
+- [ ] BetterSessions: ask for the login list on Vinny's own timer (`checkInterval`), click to open Devices
+- [ ] RelationshipNotifier: `notices`, click to open the profile
+- [ ] Close the gaps in the feature audit ([[Vencord Parity]], "Feature audit"), starting with SilentTyping (`showIcon` default)
 - [ ] MessageLogger: messages from before Vinny started (Discord's `cache.sqlite` blobs?)
 - [x] Message row hook (draw-time colours, redraw a row from any thread)
 - [x] Context menus: plugin items and taking Discord's out (`menus.rs`, 2026-12-16)

@@ -33,7 +33,7 @@ impl Plugin for ForceOwnerCrown {
         ctx.decorate(0, Slot::AuthorName, 0)
     }
     fn stop(&mut self) { self.owners.borrow_mut().clear(); }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
         let changed = match event {
             "READY" => d.get("guilds").and_then(Value::as_array).into_iter().flatten().fold(false, |c, g| self.learn(g) | c),
             _ => self.learn(d),
@@ -57,15 +57,15 @@ mod tests {
         let owned = ForceOwnerCrown::default();
         let p: &dyn Plugin = &owned;
         let cfg = Config::default();
-        p.on_gateway(0, "READY", &json!({"guilds": [{"id": "1", "properties": {"owner_id": "5"}}]}), &cfg);
-        p.on_gateway(0, "GUILD_CREATE", &json!({"id": "2", "owner_id": "6"}), &cfg);
+        p.on_gateway(0, "READY", &json!({"guilds": [{"id": "1", "properties": {"owner_id": "5"}}]}), None, &cfg);
+        p.on_gateway(0, "GUILD_CREATE", &json!({"id": "2", "owner_id": "6"}), None, &cfg);
         let names = Names::default();
         let at = |g| RenderCtx { now_ms: 0, names: &names, place: Place { channel: None, guild: g }, me: None };
         assert_eq!(p.render_at(0, 5, &at(Some(1)), &cfg).unwrap().text, "👑");
         assert!(p.render_at(0, 5, &at(Some(2)), &cfg).is_none(), "owns a different server");
         assert!(p.render_at(0, 6, &at(None), &cfg).is_none(), "DMs");
-        p.on_gateway(0, "GUILD_UPDATE", &json!({"id": "2", "owner_id": "5"}), &cfg);
+        p.on_gateway(0, "GUILD_UPDATE", &json!({"id": "2", "owner_id": "5"}), None, &cfg);
         assert!(p.render_at(0, 5, &at(Some(2)), &cfg).is_some(), "ownership transferred");
-        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "2", "owner_id": "5"}), &cfg).is_empty(), "no change, no redraw");
+        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "2", "owner_id": "5"}), None, &cfg).is_empty(), "no change, no redraw");
     }
 }

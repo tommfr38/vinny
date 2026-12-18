@@ -192,6 +192,9 @@ extern "C" fn store_seen(_: u64, regs: *const [u64; 9]) {
     // signed in: Discord's own "Share my activity" switch changed the store
     // read in the draw, never the other).
     if !drawing { return; }
+    // That store is the client itself (its `Arc<ClientInner>`): the account
+    // on screen, for what is drawn for one account only (MessageLogger).
+    crate::gateway::screen_seen(store);
     if STORE.load(Ordering::Relaxed) == store || store == 0 { return; }
     // One more owner, never given back: the pointer stays good.
     let strong = unsafe { &*(store as *const AtomicU64) };
@@ -658,15 +661,25 @@ fn choose(m: &vinny_hook::macho::MachO) -> Result<usize, String> {
     Err(format!("this Discord's code isn't what Vinny knows ({})", why.join(", ")))
 }
 
+/// Watches the settings store Discord reads, on its own: which account is on
+/// screen is needed by more than the panel's button (MessageLogger draws for
+/// that account), so it doesn't wait for the panel's other hooks.
+pub fn install_store(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    let Some(b) = BUILDS.iter().find(|b| crate::settings_menu::section_hash(m, b.store) == Some(b.store.2)) else {
+        return Err("this Discord reads its settings store elsewhere".into());
+    };
+    vinny_hook::points::hookable(m, m.text_base + b.store.0)?;
+    match unsafe { vinny_hook::inline::probe((m.text_base + slide + b.store.0) as usize, 201, store_seen) } {
+        Ok(h) => { std::mem::forget(h); Ok(()) }
+        Err(e) => Err(format!("can't watch the settings store: {e}")),
+    }
+}
+
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     CHOSEN.store(choose(m)?, Ordering::Relaxed);
-    let b = build();
     BASE.store(m.text_base + slide, Ordering::Relaxed);
     check_numbers()?;
-    match unsafe { vinny_hook::inline::probe((m.text_base + slide + b.store.0) as usize, 201, store_seen) } {
-        Ok(h) => std::mem::forget(h),
-        Err(e) => return Err(format!("can't watch the settings store: {e}")),
-    }
+    let b = build();
     let hook = unsafe { vinny_hook::inline::install((m.text_base + slide + b.deliver.0) as usize, deliver as *const () as usize)? };
     DELIVER.store(hook.original as u64, Ordering::Relaxed);
     std::mem::forget(hook);

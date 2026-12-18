@@ -33,11 +33,14 @@ enum Seen {
     Kept,
 }
 
-/// Message id → what was seen, and when (forgotten after a few minutes).
-static SEEN: Mutex<Option<HashMap<u64, (Instant, Seen)>>> = Mutex::new(None);
+/// (client, by `gateway::client_key`; message id) → what was seen, and when (forgotten after a few
+/// minutes). By client: with two accounts signed in, both clients get the
+/// same message's delete, and each account answers for itself (MessageLogger's
+/// Ignore Self keeps one and lets the other go).
+static SEEN: Mutex<Option<HashMap<(u64, u64), (Instant, Seen)>>> = Mutex::new(None);
 const FORGET: Duration = Duration::from_secs(300);
 
-fn with<T>(f: impl FnOnce(&mut HashMap<u64, (Instant, Seen)>) -> T) -> T {
+fn with<T>(f: impl FnOnce(&mut HashMap<(u64, u64), (Instant, Seen)>) -> T) -> T {
     let mut s = SEEN.lock().unwrap_or_else(|e| e.into_inner());
     let map = s.get_or_insert_with(HashMap::new);
     map.retain(|_, (at, _)| at.elapsed() < FORGET);
@@ -50,41 +53,53 @@ extern "C" fn local_delete(client: u64, channel: u64, message: u64) {
         let same = crate::forget::knows(client);
         crate::log(&format!("own_delete: Discord's drop uses the client the gateway showed: {}", if same { "yes" } else { "NO (clearing would use the wrong one)" }));
     });
-    let skip = std::panic::catch_unwind(|| should_skip(channel, message)).unwrap_or(false);
+    let skip = std::panic::catch_unwind(|| should_skip(client, channel, message)).unwrap_or(false);
     if skip { return; }
     let original: extern "C" fn(u64, u64, u64) = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Relaxed) as usize) };
     original(client, channel, message)
 }
 
-fn should_skip(channel: u64, message: u64) -> bool {
-    if with(|m| matches!(m.get(&message), Some((_, Seen::Kept)))) {
-        with(|m| m.remove(&message));
+fn should_skip(client: u64, channel: u64, message: u64) -> bool {
+    let key = (crate::gateway::client_key(client), message);
+    if with(|m| matches!(m.get(&key), Some((_, Seen::Kept)))) {
+        with(|m| m.remove(&key));
         crate::log("MessageLogger: kept your deleted message (the gateway's delete came first)");
         return true;
     }
     let wanted = crate::gateway::REWRITTEN.lock().map(|w| w.iter().any(|e| e == "MESSAGE_DELETE")).unwrap_or(false);
     if !wanted { return false; }
     let event = serde_json::json!({ "id": message.to_string(), "channel_id": channel.to_string() }).to_string();
-    let Some((name, json)) = crate::native::rewrite(vec![("MESSAGE_DELETE".into(), event)]).into_iter().next().flatten() else { return false };
-    with(|m| m.insert(message, (Instant::now(), Seen::Answered(name, json))));
+    // This runs in Discord's delete task, not in a gateway batch: "you" is
+    // the account of the client that deleted it.
+    let me = crate::gateway::me_of(client);
+    {
+        // A delete made in the window comes from the account on screen.
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3 {
+            let same = me.is_some() && me == crate::gateway::screen_account();
+            crate::log(&format!("own_delete: the deleting account is the one on screen: {}", if same { "yes" } else { "NO" }));
+        }
+    }
+    let Some((name, json)) = crate::native::rewrite_for(vec![("MESSAGE_DELETE".into(), event)], me).into_iter().next().flatten() else { return false };
+    with(|m| m.insert(key, (Instant::now(), Seen::Answered(name, json))));
     crate::log("MessageLogger: kept your deleted message (Discord's own drop skipped)");
     true
 }
 
-/// The gateway's MESSAGE_DELETE for `message`: what a plugin already made of
-/// it when Discord dropped it locally, if it did.
-pub fn answered(message: u64) -> Option<(String, String)> {
-    with(|m| match m.remove(&message) {
+/// `client`'s gateway MESSAGE_DELETE for `message`: what a plugin already
+/// made of it when Discord dropped it locally, if it did.
+pub fn answered(client: u64, message: u64) -> Option<(String, String)> {
+    with(|m| match m.remove(&(client, message)) {
         Some((_, Seen::Answered(name, json))) => Some((name, json)),
-        Some(other) => { m.insert(message, other); None }
+        Some(other) => { m.insert((client, message), other); None }
         None => None,
     })
 }
 
-/// The gateway's MESSAGE_DELETE for `message` was kept by a plugin: if
+/// `client`'s gateway MESSAGE_DELETE for `message` was kept by a plugin: if
 /// Discord drops it locally afterwards, that is skipped.
-pub fn kept(message: u64) {
-    with(|m| m.insert(message, (Instant::now(), Seen::Kept)));
+pub fn kept(client: u64, message: u64) {
+    with(|m| m.insert((client, message), (Instant::now(), Seen::Kept)));
 }
 
 /// The message id in a MESSAGE_DELETE's JSON (whole payload or just "d").
@@ -111,12 +126,20 @@ mod tests {
 
     #[test]
     fn a_delete_is_answered_once() {
-        with(|m| m.insert(7, (Instant::now(), Seen::Answered("MESSAGE_UPDATE".into(), "{}".into()))));
-        assert_eq!(answered(7), Some(("MESSAGE_UPDATE".into(), "{}".into())));
-        assert_eq!(answered(7), None);
-        kept(8);
-        assert_eq!(answered(8), None, "kept is not an answer");
-        assert!(with(|m| m.contains_key(&8)));
+        with(|m| m.insert((1, 7), (Instant::now(), Seen::Answered("MESSAGE_UPDATE".into(), "{}".into()))));
+        assert_eq!(answered(2, 7), None, "another account's client: not its answer");
+        assert_eq!(answered(1, 7), Some(("MESSAGE_UPDATE".into(), "{}".into())));
+        assert_eq!(answered(1, 7), None);
+        kept(1, 8);
+        assert_eq!(answered(1, 8), None, "kept is not an answer");
+        assert!(with(|m| m.contains_key(&(1, 8))));
+    }
+
+    /// One account keeping its copy doesn't stop the other's drop.
+    #[test]
+    fn kept_is_per_client() {
+        kept(3, 9);
+        assert!(with(|m| !m.contains_key(&(4, 9))));
     }
 
     #[test]

@@ -100,11 +100,15 @@ pub fn knows(client: u64) -> bool {
     CLIENTS.lock().is_ok_and(|c| c.contains(&inner))
 }
 
-/// The client to use for `channel`.
-fn client_for(channel: u64) -> Option<u64> {
+/// The client to use for `channel`: `account`'s own (0: not known), else the
+/// one that last saw the channel. With two accounts in one chat, each client
+/// keeps its own copy, so the account says which. (`gateway`'s client keys
+/// are the same `ArcInner` addresses as [`CLIENTS`].)
+fn client_for(account: u64, channel: u64) -> Option<u64> {
+    let own = (account != 0).then(|| crate::gateway::client_of(account)).flatten();
     let known = CHANNELS.lock().ok().and_then(|m| m.as_ref().and_then(|m| m.get(&channel).copied()));
     let clients = CLIENTS.lock().unwrap_or_else(|e| e.into_inner());
-    known.filter(|c| clients.contains(c)).or_else(|| clients.last().copied())
+    own.filter(|c| clients.contains(c)).or_else(|| known.filter(|c| clients.contains(c))).or_else(|| clients.last().copied())
 }
 
 /// A strong reference for a call, if the client is still alive.
@@ -127,17 +131,21 @@ fn release(inner: u64) {
     }
 }
 
-static WORK: OnceLock<Mutex<mpsc::Sender<(u64, u64)>>> = OnceLock::new();
+/// (account, channel, message); account 0: not known.
+type Ask = (u64, u64, u64);
 
-/// Make Discord forget `message` in `channel` (if it's loaded), soon, on Vinny's own thread.
-pub fn request(channel: u64, message: u64) {
+static WORK: OnceLock<Mutex<mpsc::Sender<Ask>>> = OnceLock::new();
+
+/// Make Discord forget `message` in `channel` (if it's loaded) in `account`'s
+/// client, soon, on Vinny's own thread.
+pub fn request(account: Option<u64>, channel: u64, message: u64) {
     if FNS.get().is_none() {
         static N: AtomicU64 = AtomicU64::new(0);
         if N.fetch_add(1, Ordering::Relaxed) == 0 { crate::log("forget: off on this Discord build; a cleared message stays until Discord reloads it"); }
         return;
     }
     let tx = WORK.get_or_init(|| {
-        let (tx, rx) = mpsc::channel::<(u64, u64)>();
+        let (tx, rx) = mpsc::channel::<Ask>();
         let _ = std::thread::Builder::new().name("vinny-forget".into()).spawn(move || {
             while let Ok(first) = rx.recv() {
                 let mut all = vec![first];
@@ -152,28 +160,28 @@ pub fn request(channel: u64, message: u64) {
         });
         Mutex::new(tx)
     });
-    let _ = tx.lock().map(|t| t.send((channel, message)));
+    let _ = tx.lock().map(|t| t.send((account.unwrap_or(0), channel, message)));
 }
 
-/// (channel, messages) in the order first asked.
-fn by_channel(pairs: &[(u64, u64)]) -> Vec<(u64, Vec<u64>)> {
-    let mut out: Vec<(u64, Vec<u64>)> = Vec::new();
-    for &(c, m) in pairs {
-        match out.iter_mut().find(|(ch, _)| *ch == c) {
+/// ((account, channel), messages) in the order first asked.
+fn by_channel(asks: &[Ask]) -> Vec<((u64, u64), Vec<u64>)> {
+    let mut out: Vec<((u64, u64), Vec<u64>)> = Vec::new();
+    for &(a, c, m) in asks {
+        match out.iter_mut().find(|(at, _)| *at == (a, c)) {
             Some((_, ms)) => { if !ms.contains(&m) { ms.push(m); } }
-            None => out.push((c, vec![m])),
+            None => out.push(((a, c), vec![m])),
         }
     }
     out
 }
 
-fn forget(pairs: &[(u64, u64)]) {
+fn forget(pairs: &[Ask]) {
     let Some(&(remove, local_event, location)) = FNS.get() else { return };
     let remove: extern "C" fn(*const u64, *const [u8; 32], *const u64, *const u64, u64) = unsafe { std::mem::transmute(remove as usize) };
     let local_event: extern "C" fn(*const u64, *const [u8; 0xb0], u64, u64) = unsafe { std::mem::transmute(local_event as usize) };
     let (mut done, mut skipped) = (0, 0);
-    for (channel, messages) in by_channel(pairs) {
-        let Some(inner) = client_for(channel).filter(|&c| upgrade(c)) else { skipped += messages.len(); continue };
+    for ((account, channel), messages) in by_channel(pairs) {
+        let Some(inner) = client_for(account, channel).filter(|&c| upgrade(c)) else { skipped += messages.len(); continue };
         let cell: u64 = inner;
         // The changed cache key: {Channel(channel), its message list}.
         let mut key = [0u8; 32];
@@ -217,7 +225,8 @@ mod tests {
 
     #[test]
     fn grouped_by_channel_in_order() {
-        assert_eq!(by_channel(&[(1, 10), (2, 20), (1, 11), (1, 10)]), [(1, vec![10, 11]), (2, vec![20])]);
+        assert_eq!(by_channel(&[(0, 1, 10), (0, 2, 20), (0, 1, 11), (0, 1, 10)]), [((0, 1), vec![10, 11]), ((0, 2), vec![20])]);
+        assert_eq!(by_channel(&[(5, 1, 10), (6, 1, 10), (5, 1, 11)]), [((5, 1), vec![10, 11]), ((6, 1), vec![10])], "each account's client on its own");
     }
 
     #[test]

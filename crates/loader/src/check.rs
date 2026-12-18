@@ -23,11 +23,11 @@ fn main() -> std::process::ExitCode {
 
     // READY (whole payload, as gateway.apply carries it), then a friend removing you.
     let ready = r#"{"t":"READY","s":1,"op":0,"d":{"user":{"id":"1"},"relationships":[{"id":"42","type":1,"user":{"id":"42","username":"amy","global_name":"Amy"}}],"guilds":[]}}"#;
-    let fx = v.gateway("READY", ready);
+    let fx = v.gateway("READY", ready, None);
     v.apply(fx);
-    let fx = v.gateway("RELATIONSHIP_REMOVE", r#"{"t":"RELATIONSHIP_REMOVE","s":2,"op":0,"d":{"id":"42","type":1}}"#);
+    let fx = v.gateway("RELATIONSHIP_REMOVE", r#"{"t":"RELATIONSHIP_REMOVE","s":2,"op":0,"d":{"id":"42","type":1}}"#, None);
     check(fx.iter().any(|e| matches!(e, Effect::Notify { body: Some(b), .. } if b.contains("Amy"))), "RELATIONSHIP_REMOVE → a notification naming Amy");
-    check(v.gateway("UNSUBSCRIBED_EVENT", "{}").is_empty(), "events nobody subscribed to are ignored");
+    check(v.gateway("UNSUBSCRIBED_EVENT", "{}", None).is_empty(), "events nobody subscribed to are ignored");
 
     let saved = load_store(&store).unwrap().0.get(STORE_PLUGINS).cloned().unwrap_or_default();
     check(saved.contains("RelationshipNotifier"), "settings saved to Vinny's own storage");

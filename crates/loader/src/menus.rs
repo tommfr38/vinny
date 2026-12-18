@@ -124,7 +124,7 @@ fn id(v: u64) -> Option<u64> { (v >> 22 != 0 && v >> 63 == 0).then_some(v) }
 
 /// What the menu a builder makes is about, from its arguments.
 fn subject(kind: MenuKind, r: &[u64; 9]) -> Option<MenuSubject> {
-    let mut s = MenuSubject { kind, ..MenuSubject::default() };
+    let mut s = MenuSubject { kind, me: crate::gateway::screen_account(), ..MenuSubject::default() };
     match kind {
         MenuKind::Guild => s.guild_id = Some(id(r[0])?),
         MenuKind::Channel | MenuKind::GroupDm => s.channel_id = Some(id(r[0])?),
@@ -440,7 +440,7 @@ unsafe extern "C-unwind" fn clicked(data: *const Click, _: u64, _: u64, _: u64) 
     std::panic::catch_unwind(|| {
         let c = unsafe { data.read() };
         let some = |v: u64| (v != 0).then_some(v);
-        let s = MenuSubject { kind: KINDS[c.kind as usize % KINDS.len()], message_id: some(c.message), channel_id: some(c.channel), guild_id: some(c.guild), user_id: some(c.user) };
+        let s = MenuSubject { kind: KINDS[c.kind as usize % KINDS.len()], message_id: some(c.message), channel_id: some(c.channel), guild_id: some(c.guild), user_id: some(c.user), me: crate::gateway::screen_account() };
         crate::log(&format!("menu: a Vinny item was clicked ({:?} menu)", s.kind));
         crate::native::send(crate::native::Work::MenuClick(c.tag as u32, s));
     }).is_ok()

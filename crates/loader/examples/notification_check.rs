@@ -68,7 +68,7 @@ fn main() {
     }
     notifications::update(notifications::Update::Installed);
     notifications::update(notifications::Update::Installed);
-    notifications::plugin("New login to your account".into(), Some("A session started from mobile on android. If this wasn't you, change your password.".into()), None);
+    notifications::plugin("BetterSessions".into(), Some("New session:\nandroid · mobile".into()), None);
     notifications::plugin("Friend removed".into(), Some("Amy is no longer your friend.".into()), Some(Duration::from_millis(800)));
     pump(0.25);
     assert_eq!(parent.subviews().count(), 3);

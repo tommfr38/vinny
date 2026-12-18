@@ -42,7 +42,7 @@ impl Plugin for TypingIndicator {
         ctx.decorate(0, Slot::ChannelEnd, 0)
     }
     fn stop(&mut self) { self.typing.borrow_mut().clear(); }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
         let Some(channel) = snow(d.get("channel_id")) else { return vec![] };
         match event {
             "TYPING_START" => {
@@ -85,13 +85,13 @@ mod tests {
         let cfg = Config::new(&p.options(), None);
         let names = Names::default();
         let at = |now, me| RenderCtx { now_ms: now, names: &names, place: Place::default(), me };
-        let fx = p.on_gateway(0, "TYPING_START", &json!({"channel_id": "1", "user_id": "5", "timestamp": 1000}), &cfg);
+        let fx = p.on_gateway(0, "TYPING_START", &json!({"channel_id": "1", "user_id": "5", "timestamp": 1000}), None, &cfg);
         assert_eq!(fx[0], Effect::Redraw(Some(1)));
         assert!(matches!(fx[1], Effect::Delay { ms: 10_100, .. }));
-        p.on_gateway(0, "TYPING_START", &json!({"channel_id": "1", "user_id": "6", "timestamp": 1002}), &cfg);
+        p.on_gateway(0, "TYPING_START", &json!({"channel_id": "1", "user_id": "6", "timestamp": 1002}), None, &cfg);
         assert_eq!(p.render_at(0, 1, &at(1_003_000, None), &cfg).unwrap().text, "⌨ 2");
         assert_eq!(p.render_at(0, 1, &at(1_003_000, Some(6)), &cfg).unwrap().text, "⌨", "not counting yourself");
-        p.on_gateway(0, "MESSAGE_CREATE", &json!({"channel_id": "1", "author": {"id": "6"}}), &cfg);
+        p.on_gateway(0, "MESSAGE_CREATE", &json!({"channel_id": "1", "author": {"id": "6"}}), None, &cfg);
         assert_eq!(p.render_at(0, 1, &at(1_003_000, None), &cfg).unwrap().text, "⌨");
         assert!(p.render_at(0, 1, &at(1_010_001, None), &cfg).is_none(), "expired");
     }

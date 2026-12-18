@@ -15,6 +15,8 @@ pub mod message_row;
 mod account;
 mod ready;
 mod own_delete;
+mod own_removal;
+mod auth_sessions;
 mod edit_last;
 mod send_hook;
 mod edit_hook;
@@ -147,7 +149,7 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
     if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "gateway.apply") {
         // Events rewritten in the parse loop are brought in line in the batch
         // too (see `gateway::apply`); then plugins observe them all.
-        let batch = unsafe { (*regs)[1] };
+        let (client, batch) = unsafe { ((*regs)[0], (*regs)[1]) };
         if let Err(e) = std::panic::catch_unwind(|| gateway::apply(batch)) {
             static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
             let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
@@ -158,7 +160,16 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
         let events = gateway::read_batch(batch);
         if events.iter().any(|(name, _)| name == "READY") { panel::ready_applied(); }
         let events = server_names::add(ready::settle(events));
-        if !events.is_empty() { native::send(native::Work::Gateway(events)); }
+        // x0 is the client the batch came to: plugins learn whose events they are.
+        if !events.is_empty() {
+            let me = gateway::me_of(client);
+            // A friend you removed or a server or group you left says so.
+            let events = own_removal::mark(events, me);
+            // After its READY, an account's servers by name.
+            let events = server_names::with_names(events, client);
+            for (_, json) in events.iter().filter(|(name, _)| name == "SESSIONS_REPLACE") { gateway::note_sessions(me, json); }
+            native::send(native::Work::Gateway(events, me));
+        }
     }
     if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "ops.typing") {
         let regs = unsafe { &*regs };
@@ -377,6 +388,14 @@ fn install_hooks() {
         Ok(()) => log("server names: a plugin told that you lost a server is told its name"),
         Err(e) => log(&format!("server names: a server you lose may be named by its number: {e}")),
     }
+    match own_removal::install(&m, slide) {
+        Ok(()) => log("hooked Discord's remove-friend, leave-server and leave-group requests: your own removals aren't told back to you"),
+        Err(e) => log(&format!("RelationshipNotifier: a friend you remove or a server you leave may be told back to you: {e}")),
+    }
+    match auth_sessions::install(&m, slide) {
+        Ok(()) => log("hooked Discord's reading of your login list: BetterSessions sees each login when Discord fetches it"),
+        Err(e) => log(&format!("BetterSessions: Vinny can't read your login list: {e}")),
+    }
     match own_delete::install(&m, slide) {
         Ok(()) => log("hooked Discord's own message drop: messages you delete can stay"),
         Err(e) => log(&format!("MessageLogger: messages you delete will vanish: {e}")),
@@ -444,6 +463,11 @@ fn install_hooks() {
         (true, Ok(())) => log("hooked the window's root draw: plugins can ask before a message is sent"),
         (false, _) => log("questions off: Discord's UI builders differ on this build; a message a plugin would ask about isn't sent"),
         (true, Err(e)) => log(&format!("questions off: a message a plugin would ask about isn't sent: {e}")),
+    }
+    // Which account is on screen (several can be signed in).
+    match panel::install_store(&m, slide) {
+        Ok(()) => log("watching which account is on screen"),
+        Err(e) => log(&format!("which account is on screen isn't known: {e}")),
     }
     // Vinny's rows in Discord's settings sidebar (probe ids 14 and 15).
     match settings_menu::install(&m, slide, (14, 15), probe_hit) {

@@ -74,7 +74,7 @@ impl Plugin for PlatformIndicators {
     fn render(&self, _: u16, user: u64, _: u64, _: &Config) -> Option<Decoration> {
         render(self.seen.borrow().get(&user)?)
     }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
         match event {
             "PRESENCE_UPDATE" => self.store(d).map(|id| vec![Effect::Redraw(Some(id))]).unwrap_or_default(),
             "READY_SUPPLEMENTAL" => {
@@ -107,12 +107,12 @@ mod tests {
         let p = PlatformIndicators::default();
         let cfg = Config::default();
         let up = |s: &str| json!({"user": {"id": "5"}, "client_status": {"web": s}});
-        assert_eq!(p.on_gateway(0, "PRESENCE_UPDATE", &up("dnd"), &cfg), vec![Effect::Redraw(Some(5))]);
+        assert_eq!(p.on_gateway(0, "PRESENCE_UPDATE", &up("dnd"), None, &cfg), vec![Effect::Redraw(Some(5))]);
         assert_eq!(p.render(0, 5, 0, &cfg).unwrap().text, "🌐");
-        assert!(p.on_gateway(0, "PRESENCE_UPDATE", &up("dnd"), &cfg).is_empty(), "no change, no redraw");
-        p.on_gateway(0, "PRESENCE_UPDATE", &json!({"user": {"id": "5"}, "client_status": {}}), &cfg);
+        assert!(p.on_gateway(0, "PRESENCE_UPDATE", &up("dnd"), None, &cfg).is_empty(), "no change, no redraw");
+        p.on_gateway(0, "PRESENCE_UPDATE", &json!({"user": {"id": "5"}, "client_status": {}}), None, &cfg);
         assert_eq!(p.render(0, 5, 0, &cfg), None, "went offline");
-        p.on_gateway(0, "READY_SUPPLEMENTAL", &json!({"merged_presences": {"friends": [{"user_id": "7", "client_status": {"mobile": "online"}}], "guilds": [[{"user_id": "8", "client_status": {"embedded": "idle"}}]]}}), &cfg);
+        p.on_gateway(0, "READY_SUPPLEMENTAL", &json!({"merged_presences": {"friends": [{"user_id": "7", "client_status": {"mobile": "online"}}], "guilds": [[{"user_id": "8", "client_status": {"embedded": "idle"}}]]}}), None, &cfg);
         assert_eq!(p.render(0, 7, 0, &cfg).unwrap().text, "📱");
         assert_eq!(p.render(0, 8, 0, &cfg).unwrap().text, "🎮");
     }

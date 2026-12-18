@@ -43,7 +43,7 @@ impl Plugin for MessageLatency {
         ctx.decorate(0, Slot::MessageHeader, 0)
     }
     fn stop(&mut self) { *self.seen.borrow_mut() = Default::default(); }
-    fn on_gateway(&self, _: u16, _: &str, d: &Value, cfg: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, _: &str, d: &Value, _me: Option<u64>, cfg: &Config) -> Vec<Effect> {
         if cfg.bool("ignoreBots") && d.get("author").and_then(|a| a.get("bot")).and_then(Value::as_bool) == Some(true) { return vec![]; }
         let (Some(ms), Some(id)) = (latency_ms(d), d.get("id").and_then(|i| i.as_str()?.parse().ok())) else { return vec![] };
         let threshold = (cfg.num("latency").max(0.0) * 1000.0) as u64;
@@ -78,14 +78,14 @@ mod tests {
         let t = 1_765_000_000_000;
         let slow = json!({"id": sf(t + 4_600).to_string(), "nonce": sf(t).to_string(), "author": {"id": "5"}});
         assert_eq!(latency_ms(&slow), Some(4_600));
-        let fx = p.on_gateway(0, "MESSAGE_CREATE", &slow, &cfg);
+        let fx = p.on_gateway(0, "MESSAGE_CREATE", &slow, None, &cfg);
         let id = sf(t + 4_600);
         assert_eq!(fx, vec![Effect::Redraw(Some(id))]);
         assert_eq!(p.render(0, id, 0, &cfg), Some(Decoration { text: "⏱ 5s".into(), color: Some(0xFFF2_3F43) }));
         let fast = json!({"id": sf(t + 300).to_string(), "nonce": sf(t).to_string()});
-        assert!(p.on_gateway(0, "MESSAGE_CREATE", &fast, &cfg).is_empty(), "under the threshold");
+        assert!(p.on_gateway(0, "MESSAGE_CREATE", &fast, None, &cfg).is_empty(), "under the threshold");
         assert_eq!(latency_ms(&json!({"id": "1", "nonce": "hello"})), None);
         let bot = json!({"id": sf(t + 9_000).to_string(), "nonce": sf(t).to_string(), "author": {"bot": true}});
-        assert!(p.on_gateway(0, "MESSAGE_CREATE", &bot, &cfg).is_empty());
+        assert!(p.on_gateway(0, "MESSAGE_CREATE", &bot, None, &cfg).is_empty());
     }
 }

@@ -63,9 +63,20 @@ static ARMED: AtomicBool = AtomicBool::new(false);
 static COUNTED: AtomicBool = AtomicBool::new(false);
 /// Servers lost in a batch that plugins haven't got yet: id and name. Not per
 /// thread: Discord may finish a batch on another one than it applied it on.
-static NAMES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
+static LOST_NAMES: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
 /// More than one batch loses.
 const MOST: usize = 256;
+
+/// The Vinny event that names an account's servers: `{"guilds": [{"id", "name"}]}`.
+/// READY on this build names none, so a plugin that must say a server's name
+/// later (one you were removed from while Discord was closed) learns them here,
+/// once after each READY, from Discord's cache.
+pub const NAMES: &str = "VINNY_SERVER_NAMES";
+/// Clients (by `gateway::client_key`) whose READY came and whose servers
+/// haven't been read yet.
+static AWAITING: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+/// Clients' servers read after their READY, until their next batch goes to plugins.
+static READ: Mutex<Vec<(u64, Vec<(u64, String)>)>> = Mutex::new(Vec::new());
 
 /// The locked cache of the client in the slot at `client`.
 fn cache_of(client: u64) -> Option<u64> {
@@ -97,7 +108,48 @@ fn lost(json: &str) -> Option<u64> {
 /// plugins that change events come after this.
 pub fn before(client: u64, name: &str, json: impl FnOnce() -> Option<String>) {
     if !ARMED.load(Ordering::Relaxed) { return; }
-    let _ = catch_unwind(AssertUnwindSafe(|| look(client, name, json, &COUNTED, &NAMES, |line| crate::log(line))));
+    let _ = catch_unwind(AssertUnwindSafe(|| look(client, name, json, &COUNTED, &LOST_NAMES, |line| crate::log(line))));
+    let _ = catch_unwind(AssertUnwindSafe(|| after_ready(client, crate::gateway::client_key(client), name, &AWAITING, &READ, read_all)));
+}
+
+/// Every server in the cache of the client in the slot at `client` that has a name.
+fn read_all(client: u64) -> Option<Vec<(u64, String)>> {
+    let all = servers(cache_of(client)?).ok()?;
+    Some(all.iter().filter_map(|s| Some((s.id, name_in(s)?))).collect())
+}
+
+/// After a client's READY, the first event it looks at finds the cache full:
+/// its servers' names are read then. `key` tells clients apart.
+fn after_ready(client: u64, key: u64, name: &str, awaiting: &Mutex<Vec<u64>>, read: &Mutex<Vec<(u64, Vec<(u64, String)>)>>, read_all: impl Fn(u64) -> Option<Vec<(u64, String)>>) {
+    let mut awaiting = awaiting.lock().unwrap_or_else(|e| e.into_inner());
+    if crate::ready::is_ready(name) {
+        if !awaiting.contains(&key) { awaiting.push(key); }
+        return;
+    }
+    let Some(at) = awaiting.iter().position(|k| *k == key) else { return };
+    awaiting.remove(at);
+    let Some(names) = read_all(client).filter(|n| !n.is_empty()) else { return };
+    let mut read = read.lock().unwrap_or_else(|e| e.into_inner());
+    read.retain(|(k, _)| *k != key);
+    read.push((key, names));
+}
+
+/// The batch for the client in the slot at `client`, with [`NAMES`] after it
+/// if its servers were read since its READY. Never panics.
+pub fn with_names(events: Vec<(String, String)>, client: u64) -> Vec<(String, String)> {
+    if !ARMED.load(Ordering::Relaxed) { return events; }
+    append_names(&READ, events, crate::gateway::client_key(client))
+}
+
+fn append_names(read: &Mutex<Vec<(u64, Vec<(u64, String)>)>>, mut events: Vec<(String, String)>, key: u64) -> Vec<(String, String)> {
+    let names = {
+        let mut read = read.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(at) = read.iter().position(|(k, _)| *k == key) else { return events };
+        read.remove(at).1
+    };
+    let guilds: Vec<Value> = names.into_iter().map(|(id, name)| serde_json::json!({"id": id.to_string(), "name": name})).collect();
+    events.push((NAMES.into(), serde_json::json!({ "guilds": guilds }).to_string()));
+    events
 }
 
 fn look(client: u64, name: &str, json: impl FnOnce() -> Option<String>, counted: &AtomicBool, names: &Mutex<Vec<(u64, String)>>, log: impl Fn(&str)) {
@@ -125,7 +177,7 @@ fn look(client: u64, name: &str, json: impl FnOnce() -> Option<String>, counted:
 
 /// The events of a batch Discord has applied, with the name of a server you
 /// lost as "name" in its GUILD_DELETE, unless Discord sent one. Never panics.
-pub fn add(events: Vec<(String, String)>) -> Vec<(String, String)> { add_from(&NAMES, events) }
+pub fn add(events: Vec<(String, String)>) -> Vec<(String, String)> { add_from(&LOST_NAMES, events) }
 
 fn add_from(names: &Mutex<Vec<(u64, String)>>, mut events: Vec<(String, String)>) -> Vec<(String, String)> {
     for (_, json) in events.iter_mut().filter(|(name, _)| name == LOST) {
@@ -327,5 +379,34 @@ mod tests {
             assert!(check(&vinny_hook::macho::MachO::parse(&file).unwrap()).is_err(), "one changed bit is refused");
             file[at] ^= 1;
         }
+    }
+
+    #[test]
+    fn each_accounts_servers_are_named_once_after_its_ready() {
+        let client = Client::new();
+        let (awaiting, read) = (Mutex::new(vec![]), Mutex::new(vec![]));
+        let step = |key: u64, name: &str| after_ready(client.at(), key, name, &awaiting, &read, read_all);
+        step(1, "MESSAGE_CREATE");
+        assert!(read.lock().unwrap().is_empty(), "no READY yet");
+        step(1, "READY");
+        step(2, "READY");
+        step(1, "READY_SUPPLEMENTAL");
+        assert!(read.lock().unwrap().is_empty(), "Discord hasn't applied READY yet");
+        step(1, "MESSAGE_CREATE");
+        let mut named = read.lock().unwrap()[0].1.clone();
+        named.sort();
+        assert_eq!(named, [(RUST, "Rust \u{1f980}".to_string()), (ZED, "Zed".to_string())], "a server without a name is left out");
+        step(1, "MESSAGE_CREATE");
+        assert_eq!(read.lock().unwrap().len(), 1, "once per READY");
+        let out = append_names(&read, vec![("MESSAGE_CREATE".into(), "{}".into())], 2);
+        assert_eq!(out.len(), 1, "the other account's weren't read yet");
+        let out = append_names(&read, vec![("MESSAGE_CREATE".into(), "{}".into())], 1);
+        assert_eq!(out[1].0, NAMES);
+        let v: Value = serde_json::from_str(&out[1].1).unwrap();
+        assert_eq!(v["guilds"].as_array().unwrap().len(), 2);
+        assert!(v["guilds"].as_array().unwrap().contains(&serde_json::json!({"id": ZED.to_string(), "name": "Zed"})));
+        assert!(append_names(&read, vec![], 1).is_empty(), "given once");
+        step(2, "TYPING_START");
+        assert_eq!(read.lock().unwrap()[0].0, 2, "the second account's, at its own first event");
     }
 }

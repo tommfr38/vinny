@@ -70,6 +70,10 @@ pub struct MenuSubject {
     pub channel_id: Option<u64>,
     pub guild_id: Option<u64>,
     pub user_id: Option<u64>,
+    /// The signed-in account whose window the menu is in (the account on
+    /// screen), if the host knows it: with several accounts signed in, each
+    /// sees the same message through its own client.
+    pub me: Option<u64>,
 }
 
 /// An icon from Discord's own set, for a context-menu item.
@@ -418,7 +422,10 @@ pub enum Effect {
     InsertComposer(String),
     OpenUrl(String),
     /// Display for the given duration, or until clicked or dismissed for `None`.
-    Notify { title: String, body: Option<String>, timeout: Option<std::time::Duration> },
+    /// `about`: the signed-in account it is about and that account's name; with
+    /// another account on screen (or the one on screen not known yet), the
+    /// title says which.
+    Notify { title: String, body: Option<String>, timeout: Option<std::time::Duration>, about: Option<(u64, String)> },
     /// GETs an outside https URL (Sunbird asks the user for the http permission
     /// once), then applies `then(status, body)`.
     Fetch { url: String, then: ThenFx },
@@ -446,9 +453,16 @@ pub enum Effect {
     /// turned off by "Toggle Deleted Highlight" (Vencord's class taken off: red
     /// and hidden toolbar buttons go, it stays deleted), and its earlier texts,
     /// oldest first. Not deleted with no earlier texts: drawn as Discord would.
-    MessageLook { id: u64, deleted: bool, plain: bool, edits: Vec<String> },
-    /// Makes Discord forget a message locally (a deleted one MessageLogger kept).
-    DropMessage { channel_id: u64, message_id: u64 },
+    /// `account`: the signed-in account it is drawn for (the `me` its event or
+    /// menu came with); none if not known, drawn for any.
+    MessageLook { account: Option<u64>, id: u64, deleted: bool, plain: bool, edits: Vec<String> },
+    /// Makes Discord forget a message locally (a deleted one MessageLogger
+    /// kept), in `account`'s client (any, if none).
+    DropMessage { account: Option<u64>, channel_id: u64, message_id: u64 },
+    /// Saves the plugin's own data (one JSON value, Vencord's DataStore), on
+    /// this computer only, for [`Ctx::remembered`] at its next start. `plugin`
+    /// is the plugin's name; the runtime sets it to the emitting plugin's.
+    Remember { plugin: &'static str, value: Value },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -474,6 +488,8 @@ pub struct Handle(pub u32);
 
 /// What Vinny needs from the client. The real one wraps Sunbird (`sunbird.rs`).
 pub trait Host {
+    /// What `plugin` last saved with [`Effect::Remember`], if anything.
+    fn remembered(&self, _plugin: &str) -> Option<Value> { None }
     fn require_requests(&self) -> Result<(), String>;
     /// Whether plugins can hand Discord an event of their own ([`Effect::Enqueue`]).
     fn require_events(&self) -> Result<(), String>;
@@ -604,6 +620,8 @@ pub struct Ctx<'a> {
 
 impl Ctx<'_> {
     pub fn require_requests(&self) -> Result<(), String> { self.host.require_requests() }
+    /// What this plugin last saved with [`Effect::Remember`] (on this computer), if anything.
+    pub fn remembered(&self) -> Option<Value> { self.host.remembered(self.name) }
     /// For a plugin whose work ends in [`Effect::Enqueue`]: without it, it would run and do nothing.
     pub fn require_events(&self) -> Result<(), String> { self.host.require_events() }
     fn tag(&self, local: u16) -> u32 { encode_tag(self.plugin, local) }
@@ -770,7 +788,7 @@ pub trait Plugin {
     fn on_request(&self, _tag: u16, _route: Route, _req: &RequestInfo, _cfg: &Config) -> RequestVerdict { RequestVerdict::Keep }
     fn on_command(&self, _tag: u16, _args: &Value, _place: Place, _cfg: &Config) -> Outcome { Outcome::None }
     fn on_double_tap(&self, _tag: u16, _msg: &MessageInfo, _me: Option<u64>, _cfg: &Config) -> Option<Gesture> { None }
-    fn on_gateway(&self, _tag: u16, _event: &str, _data: &Value, _cfg: &Config) -> Vec<Effect> { Vec::new() }
+    fn on_gateway(&self, _tag: u16, _event: &str, _data: &Value, _me: Option<u64>, _cfg: &Config) -> Vec<Effect> { Vec::new() }
     /// A response on an intercepted route; return a new body to replace it.
     fn on_response(&self, _tag: u16, _route: Route, _status: u16, _body: &Value, _cfg: &Config) -> Option<Value> { None }
     /// An intercepted response (`path` without its query, plus `query`): return a
@@ -1135,8 +1153,13 @@ impl Runtime {
         self.running(tag).and_then(|(e, local)| e.plugin.on_response(local, route, status, body, &e.config))
     }
 
-    pub fn on_gateway(&self, tag: u32, event: &str, data: &Value) -> Vec<Effect> {
-        self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_gateway(local, event, data, &e.config))
+    pub fn on_gateway(&self, tag: u32, event: &str, data: &Value, me: Option<u64>) -> Vec<Effect> {
+        let Some((e, local)) = self.running(tag) else { return vec![] };
+        let name = e.plugin.name();
+        e.plugin.on_gateway(local, event, data, me, &e.config).into_iter().map(|f| match f {
+            Effect::Remember { value, .. } => Effect::Remember { plugin: name, value },
+            f => f,
+        }).collect()
     }
 
     pub fn on_double_tap(&self, tag: u32, msg: &MessageInfo, me: Option<u64>) -> Option<Gesture> {
@@ -1223,6 +1246,8 @@ pub mod tests {
         pub tags: Vec<u32>,
         pub tweaks: Vec<String>,
         pub refuse: bool,
+        /// What a plugin saved last time ([`Host::remembered`]).
+        pub remembered: Option<Value>,
         next: u32,
     }
 
@@ -1237,6 +1262,7 @@ pub mod tests {
     }
 
     impl Host for FakeHost {
+        fn remembered(&self, _: &str) -> Option<Value> { self.remembered.clone() }
         fn require_requests(&self) -> Result<(), String> { Ok(()) }
         fn require_events(&self) -> Result<(), String> { Ok(()) }
         fn log(&self, _: Level, _: &str) {}

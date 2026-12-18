@@ -41,7 +41,7 @@ impl Plugin for SpotifyShareCommands {
         ctx.command(2, "artist", "Send your current Spotify artist", &[])
     }
     fn stop(&mut self) { *self.now.borrow_mut() = None; }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
         let sessions = if event == "READY" { d.get("sessions") } else { Some(d) };
         let found = sessions.and_then(Value::as_array).into_iter().flatten().find_map(|s| spotify(s.get("activities")?));
         *self.now.borrow_mut() = found;
@@ -69,10 +69,10 @@ mod tests {
         let p: &dyn Plugin = &owned;
         let cfg = Config::default();
         assert!(matches!(p.on_command(0, &Value::Null, Place::default(), &cfg), Outcome::Reply(_)));
-        p.on_gateway(0, "SESSIONS_REPLACE", &json!([{"activities": []}, {"activities": [{"name": "Spotify", "type": 2, "sync_id": "T1", "party": {"id": "spotify:5"}, "metadata": {"album_id": "A1", "artist_ids": ["R1", "R2"]}}]}]), &cfg);
+        p.on_gateway(0, "SESSIONS_REPLACE", &json!([{"activities": []}, {"activities": [{"name": "Spotify", "type": 2, "sync_id": "T1", "party": {"id": "spotify:5"}, "metadata": {"album_id": "A1", "artist_ids": ["R1", "R2"]}}]}]), None, &cfg);
         let send = |tag| match p.on_command(tag, &Value::Null, Place::default(), &cfg) { Outcome::Send(s) => s, _ => panic!() };
         assert_eq!((send(0), send(1), send(2)), ("https://open.spotify.com/track/T1".into(), "https://open.spotify.com/album/A1".into(), "https://open.spotify.com/artist/R1".into()));
-        p.on_gateway(0, "SESSIONS_REPLACE", &json!([{"activities": []}]), &cfg);
+        p.on_gateway(0, "SESSIONS_REPLACE", &json!([{"activities": []}]), None, &cfg);
         assert!(matches!(p.on_command(0, &Value::Null, Place::default(), &cfg), Outcome::Reply(_)), "stopped");
     }
 }

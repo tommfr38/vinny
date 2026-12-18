@@ -2,11 +2,10 @@
 //! the text of an edit you save.
 //!
 //! Vencord downloads the ClearURLs rule list (`data.min.json`: providers with a `urlPattern`,
-//! `rules`, `rawRules` and `exceptions`) when it starts. Vinny's plugins have no network, so a
-//! short list of common rules is built in ([`Rules::builtin`]), written as providers of the same
-//! shape. Everything else is Vencord's: [`Rules::clean`] is its `replacer`, [`Rules::clean_message`]
-//! its `cleanMessage`, and [`Rules::from_json`] reads the real list, so shipping the list with
-//! Vinny is a data change (see `vinny/Research/Vencord Message Events.md`).
+//! `rules`, `rawRules` and `exceptions`) when it starts. Vinny's plugins have no network, so the
+//! same file ships with Vinny ([`LIST`], `data/clearurls/`, LGPL-3.0) and all of it is used
+//! ([`Rules::shipped`]). Everything else is Vencord's: [`Rules::clean`] is its `replacer`,
+//! [`Rules::clean_message`] its `cleanMessage`, [`Rules::from_json`] its `createRules`.
 //!
 //! Vencord parses each link with the browser's `URL` class and writes it back with
 //! `url.toString()`; [`weburl`] does the same for `http` and `https` links (see its notes for
@@ -20,7 +19,9 @@ use crate::core::{Category, Clock, Config, Ctx, Level, Opt, OptKind, Plugin, Ver
 use crate::plugins::text_replace::JsRegex;
 use crate::plugins::unindent::is_js_space;
 
-/// Query parameters removed from every link. Names ending in `*` are prefixes.
+/// The tests' small list (the shipped one is [`LIST`]): query parameters removed from every
+/// link. Names ending in `*` are prefixes.
+#[cfg(test)]
 const GLOBAL: &[&str] = &[
     "utm_*", "fbclid", "gclid", "gclsrc", "dclid", "gbraid", "wbraid", "msclkid", "mc_cid", "mc_eid", "_ga", "_gl",
     "yclid", "igshid", "igsh", "ref_src", "ref_url", "twclid", "ttclid", "mkt_tok", "oly_anon_id", "oly_enc_id",
@@ -28,7 +29,8 @@ const GLOBAL: &[&str] = &[
     "sc_campaign", "sc_channel", "sc_content", "sc_medium", "sc_outcome", "sc_geo", "sc_country", "ncid", "spm",
 ];
 
-/// Parameters removed only on some sites: (host suffix, params).
+/// The tests' small list: parameters removed only on some sites (host suffix, params).
+#[cfg(test)]
 const PER_SITE: &[(&str, &[&str])] = &[
     ("youtube.com", &["si", "feature", "pp"]),
     ("youtu.be", &["si", "feature"]),
@@ -314,6 +316,9 @@ pub struct Provider {
 #[derive(Default)]
 pub struct Rules { providers: Vec<Provider> }
 
+/// The ClearURLs project's rule list, as Vencord downloads it (see `data/clearurls/README.md`).
+const LIST: &str = include_str!("../../data/clearurls/data.min.json");
+
 fn re(pattern: &str) -> Result<JsRegex, String> { JsRegex::new(pattern, "i") }
 
 /// A name from the lists above as a pattern for the whole parameter name: `utm_*` is a prefix.
@@ -323,7 +328,8 @@ fn name_pattern(rule: &str) -> String {
 }
 
 impl Rules {
-    /// The built-in list, plus the user's own `extra` parameters (every link).
+    /// The tests' small list, plus `extra` parameters (every link).
+    #[cfg(test)]
     pub fn builtin(extra: &[&str]) -> Rules {
         let any = "^https?://";
         let mut providers = vec![(any.to_string(), GLOBAL.to_vec())];
@@ -346,6 +352,24 @@ impl Rules {
                 }))
                 .collect(),
         }
+    }
+
+    /// The shipped list ([`LIST`], all of it, as Vencord uses the list it downloads), plus the
+    /// user's own `extra` parameters, removed from every link.
+    pub fn shipped(extra: &[&str]) -> Rules {
+        let mut rules = match Rules::from_json(LIST) {
+            Ok((rules, _)) => rules, // every provider reads (`the_shipped_list_reads`)
+            Err(_) => Rules::default(),
+        };
+        if !extra.is_empty() && let Ok(any) = re("^https?://") {
+            rules.providers.push(Provider {
+                url_pattern: any,
+                rules: extra.iter().filter_map(|n| re(&name_pattern(n)).ok()).collect(),
+                raw_rules: Vec::new(),
+                exceptions: Vec::new(),
+            });
+        }
+        rules
     }
 
     /// The real list (`data.min.json`). A pattern that can't be read is named in the second
@@ -445,7 +469,7 @@ fn rules_for(extra: &str) -> std::rc::Rc<Rules> {
         let mut cell = cell.borrow_mut();
         if let Some((key, rules)) = cell.as_ref() { if key == extra { return rules.clone(); } }
         let list: Vec<&str> = extra.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
-        let rules = std::rc::Rc::new(Rules::builtin(&list));
+        let rules = std::rc::Rc::new(Rules::shipped(&list));
         *cell = Some((extra.to_string(), rules.clone()));
         rules
     })
@@ -607,6 +631,35 @@ mod tests {
         assert_eq!(plugin.on_send_at(0, dirty, &clock, &cfg), Verdict::Replace("see https://e.com/a ok".into()));
         assert_eq!(plugin.on_edit_at(1, dirty, &clock, &cfg), Verdict::Replace("see https://e.com/a ok".into()));
         assert_eq!(plugin.on_edit_at(1, "plain", &clock, &cfg), Verdict::Keep);
+    }
+
+    #[test]
+    fn the_shipped_list_reads() {
+        let (rules, problems) = Rules::from_json(LIST).unwrap();
+        assert!(problems.is_empty(), "{problems:#?}");
+        assert_eq!(rules.providers.len(), 206);
+        assert_eq!(Rules::shipped(&["mine"]).providers.len(), 207, "extra parameters are one more provider");
+    }
+
+    #[test]
+    fn same_results_as_vencord_on_the_shipped_list() {
+        // (message, what Vencord's cleanMessage made of it), from node on the same list.
+        let pairs: Vec<(String, String)> = serde_json::from_str(include_str!("../../data/clearurls/vencord_results.json")).unwrap();
+        assert_eq!(pairs.len(), 30);
+        let rules = Rules::shipped(&[]);
+        for (text, want) in &pairs { assert_eq!(&rules.clean_message(text), want, "{text}"); }
+    }
+
+    #[test]
+    #[ignore = "timing, run by hand"]
+    fn timing_of_the_shipped_list() {
+        let t = std::time::Instant::now();
+        let rules = Rules::shipped(&[]);
+        let built = t.elapsed();
+        let text = "see https://www.amazon.com/dp/B08N5WRWNW/ref=sr_1_1?keywords=echo&qid=1&sr=8-1 and ".repeat(20);
+        let t = std::time::Instant::now();
+        let _ = rules.clean_message(&text);
+        eprintln!("build {built:?}, clean of 20 links {:?}", t.elapsed());
     }
 
     #[test]

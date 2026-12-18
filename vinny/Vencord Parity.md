@@ -4,6 +4,48 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 
 > Port counts track core implementations. For native availability, see [[Handoff Plugins]] or run `vinny plugins`. Available on Vinny's own hooks (2026-12-17): BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC, GameActivityToggle (owner-verified 2026-12-14), MessageLogger (owner-verified 2026-12-16), and since 2026-12-17 ClearURLs, TextReplace, Unindent, SendTimestamps, FakeNitro (seen on screen by Claude, not yet by the owner).
 
+## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
+
+Each was compared with Vencord's source (`src/plugins/<name>`, fetched 2026-12-18). For all eleven: every setting key and default, and the list of patches, flux handlers, commands, menus and buttons. Read in full: BetterSessions, RelationshipNotifier, SilentTyping, GameActivityToggle, TextReplace, SendTimestamps' send hook, Unindent, ClearURLs' hooks, and every MessageLogger patch. FakeNitro: its settings and the comments on its patches only. **Missing** = Vencord has it, Vinny doesn't. **Different** = both have it, but it behaves or reads differently. **Vinny only** = invented by the port. **Not checked** = Vencord has it, and whether Vinny does wasn't checked. Only TextReplace matches fully.
+
+- **BetterSessions** (fixed 2026-12-18: Discord's real login list, a seen list kept on this computer, Vencord's "New session:\n{os} · {platform} · {location}" text, one list per account)
+  - Done: Vinny reads Discord's login list (`/auth/sessions`, each login's `id_hash`) whenever Discord fetches it, through a probe on Phoenix's own reader (`auth_sessions.rs`). A login not seen before is told, whatever the background setting says (as Vencord's start-up check is). Logins gone are forgotten, as Vencord's are. The seen list is saved per account (`plugin-data/BetterSessions.json`, ids only). The title names the account when it isn't the one on screen.
+  - Different: Vinny can't ask for the list itself, so the check runs when Discord fetches it (opening User Settings does), not at start and every `checkInterval` minutes. `checkInterval` isn't offered: nothing polls. Checked 2026-12-18: Discord's only fetch is started by the Account page itself (`MyAccountPage::load`, which hands an async block, vtable `0x18b17f58`, poll `+0x68e30c4`, to gpui's spawn at `+0x694d458`). The other reader (`bridge.rs:418`, `+0x68d37fc`) is an async block too. Starting it needs that page and its gpui context, which exist only while Settings is open; the other way would be building a Rust future by hand, which is fragile. An account's first list is where it starts; Vencord notifies every unsaved login the first time.
+  - "Check for new sessions in the background" (off by default) also watches the gateway's live connections between reads: a device that reconnects can show as new there.
+  - Missing: clicking the notification doesn't open Devices. The Devices page: rename a session, the "NEW" badge, the exact time on hover, platform icons. They need a hook on the settings page.
+  - Vinny only: "Keep the notification until dismissed" (Vencord's are always permanent).
+- **RelationshipNotifier** (fixed 2026-12-18)
+  - Done: every Vencord setting but `notices` (`offlineRemovals`, `friends`, `friendRequestCancels`, `servers`, `groups`), Vencord's title "Relationship Notifier" and texts, offline removals (lists saved per account in `plugin-data/RelationshipNotifier.json`, compared at the next start), one state per signed-in account, and " · {account}" in the title when the removal is on an account not on screen.
+  - Your own removals: Vinny watches Discord's own remove-friend, leave-server and leave-group requests (`own_removal.rs`) and stays quiet about them, as Vencord does. Leaving several groups at once (`/users/@me/channels/bulk-leave`, builder `+0xc3b8cb8`) is covered too, read from the code only.
+  - Missing: `notices` (the warning bar at the top), the avatar or server icon in the notification, and opening the profile on click.
+  - Vinny only: "Notification duration".
+- **SilentTyping**
+  - Missing: `contextMenu` (a toggle in the message box's right-click menu, default on), `showTypingIn` (channel IDs where typing is always shown), the `/silenttype` command.
+  - Different: `showIcon` defaults to **on** in Vinny, **off** in Vencord.
+- **GameActivityToggle**
+  - Missing: `oldIcon`; right-click on the button for "Share Spotify Activity" (when exactly one Spotify account is connected). The tooltip ("Disable/Enable Game Activity") and the red "off" look are there.
+  - Vinny only: "Is enabled" and "Show the controller button" settings (Vencord has no settings for these: the button is always there and is the setting). `location` is Vencord Toolbox only (N/A).
+- **CustomRPC**
+  - Missing: profiles (several saved presences, pick one), the live preview in settings, the patch that shows your own presence's buttons to you.
+  - Not checked: whether the status comes back after a reconnect (Vencord sets it again on `START_SESSION`; Vinny sets it when the plugin starts).
+  - Different: Vencord's Application ID is optional (it sends "0"); Vinny refuses without one. Vencord's on/off key is `enablePresence`; Vinny's is `enabled`.
+- **MessageLogger**
+  - Missing: `deleteStyle` (red text or overlay), `collapseDeleted` (with its "deleted messages" group), the edit-history window (click "(edited)"), bulk deletes (`MESSAGE_DELETE_BULK`; Roadmap), messages loaded from history (only ones that arrived while Vinny ran are kept; Roadmap).
+  - Different: Ignore Channels doesn't match a thread's parent channel (already noted in the code).
+  - Not checked: a reply keeps showing the message it quotes after that one is deleted (Vencord stops `ReferencedMessageStore` dropping it); a deleted message's right-click menu loses its first section; `+:emoji:` reacts to the last message that isn't deleted; a deleted message's attachments are marked and can't be removed.
+- **FakeNitro** (emoji and sticker parts)
+  - Missing (from its settings and patch comments): `transformEmojis`, `transformStickers`, `transformCompoundSentence` (drawing received links as emojis or stickers), `enableStreamQualityBypass`, client themes, custom app icons, soundboard sounds, emoji use in the voice-call picker, subscription-locked emojis.
+- **ClearURLs**
+  - Fixed 2026-12-18: Vinny now ships the ClearURLs project's full rule list (`crates/vinny/data/clearurls/`, 206 providers, LGPL-3.0, the owner's yes). Vencord downloads it each start; Vinny's copy changes only with a Vinny update (steps in that folder's README).
+  - Vinny only: "extra" parameters to strip.
+- **SendTimestamps**
+  - Missing: the chat-bar button with the date and time picker.
+- **Unindent**
+  - Missing: unindenting code blocks as they are drawn (received messages too).
+- **TextReplace**: matches (both lists, the rule editor and tester, sends only, not in Vencord's rule-sharing channel).
+
+The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so they don't run at all; they weren't audited.
+
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 16 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
@@ -30,7 +72,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | betterRoleContext | 🔒 Blocked | File format to use when viewing role icons | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterRoleDot | 🔒 Blocked | Show both role dot and coloured names | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterSearch | 🔒 Blocked | Allows you to use channel message search options that aren't normally available | needs a hook Phoenix/Sunbird doesn't expose yet |
-| betterSessions | ✅ Vinny | Check for new sessions in the background, and display notifications when they are detected | new-session notifications (renaming sessions needs a settings-page hook) |
+| betterSessions | ✅ Vinny | Check for new sessions in the background, and display notifications when they are detected | Discord's real login list, read when Discord fetches it (opening User Settings), seen list kept per account; `checkInterval` and the Devices page are missing (see the audit above) |
 | betterSettings | 🔒 Blocked | Disable the crossfade animation | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterUploadButton | 🔒 Blocked | Upload with a single click, open menu with right click | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterYoutubeEmbeds | 🔒 Blocked | Restore videos blocked from displaying in Discord, for example by UMG | needs a hook Phoenix/Sunbird doesn't expose yet |
@@ -38,7 +80,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | blurNsfw | ✅ Vinny | Blur Amount (in pixels) | ported |
 | callTimer | ✅ Vinny | The timer format. This can be any valid moment.js format | ported |
 | characterCounter | 🔒 Blocked | Enable yellow/red colouring as you get closer to the character limit | needs a hook Phoenix/Sunbird doesn't expose yet |
-| clearURLs | ✅ Vinny | Automatically removes tracking elements from URLs you send | works natively (sends and edits). Difference: a short rule list of Vinny's own, not the ClearURLs project's full one (LGPL-3.0: owner's decision) |
+| clearURLs | ✅ Vinny | Automatically removes tracking elements from URLs you send | works natively (sends and edits), with the ClearURLs project's full rule list shipped in Vinny (2026-12-18); 30 reference links give the same result as Vencord's code |
 | clientTheme | 🔒 Blocked | Recreation of the old client theme experiment. Add a color to your Discord client theme | needs a hook Phoenix/Sunbird doesn't expose yet |
 | colorSighted | 🔒 Blocked | Removes the colorblind-friendly icons from statuses, just like 2015-2017 Discord | needs a hook Phoenix/Sunbird doesn't expose yet |
 | consoleJanitor | ⛔ N/A | Disables Discords loggers | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
@@ -128,7 +170,7 @@ Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plug
 | quickReply | 🔒 Blocked | Ping reply by default | needs a hook Phoenix/Sunbird doesn't expose yet |
 | reactErrorDecoder | ⛔ N/A |  | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | readAllNotificationsButton | ✅ Vinny | Read all server notifications with a single button click! | ported |
-| relationshipNotifier | ✅ Vinny | Notifies you when a friend, group chat, or server removes you. | works natively, names the server ([[Research/Server Names]]). Difference: it also tells you about a server you left yourself, Vencord doesn't |
+| relationshipNotifier | ✅ Vinny | Notifies you when a friend, group chat, or server removes you. | works natively with every Vencord setting, offline removals and per-account state; your own removals stay quiet; `notices` and click-to-profile are missing (see the audit above) |
 | replaceGoogleSearch | ✅ Vinny | Name of the custom search engine | ported |
 | replyTimestamp | 🔒 Blocked | Shows a timestamp on replied-message previews | needs a hook Phoenix/Sunbird doesn't expose yet |
 | revealAllSpoilers | 🔒 Blocked | Reveal all spoilers in a message by Ctrl-clicking a spoiler, or in the chat with Ctrl+Shif | needs a hook Phoenix/Sunbird doesn't expose yet |

@@ -83,7 +83,8 @@ const ACTIVITY: Keep = Obj(&[
 /// session_id, resume_gateway_url, the user's e-mail, phone and MFA state,
 /// connected accounts (they hold tokens), session ids, settings.
 const READY: Keep = Obj(&[
-    ("user", Obj(&[("id", Id), ("premium_type", Num)])),
+    // Your own name: with two accounts signed in, a plugin can say which one it means.
+    ("user", Obj(&[("id", Id), ("username", Text), ("global_name", Text), ("premium_type", Num)])),
     ("users", List(&USER)),
     ("relationships", List(&Obj(&[("id", Id), ("user_id", Id), ("type", Num), ("user", USER)]))),
     ("private_channels", List(&Obj(&[("id", Id), ("type", Num), ("name", Text), ("recipient_ids", List(&Id)), ("recipients", List(&Obj(&[("id", Id)])))]))),
@@ -165,6 +166,15 @@ impl<'de> Visitor<'de> for Field {
     fn visit_str<E>(self, s: &str) -> Result<Self::Value, E> { Ok(self.0.iter().find(|(name, _)| *name == s)) }
 }
 
+/// Only the account a READY is for.
+const READY_USER: Keep = Obj(&[("user", Obj(&[("id", Id)]))]);
+
+/// The id of the account a READY is for: nothing else is copied out of its
+/// text. `None` if it has none.
+pub fn user_id(json: &str) -> Option<u64> {
+    filter(&READY_USER, json)?["user"]["id"].as_str()?.parse().ok().filter(|&id| id != 0)
+}
+
 /// `json` cut down to `keep`; `None` if it isn't JSON of that kind.
 fn filter(keep: &'static Keep, json: &str) -> Option<Value> {
     let mut d = serde_json::Deserializer::from_str(json);
@@ -203,9 +213,10 @@ fn reduce(event: &str, json: &str) -> Result<(String, String), &'static str> {
     Ok((v.to_string(), line))
 }
 
-/// READY lists every user once, in `users`, and its relationships only have
-/// their id. Plugins look for the name in the relationship, where Discord's
-/// other events have it.
+/// READY lists every user once, in `users`, and its relationships and DMs
+/// only have their ids. Plugins look for the name in the relationship, where
+/// Discord's other events have it, and in a DM's `recipients` (a group without
+/// a name is called by its members' names).
 fn name_friends(ready: &mut Value) {
     let Some(Value::Array(users)) = ready.as_object_mut().and_then(|r| r.remove("users")) else { return };
     let users: HashMap<&str, &Value> = users.iter().filter_map(|u| Some((u["id"].as_str()?, u))).collect();
@@ -213,6 +224,11 @@ fn name_friends(ready: &mut Value) {
         if r.contains_key("user") { continue; }
         let user = r.get("user_id").or_else(|| r.get("id")).and_then(Value::as_str).and_then(|id| users.get(id));
         if let Some(&user) = user { r.insert("user".into(), user.clone()); }
+    }
+    for c in ready.get_mut("private_channels").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+        let Some(ids) = c.get("recipient_ids").and_then(Value::as_array) else { continue };
+        let named: Vec<Value> = ids.iter().filter_map(|id| users.get(id.as_str()?)).map(|&u| u.clone()).collect();
+        if !named.is_empty() { c.insert("recipients".into(), named.into()); }
     }
 }
 
@@ -258,6 +274,15 @@ pub fn install(m: &vinny_hook::macho::MachO, _slide: u64) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_ready_says_whose_it_is_and_nothing_else_is_copied() {
+        assert_eq!(user_id(r#"{"v":9,"user":{"id":"42","email":"x"},"guilds":[{"id":"1"}],"auth_token":"t"}"#), Some(42));
+        assert_eq!(user_id(r#"{"guilds":[]}"#), None);
+        assert_eq!(user_id(r#"{"user":{"id":"0"}}"#), None);
+        assert_eq!(user_id("not json"), None);
+    }
+
     use super::*;
     use serde_json::json;
 
@@ -269,7 +294,7 @@ mod tests {
         serde_json::from_str(r#"{
             "v": 9, "auth_token": "S3CRET", "session_id": "S3CRET", "static_client_session_id": "S3CRET",
             "resume_gateway_url": "S3CRET", "analytics_token": "S3CRET", "session_type": "normal",
-            "user": {"id": "1", "premium_type": 2, "email": "S3CRET", "phone": "S3CRET", "username": "S3CRET", "mfa_enabled": true, "verified": true, "bio": "S3CRET"},
+            "user": {"id": "1", "premium_type": 2, "email": "S3CRET", "phone": "S3CRET", "username": "me", "global_name": "Me", "mfa_enabled": true, "verified": true, "bio": "S3CRET"},
             "connected_accounts": [{"type": "spotify", "access_token": "S3CRET", "id": "S3CRET"}],
             "users": [{"id": "42", "username": "amy", "global_name": "Amy", "avatar": "S3CRET"}, {"id": "43", "username": "bo", "email": "S3CRET"}],
             "relationships": [
@@ -303,13 +328,14 @@ mod tests {
     #[test]
     fn plugins_get_exactly_these_fields() {
         assert_eq!(reduced("READY", &ready()), json!({
-            "user": {"id": "1", "premium_type": 2},
+            "user": {"id": "1", "username": "me", "global_name": "Me", "premium_type": 2},
             "relationships": [
                 {"id": "42", "user_id": "42", "type": 1, "user": {"id": "42", "username": "amy", "global_name": "Amy"}},
                 {"id": "43", "type": 2, "user": {"id": "43", "username": "bo"}},
                 {"id": "44", "type": 1, "user": {"id": "44", "username": "cy"}},
             ],
-            "private_channels": [{"id": "90", "type": 3, "name": "group", "recipient_ids": ["42", "43"]}],
+            "private_channels": [{"id": "90", "type": 3, "name": "group", "recipient_ids": ["42", "43"],
+                                  "recipients": [{"id": "42", "username": "amy", "global_name": "Amy"}, {"id": "43", "username": "bo"}]}],
             "read_state": {"entries": [{"id": "201", "last_message_id": "300"}]},
             "sessions": [{"activities": [{"name": "Spotify", "type": 2, "sync_id": "track", "party": {"id": "spotify:1"}, "metadata": {"album_id": "al", "artist_ids": ["ar"]}}]}],
             "guilds": [

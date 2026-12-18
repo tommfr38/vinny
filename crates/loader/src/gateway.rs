@@ -123,11 +123,160 @@ pub static REWRITTEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// Whether the hook in front of Discord's parsing is in place.
 pub static PARSE_HOOKED: AtomicBool = AtomicBool::new(false);
 static REWRITES: AtomicU64 = AtomicU64::new(0);
-/// Your account's id, once known: read from READY's user each time Discord
-/// connects (`account.rs`), whatever plugins are on; 0 until then.
+/// The account id of the READY read last (`account.rs`), whatever plugins are
+/// on; 0 until then. With two accounts signed in it is either of them: only
+/// [`me_here`] falls back to it, and only while no client's own is known.
 static ME: AtomicU64 = AtomicU64::new(0);
-pub fn me() -> Option<u64> { Some(ME.load(Ordering::Relaxed)).filter(|&id| id != 0) }
 pub fn set_me(id: u64) { ME.store(id, Ordering::Relaxed); }
+
+/// Logs, a few times, whose account a session list (`SESSIONS_REPLACE`) came
+/// to (known or not, and whether it is the last READY's), how many sessions
+/// it holds and how many weren't in that account's previous list. Counts
+/// only, no ids (D15).
+pub fn note_sessions(me: Option<u64>, json: &str) {
+    static N: AtomicU64 = AtomicU64::new(0);
+    static LAST: Mutex<Vec<(Option<u64>, Vec<u64>)>> = Mutex::new(Vec::new());
+    if N.fetch_add(1, Ordering::Relaxed) >= 12 { return; }
+    let v: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+    let d = if v.get("op").is_some() { &v["d"] } else { &v };
+    let ids: Vec<u64> = d.as_array().into_iter().flatten()
+        .filter_map(|s| s["session_id"].as_str())
+        .filter(|id| *id != "all")
+        .map(|id| { let mut h = 0xcbf29ce484222325u64; for b in id.bytes() { h = (h ^ b as u64).wrapping_mul(0x100000001b3); } h })
+        .collect();
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let before = last.iter().position(|(m, _)| *m == me);
+    let new = before.map_or(ids.len(), |i| ids.iter().filter(|h| !last[i].1.contains(h)).count());
+    let first = before.is_none();
+    match before { Some(i) => last[i].1 = ids.clone(), None => last.push((me, ids.clone())) }
+    let latest = me.is_some_and(|id| id == ME.load(Ordering::Relaxed));
+    crate::log(&format!("gateway: a session list: account known {}, the last READY's {}, {} session(s), {}",
+        if me.is_some() { "yes" } else { "NO" }, if latest { "yes" } else { "no" }, ids.len(),
+        if first { "that account's first".to_string() } else { format!("{new} new since its last") }));
+}
+
+/// Each client's own account: (client, id), from the READY that client
+/// applied. Each signed-in account has its own client, and its events come
+/// through its own batches. Keyed by [`client_key`].
+static ACCOUNTS: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+
+/// What identifies a client: Discord passes `&Client`, a pointer to one word
+/// holding its `Arc<ClientInner>`, and different calls pass different
+/// pointers to the same `Arc` (the gateway's batch and the delete task do:
+/// seen 2026-12-18). The `Arc` is the client, as `forget.rs` keeps it. 0 if
+/// unreadable.
+pub fn client_key(client: u64) -> u64 {
+    if client == 0 { return 0; }
+    vinny_hook::inline::safe_read(client, 8).map_or(0, |b| u64::from_le_bytes(b[..8].try_into().unwrap()))
+}
+
+/// A READY is about to be applied by `client`: its account is remembered.
+fn learn_account(client: u64, json: &str) {
+    let Some(id) = crate::ready::user_id(json) else {
+        crate::log("gateway: a READY without its account's id");
+        return;
+    };
+    let mut accounts = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let changed = remember(&mut accounts, client, id);
+    if client == SCREEN.load(Ordering::Relaxed) { screen_known(client); }
+    if changed {
+        let mut ids: Vec<u64> = accounts.iter().map(|a| a.1).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        crate::log(&format!("gateway: {} client(s) known with their account ({} different accounts)", accounts.len(), ids.len()));
+    }
+}
+
+/// Puts (client, id) in the list; true if it is new or changed.
+fn remember(accounts: &mut Vec<(u64, u64)>, client: u64, id: u64) -> bool {
+    match accounts.iter_mut().find(|a| a.0 == client) {
+        Some(a) if a.1 == id => false,
+        Some(a) => { a.1 = id; true }
+        None => { accounts.push((client, id)); true }
+    }
+}
+
+/// The account whose event this thread is handling (the client of the batch
+/// it is applying): who "you" are for that event. The last READY's id only
+/// while no client's account is known yet (one account: the same).
+pub fn me_here() -> Option<u64> { me_of(CLIENT.with(|c| c.get())) }
+
+/// The own account of `client` (a `&Client`; see [`me_here`]).
+pub fn me_of(client: u64) -> Option<u64> {
+    let client = client_key(client);
+    let accounts = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let last_ready = ME.load(Ordering::Relaxed);
+    let me = pick(&accounts, client, last_ready);
+    if me.is_some_and(|id| id != last_ready) {
+        static N: AtomicU64 = AtomicU64::new(0);
+        if N.fetch_add(1, Ordering::Relaxed) < 3 { crate::log("gateway: an event for an account other than the last READY's (plugins get that account as you)"); }
+    }
+    if me.is_none() && !accounts.is_empty() {
+        static M: AtomicU64 = AtomicU64::new(0);
+        if M.fetch_add(1, Ordering::Relaxed) < 3 { crate::log("gateway: an event from a client whose account isn't known (plugins get nobody as you)"); }
+    }
+    me
+}
+
+fn pick(accounts: &[(u64, u64)], client: u64, last_ready: u64) -> Option<u64> {
+    if accounts.is_empty() { return Some(last_ready).filter(|&id| id != 0); }
+    accounts.iter().find(|a| a.0 == client && client != 0).map(|a| a.1)
+}
+
+/// The client on screen (its [`client_key`]): the `Arc<ClientInner>` Discord
+/// reads while it draws a window's root view (`panel.rs`'s store probe; that
+/// store is the client itself, measured 2026-12-18 with two accounts).
+static SCREEN: AtomicU64 = AtomicU64::new(0);
+
+/// The client whose `Arc` was read in a window's root draw.
+pub fn screen_seen(key: u64) {
+    if key == 0 { return; }
+    SCREEN.store(key, Ordering::Relaxed);
+    let accounts = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    if accounts.iter().any(|a| a.0 == key) { screen_known(key); }
+}
+
+/// Logs, once per client, that the window's client is one the gateway knows
+/// with its account (the window is drawn before READY too, so this comes from
+/// whichever is seen last). One that never is: see [`screen_account`]'s line.
+fn screen_known(key: u64) {
+    static CHECKED: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+    let mut checked = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+    if checked.contains(&key) || checked.len() >= 6 { return; }
+    checked.push(key);
+    crate::log("gateway: the window shows a client the gateway knows with its account: yes");
+}
+
+/// The account on screen: the one MessageLogger's looks are drawn for, and
+/// whose window a menu is in.
+pub fn screen_account() -> Option<u64> {
+    let accounts = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let me = on_screen(&accounts, SCREEN.load(Ordering::Relaxed), ME.load(Ordering::Relaxed));
+    if me.is_none() && !accounts.is_empty() {
+        static N: AtomicU64 = AtomicU64::new(0);
+        if N.fetch_add(1, Ordering::Relaxed) == 0 { crate::log("gateway: the account on screen isn't known (several signed in; nothing is drawn for one of them only)"); }
+    }
+    me
+}
+
+/// The account on screen: the screen client's; with it unknown, the only
+/// account signed in (or the last READY's, before any client is known). A
+/// window whose client's READY hasn't come yet shows nobody known: not the
+/// account of another client that has signed in.
+fn on_screen(accounts: &[(u64, u64)], screen: u64, last_ready: u64) -> Option<u64> {
+    if let Some(a) = accounts.iter().find(|a| a.0 == screen && screen != 0) { return Some(a.1); }
+    if screen != 0 && !accounts.is_empty() { return None; }
+    let mut ids = accounts.iter().map(|a| a.1);
+    match ids.next() {
+        None => Some(last_ready).filter(|&id| id != 0),
+        Some(first) => ids.all(|id| id == first).then_some(first),
+    }
+}
+
+/// The client signed in as `account`, by its [`client_key`].
+pub fn client_of(account: u64) -> Option<u64> {
+    ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|a| a.1 == account).map(|a| a.0)
+}
 
 unsafe extern "C" {
     #[link_name = "malloc"] fn c_malloc(n: usize) -> *mut std::ffi::c_void;
@@ -225,11 +374,12 @@ thread_local! {
 fn rewrite_at(event: u64, name: String, json: String, at: &str, rewrite: Rewrite) {
     let Some((seq, old_json)) = words(event).map(|w| (w[1], w[7])) else { return };
     let deleted = if name == "MESSAGE_DELETE" { crate::own_delete::delete_id(&json) } else { None };
-    let verdict = match deleted.and_then(crate::own_delete::answered) {
+    let client = client_key(CLIENT.with(|c| c.get()));
+    let verdict = match deleted.and_then(|id| crate::own_delete::answered(client, id)) {
         Some(answer) => Some(answer),
         None => {
             let v = rewrite(vec![(name.clone(), json)]).into_iter().next().flatten();
-            if let (Some(id), Some(_)) = (deleted, &v) { crate::own_delete::kept(id); }
+            if let (Some(id), Some(_)) = (deleted, &v) { crate::own_delete::kept(client, id); }
             v
         }
     };
@@ -283,6 +433,11 @@ fn about_to_apply(regs: &[u64; 9]) -> Option<u64> { (regs[2] == 0).then_some(reg
 /// `parse` settled is rewritten here.
 pub fn dispatch(regs: &[u64; 9]) {
     let Some(event) = about_to_apply(regs) else { return };
+    if let Some(w) = words(event) && name_of(&w).is_some_and(|n| n == "READY") {
+        let client = CLIENT.with(|c| c.get());
+        let key = client_key(client);
+        if key != 0 && let Some(json) = json_of(&w) { learn_account(key, &json); }
+    }
     if crate::native::server_names_wanted() && let Some(name) = words(event).and_then(|w| name_of(&w)) {
         crate::server_names::before(CLIENT.with(|c| c.get()), &name, || words(event).and_then(|w| json_of(&w)));
     }
@@ -369,6 +524,49 @@ pub fn scan(label: &str, regs: &[u64; 9]) {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn each_client_has_its_own_account() {
+        let mut accounts = Vec::new();
+        assert!(remember(&mut accounts, 0xa0, 5));
+        assert!(remember(&mut accounts, 0xb0, 6));
+        assert!(!remember(&mut accounts, 0xa0, 5), "the same READY again");
+        assert_eq!(pick(&accounts, 0xa0, 6), Some(5), "not the last READY's");
+        assert_eq!(pick(&accounts, 0xb0, 6), Some(6));
+        assert_eq!(pick(&accounts, 0xc0, 6), None, "a client without its own: nobody");
+        assert_eq!(pick(&accounts, 0, 6), None, "no client on this thread");
+        assert_eq!(pick(&[], 0xa0, 6), Some(6), "none known by client yet: the last READY's");
+        assert_eq!(pick(&[], 0xa0, 0), None);
+    }
+
+    #[test]
+    fn the_account_on_screen() {
+        let two = [(0xa0, 5), (0xb0, 6)];
+        assert_eq!(on_screen(&two, 0xa0, 6), Some(5), "the screen's client, not the last READY's");
+        assert_eq!(on_screen(&two, 0xb0, 5), Some(6));
+        assert_eq!(on_screen(&two, 0, 6), None, "two signed in, the screen's client unknown: nobody");
+        assert_eq!(on_screen(&two, 0xc0, 6), None);
+        assert_eq!(on_screen(&[(0xa0, 5)], 0, 6), Some(5), "one signed in: that one");
+        assert_eq!(on_screen(&[(0xa0, 5)], 0xb0, 6), None, "the window's client hasn't had its READY: not the other one");
+        assert_eq!(on_screen(&[(0xa0, 5), (0xb0, 5)], 0, 6), Some(5), "one account in two clients");
+        assert_eq!(on_screen(&[], 0, 6), Some(6), "none known by client yet: the last READY's");
+        assert_eq!(on_screen(&[], 0, 0), None);
+    }
+
+    #[test]
+    fn a_client_is_its_arc_whatever_points_to_it() {
+        let arc = Box::new(0x1234_5678u64);
+        let (a, b) = (Box::new(&*arc as *const u64 as u64), Box::new(&*arc as *const u64 as u64));
+        let word = |w: &u64| w as *const u64 as u64;
+        // Two `&Client`s (different words) holding the same `Arc`.
+        let (one, two) = (Box::new(*a), Box::new(*b));
+        assert_ne!(word(&one), word(&two));
+        assert_eq!(client_key(word(&one)), client_key(word(&two)));
+        assert_eq!(client_key(word(&one)), *a);
+        assert_eq!(client_key(0), 0, "no client");
+        assert_eq!(client_key(8), 0, "unreadable");
+    }
+
     use super::*;
 
     /// A fake event in memory, laid out like Discord's, at the size it has in a batch.

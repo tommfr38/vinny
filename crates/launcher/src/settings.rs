@@ -236,14 +236,15 @@ mod tests {
         let edit = |args: &[&str]| command(&dir, args).unwrap();
         edit(&["enable", "bettersessions"]);
         edit(&["set", "BetterSessions", "sticky", "off"]);
+        edit(&["set", "BetterSessions", "backgroundCheck", "on"]);
         edit(&["enable", "NewGuildSettings"]);
         let mut v = Vinny::boot(path.clone());
         assert!(!v.rt.is_running("NewGuildSettings"));
-        assert!(v.gateway("SESSIONS_REPLACE", "[]").is_empty());
+        assert!(v.gateway("SESSIONS_REPLACE", "[]", Some(1)).is_empty());
         edit(&["enable", "RelationshipNotifier"]);
         let reload = |v: &mut Vinny| v.rt.reload(&mut v.host, &load_store(&path).unwrap().1);
         reload(&mut v);
-        let fx = v.gateway("SESSIONS_REPLACE", r#"[{"session_id":"abc"}]"#);
+        let fx = v.gateway("SESSIONS_REPLACE", r#"[{"session_id":"abc"}]"#, Some(1));
         assert!(matches!(
             fx.as_slice(),
             [Effect::Notify { timeout: Some(_), .. }]

@@ -21,7 +21,8 @@ const NOT_YET: &str = "not on Vinny's own hooks yet";
 
 /// Work for the vinny thread.
 pub enum Work {
-    Gateway(Vec<(String, String)>),
+    /// Events from one batch, and the account of the client they came to.
+    Gateway(Vec<(String, String)>, Option<u64>),
     /// Save that a plugin is on or off, and apply it.
     SetEnabled(&'static str, bool),
     /// Save one of a plugin's on/off settings, and apply it.
@@ -38,7 +39,8 @@ pub enum Work {
     Request(Route, std::sync::mpsc::SyncSender<RequestVerdict>),
     /// Gateway events Discord is about to parse, as (name, json): for each, the
     /// new (name, json) if a plugin changed it, goes back on `reply`.
-    Rewrite(Vec<(String, String)>, std::sync::mpsc::SyncSender<Vec<Option<(String, String)>>>),
+    /// Events to rewrite, and the account they came to (`gateway::me_here`).
+    Rewrite(Vec<(String, String)>, Option<u64>, std::sync::mpsc::SyncSender<Vec<Option<(String, String)>>>),
     /// A context menu is opening on `subject`: what running plugins add to it
     /// and take out of it goes back on `reply`.
     MenuPlan(MenuSubject, std::sync::mpsc::SyncSender<MenuPlan>),
@@ -101,7 +103,7 @@ static STICKER_GIF_SIZE: std::sync::atomic::AtomicU32 = std::sync::atomic::Atomi
 /// The same, for the dispatch hook, which starts the GIF when such a sticker is picked.
 pub fn sticker_gif_size() -> u32 { STICKER_GIF_SIZE.load(std::sync::atomic::Ordering::Relaxed) }
 
-/// Whether a running plugin asked to hear of servers you lose.
+/// Whether a running plugin asked to hear of servers you lose, or for your servers' names.
 static SERVER_NAMES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The same, for the gateway hook: with none, no server's name is read.
@@ -202,9 +204,14 @@ pub fn menu_plan(subject: MenuSubject) -> MenuPlan {
 /// thread. Waits a short while at most; if the vinny thread doesn't answer in
 /// time, the events go ahead unchanged.
 pub fn rewrite(events: Vec<(String, String)>) -> Vec<Option<(String, String)>> {
+    rewrite_for(events, crate::gateway::me_here())
+}
+
+/// [`rewrite`] for events that came to the account `me`.
+pub fn rewrite_for(events: Vec<(String, String)>, me: Option<u64>) -> Vec<Option<(String, String)>> {
     let n = events.len();
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    send(Work::Rewrite(events, tx));
+    send(Work::Rewrite(events, me, tx));
     rx.recv_timeout(Duration::from_millis(150)).unwrap_or_else(|_| {
         crate::log(&format!("gateway: plugins took over 150 ms; {} event(s) went by unchanged", n));
         vec![None; n]
@@ -575,6 +582,36 @@ pub struct NativeHost {
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
+    /// Where plugins' own data is kept ([`Effect::Remember`]); none: nothing is read or kept.
+    data: Option<PathBuf>,
+}
+
+/// A notification's title: with an account other than the one on screen (or
+/// none known on screen yet), it says which account it is about.
+fn titled(title: String, about: Option<(u64, String)>, on_screen: Option<u64>) -> String {
+    match about {
+        Some((account, name)) if on_screen != Some(account) && !name.is_empty() => format!("{title} · {name}"),
+        _ => title,
+    }
+}
+
+/// A plugin's data file in `dir`: its name is one of Vinny's own plugin names.
+fn data_file(dir: &std::path::Path, plugin: &str) -> Option<PathBuf> {
+    (!plugin.is_empty() && plugin.chars().all(|c| c.is_ascii_alphanumeric())).then(|| dir.join(format!("{plugin}.json")))
+}
+
+/// Reads a plugin's data; a missing or unreadable file is nothing saved.
+pub fn read_data(dir: &std::path::Path, plugin: &str) -> Option<Value> {
+    serde_json::from_slice(&std::fs::read(data_file(dir, plugin)?).ok()?).ok()
+}
+
+/// Saves a plugin's data whole (written beside it, then moved into place).
+pub fn write_data(dir: &std::path::Path, plugin: &str, value: &Value) -> std::io::Result<()> {
+    let file = data_file(dir, plugin).ok_or_else(|| std::io::Error::other("not a plugin name"))?;
+    std::fs::create_dir_all(dir)?;
+    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&tmp, serde_json::to_vec(value)?)?;
+    std::fs::rename(tmp, file)
 }
 
 impl NativeHost {
@@ -617,7 +654,11 @@ impl NativeHost {
         STICKER_UNLOCK.store(if on { STICKER_BYPASS } else { 0 }, std::sync::atomic::Ordering::Relaxed);
     }
     fn publish_server_names(&self) {
-        if !self.quiet { SERVER_NAMES.store(!self.tags_for(crate::server_names::LOST).is_empty(), std::sync::atomic::Ordering::Relaxed); }
+        if self.quiet { return; }
+        let names = [crate::server_names::LOST, crate::server_names::NAMES].iter().any(|e| !self.tags_for(e).is_empty());
+        SERVER_NAMES.store(names, std::sync::atomic::Ordering::Relaxed);
+        crate::own_removal::set_wanted(crate::own_removal::EVENTS.iter().any(|e| !self.tags_for(e).is_empty()));
+        crate::auth_sessions::set_wanted(!self.tags_for(crate::auth_sessions::EVENT).is_empty());
     }
     fn hook_outgoing(&mut self, tag: u32, kind: Outgoing) -> Result<Handle, String> {
         if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
@@ -649,6 +690,7 @@ impl NativeHost {
 }
 
 impl Host for NativeHost {
+    fn remembered(&self, plugin: &str) -> Option<Value> { read_data(self.data.as_deref()?, plugin) }
     fn require_requests(&self) -> Result<(), String> { Err("Discord API requests unavailable".into()) }
     fn require_events(&self) -> Result<(), String> { Err(NOT_YET.into()) }
     fn log(&self, level: Level, text: &str) {
@@ -778,7 +820,7 @@ pub struct Vinny {
     generation: u64,
     /// The last READY and READY_SUPPLEMENTAL (reduced, see `ready.rs`), for
     /// plugins that start after they came.
-    ready: Vec<(String, String)>,
+    ready: Vec<(String, String, Option<u64>)>, // (event, json, the account it came to)
     /// The newest handle when those were last given out.
     served: u32,
 }
@@ -791,7 +833,7 @@ impl Vinny {
             Ok((_, saved)) => rt.load(&saved),
             Err(e) => crate::log(&e),
         }
-        let mut host = NativeHost::default();
+        let mut host = NativeHost { data: store_path.parent().map(|d| d.join("plugin-data")), ..NativeHost::default() };
         rt.start_enabled(&mut host);
         Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], generation: u64::MAX, ready: vec![], served: 0 }
     }
@@ -825,17 +867,19 @@ impl Vinny {
     }
 
     /// Delivers one gateway event to the plugins subscribed to it; returns their effects.
-    pub fn gateway(&mut self, event: &str, json: &str) -> Vec<Effect> {
+    /// `me` is the account of the client the event came to.
+    pub fn gateway(&mut self, event: &str, json: &str, me: Option<u64>) -> Vec<Effect> {
         if crate::ready::is_ready(event) {
-            // READY starts over; READY_SUPPLEMENTAL adds to it.
-            self.ready.retain(|(e, _)| event != "READY" && e != event);
-            self.ready.push((event.to_string(), json.to_string()));
+            // READY starts that account over; READY_SUPPLEMENTAL adds to it.
+            // Each signed-in account keeps its own.
+            self.ready.retain(|(e, _, m)| *m != me || (event != "READY" && e != event));
+            self.ready.push((event.to_string(), json.to_string(), me));
         }
-        self.deliver(event, json, 0)
+        self.deliver(event, json, 0, me)
     }
 
     /// Gives an event to the plugins that asked for it with a handle newer than `from`.
-    fn deliver(&mut self, event: &str, json: &str, from: u32) -> Vec<Effect> {
+    fn deliver(&mut self, event: &str, json: &str, from: u32, me: Option<u64>) -> Vec<Effect> {
         let tags = NativeHost::since(&self.host.subs, event, from);
         // Plugins that rewrite events only see READY: it isn't theirs to change.
         let watching = if crate::ready::is_ready(event) { NativeHost::since(&self.host.rewrites, event, from) } else { vec![] };
@@ -843,8 +887,10 @@ impl Vinny {
         let data: Value = serde_json::from_str(json).unwrap_or(Value::Null);
         // Gateway payloads arrive whole ({"t","s","op","d"}) or as just "d".
         let d = if data.get("op").is_some() && data.get("d").is_some() { &data["d"] } else { &data };
-        let mut fx: Vec<Effect> = tags.into_iter().flat_map(|t| self.rt.on_gateway(t, event, d)).collect();
-        for t in watching { fx.extend(self.rt.on_rewrite(t, event, d, crate::gateway::me()).later); }
+        // READY is about the account it came to: "you" is its own user.
+        let me = if event == "READY" { d["user"]["id"].as_str().and_then(|id| id.parse().ok()).or(me) } else { me };
+        let mut fx: Vec<Effect> = tags.into_iter().flat_map(|t| self.rt.on_gateway(t, event, d, me)).collect();
+        for t in watching { fx.extend(self.rt.on_rewrite(t, event, d, me).later); }
         fx.extend(self.rt.take_later());
         fx
     }
@@ -853,7 +899,7 @@ impl Vinny {
     /// the new (name, json), or None to leave it. An event can be changed or
     /// turned into one other event; dropping events or adding more isn't
     /// possible yet (they are kept, and the log says so).
-    pub fn rewrite_event(&mut self, event: &str, json: &str) -> Option<(String, String)> {
+    pub fn rewrite_event(&mut self, event: &str, json: &str, me: Option<u64>) -> Option<(String, String)> {
         let tags = self.host.tags_for_rewrite(event);
         if tags.is_empty() || crate::ready::is_ready(event) { return None; }
         let data: Value = serde_json::from_str(json).ok()?;
@@ -863,7 +909,7 @@ impl Vinny {
         let mut name = event.to_string();
         let mut changed = false;
         for t in tags {
-            let r = self.rt.on_rewrite(t, &name, &d, crate::gateway::me());
+            let r = self.rt.on_rewrite(t, &name, &d, me);
             self.apply(r.later);
             let extra = match r.verdict {
                 RewriteVerdict::Keep => r.enqueue.len(),
@@ -895,7 +941,14 @@ impl Vinny {
     pub fn apply(&mut self, effects: Vec<Effect>) {
         for e in effects {
             match e {
-                Effect::Notify { title, body, timeout } => crate::notifications::plugin(title, body, timeout),
+                Effect::Notify { title, body, timeout, about } => {
+                    // A count only: the text can name people (D15).
+                    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+                    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                    let title = titled(title, about, crate::gateway::screen_account());
+                    if n <= 20 { crate::log(&format!("notifications: a plugin showed one ({n} this run)")); }
+                    crate::notifications::plugin(title, body, timeout)
+                }
                 Effect::Toast(t) => crate::notifications::plugin("Vinny".into(), Some(t), Some(Duration::from_secs(3))),
                 Effect::Copy(t) => copy(&t),
                 Effect::OpenUrl(u) if u.starts_with("https://") || u.starts_with("http://") => { let _ = std::process::Command::new("/usr/bin/open").arg(&u).spawn(); }
@@ -905,8 +958,13 @@ impl Vinny {
                     self.apply(next);
                 }
                 Effect::Delay { ms, then } => self.timers.push((Instant::now() + Duration::from_millis(ms as u64), then)),
-                Effect::MessageLook { id, deleted, plain, edits } => crate::message_row::set(id, crate::message_row::Look { deleted, plain, edits }),
-                Effect::DropMessage { channel_id, message_id } => crate::forget::request(channel_id, message_id),
+                Effect::MessageLook { account, id, deleted, plain, edits } => crate::message_row::set(account, id, crate::message_row::Look { deleted, plain, edits }),
+                Effect::DropMessage { account, channel_id, message_id } => crate::forget::request(account, channel_id, message_id),
+                Effect::Remember { plugin, value } => {
+                    let Some(dir) = self.host.data.clone() else { continue };
+                    // Whether it was saved, never what (it can name people, D15).
+                    if let Err(e) = write_data(&dir, plugin, &value) { crate::log(&format!("plugin data: couldn't save {plugin}'s: {e}")); }
+                }
                 other => crate::log(&format!("skipped effect ({NOT_YET}): {}", effect_name(&other))),
             }
         }
@@ -936,8 +994,8 @@ impl Vinny {
     fn catch_up(&mut self) {
         let from = std::mem::replace(&mut self.served, self.host.next);
         let kept = std::mem::take(&mut self.ready);
-        for (event, json) in &kept {
-            let fx = self.deliver(event, json, from);
+        for (event, json, me) in &kept {
+            let fx = self.deliver(event, json, from, *me);
             self.apply(fx);
         }
         self.ready = kept;
@@ -960,8 +1018,8 @@ impl Vinny {
             }
             let wait = self.timers.iter().map(|(at, _)| at.saturating_duration_since(Instant::now())).min().unwrap_or(Duration::from_secs(2)).min(Duration::from_secs(2));
             match rx.recv_timeout(wait) {
-                Ok(Work::Rewrite(events, reply)) => {
-                    let out = events.iter().map(|(name, json)| self.rewrite_event(name, json)).collect();
+                Ok(Work::Rewrite(events, me, reply)) => {
+                    let out = events.iter().map(|(name, json)| self.rewrite_event(name, json, me)).collect();
                     let _ = reply.try_send(out);
                 }
                 Ok(Work::MenuPlan(subject, reply)) => {
@@ -983,11 +1041,11 @@ impl Vinny {
                     let fx = self.rt.on_hover_button(tag, &subject);
                     self.apply(fx);
                 }
-                Ok(Work::Gateway(events)) => {
+                Ok(Work::Gateway(events, me)) => {
                     for (name, json) in events {
                         seen += 1;
                         if !self.host.tags_for(&name).is_empty() { delivered += 1; }
-                        let fx = self.gateway(&name, &json);
+                        let fx = self.gateway(&name, &json, me);
                         self.apply(fx);
                     }
                 }
@@ -1078,7 +1136,7 @@ fn effect_name(e: &Effect) -> &'static str {
         Effect::Notify { .. } => "Notify", Effect::Fetch { .. } => "Fetch", Effect::Sql { .. } => "Sql", Effect::Refresh => "Refresh",
         Effect::SetOwnOption { .. } => "SetOwnOption", Effect::ShowImage { .. } => "ShowImage", Effect::ShowCode { .. } => "ShowCode",
         Effect::Delay { .. } => "Delay", Effect::Enqueue { .. } => "Enqueue", Effect::Redraw(_) => "Redraw", Effect::Request { .. } => "Request", Effect::MessageLook { .. } => "MessageLook",
-        Effect::DropMessage { .. } => "DropMessage",
+        Effect::DropMessage { .. } => "DropMessage", Effect::Remember { .. } => "Remember",
     }
 }
 
@@ -1225,22 +1283,65 @@ mod tests {
         assert!(v.host.tags_for(crate::server_names::LOST).is_empty(), "off: nobody asks");
         v.rt.set_enabled(&mut v.host, "RelationshipNotifier", true);
         assert_eq!(v.host.tags_for(crate::server_names::LOST).len(), 1);
-        let fx = v.gateway("GUILD_DELETE", r#"{"id":"7","name":"Rust"}"#);
-        assert!(matches!(fx.as_slice(), [Effect::Notify { body: Some(b), .. }] if b == "You're no longer in Rust."), "{fx:?}");
-        assert!(v.gateway("GUILD_DELETE", r#"{"id":"7","unavailable":true}"#).is_empty(), "only down");
+        assert_eq!(v.host.tags_for(crate::server_names::NAMES).len(), 1, "and its servers' names after READY");
+        assert!(crate::own_removal::EVENTS.iter().all(|e| v.host.tags_for(e).len() == 1), "and your own removals");
+        v.gateway("READY", r#"{"user":{"id":"1"},"guilds":[{"id":"7"}]}"#, Some(1));
+        assert!(v.gateway("GUILD_DELETE", r#"{"id":"7","unavailable":true}"#, Some(1)).iter().all(|f| !matches!(f, Effect::Notify { .. })), "only down");
+        let fx = v.gateway("GUILD_DELETE", r#"{"id":"7","name":"Rust"}"#, Some(1));
+        assert!(matches!(fx.as_slice(), [Effect::Notify { body: Some(b), .. }, ..] if b == "You were removed from the server Rust."), "{fx:?}");
         v.rt.set_enabled(&mut v.host, "RelationshipNotifier", false);
         assert!(v.host.tags_for(crate::server_names::LOST).is_empty());
-        assert!(v.gateway("GUILD_DELETE", r#"{"id":"7","name":"Rust"}"#).is_empty());
+        assert!(crate::own_removal::EVENTS.iter().all(|e| v.host.tags_for(e).is_empty()));
+        assert!(v.gateway("GUILD_DELETE", r#"{"id":"7","name":"Rust"}"#, Some(1)).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_notification_about_another_account_says_which() {
+        let me = Some((5, "me".to_string()));
+        assert_eq!(titled("T".into(), me.clone(), Some(5)), "T", "the one on screen");
+        assert_eq!(titled("T".into(), me.clone(), Some(6)), "T · me");
+        assert_eq!(titled("T".into(), me, None), "T · me", "not sure which is on screen: say it");
+        assert_eq!(titled("T".into(), None, Some(6)), "T", "about no account");
+    }
+
+    #[test]
+    fn a_plugins_data_is_kept_in_its_own_file() {
+        let dir = std::env::temp_dir().join(format!("vinny-plugin-data-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(read_data(&dir, "RelationshipNotifier"), None, "nothing saved yet");
+        write_data(&dir, "RelationshipNotifier", &serde_json::json!({"a": 1})).unwrap();
+        write_data(&dir, "RelationshipNotifier", &serde_json::json!({"a": 2})).unwrap();
+        assert_eq!(read_data(&dir, "RelationshipNotifier"), Some(serde_json::json!({"a": 2})), "replaced whole");
+        assert_eq!(read_data(&dir, "BetterSessions"), None, "each plugin its own");
+        assert!(write_data(&dir, "../storage", &serde_json::json!({})).is_err(), "only a plugin's name");
+        std::fs::write(dir.join("Broken.json"), "{").unwrap();
+        assert_eq!(read_data(&dir, "Broken"), None, "an unreadable file is nothing saved");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "no file left beside them");
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn a_new_ready_replaces_the_old_one() {
         let (mut v, dir) = vinny_with("new-ready", &[]);
-        v.gateway("READY", READY);
-        v.gateway("READY_SUPPLEMENTAL", r#"{"merged_presences":{}}"#);
-        v.gateway("READY", READY);
-        assert_eq!(v.ready.iter().map(|(e, _)| e.as_str()).collect::<Vec<_>>(), ["READY"], "and the supplement goes with it");
+        v.gateway("READY", READY, None);
+        v.gateway("READY_SUPPLEMENTAL", r#"{"merged_presences":{}}"#, None);
+        v.gateway("READY", READY, None);
+        assert_eq!(v.ready.iter().map(|(e, _, _)| e.as_str()).collect::<Vec<_>>(), ["READY"], "and the supplement goes with it");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn each_signed_in_account_keeps_its_ready() {
+        let (mut v, dir) = vinny_with("ready-per-account", &[]);
+        v.gateway("READY", READY, Some(5));
+        v.gateway("READY_SUPPLEMENTAL", r#"{"merged_presences":{}}"#, Some(5));
+        v.gateway("READY", READY, Some(6));
+        v.gateway("READY_SUPPLEMENTAL", r#"{"merged_presences":{}}"#, Some(6));
+        let kept = |v: &Vinny| v.ready.iter().map(|(e, _, m)| (e.clone(), *m)).collect::<Vec<_>>();
+        assert_eq!(kept(&v).len(), 4, "another account's READY doesn't replace this one's");
+        v.gateway("READY", READY, Some(5));
+        assert_eq!(kept(&v), [("READY".into(), Some(6)), ("READY_SUPPLEMENTAL".into(), Some(6)), ("READY".into(), Some(5))], "a new READY replaces only its own account's");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1252,7 +1353,7 @@ mod tests {
         fn description(&self) -> &'static str { "" }
         fn category(&self) -> vinny::core::Category { vinny::core::Category::Chat }
         fn start(&mut self, ctx: &mut vinny::core::Ctx) -> Result<(), String> { ctx.subscribe(0, "READY")?; ctx.rewrite(1, "READY") }
-        fn on_gateway(&self, _: u16, e: &str, d: &Value, _: &vinny::core::Config) -> Vec<Effect> {
+        fn on_gateway(&self, _: u16, e: &str, d: &Value, _me: Option<u64>, _: &vinny::core::Config) -> Vec<Effect> {
             self.1.borrow_mut().push((self.0, format!("{e} {}", d["guilds"].as_array().map_or(0, Vec::len))));
             vec![]
         }
@@ -1270,9 +1371,9 @@ mod tests {
         let took = || std::mem::take(&mut *seen.borrow_mut());
         v.rt.set_enabled(&mut v.host, "A", true);
         v.catch_up();
-        assert_eq!(v.rewrite_event("READY", READY), None, "never asked to change it");
+        assert_eq!(v.rewrite_event("READY", READY, None), None, "never asked to change it");
         assert!(took().is_empty());
-        v.gateway("READY", READY);
+        v.gateway("READY", READY, None);
         assert_eq!(took(), [("A", "READY 2".into()), ("A", "rewrite READY 2".into())], "it sees it after, and its answer counts for nothing");
         v.catch_up();
         assert!(took().is_empty(), "not again");
@@ -1291,7 +1392,7 @@ mod tests {
         let took = || std::mem::take(&mut *seen.borrow_mut());
         for name in ["A", "B"] { v.rt.set_enabled(&mut v.host, name, true); }
         v.catch_up();
-        v.gateway("READY", READY);
+        v.gateway("READY", READY, None);
         assert_eq!(took().len(), 4, "both saw it, both ways");
         for name in ["B", "Off"] { v.rt.set_option(&mut v.host, name, "size", 64.into()); }
         assert!(took().is_empty());
@@ -1300,7 +1401,7 @@ mod tests {
         v.catch_up();
         assert!(took().is_empty(), "once");
         // Discord connected again since: it gets the newest, not the first.
-        v.gateway("READY", r#"{"guilds":[{"id":"100"}]}"#);
+        v.gateway("READY", r#"{"guilds":[{"id":"100"}]}"#, None);
         took();
         v.rt.set_option(&mut v.host, "B", "size", 48.into());
         v.catch_up();
@@ -1311,14 +1412,14 @@ mod tests {
     #[test]
     fn relationship_notifier_knows_the_names_again_after_a_changed_setting() {
         let (mut v, dir) = vinny_with("names-restart", &["RelationshipNotifier"]);
-        let said = |fx: Vec<Effect>| match fx.as_slice() { [Effect::Notify { body: Some(b), .. }] => b.clone(), other => format!("{other:?}") };
+        let said = |fx: Vec<Effect>| match fx.as_slice() { [Effect::Notify { body: Some(b), .. }, ..] => b.clone(), other => format!("{other:?}") };
         v.catch_up();
-        v.gateway("READY", r#"{"relationships":[{"id":"42","type":1,"user":{"username":"amy"}}],"guilds":[{"id":"7","name":"Rust"}]}"#);
+        v.gateway("READY", r#"{"user":{"id":"1"},"relationships":[{"id":"42","type":1,"user":{"username":"amy"}}],"guilds":[{"id":"7","name":"Rust"}]}"#, Some(1));
         v.rt.set_option(&mut v.host, "RelationshipNotifier", "duration", "10".into());
-        assert_eq!(said(v.gateway("RELATIONSHIP_REMOVE", r#"{"id":"42","type":1}"#)), "User 42 is no longer your friend.", "the restart cleared them");
+        assert_eq!(said(v.gateway("RELATIONSHIP_REMOVE", r#"{"id":"42","type":1}"#, Some(1))), "42 removed you as a friend.", "the restart cleared them");
         v.catch_up();
-        assert_eq!(said(v.gateway("RELATIONSHIP_REMOVE", r#"{"id":"42","type":1}"#)), "amy is no longer your friend.");
-        assert_eq!(said(v.gateway("GUILD_DELETE", r#"{"id":"7"}"#)), "You're no longer in Rust.");
+        assert_eq!(said(v.gateway("RELATIONSHIP_REMOVE", r#"{"id":"42","type":1}"#, Some(1))), "amy removed you as a friend.");
+        assert_eq!(said(v.gateway("GUILD_DELETE", r#"{"id":"7"}"#, Some(1))), "You were removed from the server Rust.");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1332,17 +1433,51 @@ mod tests {
         let mut v = Vinny::boot(path);
         v.host.quiet = true;
         let create = r#"{"id":"1","channel_id":"2","author":{"id":"5"},"content":"hi"}"#;
-        assert_eq!(v.rewrite_event("MESSAGE_CREATE", create), None, "creates are only remembered");
-        let (name, json) = v.rewrite_event("MESSAGE_DELETE", r#"{"id":"1","channel_id":"2"}"#).expect("kept");
+        assert_eq!(v.rewrite_event("MESSAGE_CREATE", create, None), None, "creates are only remembered");
+        let (name, json) = v.rewrite_event("MESSAGE_DELETE", r#"{"id":"1","channel_id":"2"}"#, None).expect("kept");
         assert_eq!(name, "MESSAGE_UPDATE");
         assert_eq!(serde_json::from_str::<Value>(&json).unwrap()["content"], "hi");
         assert_eq!(crate::message_row::look(1).map(|l| l.deleted), Some(true), "the row hook learns it is deleted");
         // A whole payload keeps its shape, with the new event name.
-        v.rewrite_event("MESSAGE_CREATE", create);
-        let (_, json) = v.rewrite_event("MESSAGE_DELETE", r#"{"t":"MESSAGE_DELETE","s":4,"op":0,"d":{"id":"1"}}"#).expect("kept");
+        v.rewrite_event("MESSAGE_CREATE", create, None);
+        let (_, json) = v.rewrite_event("MESSAGE_DELETE", r#"{"t":"MESSAGE_DELETE","s":4,"op":0,"d":{"id":"1"}}"#, None).expect("kept");
         let out: Value = serde_json::from_str(&json).unwrap();
         assert_eq!((out["t"].as_str(), out["op"].as_i64(), out["d"]["id"].as_str()), (Some("MESSAGE_UPDATE"), Some(0), Some("1")));
-        assert_eq!(v.rewrite_event("TYPING_START", "{}"), None, "nobody rewrites it");
+        assert_eq!(v.rewrite_event("TYPING_START", "{}", None), None, "nobody rewrites it");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Ignore Self goes by the account the event came to. With two accounts
+    /// signed in, one global id (the last READY's) was the other account's
+    /// half the time, and your own deletes were logged (2026-12-18).
+    #[test]
+    fn ignore_self_is_the_account_the_event_came_to() {
+        let dir = std::env::temp_dir().join(format!("vinny-ignore-self-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("storage.json");
+        let plugins = serde_json::json!({"enabled": {"MessageLogger": true}, "options": {"MessageLogger": {"ignoreSelf": true}}});
+        std::fs::write(&path, serde_json::json!({ STORE_PLUGINS: plugins.to_string() }).to_string()).unwrap();
+        let mut v = Vinny::boot(path);
+        v.host.quiet = true;
+        let create = r#"{"id":"11","channel_id":"2","author":{"id":"5"},"content":"hi"}"#;
+        v.rewrite_event("MESSAGE_CREATE", create, Some(5));
+        assert_eq!(v.rewrite_event("MESSAGE_DELETE", r#"{"id":"11","channel_id":"2"}"#, Some(5)), None, "your own delete goes");
+        v.rewrite_event("MESSAGE_CREATE", create, Some(6));
+        let kept = v.rewrite_event("MESSAGE_DELETE", r#"{"id":"11","channel_id":"2"}"#, Some(6));
+        assert_eq!(kept.map(|k| k.0).as_deref(), Some("MESSAGE_UPDATE"), "to the other account it is someone else's");
+        // Both accounts in the chat: each client's delete, in either order,
+        // is answered for its own account, and neither forgets it for the other.
+        for (first, second) in [(5, 6), (6, 5)] {
+            let create = r#"{"id":"12","channel_id":"2","author":{"id":"5"},"content":"both"}"#;
+            v.rewrite_event("MESSAGE_CREATE", create, Some(5));
+            v.rewrite_event("MESSAGE_CREATE", create, Some(6));
+            let delete = r#"{"id":"12","channel_id":"2"}"#;
+            let answer = |v: &mut Vinny, me: u64| v.rewrite_event("MESSAGE_DELETE", delete, Some(me)).map(|k| k.0);
+            let (a, b) = (answer(&mut v, first), answer(&mut v, second));
+            let for_me = |me: u64| if me == first { a.clone() } else { b.clone() };
+            assert_eq!(for_me(5), None, "the author's own account lets it go");
+            assert_eq!(for_me(6).as_deref(), Some("MESSAGE_UPDATE"), "the other account keeps it");
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1427,11 +1562,12 @@ mod tests {
     fn a_setting_switched_on_the_page_waits_for_a_restart_too() {
         let mut rows = describe(&Runtime::new(vinny::plugins::all()));
         let at = rows.iter().position(|r| r.name == "RelationshipNotifier").unwrap();
-        assert_eq!(rows[at].settings[0].value, Some(true), "its default");
+        let friends = rows[at].settings.iter().position(|s| s.key == "friends").unwrap();
+        assert_eq!(rows[at].settings[friends].value, Some(true), "its default");
         let mut saved = serde_json::json!({"options": {"RelationshipNotifier": {"friends": false}}});
         refresh(&mut rows, &mut saved, &BTreeSet::from([("RelationshipNotifier", "friends")]));
         assert_eq!(saved["options"]["RelationshipNotifier"]["friends"], true, "held back from the runtime");
-        assert_eq!(rows[at].settings[0].value, Some(false));
+        assert_eq!(rows[at].settings[friends].value, Some(false));
         assert!(restart_needed(&rows));
     }
 

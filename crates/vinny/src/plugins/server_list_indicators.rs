@@ -43,7 +43,7 @@ impl Plugin for ServerListIndicators {
         ctx.mount(0, "server-list")
     }
     fn stop(&mut self) { *self.s.borrow_mut() = Counts::default(); }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
         let before = (self.online_friends(), self.s.borrow().guilds.len());
         match event {
             "READY" => {
@@ -86,13 +86,13 @@ mod tests {
         let owned = ServerListIndicators::default();
         let p: &dyn Plugin = &owned;
         let cfg = Config::new(&p.options(), None);
-        p.on_gateway(0, "READY", &json!({"relationships": [{"id": "1", "type": 1}, {"id": "2", "type": 1}, {"id": "3", "type": 2}], "guilds": [{"id": "9"}]}), &cfg);
-        assert_eq!(p.on_gateway(0, "READY_SUPPLEMENTAL", &json!({"merged_presences": {"friends": [{"user_id": "1", "status": "online"}, {"user_id": "3", "status": "online"}]}}), &cfg), vec![Effect::Refresh]);
+        p.on_gateway(0, "READY", &json!({"relationships": [{"id": "1", "type": 1}, {"id": "2", "type": 1}, {"id": "3", "type": 2}], "guilds": [{"id": "9"}]}), None, &cfg);
+        assert_eq!(p.on_gateway(0, "READY_SUPPLEMENTAL", &json!({"merged_presences": {"friends": [{"user_id": "1", "status": "online"}, {"user_id": "3", "status": "online"}]}}), None, &cfg), vec![Effect::Refresh]);
         assert_eq!(p.widget(0, &cfg), Some(Widget::Column(vec![Widget::Muted("1 online".into()), Widget::Muted("1 servers".into())])));
-        p.on_gateway(0, "PRESENCE_UPDATE", &json!({"user": {"id": "2"}, "status": "idle"}), &cfg);
-        assert!(p.on_gateway(0, "PRESENCE_UPDATE", &json!({"user": {"id": "2"}, "status": "dnd"}), &cfg).is_empty(), "count unchanged");
+        p.on_gateway(0, "PRESENCE_UPDATE", &json!({"user": {"id": "2"}, "status": "idle"}), None, &cfg);
+        assert!(p.on_gateway(0, "PRESENCE_UPDATE", &json!({"user": {"id": "2"}, "status": "dnd"}), None, &cfg).is_empty(), "count unchanged");
         assert_eq!(owned.online_friends(), 2);
-        p.on_gateway(0, "PRESENCE_UPDATE", &json!({"user": {"id": "2"}, "status": "offline"}), &cfg);
+        p.on_gateway(0, "PRESENCE_UPDATE", &json!({"user": {"id": "2"}, "status": "offline"}), None, &cfg);
         assert_eq!(owned.online_friends(), 1);
     }
 }

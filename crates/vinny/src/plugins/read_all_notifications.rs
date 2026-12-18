@@ -56,7 +56,7 @@ impl Plugin for ReadAllNotifications {
         ctx.command(0, "read-all", "Mark every server channel as read", &[])
     }
     fn stop(&mut self) { *self.state.borrow_mut() = Unread::default(); }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
         match event {
             "READY" => {
                 for g in d.get("guilds").and_then(Value::as_array).into_iter().flatten() { self.learn_guild(g); }
@@ -113,9 +113,9 @@ mod tests {
         p.on_gateway(0, "READY", &json!({
             "guilds": [{"channels": [{"id": "10", "last_message_id": "100"}, {"id": "11", "last_message_id": "200"}, {"id": "12"}]}],
             "read_state": {"entries": [{"id": "10", "last_message_id": "100"}, {"id": "11", "last_message_id": "150"}]},
-        }), &cfg);
-        p.on_gateway(0, "MESSAGE_CREATE", &json!({"guild_id": "1", "channel_id": "10", "id": "101"}), &cfg);
-        p.on_gateway(0, "MESSAGE_CREATE", &json!({"channel_id": "99", "id": "5"}), &cfg); // a DM
+        }), None, &cfg);
+        p.on_gateway(0, "MESSAGE_CREATE", &json!({"guild_id": "1", "channel_id": "10", "id": "101"}), None, &cfg);
+        p.on_gateway(0, "MESSAGE_CREATE", &json!({"channel_id": "99", "id": "5"}), None, &cfg); // a DM
         assert_eq!(owned.unread(), vec![(10, 101), (11, 200)]);
         let Outcome::Request { method, path, body, then } = p.on_command(0, &json!({}), Place::default(), &cfg) else { panic!() };
         assert_eq!((method, path.as_str()), (HttpMethod::Post, "/read-states/ack-bulk"));

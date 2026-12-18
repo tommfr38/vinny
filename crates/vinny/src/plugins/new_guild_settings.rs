@@ -54,7 +54,7 @@ impl Plugin for NewGuildSettings {
         ctx.subscribe(2, "GUILD_DELETE")
     }
     fn stop(&mut self) { *self.known.borrow_mut() = None; }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, cfg: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, cfg: &Config) -> Vec<Effect> {
         let mut known = self.known.borrow_mut();
         let id = d.get("id").and_then(Value::as_str).map(str::to_string);
         match event {
@@ -92,16 +92,16 @@ mod tests {
     fn only_new_servers() {
         let p = NewGuildSettings::default();
         let cfg = Config::new(&p.options(), None);
-        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "1"}), &cfg).is_empty(), "before READY");
-        p.on_gateway(0, "READY", &json!({"guilds": [{"id": "1"}, {"id": "2", "unavailable": true}]}), &cfg);
-        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "2"}), &cfg).is_empty(), "came back from an outage");
-        let fx = p.on_gateway(0, "GUILD_CREATE", &json!({"id": "3"}), &cfg);
+        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "1"}), None, &cfg).is_empty(), "before READY");
+        p.on_gateway(0, "READY", &json!({"guilds": [{"id": "1"}, {"id": "2", "unavailable": true}]}), None, &cfg);
+        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "2"}), None, &cfg).is_empty(), "came back from an outage");
+        let fx = p.on_gateway(0, "GUILD_CREATE", &json!({"id": "3"}), None, &cfg);
         let Effect::Request { method, path, body, .. } = &fx[0] else { panic!("{fx:?}") };
         assert_eq!((method, path.as_str()), (&HttpMethod::Patch, "/users/@me/guilds/3/settings"));
         let b: Value = serde_json::from_str(body.as_deref().unwrap()).unwrap();
         assert_eq!(b, json!({"muted": true, "message_notifications": 1, "suppress_everyone": true, "suppress_roles": true, "mute_scheduled_events": true, "notify_highlights": 1}));
-        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "3"}), &cfg).is_empty(), "once");
-        p.on_gateway(0, "GUILD_DELETE", &json!({"id": "3"}), &cfg);
-        assert_eq!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "3"}), &cfg).len(), 1, "rejoined");
+        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "3"}), None, &cfg).is_empty(), "once");
+        p.on_gateway(0, "GUILD_DELETE", &json!({"id": "3"}), None, &cfg);
+        assert_eq!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "3"}), None, &cfg).len(), 1, "rejoined");
     }
 }

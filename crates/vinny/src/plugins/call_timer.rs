@@ -34,7 +34,7 @@ impl Plugin for CallTimer {
         ctx.user_panel(0)
     }
     fn stop(&mut self) { self.channel.set(None); self.since.set(None); }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
         match event {
             "READY" => { self.me.set(snow(d.get("user").and_then(|u| u.get("id")))); vec![] }
             "VOICE_STATE_UPDATE" if snow(d.get("user_id")).is_some() && snow(d.get("user_id")) == self.me.get() => {
@@ -67,13 +67,13 @@ mod tests {
         let owned = CallTimer::default();
         let p: &dyn Plugin = &owned;
         let cfg = Config::default();
-        p.on_gateway(0, "READY", &json!({"user": {"id": "5"}}), &cfg);
-        assert!(p.on_gateway(0, "VOICE_STATE_UPDATE", &json!({"user_id": "6", "channel_id": "1"}), &cfg).is_empty(), "someone else");
+        p.on_gateway(0, "READY", &json!({"user": {"id": "5"}}), None, &cfg);
+        assert!(p.on_gateway(0, "VOICE_STATE_UPDATE", &json!({"user_id": "6", "channel_id": "1"}), None, &cfg).is_empty(), "someone else");
         assert!(p.panel(0, 1_000, &cfg).is_none());
-        assert_eq!(p.on_gateway(0, "VOICE_STATE_UPDATE", &json!({"user_id": "5", "channel_id": "1"}), &cfg), vec![Effect::Refresh]);
+        assert_eq!(p.on_gateway(0, "VOICE_STATE_UPDATE", &json!({"user_id": "5", "channel_id": "1"}), None, &cfg), vec![Effect::Refresh]);
         assert_eq!(p.panel(0, 10_000, &cfg).unwrap().subtitle, "0:00");
         assert_eq!(p.panel(0, 85_000, &cfg).unwrap().subtitle, "1:15");
-        p.on_gateway(0, "VOICE_STATE_UPDATE", &json!({"user_id": "5", "channel_id": null}), &cfg);
+        p.on_gateway(0, "VOICE_STATE_UPDATE", &json!({"user_id": "5", "channel_id": null}), None, &cfg);
         assert!(p.panel(0, 90_000, &cfg).is_none(), "left");
     }
 }

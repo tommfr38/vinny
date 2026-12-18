@@ -51,7 +51,7 @@ impl Plugin for ShowTimeoutDuration {
         ctx.decorate(0, Slot::MessageHeader, 0)
     }
     fn stop(&mut self) { *self.state.borrow_mut() = State::default(); }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _: &Config) -> Vec<Effect> {
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
         let Some(guild) = snow(d.get("guild_id")).or_else(|| if event == "GUILD_CREATE" { snow(d.get("id")) } else { None }) else { return vec![] };
         match event {
             "MESSAGE_CREATE" => {
@@ -89,13 +89,13 @@ mod tests {
         let owned = ShowTimeoutDuration::default();
         let p: &dyn Plugin = &owned;
         let cfg = Config::default();
-        p.on_gateway(0, "MESSAGE_CREATE", &json!({"guild_id": "1", "id": "100", "author": {"id": "5"}}), &cfg);
+        p.on_gateway(0, "MESSAGE_CREATE", &json!({"guild_id": "1", "id": "100", "author": {"id": "5"}}), None, &cfg);
         assert!(p.render(0, 100, 1_765_000_000_000, &cfg).is_none());
-        p.on_gateway(0, "GUILD_MEMBER_UPDATE", &json!({"guild_id": "1", "user": {"id": "5"}, "communication_disabled_until": "2025-12-06T05:50:00+00:00"}), &cfg);
+        p.on_gateway(0, "GUILD_MEMBER_UPDATE", &json!({"guild_id": "1", "user": {"id": "5"}, "communication_disabled_until": "2025-12-06T05:50:00+00:00"}), None, &cfg);
         // 2025-12-06T05:46:40Z = 1765000000
         assert_eq!(p.render(0, 100, 1_765_000_000_000, &cfg).unwrap().text, "🔇 timed out · 3m 20s left");
         assert!(p.render(0, 100, 1_765_000_300_000, &cfg).is_none(), "over");
-        p.on_gateway(0, "GUILD_MEMBER_UPDATE", &json!({"guild_id": "1", "user": {"id": "5"}, "communication_disabled_until": null}), &cfg);
+        p.on_gateway(0, "GUILD_MEMBER_UPDATE", &json!({"guild_id": "1", "user": {"id": "5"}, "communication_disabled_until": null}), None, &cfg);
         assert!(p.render(0, 100, 1_765_000_000_000, &cfg).is_none(), "lifted");
     }
 }

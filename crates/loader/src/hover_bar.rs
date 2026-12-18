@@ -226,7 +226,7 @@ thread_local! {
 }
 
 fn subject(message: u64) -> MenuSubject {
-    MenuSubject { kind: MenuKind::Message, message_id: Some(message), ..Default::default() }
+    MenuSubject { kind: MenuKind::Message, message_id: Some(message), me: crate::gateway::screen_account(), ..Default::default() }
 }
 
 fn plan(message: u64, buttons: &[HoverButton]) -> Plan {

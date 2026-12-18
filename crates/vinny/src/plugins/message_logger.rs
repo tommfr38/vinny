@@ -109,18 +109,19 @@ impl Log {
         }
     }
 
-    /// Forgets the altered messages `pick` selects and returns what resets them:
-    /// kept deletes are dropped from Discord, edited ones lose their history.
-    fn clear(&mut self, scope: Scope) -> Vec<Effect> {
+    /// Forgets the altered messages `pick` selects and returns what resets them
+    /// for `account` (whose log this is): kept deletes are dropped from
+    /// Discord, edited ones lose their history.
+    fn clear(&mut self, account: Option<u64>, scope: Scope) -> Vec<Effect> {
         let mut ids: Vec<u64> = self.altered.iter().filter(|(id, a)| scope.has(**id, a)).map(|(id, _)| *id).collect();
         ids.sort_unstable();
         let mut fx = Vec::new();
         for id in ids {
             let Some(a) = self.altered.remove(&id) else { continue };
             self.altered_order.retain(|x| *x != id);
-            if a.deleted { fx.push(Effect::DropMessage { channel_id: a.channel, message_id: id }); }
+            if a.deleted { fx.push(Effect::DropMessage { account, channel_id: a.channel, message_id: id }); }
             else if let Some(l) = self.messages.get_mut(&id.to_string()) { l.history.clear(); }
-            fx.push(Effect::MessageLook { id, deleted: false, plain: false, edits: vec![] });
+            fx.push(Effect::MessageLook { account, id, deleted: false, plain: false, edits: vec![] });
         }
         fx
     }
@@ -155,8 +156,12 @@ fn ignored(m: &Value, edit: bool, me: Option<u64>, cfg: &Config) -> bool {
         || !cfg.bool(if edit { "logEdits" } else { "logDeletes" })
 }
 
+/// A log for each signed-in account, by the `me` its events come with. Each
+/// account's client gets its own copy of every event in a chat they share, and
+/// Ignore Self is decided for each account, as Vencord would in each one's own
+/// client: one account's edit is history for the other, never for itself.
 #[derive(Default)]
-pub struct MessageLogger { log: RefCell<Log> }
+pub struct MessageLogger { logs: RefCell<HashMap<Option<u64>, Log>> }
 
 const TAG_MESSAGE: u16 = 10;
 const TAG_CHANNEL: u16 = 11;
@@ -168,17 +173,28 @@ const TAG_TOGGLE: u16 = 15;
 const TAG_HOVER_CLEAR: u16 = 16;
 
 impl MessageLogger {
-    /// The message a message menu is on, if the logger kept it after a delete.
+    /// `account`'s log, made when first needed.
+    fn log(&self, account: Option<u64>) -> std::cell::RefMut<'_, Log> {
+        std::cell::RefMut::map(self.logs.borrow_mut(), |l| l.entry(account).or_default())
+    }
+
+    /// Whether `account`'s log has `id` altered, and how.
+    fn altered(&self, account: Option<u64>, id: u64) -> Option<Altered> {
+        self.logs.borrow().get(&account).and_then(|l| l.altered.get(&id).cloned())
+    }
+
+    /// The message a message menu is on, if the logger kept it after a delete
+    /// (for the account whose window the menu is in).
     fn kept_delete(&self, t: &MenuSubject) -> Option<u64> {
         if t.kind != MenuKind::Message { return None; }
         let id = t.message_id?;
-        self.log.borrow().altered.get(&id).is_some_and(|a| a.deleted).then_some(id)
+        self.altered(t.me, id).is_some_and(|a| a.deleted).then_some(id)
     }
 
     /// The MESSAGE_UPDATE that keeps a deleted message on screen, and how to
     /// draw it, if it should stay.
     fn deleted(&self, id: &str, me: Option<u64>, cfg: &Config) -> Option<((String, Value), Effect)> {
-        let mut log = self.log.borrow_mut();
+        let mut log = self.log(me);
         // A deleted message can't come back; drop it from the log either way.
         let logged = log.messages.remove(id)?;
         if ignored(&logged.json, false, me, cfg) { return None; }
@@ -187,7 +203,7 @@ impl MessageLogger {
         let edits = if cfg.bool("inlineEdits") { logged.history } else { vec![] };
         log.alter(n, &json, true, edits.clone());
         if !cfg.bool("logDeletedAttachments") { json["attachments"] = Value::Array(vec![]); }
-        let look = Effect::MessageLook { id: n, deleted: true, plain: false, edits };
+        let look = Effect::MessageLook { account: me, id: n, deleted: true, plain: false, edits };
         Some((("MESSAGE_UPDATE".into(), json), look))
     }
 }
@@ -227,8 +243,9 @@ impl Plugin for MessageLogger {
         Ok(())
     }
     fn menu_item_visible(&self, tag: u16, t: &MenuSubject, _: &Config) -> bool {
-        let log = self.log.borrow();
         if tag == TAG_TOGGLE { return self.kept_delete(t).is_some(); }
+        let logs = self.logs.borrow();
+        let Some(log) = logs.get(&t.me) else { return false };
         Scope::of(tag, t).is_some_and(|sc| log.altered.iter().any(|(id, a)| sc.has(*id, a)))
     }
     /// The clears: a kept delete is dropped from Discord and its look reset; an
@@ -238,12 +255,12 @@ impl Plugin for MessageLogger {
     fn on_menu_item(&self, tag: u16, t: &MenuSubject, _: &Config) -> Vec<Effect> {
         if tag == TAG_TOGGLE {
             let Some(id) = self.kept_delete(t) else { return Vec::new() };
-            let mut log = self.log.borrow_mut();
+            let mut log = self.log(t.me);
             let Some(a) = log.altered.get_mut(&id) else { return Vec::new() };
             a.plain = !a.plain;
-            return vec![Effect::MessageLook { id, deleted: true, plain: a.plain, edits: a.edits.clone() }];
+            return vec![Effect::MessageLook { account: t.me, id, deleted: true, plain: a.plain, edits: a.edits.clone() }];
         }
-        Scope::of(tag, t).map_or_else(Vec::new, |sc| self.log.borrow_mut().clear(sc))
+        Scope::of(tag, t).map_or_else(Vec::new, |sc| self.log(t.me).clear(t.me, sc))
     }
     /// As Vencord: a deleted message can't be edited, replied to, reacted to...
     fn menu_hidden(&self, t: &MenuSubject, _: &Config) -> Vec<&'static str> {
@@ -251,27 +268,33 @@ impl Plugin for MessageLogger {
     }
     /// Vencord's `doesMessageHaveHistory`: deleted (kept) or edited.
     fn hover_button_visible(&self, tag: u16, t: &MenuSubject, _: &Config) -> bool {
-        tag == TAG_HOVER_CLEAR && t.message_id.is_some_and(|id| self.log.borrow().altered.contains_key(&id))
+        tag == TAG_HOVER_CLEAR && t.message_id.is_some_and(|id| self.altered(t.me, id).is_some())
     }
     /// Vencord's `clearMessageHistory`, as the menu's Clear Message History.
     fn on_hover_button(&self, tag: u16, t: &MenuSubject, _: &Config) -> Vec<Effect> {
-        Scope::of(tag, t).map_or_else(Vec::new, |sc| self.log.borrow_mut().clear(sc))
+        Scope::of(tag, t).map_or_else(Vec::new, |sc| self.log(t.me).clear(t.me, sc))
     }
     /// Switched off: what Discord would show without the logger. Kept deletes
-    /// go (Discord would have dropped them) and every look is reset.
-    fn undo(&self) -> Vec<Effect> { self.log.borrow_mut().clear(Scope::All) }
-    fn stop(&mut self) { *self.log.borrow_mut() = Log::default(); }
+    /// go (Discord would have dropped them) and every look is reset, in every
+    /// account's client.
+    fn undo(&self) -> Vec<Effect> {
+        let mut logs = self.logs.borrow_mut();
+        let mut accounts: Vec<Option<u64>> = logs.keys().copied().collect();
+        accounts.sort_unstable();
+        accounts.into_iter().flat_map(|a| logs.get_mut(&a).map(|l| l.clear(a, Scope::All)).unwrap_or_default()).collect()
+    }
+    fn stop(&mut self) { self.logs.borrow_mut().clear(); }
     fn on_rewrite(&self, _: u16, event: &str, d: &Value, me: Option<u64>, cfg: &Config) -> Rewrite {
         match event {
             "MESSAGE_CREATE" => {
                 // Ignore lists are checked on edit and delete, with the settings of that moment.
                 let ephemeral = d.get("flags").and_then(Value::as_u64).is_some_and(|f| f & EPHEMERAL != 0);
-                if let Some(id) = s(d, "id") { if !ephemeral { self.log.borrow_mut().remember(id.into(), d.clone()); } }
+                if let Some(id) = s(d, "id") { if !ephemeral { self.log(me).remember(id.into(), d.clone()); } }
                 Rewrite::keep()
             }
             "MESSAGE_UPDATE" => {
                 let Some(id) = s(d, "id") else { return Rewrite::keep() };
-                let mut log = self.log.borrow_mut();
+                let mut log = self.log(me);
                 let Some(logged) = log.messages.get_mut(id) else { return Rewrite::keep() };
                 let mut merged = logged.json.clone();
                 if let (Some(m), Some(u)) = (merged.as_object_mut(), d.as_object()) { for (k, v) in u { m.insert(k.clone(), v.clone()); } }
@@ -285,7 +308,7 @@ impl Plugin for MessageLogger {
                 let (history, json) = (logged.history.clone(), logged.json.clone());
                 log.alter(id, &json, false, vec![]);
                 if !cfg.bool("inlineEdits") { return Rewrite::keep(); }
-                Rewrite { later: vec![Effect::MessageLook { id, deleted: false, plain: false, edits: history }], ..Rewrite::default() }
+                Rewrite { later: vec![Effect::MessageLook { account: me, id, deleted: false, plain: false, edits: history }], ..Rewrite::default() }
             }
             "MESSAGE_DELETE" => match s(d, "id").and_then(|id| self.deleted(id, me, cfg)) {
                 Some((update, look)) => Rewrite { verdict: RewriteVerdict::Drop, enqueue: vec![update], later: vec![look] },
@@ -338,9 +361,60 @@ mod tests {
         assert_eq!(r.verdict, RewriteVerdict::Drop);
         assert_eq!(r.enqueue[0].0, "MESSAGE_UPDATE");
         assert_eq!(r.enqueue[0].1["content"], "hi", "the text Discord keeps is unchanged");
-        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: true, plain: false, edits: vec![] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec![] }]);
         assert_eq!(delete(&p, "1", &cfg()), Rewrite::keep(), "only once");
         assert_eq!(delete(&p, "404", &cfg()), Rewrite::keep(), "never seen");
+    }
+
+    /// Two accounts signed in, 5 and 6, in a chat they share: each one's client
+    /// gets every event, in either order. Ignore Self is decided for each.
+    #[test]
+    fn each_account_has_its_own_log() {
+        let on = with("ignoreSelf", true.into());
+        let ev = |p: &MessageLogger, e: &str, d: &Value, me: u64| p.on_rewrite(0, e, d, Some(me), &on);
+        for first in [5, 6] {
+            let other = 11 - first;
+            let p = MessageLogger::default();
+            for me in [first, other] { ev(&p, "MESSAGE_CREATE", &msg("1", "5", "a"), me); }
+            // 5 edits its own message twice: history for 6, none for 5.
+            for text in ["ab", "abc"] {
+                let upd = json!({"id": "1", "content": text});
+                let r: Vec<(u64, Rewrite)> = [first, other].iter().map(|&me| (me, ev(&p, "MESSAGE_UPDATE", &upd, me))).collect();
+                for (me, r) in r {
+                    if me == 5 { assert_eq!(r, Rewrite::keep(), "your own edit has no history for you ({first} first)"); }
+                    else { assert!(matches!(r.later.as_slice(), [Effect::MessageLook { account: Some(6), id: 1, deleted: false, .. }]), "the other account logs it ({first} first): {r:?}"); }
+                }
+            }
+            assert!(p.altered(Some(5), 1).is_none() && p.log(Some(5)).messages["1"].history.is_empty());
+            assert_eq!(p.log(Some(6)).messages["1"].history, vec!["a", "ab"], "each edit once ({first} first)");
+            // 5 deletes it: gone for 5, kept for 6, whichever client hears first.
+            let del = json!({"id": "1", "channel_id": "2"});
+            for me in [first, other] {
+                let r = ev(&p, "MESSAGE_DELETE", &del, me);
+                if me == 5 { assert_eq!(r, Rewrite::keep(), "yours goes ({first} first)"); }
+                else {
+                    assert_eq!(r.verdict, RewriteVerdict::Drop, "the other account keeps it ({first} first)");
+                    assert_eq!(r.later, vec![Effect::MessageLook { account: Some(6), id: 1, deleted: true, plain: false, edits: vec!["a".into(), "ab".into()] }]);
+                }
+            }
+            // The menus are each account's own: 5 sees nothing to clear, 6 clears its kept delete.
+            let t = |me| MenuSubject { me: Some(me), ..target(MenuKind::Message, Some(1), Some(2), Some(3)) };
+            assert!(!p.menu_item_visible(TAG_TOGGLE, &t(5), &on) && !p.hover_button_visible(TAG_HOVER_CLEAR, &t(5), &on));
+            assert!(p.menu_item_visible(TAG_TOGGLE, &t(6), &on) && p.hover_button_visible(TAG_HOVER_CLEAR, &t(6), &on));
+            assert_eq!(p.on_menu_item(TAG_MESSAGE, &t(5), &on), vec![]);
+            assert_eq!(p.on_menu_item(TAG_MESSAGE, &t(6), &on), vec![
+                Effect::DropMessage { account: Some(6), channel_id: 2, message_id: 1 },
+                Effect::MessageLook { account: Some(6), id: 1, deleted: false, plain: false, edits: vec![] },
+            ]);
+        }
+        // Switched off: every account's looks reset, each in its own client.
+        let p = MessageLogger::default();
+        for me in [5, 6] {
+            ev(&p, "MESSAGE_CREATE", &msg("1", "7", "a"), me);
+            ev(&p, "MESSAGE_UPDATE", &json!({"id": "1", "content": "b"}), me);
+        }
+        let accounts: Vec<Option<u64>> = p.undo().iter().map(|e| match e { Effect::MessageLook { account, .. } => *account, _ => None }).collect();
+        assert_eq!(accounts, vec![Some(5), Some(6)]);
     }
 
     #[test]
@@ -388,7 +462,7 @@ mod tests {
         create(&p, msg("1", "5", "helo"));
         let r = delete(&p, "1", &cfg());
         assert_eq!(r.enqueue[0].1["content"], "hello", "the latest text, not the replayed one");
-        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: true, plain: false, edits: vec!["helo".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec!["helo".into()] }]);
     }
 
     #[test]
@@ -399,13 +473,13 @@ mod tests {
         assert_eq!(upd(json!({"id": "1", "embeds": []}), &cfg()), Rewrite::keep(), "embed-only update");
         let r = upd(json!({"id": "1", "content": "hello"}), &cfg());
         assert_eq!(r.verdict, RewriteVerdict::Keep, "Discord gets the edit as it is");
-        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: false, plain: false, edits: vec!["helo".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: false, plain: false, edits: vec!["helo".into()] }]);
         let r = upd(json!({"id": "1", "content": "hello!"}), &cfg());
-        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: false, plain: false, edits: vec!["helo".into(), "hello".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: false, plain: false, edits: vec!["helo".into(), "hello".into()] }]);
         assert_eq!(upd(json!({"id": "1", "content": "hello?"}), &with("inlineEdits", false.into())), Rewrite::keep(), "Inline Edits off");
         let r = delete(&p, "1", &cfg());
         assert_eq!(r.enqueue[0].1["content"], "hello?");
-        assert_eq!(r.later, vec![Effect::MessageLook { id: 1, deleted: true, plain: false, edits: vec!["helo".into(), "hello".into(), "hello!".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec!["helo".into(), "hello".into(), "hello!".into()] }]);
         assert_eq!(r.enqueue[0].1["embeds"], json!([]), "merged updates are kept");
     }
 
@@ -415,7 +489,7 @@ mod tests {
         create(&p, msg("1", "5", "a"));
         let off = with("logEdits", false.into());
         assert_eq!(p.on_rewrite(0, "MESSAGE_UPDATE", &json!({"id": "1", "content": "b"}), Some(9), &off), Rewrite::keep());
-        assert_eq!(delete(&p, "1", &cfg()).later, vec![Effect::MessageLook { id: 1, deleted: true, plain: false, edits: vec![] }]);
+        assert_eq!(delete(&p, "1", &cfg()).later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec![] }]);
     }
 
     #[test]
@@ -431,10 +505,10 @@ mod tests {
     fn dm(id: &str, channel: &str) -> Value { json!({"id": id, "channel_id": channel, "author": {"id": "5"}, "content": "x"}) }
     fn edit(p: &MessageLogger, id: &str, text: &str) { p.on_rewrite(0, "MESSAGE_UPDATE", &json!({"id": id, "content": text}), Some(9), &cfg()); }
     fn target(kind: MenuKind, message: Option<u64>, channel: Option<u64>, guild: Option<u64>) -> MenuSubject {
-        MenuSubject { kind, message_id: message, channel_id: channel, guild_id: guild, user_id: None }
+        MenuSubject { kind, message_id: message, channel_id: channel, guild_id: guild, user_id: None, me: Some(9) }
     }
-    fn reset(id: u64) -> Effect { Effect::MessageLook { id, deleted: false, plain: false, edits: vec![] } }
-    fn drop_in(channel_id: u64, message_id: u64) -> Effect { Effect::DropMessage { channel_id, message_id } }
+    fn reset(id: u64) -> Effect { Effect::MessageLook { account: Some(9), id, deleted: false, plain: false, edits: vec![] } }
+    fn drop_in(channel_id: u64, message_id: u64) -> Effect { Effect::DropMessage { account: Some(9), channel_id, message_id } }
 
     /// Messages: 1 deleted and 2 edited in channel 2 (guild 3); 4 deleted in channel 6 (guild 3); 7 deleted in DM 8.
     fn seeded() -> MessageLogger {
@@ -449,7 +523,7 @@ mod tests {
     #[test]
     fn index_built_on_delete_and_edit() {
         let p = seeded();
-        let log = p.log.borrow();
+        let log = p.log(Some(9));
         assert_eq!(log.altered.len(), 4);
         assert!(log.altered[&1].deleted && !log.altered[&2].deleted);
         assert_eq!((log.altered[&4].channel, log.altered[&4].guild), (6, Some(3)));
@@ -458,10 +532,10 @@ mod tests {
         let p = MessageLogger::default();
         create(&p, msg("1", "5", "a"));
         edit(&p, "1", "a");
-        assert!(p.log.borrow().altered.is_empty(), "unchanged text isn't an edit");
+        assert!(p.log(Some(9)).altered.is_empty(), "unchanged text isn't an edit");
         let off = with("inlineEdits", false.into());
         p.on_rewrite(0, "MESSAGE_UPDATE", &json!({"id": "1", "content": "b"}), Some(9), &off);
-        assert!(p.log.borrow().altered.contains_key(&1), "history is clearable even with Inline Edits off");
+        assert!(p.log(Some(9)).altered.contains_key(&1), "history is clearable even with Inline Edits off");
     }
 
     #[test]
@@ -479,12 +553,12 @@ mod tests {
         let t = |id| target(MenuKind::Message, Some(id), Some(2), Some(3));
         assert_eq!(p.on_menu_item(TAG_MESSAGE, &t(1), &c), vec![drop_in(2, 1), reset(1)], "deleted: dropped");
         assert_eq!(p.on_menu_item(TAG_MESSAGE, &t(2), &c), vec![reset(2)], "edited: stays, look reset");
-        assert!(p.log.borrow().messages["2"].history.is_empty());
-        assert!(!p.log.borrow().altered.contains_key(&1) && !p.log.borrow().altered.contains_key(&2));
+        assert!(p.log(Some(9)).messages["2"].history.is_empty());
+        assert!(!p.log(Some(9)).altered.contains_key(&1) && !p.log(Some(9)).altered.contains_key(&2));
         assert!(p.on_menu_item(TAG_MESSAGE, &t(1), &c).is_empty(), "already cleared");
-        assert!(p.log.borrow().altered.contains_key(&4), "others untouched");
+        assert!(p.log(Some(9)).altered.contains_key(&4), "others untouched");
         edit(&p, "2", "b3");
-        assert_eq!(p.log.borrow().messages["2"].history, vec!["b2"], "history starts over from the current text");
+        assert_eq!(p.log(Some(9)).messages["2"].history, vec!["b2"], "history starts over from the current text");
     }
 
     #[test]
@@ -492,7 +566,7 @@ mod tests {
         let p = seeded();
         let fx = p.on_menu_item(TAG_CHANNEL, &target(MenuKind::Channel, None, Some(2), Some(3)), &cfg());
         assert_eq!(fx, vec![drop_in(2, 1), reset(1), reset(2)]);
-        let log = p.log.borrow();
+        let log = p.log(Some(9));
         assert_eq!(log.altered.keys().copied().collect::<std::collections::BTreeSet<_>>(), [4, 7].into());
         assert!(log.messages["2"].history.is_empty());
     }
@@ -512,7 +586,7 @@ mod tests {
         let p = seeded();
         let fx = p.on_menu_item(TAG_GUILD, &target(MenuKind::Guild, None, None, Some(3)), &cfg());
         assert_eq!(fx, vec![drop_in(2, 1), reset(1), reset(2), drop_in(6, 4), reset(4)]);
-        assert_eq!(p.log.borrow().altered.keys().copied().collect::<Vec<_>>(), vec![7], "the DM message stays");
+        assert_eq!(p.log(Some(9)).altered.keys().copied().collect::<Vec<_>>(), vec![7], "the DM message stays");
     }
 
     #[test]
@@ -551,7 +625,7 @@ mod tests {
         }
         // The toggle redraws it plain, then red again, with its earlier version
         // both times; it stays a kept delete either way (Up arrow passes over it).
-        let look = |plain| vec![Effect::MessageLook { id: 1, deleted: true, plain, edits: vec!["a".into()] }];
+        let look = |plain| vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain, edits: vec!["a".into()] }];
         assert_eq!(p.on_menu_item(TAG_TOGGLE, &t(1), &c), look(true));
         assert_eq!(p.menu_hidden(&t(1), &c), OFF_DELETED.to_vec(), "still deleted: still no edit, reply...");
         assert!(p.menu_item_visible(TAG_TOGGLE, &t(1), &c), "and it can be turned back on");
@@ -608,7 +682,7 @@ mod tests {
         assert!(p.on_menu_item(TAG_GUILD, &target(MenuKind::Guild, None, None, Some(99)), &c).is_empty());
         assert!(p.on_menu_item(TAG_GUILD, &MenuSubject::default(), &c).is_empty());
         assert!(p.on_menu_item(0, &MenuSubject::default(), &c).is_empty());
-        assert_eq!(p.log.borrow().altered.len(), 4);
+        assert_eq!(p.log(Some(9)).altered.len(), 4);
     }
 
     #[test]
