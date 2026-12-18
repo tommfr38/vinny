@@ -117,6 +117,35 @@ pub enum Verdict {
     /// `{id}.gif` in `attachmentsToUpload`, with `extra.stickers.length = 0`). Only for a sent
     /// message with a sticker.
     WithStickerGif(String, StickerGif),
+    /// Nothing is sent now: Vencord's `ConfirmModal` asks this [`Question`] first, as a listener
+    /// that awaits one. Its confirm button sends the message again (or saves the edit again) when
+    /// [`Question::resend`] says so, and this plugin then sees [`Clock::confirmed`] with its name;
+    /// any other way of closing it sends nothing, and the box keeps its text.
+    Ask(Question),
+}
+
+/// Vencord's `ConfirmModal` (Discord's `Modal` with two actions): a title, a line under it, a
+/// body, Cancel and a confirm button, and Discord's "Don't show again" box when it is tied to one
+/// of the asking plugin's on/off settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Question {
+    pub title: &'static str,
+    /// Under the title (Discord's `Modal` subtitle).
+    pub subtitle: Option<&'static str>,
+    /// The body (the modal's children).
+    pub body: Option<&'static str>,
+    pub confirm: &'static str,
+    pub cancel: &'static str,
+    /// Discord's red "critical-primary" confirm button; otherwise its blue primary one.
+    pub critical: bool,
+    /// Discord's `ModalCheckbox` ("Don't show again"), ticked while this on/off setting of the
+    /// asking plugin is on. Ticking it sets the setting at once, whatever button closes the
+    /// dialog after; the plugin must read it at each use ([`Plugin::live_option`]).
+    pub dont_show_again: Option<&'static str>,
+    /// Whether the confirm button sends the message again ("Send Anyway"), or only closes ("OK").
+    pub resend: bool,
+    /// The plugin that asks: the runtime fills it in.
+    pub by: &'static str,
 }
 
 /// An animated (APNG) sticker to send as a GIF file of `size`×`size` pixels, made from its
@@ -209,6 +238,9 @@ pub struct Clock<'a> {
     /// the text, for plugins that asked ([`Ctx::sticker_bypass`]). `None`: there
     /// is none, or nothing is known.
     pub sticker: Option<&'a StickerFacts>,
+    /// The plugin whose [`Verdict::Ask`] the user confirmed: this is the message being sent (or
+    /// the edit being saved) again because of it. `None` the first time.
+    pub confirmed: Option<&'static str>,
 }
 
 /// What Discord itself knows about the custom emoji in outgoing text, and about
@@ -283,7 +315,7 @@ pub struct StickerFact {
 
 impl Clock<'_> {
     /// A fixed clock: `now_ms` in a zone `offset_min` from UTC (for tests).
-    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min, place: Place::default(), emoji: None, sticker: None } }
+    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min, place: Place::default(), emoji: None, sticker: None, confirmed: None } }
 }
 
 /// What a plugin does with an intercepted gateway event (before Discord sees it).
@@ -706,6 +738,9 @@ pub trait Plugin {
     /// Called with the saved settings each time they are read (load or reload): turns what an
     /// older Vinny saved into today's options, in memory; it is saved with the next save.
     fn upgrade(&self, _config: &mut Config) {}
+    /// Whether the plugin reads this setting each time it is used, so a change needs no restart
+    /// (one a [`Question`] can set while a message waits on it).
+    fn live_option(&self, _key: &str) -> bool { false }
 
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String>;
     /// Extra cleanup. Hooks registered through `Ctx` are released for you.
@@ -848,6 +883,8 @@ pub struct PluginInfo<'a> {
     pub enabled: bool,
     pub running: bool,
     pub options: Vec<Opt>,
+    /// The settings it reads at each use ([`Plugin::live_option`]): changed without a restart.
+    pub live: Vec<&'static str>,
     pub config: &'a Config,
 }
 
@@ -912,6 +949,7 @@ impl Runtime {
             vencord: e.plugin.vencord(),
             enabled: e.enabled,
             running: e.running,
+            live: e.plugin.options().iter().map(|o| o.key).filter(|k| e.plugin.live_option(k)).collect(),
             options: e.plugin.options(),
             config: &e.config,
         })
@@ -934,11 +972,12 @@ impl Runtime {
         if on { self.start_at(host, i) } else { self.stop_at(host, i, true) }
     }
 
-    /// Changes a setting. A running plugin restarts so hooks that depend on it are rebuilt.
+    /// Changes a setting. A running plugin restarts so hooks that depend on it are rebuilt,
+    /// unless it reads this one at each use ([`Plugin::live_option`]).
     pub fn set_option(&mut self, host: &mut dyn Host, name: &str, key: &str, value: Value) {
         let Some(i) = self.find(name) else { return };
         self.entries[i].config.set(key, value);
-        if self.entries[i].running {
+        if self.entries[i].running && !self.entries[i].plugin.live_option(key) {
             self.stop_at(host, i, false);
             self.start_at(host, i);
         }
@@ -1040,8 +1079,9 @@ impl Runtime {
 
     /// Runs outgoing text through the plugins behind `tags`, in that order, each
     /// seeing what the one before made of it (Vencord's `_handlePreSend` and
-    /// `_handlePreEdit` loops). A `Drop` stops there: nothing is sent. A plugin
-    /// that panics is passed over, as Vencord passes over a listener that throws.
+    /// `_handlePreEdit` loops). A `Drop` stops there: nothing is sent. So does an
+    /// `Ask`, which carries the asking plugin's name. A plugin that panics is
+    /// passed over, as Vencord passes over a listener that throws.
     pub fn outgoing(&self, kind: Outgoing, tags: &[u32], text: &str, clock: &Clock) -> Verdict {
         let mut now: Option<String> = None;
         // A plugin took the sticker off (only a sent message with one has it to take),
@@ -1066,6 +1106,7 @@ impl Runtime {
                     now = Some(new);
                 }
                 Ok(Verdict::Drop) => return Verdict::Drop,
+                Ok(Verdict::Ask(question)) => return Verdict::Ask(Question { by: e.plugin.name(), ..question }),
                 Ok(Verdict::Keep) | Err(_) => {}
             }
         }
@@ -1365,6 +1406,50 @@ pub mod tests {
         assert_eq!(run(bug, Outgoing::Send, None), Verdict::Replace("hic".into()), "a plugin that panics is passed over");
         assert_eq!(run(vec![Box::new(Letter("N", "", false))], Outgoing::Send, None), Verdict::Keep, "unchanged text is kept");
         assert_eq!(run(three(), Outgoing::Edit, None), Verdict::Replace("hia!b!c!".into()), "edits have their own answer");
+    }
+
+    /// Asks before it adds "!", unless the user confirmed its question for this message.
+    struct Asker;
+    impl Plugin for Asker {
+        fn name(&self) -> &'static str { "Asker" }
+        fn description(&self) -> &'static str { "" }
+        fn options(&self) -> Vec<Opt> { vec![Opt { key: "quiet", title: "", description: "", kind: OptKind::Bool(false) }, Opt { key: "loud", title: "", description: "", kind: OptKind::Bool(false) }] }
+        fn live_option(&self, key: &str) -> bool { key == "quiet" }
+        fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.hook_send(1) }
+        fn on_send_at(&self, _: u16, text: &str, clock: &Clock, _: &Config) -> Verdict {
+            if clock.confirmed == Some("Asker") { return Verdict::Replace(format!("{text}!")); }
+            Verdict::Ask(Question { title: "Sure?", subtitle: None, body: None, confirm: "Yes", cancel: "No", critical: true, dont_show_again: Some("quiet"), resend: true, by: "" })
+        }
+    }
+
+    #[test]
+    fn a_question_stops_the_message_and_names_who_asked() {
+        let mut rt = Runtime::new(vec![Box::new(Letter("A", "a", false)), Box::new(Asker), Box::new(Letter("C", "c", false))]);
+        let mut host = FakeHost::default();
+        for n in ["A", "Asker", "C"] { rt.set_enabled(&mut host, n, true); }
+        let tags: Vec<u32> = (0..3).map(|i| encode_tag(i, 1)).collect();
+        let clock = Clock::fixed(0, &|_| Some(0));
+        match rt.outgoing(Outgoing::Send, &tags, "hi", &clock) {
+            Verdict::Ask(q) => assert_eq!((q.by, q.title), ("Asker", "Sure?"), "the runtime names the plugin; nothing after it runs"),
+            v => panic!("expected a question, got {v:?}"),
+        }
+        let yes = Clock { confirmed: Some("Asker"), ..Clock::fixed(0, &|_| Some(0)) };
+        assert_eq!(rt.outgoing(Outgoing::Send, &tags, "hi", &yes), Verdict::Replace("hia!c".into()), "sent again: every plugin runs, the asker goes on");
+        let other = Clock { confirmed: Some("A"), ..Clock::fixed(0, &|_| Some(0)) };
+        assert!(matches!(rt.outgoing(Outgoing::Send, &tags, "hi", &other), Verdict::Ask(_)), "someone else's yes isn't this plugin's");
+    }
+
+    #[test]
+    fn a_setting_read_at_each_use_changes_without_a_restart() {
+        let mut host = FakeHost::default();
+        let mut rt = Runtime::new(vec![Box::new(Asker)]);
+        rt.set_enabled(&mut host, "Asker", true);
+        let started = host.live.clone();
+        rt.set_option(&mut host, "Asker", "quiet", Value::Bool(true));
+        assert_eq!(host.live, started, "no restart: its hooks stay the ones it had");
+        assert_eq!(rt.plugins().next().map(|p| (p.config.bool("quiet"), p.live.clone())), Some((true, vec!["quiet"])));
+        rt.set_option(&mut host, "Asker", "loud", Value::Bool(true));
+        assert_ne!(host.live, started, "any other setting restarts it, with new hooks");
     }
 
     /// Takes the sticker off and adds a link (FakeNitro's sticker bypass).

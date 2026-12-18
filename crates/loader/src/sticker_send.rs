@@ -14,7 +14,9 @@
 //!
 //! An animated sticker Discord wouldn't send goes as a GIF file instead
 //! (Vencord's APNG branch): its GIF is started here, when it is picked, so it
-//! is ready by the time Enter is pressed (`sticker_file.rs`).
+//! is ready by the time Enter is pressed (`sticker_file.rs`). Not where you may
+//! not attach files: there FakeNitro says why it can't go (Vencord's "Hold on!"),
+//! before any GIF, so it is treated as a still one here.
 //!
 //! Sent at once, as Vencord does: when Discord would have sent the sticker
 //! picked at once (an empty box), Vinny stages it and then does what Enter
@@ -22,7 +24,9 @@
 //! any other. Only the picker's own handler `+0x5217d4c` has the window submit
 //! needs (measured: the window it gets is the one submit gets on Enter, and
 //! both `cx` hold the same app and pane). An animated sticker goes at once only
-//! if its GIF is made already (picked before); else it waits for Enter.
+//! if its GIF is made already (picked before); else it waits for Enter. If a
+//! plugin asks about a sticker sent at once ([`crate::question`]), it is taken
+//! off the box again unless the answer sends it: in Vencord it was never in the box.
 //!
 //! The dispatch hook is in only with the send hook, Discord's own sticker
 //! answer, its file add, and the store's peek and remove all known. It changes nothing while
@@ -132,6 +136,13 @@ enum After {
     WaitForGif,
 }
 
+/// Whether a sticker Discord wouldn't send goes as a GIF file: a server's animated (APNG) one,
+/// where you may attach files. Without Attach Files FakeNitro says why it can't go (Vencord's
+/// "Hold on!") before any GIF, so it is handled as a still one.
+fn goes_as_gif(format: u8, standard: bool, attach: bool) -> bool {
+    format == crate::sticker_facts::APNG && !standard && attach
+}
+
 fn after(forced: Option<Forced>, ready: impl Fn(StickerGif) -> bool) -> After {
     match forced {
         Some(Forced::Still) => After::Send,
@@ -209,13 +220,15 @@ unsafe extern "C-unwind" fn dispatch(pane: u64, item: *const u8, source: u64, st
         let staged_here = stage & 1 == 0;
         stage = 1;
         // An animated one goes as a GIF: start it now (the network is never waited for on this thread).
+        // Where you may not attach files it can't, and FakeNitro says so first (no GIF is made).
         let animated = picked.format == crate::sticker_facts::APNG && !picked.standard;
+        let as_gif = goes_as_gif(picked.format, picked.standard, picked.attach);
         let gif = StickerGif { id, size: crate::native::sticker_gif_size() };
-        if animated { crate::sticker_file::make(gif); }
+        if as_gif { crate::sticker_file::make(gif); }
         // Discord would have sent it at once: the picker's hook does what Enter does once the pick is done.
         let at_once = staged_here && PICKING.with(|p| {
             let picking = p.get().is_some();
-            if picking { p.set(Some(if animated { Forced::Animated(gif) } else { Forced::Still })); }
+            if picking { p.set(Some(if as_gif { Forced::Animated(gif) } else { Forced::Still })); }
             picking
         });
         let _ = std::panic::catch_unwind(|| crate::log(&format!(
@@ -226,7 +239,11 @@ unsafe extern "C-unwind" fn dispatch(pane: u64, item: *const u8, source: u64, st
                 (true, false) => "it waits above the box, and FakeNitro sends it when you press Enter",
                 (false, _) => "it waits above the box (as Discord puts it there anyway), and FakeNitro sends it when you press Enter",
             },
-            if animated { "; it goes as a GIF, which Vinny is making now" } else { "" },
+            match (animated, as_gif) {
+                (true, true) => "; it goes as a GIF, which Vinny is making now",
+                (true, false) => "; it is animated and you may not attach files here, so it can't go as a GIF (FakeNitro says so)",
+                _ => "",
+            },
         )));
     }
     unsafe { original(pane, item, source, stage, has_nonce, nonce, cx) }
@@ -250,7 +267,7 @@ unsafe extern "C-unwind" fn pick(pane: u64, item: *const u8, source: u64, x3: u6
             if submit == 0 || window == 0 || cx == 0 { return; }
             let _ = std::panic::catch_unwind(|| crate::log("sticker: sending the sticker picked at once (Discord's own Enter)"));
             // The pick is done (the picker closed, the sticker staged): what Enter does, with the pick's own window and cx.
-            unsafe { std::mem::transmute::<usize, Submit>(submit)(pane, 1, window, cx) };
+            crate::question::at_once(|| unsafe { std::mem::transmute::<usize, Submit>(submit)(pane, 1, window, cx) });
         }
     }
 }
@@ -312,6 +329,15 @@ pub fn install_at_once(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_server_animated_sticker_you_may_attach_goes_as_a_gif() {
+        use crate::sticker_facts::APNG;
+        assert!(goes_as_gif(APNG, false, true));
+        assert!(!goes_as_gif(APNG, false, false), "no Attach Files: FakeNitro says why first, no GIF");
+        assert!(!goes_as_gif(APNG, true, true), "a pack sticker is Discord's own");
+        assert!(!goes_as_gif(1, false, true), "a still one goes as a link");
+    }
 
     #[test]
     fn what_is_done_once_a_pick_is_done() {

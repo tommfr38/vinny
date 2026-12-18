@@ -19,6 +19,10 @@
 //! - nothing left of it: Discord would ask to delete the message. Vinny never
 //!   lets a plugin cause that: the text goes in as it was written.
 //!
+//! A plugin that asks first (`Verdict::Ask`: FakeNitro's "Hold on!") gets the same, and its
+//! question is shown. To save again on "Send Anyway", `SAVE` itself is wrapped: it notes the pane,
+//! window and `cx` it was given while it runs ([`crate::question`] runs it again with them).
+//!
 //! A plugin that cancels the edit (`Verdict::Drop`) gets Vencord's
 //! `{shouldClear: false, shouldRefocus: true}`: the answer is the one Discord
 //! gives when you send too quickly, which saves nothing and leaves the box as it
@@ -32,7 +36,7 @@ use std::mem::MaybeUninit;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use vinny::core::{EmojiFacts, Outgoing, Place, Verdict};
+use vinny::core::{EmojiFacts, Outgoing, Place, Question, Verdict};
 
 /// "What becomes of this edit?" (ops/composer.rs:546/561). Replaced.
 const PREPARE: (u64, u64, u64) = (0xb1c1f30, 0xb1c2324, 0x15b85fb0abd449fe);
@@ -79,12 +83,16 @@ type Notice = unsafe extern "C-unwind" fn(pane: u64, cx: u64);
 
 /// Discord's `PREPARE` and `TOO_QUICK`, as moved by the hooks.
 static PREPARE_ORIGINAL: AtomicU64 = AtomicU64::new(0);
+static SAVE_ORIGINAL: AtomicU64 = AtomicU64::new(0);
+type Save = unsafe extern "C-unwind" fn(pane: u64, window: u64, cx: u64);
 static TOO_QUICK_ORIGINAL: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     /// When a plugin cancelled the edit being saved on this thread: the "slow
     /// down" notice Discord shows next isn't meant.
     static CANCELLED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// While `SAVE` runs on this thread: the pane, window and `cx` it was given.
+    static SAVING: Cell<Option<(u64, u64, u64)>> = const { Cell::new(None) };
 }
 
 /// Discord shows the notice in the same breath. If it didn't (no table of
@@ -119,7 +127,8 @@ fn verdict(text: &[u8], ask: impl FnOnce(&str) -> Verdict) -> Verdict {
 /// # Safety
 /// `original` must be `PREPARE` (or work like it), called with the arguments
 /// Discord gave: `text` is readable for `len` bytes during the call.
-unsafe fn stand_in(original: Prepare, ask: impl FnOnce(&str) -> Verdict, client: u64, channel: u64, message: u64, text: *const u8, len: usize) -> Outcome {
+/// `question` shows a plugin's question, and says whether it could.
+unsafe fn stand_in(original: Prepare, ask: impl FnOnce(&str) -> Verdict, question: impl FnOnce(Question) -> bool, client: u64, channel: u64, message: u64, text: *const u8, len: usize) -> Outcome {
     let as_written = || unsafe { original(client, channel, message, text, len) };
     if text.is_null() || len == 0 { return as_written(); }
     let bytes = unsafe { std::slice::from_raw_parts(text, len) };
@@ -131,6 +140,16 @@ unsafe fn stand_in(original: Prepare, ask: impl FnOnce(&str) -> Verdict, client:
         Verdict::Keep => as_written(),
         Verdict::Drop => {
             crate::log("edit: a plugin cancelled an edit; nothing was saved and the box stays open");
+            let _ = CANCELLED.try_with(|c| c.set(Some(Instant::now())));
+            Outcome::WAIT
+        }
+        Verdict::Ask(q) => {
+            let (by, title) = (q.by, q.title);
+            if question(q) {
+                crate::log(&format!("edit: {by} asks first (\"{title}\"); nothing was saved yet and the box stays open"));
+            } else {
+                crate::log(&format!("edit: {by} would ask first, and Vinny can't ask here; nothing was saved and the box stays open"));
+            }
             let _ = CANCELLED.try_with(|c| c.set(Some(Instant::now())));
             Outcome::WAIT
         }
@@ -171,7 +190,21 @@ unsafe extern "C-unwind" fn prepare(client: u64, channel: u64, message: u64, tex
     let _ = CANCELLED.try_with(|c| c.set(None));
     let place = Place { channel: Some(channel), guild: None };
     let emoji = unsafe { emoji(client, channel, text, len) };
-    unsafe { stand_in(original, |t| crate::native::outgoing(Outgoing::Edit, t, place, emoji, None), client, channel, message, text, len) }
+    let confirmed = crate::question::confirmed(Outgoing::Edit, channel);
+    let question = |q: Question| {
+        let Some((pane, window, cx)) = SAVING.try_with(|s| s.get()).ok().flatten() else { return false };
+        let waiting = unsafe { crate::question::Waiting::of(Outgoing::Edit, pane, channel, cx) };
+        unsafe { crate::question::ask(q, waiting, window, cx) }
+    };
+    unsafe { stand_in(original, |t| crate::native::outgoing(Outgoing::Edit, t, place, emoji, None, confirmed), question, client, channel, message, text, len) }
+}
+
+/// `SAVE`, noting what it was given while it runs.
+unsafe extern "C-unwind" fn save(pane: u64, window: u64, cx: u64) {
+    let original: Save = unsafe { std::mem::transmute(SAVE_ORIGINAL.load(Ordering::Relaxed) as usize) };
+    let before = SAVING.try_with(|s| s.replace(Some((pane, window, cx)))).ok().flatten();
+    unsafe { original(pane, window, cx) };
+    let _ = SAVING.try_with(|s| s.set(before));
 }
 
 unsafe extern "C-unwind" fn too_quick(pane: u64, cx: u64) {
@@ -219,6 +252,14 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
             PREPARE_ORIGINAL.store(hook.original as u64, Ordering::Relaxed);
             std::mem::forget(hook);
             std::mem::forget(notice);
+            // Last, and on its own: without it an edit's question isn't shown (the edit isn't saved).
+            match vinny_hook::points::hookable(m, m.text_base + SAVE.0).and_then(|()| unsafe { vinny_hook::inline::install(at(SAVE.0), save as *const () as usize) }) {
+                Ok(hook) => {
+                    SAVE_ORIGINAL.store(hook.original as u64, Ordering::Relaxed);
+                    std::mem::forget(hook);
+                }
+                Err(e) => crate::log(&format!("edit: a plugin's question about an edit can't be shown: {e}")),
+            }
             Ok(())
         }
         Err(e) => {
@@ -274,7 +315,7 @@ mod tests {
 
     fn run(text: &str, ask: impl FnOnce(&str) -> Verdict) -> (u64, Vec<String>) {
         CALLS.lock().unwrap().clear();
-        let out = unsafe { stand_in(discord, ask, 1, 2, 3, text.as_ptr(), text.len()) };
+        let out = unsafe { stand_in(discord, ask, |_| true, 1, 2, 3, text.as_ptr(), text.len()) };
         let calls = CALLS.lock().unwrap();
         assert!(calls.iter().all(|c| (c.0, c.1, c.2) == (1, 2, 3)), "Discord gets its own client, channel and message");
         (out.tag, calls.iter().map(|c| c.3.clone()).collect())
@@ -303,6 +344,8 @@ mod tests {
         let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         CANCELLED.set(None);
         assert_eq!(run("hi", |_| Verdict::Drop), (WAIT, vec![]), "Discord isn't asked at all");
+        let q = Question { title: "Hold on!", subtitle: None, body: None, confirm: "Send Anyway", cancel: "Cancel", critical: true, dont_show_again: None, resend: true, by: "FakeNitro" };
+        assert_eq!(run("hi", |_| Verdict::Ask(q)), (WAIT, vec![]), "a question holds the edit as a cancel does: the box stays open");
         assert!(CANCELLED.get().is_some());
         static SHOWN: AtomicU64 = AtomicU64::new(0);
         unsafe extern "C-unwind" fn notice(pane: u64, cx: u64) { SHOWN.fetch_add(pane + cx, Ordering::Relaxed); }
@@ -325,7 +368,7 @@ mod tests {
         static MOVED: AtomicU64 = AtomicU64::new(0);
         unsafe extern "C-unwind" fn hooked(client: u64, channel: u64, message: u64, text: *const u8, len: usize) -> Outcome {
             let original: Prepare = unsafe { std::mem::transmute(MOVED.load(Ordering::Relaxed) as usize) };
-            unsafe { stand_in(original, |t| Verdict::Replace(format!("{t} there")), client, channel, message, text, len) }
+            unsafe { stand_in(original, |t| Verdict::Replace(format!("{t} there")), |_| true, client, channel, message, text, len) }
         }
         let f: Prepare = black_box(discord);
         let hook = unsafe { vinny_hook::inline::install(discord as *const () as usize, hooked as *const () as usize) }.expect("hook");

@@ -8,9 +8,9 @@
 //!
 //! Not ported, and why: the stream quality (Discord's stream settings, which no hook gives), and
 //! "transform emojis/stickers" (drawing a link as an emoji or sticker when others read it: a
-//! rendering patch). The popups that ask before sending a link you can't embed, or a sticker
-//! file you can't attach, aren't there either: with no way to ask, such a message is not sent
-//! (see [`Outcome`]) unless "Disable embed permission check" is on.
+//! rendering patch). Vencord's two "Hold on!" popups are asked as [`Verdict::Ask`]: before a
+//! link you can't embed ([`EMBED_QUESTION`], unless "Disable embed permission check" is on), and
+//! for an animated sticker you can't attach as a file ([`ATTACH_QUESTION`]).
 //!
 //! Who has the emoji or sticker, whether you have Nitro and what you may do in the channel is
 //! Discord's own knowledge at that moment ([`Clock::emoji`], [`Clock::sticker`], see
@@ -19,7 +19,7 @@
 
 use serde_json::Value;
 
-use crate::core::{Category, Clock, Config, Ctx, EmojiFact, EmojiFacts, Level, Opt, OptKind, Plugin, StickerFact, StickerFacts, StickerGif, Verdict};
+use crate::core::{Category, Clock, Config, Ctx, EmojiFact, EmojiFacts, Level, Opt, OptKind, Plugin, Question, StickerFact, StickerFacts, StickerGif, Verdict};
 use crate::plugins::unindent::is_js_space;
 
 const DEFAULT_EMOJI_SIZE: u64 = 48;
@@ -218,12 +218,40 @@ pub enum Outcome {
     /// The sticker comes out of the message, the text becomes this, and the animated sticker
     /// goes as a GIF file.
     WithStickerGif(String, StickerGif),
-    /// Vencord asks first ("Hold on!": no permission to embed links): there is no way to ask, so the text isn't sent.
+    /// Vencord asks first ([`EMBED_QUESTION`]: no permission to embed links); "Send Anyway"
+    /// sends it again without this check.
     NoEmbedPermission,
-    /// Vencord says why ("Hold on!", OK only: an animated sticker and no permission to attach
-    /// files) and sends nothing.
+    /// Vencord says why ([`ATTACH_QUESTION`]: an animated sticker and no permission to attach
+    /// files) and sends nothing, whatever is pressed.
     NoAttachPermission,
 }
+
+/// Vencord's `CannotEmbedNoticeModal`, for sends and edits alike.
+pub const EMBED_QUESTION: Question = Question {
+    title: "Hold on!",
+    subtitle: Some("You are trying to send/edit a message that contains a FakeNitro emoji or sticker, however you do not have permissions to embed links in the current channel. Are you sure you want to send this message? Your FakeNitro items will appear as a link only."),
+    body: None,
+    confirm: "Send Anyway",
+    cancel: "Cancel",
+    critical: true,
+    dont_show_again: Some("disableEmbedPermissionCheck"),
+    resend: true,
+    by: "",
+};
+
+/// Vencord's notice for an animated sticker in a channel where you can't attach files: its
+/// `ConfirmModal` with `confirmText="OK"`, `variant="primary"` (so Cancel too, the default).
+pub const ATTACH_QUESTION: Question = Question {
+    title: "Hold on!",
+    subtitle: None,
+    body: Some("You cannot send this message because it contains an animated FakeNitro sticker, and you do not have permissions to attach files in the current channel. Please remove the sticker to proceed."),
+    confirm: "OK",
+    cancel: "Cancel",
+    critical: false,
+    dont_show_again: None,
+    resend: false,
+    by: "",
+};
 
 // ------------------------------------------------------------------ the plugin
 
@@ -233,7 +261,8 @@ impl FakeNitro {
     /// Vencord's pre-send listener: the sticker part first, then the emoji part on what the text
     /// has become, then one "Hold on!" check for both. An emoji Discord doesn't have isn't touched
     /// (it isn't in Vencord's `validNonShortcutEmojis`), nor is a sticker it doesn't have.
-    fn on_send(&self, text: &str, emoji: Option<&EmojiFacts>, sticker: Option<&StickerFacts>, cfg: &Config) -> Outcome {
+    /// `confirmed`: the user pressed "Send Anyway" on [`EMBED_QUESTION`] for this message.
+    fn on_send(&self, text: &str, emoji: Option<&EmojiFacts>, sticker: Option<&StickerFacts>, confirmed: bool, cfg: &Config) -> Outcome {
         let mut content = text.to_string();
         let (mut bypass, mut unstick, mut gif) = (false, false, None);
         if let Some(facts) = sticker {
@@ -262,12 +291,12 @@ impl FakeNitro {
         }
         // Both facts read the same channel's permission; whichever the plugin was given.
         let embed = sticker.map(|f| f.embed).or(emoji.map(|f| f.embed)).unwrap_or(true);
-        if bypass && !cfg.bool("disableEmbedPermissionCheck") && !embed { return Outcome::NoEmbedPermission; }
+        if bypass && !confirmed && !cfg.bool("disableEmbedPermissionCheck") && !embed { return Outcome::NoEmbedPermission; }
         if let Some(g) = gif { Outcome::WithStickerGif(content, g) } else if unstick { Outcome::WithoutSticker(content) } else if content == text { Outcome::Keep } else { Outcome::Replace(content) }
     }
 
     /// Vencord's pre-edit listener: every emoji token at once, looking at the text as it was.
-    fn on_edit(&self, text: &str, facts: Option<&EmojiFacts>, cfg: &Config) -> Outcome {
+    fn on_edit(&self, text: &str, facts: Option<&EmojiFacts>, confirmed: bool, cfg: &Config) -> Outcome {
         let Some(facts) = facts.filter(|_| cfg.bool("enableEmojiBypass")) else { return Outcome::Keep };
         let size = emoji_size(cfg);
         let mut out = String::with_capacity(text.len());
@@ -283,13 +312,15 @@ impl FakeNitro {
             last = end;
         }
         out.push_str(&text[last..]);
-        Self::finish(text, out, bypass, facts, cfg)
+        Self::finish(text, out, bypass, facts, confirmed, cfg)
     }
 
-    fn finish(text: &str, content: String, bypass: bool, facts: &EmojiFacts, cfg: &Config) -> Outcome {
-        if bypass && !cfg.bool("disableEmbedPermissionCheck") && !facts.embed { return Outcome::NoEmbedPermission; }
+    fn finish(text: &str, content: String, bypass: bool, facts: &EmojiFacts, confirmed: bool, cfg: &Config) -> Outcome {
+        if bypass && !confirmed && !cfg.bool("disableEmbedPermissionCheck") && !facts.embed { return Outcome::NoEmbedPermission; }
         if content == text { Outcome::Keep } else { Outcome::Replace(content) }
     }
+
+    fn confirmed(clock: &Clock) -> bool { clock.confirmed == Some("FakeNitro") }
 
     fn verdict(o: Outcome) -> Verdict {
         match o {
@@ -297,7 +328,8 @@ impl FakeNitro {
             Outcome::Replace(s) => Verdict::Replace(s),
             Outcome::WithoutSticker(s) => Verdict::WithoutSticker(s),
             Outcome::WithStickerGif(s, g) => Verdict::WithStickerGif(s, g),
-            Outcome::NoEmbedPermission | Outcome::NoAttachPermission => Verdict::Drop,
+            Outcome::NoEmbedPermission => Verdict::Ask(EMBED_QUESTION),
+            Outcome::NoAttachPermission => Verdict::Ask(ATTACH_QUESTION),
         }
     }
 }
@@ -342,8 +374,10 @@ impl Plugin for FakeNitro {
         if emoji && let Err(e) = ctx.hook_edit(EDIT_TAG) { ctx.log(Level::Warn, &format!("edits are not changed: {e}")); }
         Ok(())
     }
-    fn on_send_at(&self, _: u16, text: &str, clock: &Clock, cfg: &Config) -> Verdict { Self::verdict(self.on_send(text, clock.emoji, clock.sticker, cfg)) }
-    fn on_edit_at(&self, _: u16, text: &str, clock: &Clock, cfg: &Config) -> Verdict { Self::verdict(self.on_edit(text, clock.emoji, cfg)) }
+    // The "Don't show again" box of the embed question sets it while a message waits.
+    fn live_option(&self, key: &str) -> bool { key == "disableEmbedPermissionCheck" }
+    fn on_send_at(&self, _: u16, text: &str, clock: &Clock, cfg: &Config) -> Verdict { Self::verdict(self.on_send(text, clock.emoji, clock.sticker, Self::confirmed(clock), cfg)) }
+    fn on_edit_at(&self, _: u16, text: &str, clock: &Clock, cfg: &Config) -> Verdict { Self::verdict(self.on_edit(text, clock.emoji, Self::confirmed(clock), cfg)) }
 }
 
 #[cfg(test)]
@@ -394,20 +428,20 @@ mod tests {
     fn what_isnt_known_stays_as_it_is() {
         let (p, cfg) = plugin();
         for text in ["<a:x:1>", "<:there:200>"] {
-            assert_eq!(p.on_send(text, None, None, &cfg), Outcome::Keep, "no facts");
-            assert_eq!(p.on_edit(text, None, &cfg), Outcome::Keep);
+            assert_eq!(p.on_send(text, None, None, false, &cfg), Outcome::Keep, "no facts");
+            assert_eq!(p.on_edit(text, None, false, &cfg), Outcome::Keep);
         }
         // An emoji Discord has no record of (a server you aren't in) is not touched; neither is an
         // escaped one. Not even where links get no preview: there is nothing to ask about.
         let f = facts(false, Some(1), false);
         for f in [f.clone(), EmojiFacts { embed: false, ..f.clone() }] {
-            assert_eq!(p.on_send("<:zzz:999> \\<:there:200>", Some(&f), None, &cfg), Outcome::Keep);
-            assert_eq!(p.on_edit("<:zzz:999> \\<:there:200>", Some(&f), &cfg), Outcome::Keep);
+            assert_eq!(p.on_send("<:zzz:999> \\<:there:200>", Some(&f), None, false, &cfg), Outcome::Keep);
+            assert_eq!(p.on_edit("<:zzz:999> \\<:there:200>", Some(&f), false, &cfg), Outcome::Keep);
         }
         let mut off = cfg.clone();
         off.set("enableEmojiBypass", Value::Bool(false));
-        assert_eq!(p.on_send("<:there:200>", Some(&f), None, &off), Outcome::Keep);
-        assert_eq!(p.on_edit("<:there:200>", Some(&f), &off), Outcome::Keep);
+        assert_eq!(p.on_send("<:there:200>", Some(&f), None, false, &off), Outcome::Keep);
+        assert_eq!(p.on_edit("<:there:200>", Some(&f), false, &off), Outcome::Keep);
     }
 
     #[test]
@@ -416,7 +450,7 @@ mod tests {
         // "Use External Emoji" is no help without Nitro.
         for external in [false, true] {
             let here = facts(false, Some(1), external);
-            let send = |t| p.on_send(t, Some(&here), None, &cfg);
+            let send = |t| p.on_send(t, Some(&here), None, false, &cfg);
             assert_eq!(send("yo <:here:100>"), Outcome::Keep, "this server's emoji");
             // Another server's: a link, [name](url), with a space where it touches other text.
             assert_eq!(send("yo<:there:200>!"), Outcome::Replace(format!("yo [there]({URL_THERE}) !")));
@@ -425,18 +459,18 @@ mod tests {
             assert_eq!(send("<a:dance:101>"), Outcome::Replace(link("101.gif", "dance")));
         }
         // In a DM there is no "this server".
-        assert_eq!(p.on_send("<:here:100>", Some(&facts(false, None, true)), None, &cfg), Outcome::Replace(link("100.webp", "here")));
+        assert_eq!(p.on_send("<:here:100>", Some(&facts(false, None, true)), None, false, &cfg), Outcome::Replace(link("100.webp", "here")));
     }
 
     #[test]
     fn with_nitro_emoji_work_everywhere_you_may_use_external_emoji() {
         let (p, cfg) = plugin();
         let text = "<:there:200> <a:dance:101>";
-        assert_eq!(p.on_send(text, Some(&facts(true, Some(2), false)), None, &cfg), Outcome::Replace(format!("<:there:200> {}", link("101.gif", "dance"))), "server 2: no 'use external emoji'");
-        assert_eq!(p.on_send(text, Some(&facts(true, Some(1), true)), None, &cfg), Outcome::Keep);
-        assert_eq!(p.on_send(text, Some(&facts(true, None, true)), None, &cfg), Outcome::Keep, "a DM");
+        assert_eq!(p.on_send(text, Some(&facts(true, Some(2), false)), None, false, &cfg), Outcome::Replace(format!("<:there:200> {}", link("101.gif", "dance"))), "server 2: no 'use external emoji'");
+        assert_eq!(p.on_send(text, Some(&facts(true, Some(1), true)), None, false, &cfg), Outcome::Keep);
+        assert_eq!(p.on_send(text, Some(&facts(true, None, true)), None, false, &cfg), Outcome::Keep, "a DM");
         // An emoji that isn't available is a link for everyone, Nitro or not, its own server or not.
-        assert_eq!(p.on_send("<:gone:201>", Some(&facts(true, Some(2), true)), None, &cfg), Outcome::Replace(link("201.webp", "gone")));
+        assert_eq!(p.on_send("<:gone:201>", Some(&facts(true, Some(2), true)), None, false, &cfg), Outcome::Replace(link("201.webp", "gone")));
     }
 
     #[test]
@@ -445,7 +479,7 @@ mod tests {
         let with = |nitro, server, external, change: &dyn Fn(&mut EmojiFact)| {
             let mut f = facts(nitro, Some(server), external);
             change(&mut f.emojis[4]);
-            p.on_send(if f.emojis[4].animated { "<a:sub:202>" } else { "<:sub:202>" }, Some(&f), None, &cfg)
+            p.on_send(if f.emojis[4].animated { "<a:sub:202>" } else { "<:sub:202>" }, Some(&f), None, false, &cfg)
         };
         let as_link = Outcome::Replace(link("202.webp", "sub"));
         // A Twitch emoji whose role you have works as with Nitro, animated or not.
@@ -463,7 +497,7 @@ mod tests {
     fn options_change_the_link() {
         let (p, mut cfg) = plugin();
         let f = facts(false, Some(1), false);
-        let send = |cfg: &Config| p.on_send("<:there:200>", Some(&f), None, cfg);
+        let send = |cfg: &Config| p.on_send("<:there:200>", Some(&f), None, false, cfg);
         cfg.set("emojiSize", json!("96"));
         cfg.set("hyperLinkText", json!(":{{NAME}}: {{NAME}}"));
         assert_eq!(send(&cfg), Outcome::Replace("[:there: there](https://cdn.discordapp.com/emojis/200.webp?size=96&quality=lossless&name=there&lossless=true)".into()));
@@ -484,27 +518,27 @@ mod tests {
         cfg.set("useHyperLinks", json!(false));
         let l = URL_THERE;
         // Send looks at the text as it has become, so the second link sees the space after the first; edit looks at the original.
-        assert_eq!(p.on_send("<:there:200><:there:200>", here, None, &cfg), Outcome::Replace(format!("{l} {l}")));
-        assert_eq!(p.on_edit("<:there:200><:there:200>", here, &cfg), Outcome::Replace(format!("{l}  {l}")));
+        assert_eq!(p.on_send("<:there:200><:there:200>", here, None, false, &cfg), Outcome::Replace(format!("{l} {l}")));
+        assert_eq!(p.on_edit("<:there:200><:there:200>", here, false, &cfg), Outcome::Replace(format!("{l}  {l}")));
         // Send replaces one occurrence per emoji in the list, edit every match.
-        assert_eq!(p.on_edit("a <:there:200> b <:there:200> c", here, &cfg), Outcome::Replace(format!("a {l} b {l} c")));
+        assert_eq!(p.on_edit("a <:there:200> b <:there:200> c", here, false, &cfg), Outcome::Replace(format!("a {l} b {l} c")));
         // The token's own name is kept for finding it; the link uses the name Discord has.
-        assert_eq!(p.on_send("<:Old_Name:200>", here, None, &cfg), Outcome::Replace(l.to_string()));
-        assert_eq!(p.on_edit("<:Old_Name:200>", here, &cfg), Outcome::Replace(l.to_string()));
+        assert_eq!(p.on_send("<:Old_Name:200>", here, None, false, &cfg), Outcome::Replace(l.to_string()));
+        assert_eq!(p.on_edit("<:Old_Name:200>", here, false, &cfg), Outcome::Replace(l.to_string()));
     }
 
     #[test]
     fn the_embed_permission() {
         let (p, mut cfg) = plugin();
         let mut f = facts(false, Some(2), false);
-        assert!(matches!(p.on_send("<:here:100>", Some(&f), None, &cfg), Outcome::Replace(_)), "links get a preview here");
+        assert!(matches!(p.on_send("<:here:100>", Some(&f), None, false, &cfg), Outcome::Replace(_)), "links get a preview here");
         f.embed = false;
-        assert_eq!(p.on_send("<:here:100>", Some(&f), None, &cfg), Outcome::NoEmbedPermission);
-        assert_eq!(p.on_edit("<:here:100>", Some(&f), &cfg), Outcome::NoEmbedPermission);
-        assert_eq!(p.on_send("no emoji, no question", Some(&f), None, &cfg), Outcome::Keep);
-        assert_eq!(p.on_send("<:there:200>", Some(&f), None, &cfg), Outcome::Keep, "nothing to link: nothing to ask");
+        assert_eq!(p.on_send("<:here:100>", Some(&f), None, false, &cfg), Outcome::NoEmbedPermission);
+        assert_eq!(p.on_edit("<:here:100>", Some(&f), false, &cfg), Outcome::NoEmbedPermission);
+        assert_eq!(p.on_send("no emoji, no question", Some(&f), None, false, &cfg), Outcome::Keep);
+        assert_eq!(p.on_send("<:there:200>", Some(&f), None, false, &cfg), Outcome::Keep, "nothing to link: nothing to ask");
         cfg.set("disableEmbedPermissionCheck", json!(true));
-        assert!(matches!(p.on_send("<:here:100>", Some(&f), None, &cfg), Outcome::Replace(_)));
+        assert!(matches!(p.on_send("<:here:100>", Some(&f), None, false, &cfg), Outcome::Replace(_)));
     }
 
     fn sticker(format: u8, server: Option<u64>) -> StickerFacts {
@@ -586,40 +620,69 @@ mod tests {
         let sl = "[weird face](https://media.discordapp.net/stickers/300.png?size=160&name=weird+face&lossless=true)";
         // Server 1 with 'use external emoji' and no Nitro: `there` (server 2) is a link too.
         let ef = facts(false, Some(1), true);
-        assert_eq!(p.on_send("", None, Some(&other), &cfg), Outcome::WithoutSticker(sl.into()), "a sticker alone");
-        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&other), &cfg), Outcome::WithoutSticker(format!("hi {} {sl}", link("200.webp", "there"))), "the sticker's link first, then the emoji in what the text became");
-        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&sticker(1, Some(1))), &cfg), Outcome::Replace(format!("hi {}", link("200.webp", "there"))), "this server's sticker stays, the emoji goes");
-        assert_eq!(p.on_send("hi", None, Some(&sticker(1, Some(1))), &cfg), Outcome::Keep);
+        assert_eq!(p.on_send("", None, Some(&other), false, &cfg), Outcome::WithoutSticker(sl.into()), "a sticker alone");
+        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&other), false, &cfg), Outcome::WithoutSticker(format!("hi {} {sl}", link("200.webp", "there"))), "the sticker's link first, then the emoji in what the text became");
+        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&sticker(1, Some(1))), false, &cfg), Outcome::Replace(format!("hi {}", link("200.webp", "there"))), "this server's sticker stays, the emoji goes");
+        assert_eq!(p.on_send("hi", None, Some(&sticker(1, Some(1))), false, &cfg), Outcome::Keep);
         // One "Hold on!" for both: no 'embed links' stops the message.
         let no_embed = StickerFacts { embed: false, ..other.clone() };
-        assert_eq!(p.on_send("hi", None, Some(&no_embed), &cfg), Outcome::NoEmbedPermission);
-        assert_eq!(p.on_send("hi", None, Some(&StickerFacts { embed: false, ..sticker(1, Some(1)) }), &cfg), Outcome::Keep, "nothing linked, nothing to ask");
+        assert_eq!(p.on_send("hi", None, Some(&no_embed), false, &cfg), Outcome::NoEmbedPermission);
+        assert_eq!(p.on_send("hi", None, Some(&StickerFacts { embed: false, ..sticker(1, Some(1)) }), false, &cfg), Outcome::Keep, "nothing linked, nothing to ask");
         // An animated sticker without 'attach files': Vencord's other "Hold on!".
-        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&StickerFacts { attach: false, ..sticker(APNG, Some(2)) }), &cfg), Outcome::NoAttachPermission);
+        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&StickerFacts { attach: false, ..sticker(APNG, Some(2)) }), false, &cfg), Outcome::NoAttachPermission);
         // With it: the GIF file, the text as typed, then the emoji part on it.
         let gif = StickerGif { id: 300, size: 160 };
         let apng = sticker(APNG, Some(2));
-        assert_eq!(p.on_send("", None, Some(&apng), &cfg), Outcome::WithStickerGif(String::new(), gif), "a sticker alone: no text");
-        assert_eq!(p.on_send("hi", None, Some(&apng), &cfg), Outcome::WithStickerGif("hi".into(), gif));
-        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&apng), &cfg), Outcome::WithStickerGif(format!("hi {}", link("200.webp", "there")), gif));
+        assert_eq!(p.on_send("", None, Some(&apng), false, &cfg), Outcome::WithStickerGif(String::new(), gif), "a sticker alone: no text");
+        assert_eq!(p.on_send("hi", None, Some(&apng), false, &cfg), Outcome::WithStickerGif("hi".into(), gif));
+        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&apng), false, &cfg), Outcome::WithStickerGif(format!("hi {}", link("200.webp", "there")), gif));
         // The GIF sets no `hasBypass`: no "Hold on!" about embeds for it, only for an emoji link.
         let apng_no_embed = StickerFacts { embed: false, ..apng.clone() };
-        assert_eq!(p.on_send("hi", None, Some(&apng_no_embed), &cfg), Outcome::WithStickerGif("hi".into(), gif));
-        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&apng_no_embed), &cfg), Outcome::NoEmbedPermission);
+        assert_eq!(p.on_send("hi", None, Some(&apng_no_embed), false, &cfg), Outcome::WithStickerGif("hi".into(), gif));
+        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&apng_no_embed), false, &cfg), Outcome::NoEmbedPermission);
         assert_eq!(FakeNitro::verdict(Outcome::WithStickerGif("hi".into(), gif)), Verdict::WithStickerGif("hi".into(), gif));
         // This server's animated sticker is Discord's to send.
-        assert_eq!(p.on_send("hi", None, Some(&sticker(APNG, Some(1))), &cfg), Outcome::Keep);
+        assert_eq!(p.on_send("hi", None, Some(&sticker(APNG, Some(1))), false, &cfg), Outcome::Keep);
         // Each bypass on its own.
         cfg.set("enableEmojiBypass", json!(false));
-        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&other), &cfg), Outcome::WithoutSticker(format!("hi <:there:200> {sl}")), "stickers without the emoji bypass");
+        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&other), false, &cfg), Outcome::WithoutSticker(format!("hi <:there:200> {sl}")), "stickers without the emoji bypass");
         cfg.set("enableEmojiBypass", json!(true));
         cfg.set("enableStickerBypass", json!(false));
-        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&other), &cfg), Outcome::Replace(format!("hi {}", link("200.webp", "there"))), "emoji without the sticker bypass");
+        assert_eq!(p.on_send("hi <:there:200>", Some(&ef), Some(&other), false, &cfg), Outcome::Replace(format!("hi {}", link("200.webp", "there"))), "emoji without the sticker bypass");
         cfg.set("disableEmbedPermissionCheck", json!(true));
         cfg.set("enableStickerBypass", json!(true));
-        assert_eq!(p.on_send("", None, Some(&no_embed), &cfg), Outcome::WithoutSticker(sl.into()), "the check switched off");
+        assert_eq!(p.on_send("", None, Some(&no_embed), false, &cfg), Outcome::WithoutSticker(sl.into()), "the check switched off");
         assert_eq!(FakeNitro::verdict(Outcome::WithoutSticker("x".into())), Verdict::WithoutSticker("x".into()));
-        assert_eq!(FakeNitro::verdict(Outcome::NoAttachPermission), Verdict::Drop);
+        assert_eq!(FakeNitro::verdict(Outcome::NoAttachPermission), Verdict::Ask(ATTACH_QUESTION));
+        assert_eq!(FakeNitro::verdict(Outcome::NoEmbedPermission), Verdict::Ask(EMBED_QUESTION));
+    }
+
+    #[test]
+    fn send_anyway_skips_only_the_embed_question() {
+        let p = FakeNitro;
+        let cfg = Config::new(&p.options(), None);
+        let f = EmojiFacts { embed: false, ..facts(false, Some(1), true) };
+        assert_eq!(p.on_send("<:there:200>", Some(&f), None, false, &cfg), Outcome::NoEmbedPermission);
+        assert_eq!(p.on_send("<:there:200>", Some(&f), None, true, &cfg), Outcome::Replace(link("200.webp", "there")), "sent as a link after Send Anyway");
+        assert_eq!(p.on_edit("<:there:200>", Some(&f), true, &cfg), Outcome::Replace(link("200.webp", "there")));
+        // The attach notice has no "anyway": the sticker can't go.
+        let apng = StickerFacts { attach: false, ..sticker(APNG, Some(2)) };
+        assert_eq!(p.on_send("hi", None, Some(&apng), true, &cfg), Outcome::NoAttachPermission);
+    }
+
+    #[test]
+    fn the_questions_are_vencords() {
+        // CannotEmbedNoticeModal: a ConfirmModal with Send Anyway (critical), Cancel and the box.
+        let q = EMBED_QUESTION;
+        assert_eq!((q.title, q.confirm, q.cancel, q.critical, q.resend), ("Hold on!", "Send Anyway", "Cancel", true, true));
+        assert!(q.subtitle.is_some_and(|s| s.starts_with("You are trying to send/edit a message") && s.ends_with("Your FakeNitro items will appear as a link only.")));
+        assert_eq!(q.dont_show_again, Some("disableEmbedPermissionCheck"));
+        assert!(FakeNitro.live_option("disableEmbedPermissionCheck"), "ticked while a message waits: no restart");
+        assert!(!FakeNitro.live_option("enableStickerBypass"), "the others rebuild hooks");
+        // The attach notice: confirmText "OK", variant "primary", Cancel by default, nothing resent.
+        let q = ATTACH_QUESTION;
+        assert_eq!((q.title, q.confirm, q.cancel, q.critical, q.resend, q.dont_show_again), ("Hold on!", "OK", "Cancel", false, false, None));
+        assert!(q.body.is_some_and(|b| b.starts_with("You cannot send this message") && b.ends_with("Please remove the sticker to proceed.")));
     }
 
     #[test]

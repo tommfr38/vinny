@@ -50,7 +50,7 @@ pub enum Work {
     HoverClick(u32, MenuSubject),
     /// Text about to be sent, or saved as an edit, with what Discord knows about
     /// its emoji and the sticker sent with it: what plugins make of it goes back on `reply`.
-    Outgoing(Outgoing, String, Place, Option<EmojiFacts>, Option<StickerFacts>, std::sync::mpsc::SyncSender<Verdict>),
+    Outgoing(Outgoing, String, Place, Option<EmojiFacts>, Option<StickerFacts>, Option<&'static str>, std::sync::mpsc::SyncSender<Verdict>),
 }
 
 /// Whether a running plugin changes what you send, or the edits you save (kept
@@ -114,12 +114,13 @@ pub fn sends_watched() -> bool { SEND_WATCHED.load(std::sync::atomic::Ordering::
 /// What plugins make of text about to be sent or saved, asked from Discord's
 /// thread before it uses the text. Waits a quarter of a second at most; if the
 /// vinny thread doesn't answer in time, the text goes out as it was written.
-/// The text is never logged (D15).
-pub fn outgoing(kind: Outgoing, text: &str, place: Place, emoji: Option<EmojiFacts>, sticker: Option<StickerFacts>) -> Verdict {
+/// The text is never logged (D15). `confirmed`: the plugin whose question the
+/// user just confirmed, for the message sent again because of it.
+pub fn outgoing(kind: Outgoing, text: &str, place: Place, emoji: Option<EmojiFacts>, sticker: Option<StickerFacts>, confirmed: Option<&'static str>) -> Verdict {
     let watched = match kind { Outgoing::Send => &SEND_WATCHED, Outgoing::Edit => &EDIT_WATCHED };
     if !watched.load(std::sync::atomic::Ordering::Relaxed) { return Verdict::Keep; }
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    send(Work::Outgoing(kind, text.to_string(), place, emoji, sticker, tx));
+    send(Work::Outgoing(kind, text.to_string(), place, emoji, sticker, confirmed, tx));
     rx.recv_timeout(Duration::from_millis(250)).unwrap_or_else(|_| {
         crate::log(match kind {
             Outgoing::Send => "send: the plugins didn't answer in time; the message went out as written",
@@ -235,6 +236,8 @@ pub struct Setting {
     pub value: Option<bool>,
     applied: Option<bool>,
     default: Option<bool>,
+    /// The plugin reads it at each use: a change applies at once, without a restart.
+    live: bool,
     /// How it is changed: a switch, a text box or a list of choices.
     pub kind: Kind,
 }
@@ -382,20 +385,26 @@ pub fn toggle_plugin(index: usize) -> Option<(&'static str, bool)> {
 /// The nth plugin's kth setting was switched. Returns the plugin, the setting
 /// and its new state.
 pub fn toggle_setting(index: usize, k: usize) -> Option<(&'static str, &'static str, bool)> {
-    let (name, key, on) = {
+    let (name, key, on, live) = {
         let mut rows = shown();
         let row = rows.get_mut(index).filter(|r| r.works)?;
         let name = row.name;
         let setting = row.settings.get_mut(k)?;
         let on = !setting.value?;
         setting.value = Some(on);
-        if LIVE.contains(&name) { setting.applied = Some(on); }
-        (name, setting.key, on)
+        let live = LIVE.contains(&name) || setting.live;
+        if live { setting.applied = Some(on); }
+        (name, setting.key, on, live)
     };
-    send(if LIVE.contains(&name) { Work::LiveSetting(name, key, on) } else { Work::SetSetting(name, key, on) });
+    send(if live { Work::LiveSetting(name, key, on) } else { Work::SetSetting(name, key, on) });
     // GameActivityToggle's "Is enabled" is Discord's own "Share my activity".
     if name == "GameActivityToggle" && key == "isEnabled" { crate::panel::apply(on); }
     Some((name, key, on))
+}
+
+/// The named plugin's named on/off setting, as the settings page shows it.
+pub fn named_setting(plugin: &str, key: &str) -> Option<bool> {
+    shown().iter().find(|r| r.name == plugin).and_then(|r| r.settings.iter().find(|s| s.key == key)).and_then(|s| s.value)
 }
 
 /// Sets the named plugin's named on/off setting, if it isn't that already.
@@ -437,7 +446,7 @@ fn describe(rt: &Runtime) -> Vec<PluginRow> {
             if kind.holds_text() {
                 TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((p.name, o.key), p.config.str(o.key).to_string());
             }
-            Setting { key: o.key, title: o.title, description: o.description, id: leak(format!("vinny-setting-{}-{}", p.name, o.key)), value, applied: value, default, kind }
+            Setting { key: o.key, title: o.title, description: o.description, id: leak(format!("vinny-setting-{}-{}", p.name, o.key)), value, applied: value, default, live: p.live.contains(&o.key), kind }
         }).collect();
         PluginRow { name: p.name, id: leak(format!("vinny-plugin-{}", p.name)), settings, tag: p.category.label(), description: p.description, enabled: p.enabled, works: probe.is_running(p.name), applied: p.enabled }
     }).collect();
@@ -925,9 +934,9 @@ impl Vinny {
     }
 
     /// What running plugins make of outgoing text.
-    pub fn outgoing(&self, kind: Outgoing, text: &str, place: Place, emoji: Option<&EmojiFacts>, sticker: Option<&StickerFacts>) -> Verdict {
+    pub fn outgoing(&self, kind: Outgoing, text: &str, place: Place, emoji: Option<&EmojiFacts>, sticker: Option<&StickerFacts>, confirmed: Option<&'static str>) -> Verdict {
         let offset_min = |at_ms: u64| crate::rpc::local_offset_s((at_ms / 1000) as i64).map(|s| (s / 60) as i32);
-        let clock = Clock { now_ms: self.host.now_ms(), offset_min: &offset_min, place, emoji, sticker };
+        let clock = Clock { now_ms: self.host.now_ms(), offset_min: &offset_min, place, emoji, sticker, confirmed };
         self.rt.outgoing(kind, &self.host.tags_for_outgoing(kind), text, &clock)
     }
 
@@ -980,7 +989,7 @@ impl Vinny {
                         .unwrap_or(RequestVerdict::Keep);
                     let _ = reply.try_send(v);
                 }
-                Ok(Work::Outgoing(kind, text, place, emoji, sticker, reply)) => { let _ = reply.try_send(self.outgoing(kind, &text, place, emoji.as_ref(), sticker.as_ref())); }
+                Ok(Work::Outgoing(kind, text, place, emoji, sticker, confirmed, reply)) => { let _ = reply.try_send(self.outgoing(kind, &text, place, emoji.as_ref(), sticker.as_ref(), confirmed)); }
                 Ok(Work::Live(name, on)) => {
                     self.rt.set_enabled(&mut self.host, name, on);
                     self.held.remove(&(name, ""));
@@ -1124,7 +1133,7 @@ mod tests {
     fn fake_nitro_goes_by_what_discord_says() {
         let (mut v, dir) = vinny_with("emoji-facts", &[]);
         let facts = emoji_of_another_server();
-        let send = |v: &Vinny, facts| v.outgoing(Outgoing::Send, "<:x:600>", Place { channel: Some(201), guild: Some(100) }, facts, None);
+        let send = |v: &Vinny, facts| v.outgoing(Outgoing::Send, "<:x:600>", Place { channel: Some(201), guild: Some(100) }, facts, None, None);
         assert_eq!(send(&v, Some(&facts)), Verdict::Keep, "off");
         v.rt.set_enabled(&mut v.host, "FakeNitro", true);
         assert_eq!(v.host.emoji_facts.len(), 1, "it asks for the facts");
@@ -1152,7 +1161,7 @@ mod tests {
         let (mut v, dir) = vinny_with("sticker-bypass", &[]);
         let (emoji, sticker) = (emoji_of_another_server(), sticker_of_another_server());
         let place = Place { channel: Some(201), guild: Some(100) };
-        let send = |v: &Vinny, e: Option<&EmojiFacts>, s: Option<&StickerFacts>| v.outgoing(Outgoing::Send, "<:x:600>", place, e, s);
+        let send = |v: &Vinny, e: Option<&EmojiFacts>, s: Option<&StickerFacts>| v.outgoing(Outgoing::Send, "<:x:600>", place, e, s, None);
         let asked = |v: &Vinny| (v.host.emoji_facts.len(), v.host.sticker_bypass.len(), v.host.tags_for_outgoing(Outgoing::Send).len());
         assert_eq!(asked(&v), (0, 0, 0), "off: nothing asked");
         assert_eq!(send(&v, Some(&emoji), Some(&sticker)), Verdict::Keep);

@@ -76,7 +76,11 @@
   - [x] FakeNitro: stickers (sticker bypass, `stickerSize`): picker offers every sticker, links for PNG/GIF/Lottie, animated ones as a GIF file in the same message (2026-12-18, [[Log/2026-12-18]])
   - [x] FakeNitro: a sticker picked from an empty box is sent at once, as in Vencord (2026-12-18, through Discord's own Enter; an animated one only once its GIF is made)
   - [ ] FakeNitro: an animated sticker's first pick, and a pick from the autocomplete suggestions, still wait for Enter (the first needs a way back onto Discord's UI thread once the GIF is made; owner's call)
-  - [ ] FakeNitro: "Hold on!" dialogs (embed links, attach files); `transformEmojis`/`transformStickers`; stream quality
+  - [x] FakeNitro: "Hold on!" dialogs (embed links for sends and edits, attach files), Vinny's own dialog over the window (2026-12-18, [[Research/FakeNitro Hold On]]; seen through a research switch only)
+  - [ ] FakeNitro: `transformEmojis`/`transformStickers`; stream quality
+  - [ ] Questions: Escape and Enter in the "Hold on!" dialog, and its colours from the theme
+  - [ ] GameActivityToggle: at launch, the panel can read "share my activity" before Discord's settings load and write that "off" to the account (seen 2026-12-18, pid 45981; [[Log/2026-12-18]]). Wait for the settings before `follow()` acts
+  - [ ] With other plugins on, the first click on the sticker button after a launch opens no picker (seen 2026-12-18; the last commit does it too, so not from the "Hold on!" work; not looked into)
   - [ ] SendTimestamps: the message bar's calendar button
   - [ ] The first message of a new thread or forum post goes through another Discord route: not changed yet
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw

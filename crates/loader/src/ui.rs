@@ -31,6 +31,7 @@ const ON_CLICK: usize = 0x2c0 / 8;
 /// Where a Button keeps which style it is (a byte): 0 blue, 1 grey, 2 red.
 const VARIANT: usize = 0x32c;
 const DANGER: u8 = 2;
+const SECONDARY: u8 = 1;
 /// Where an Interactivity keeps its mouse-down listeners, and how it blocks the
 /// mouse from what is behind it (a byte: 1 blocks).
 const MOUSE_DOWN: usize = 0x198;
@@ -101,6 +102,17 @@ static BUILDERS: AtomicBool = AtomicBool::new(false);
 /// Call once the text builder's code has been checked, before using [`text`].
 pub fn set_base(base: u64) {
     BASE.store(base, Ordering::Relaxed);
+}
+
+/// Points the builders at the running Discord and switches them on if its code is the one
+/// the chosen build table was read from (after `builds::choose`). True if they are on. For
+/// everything that draws: the settings pages and the plugins' questions alike.
+pub fn prepare(m: &vinny_hook::macho::MachO, slide: u64) -> bool {
+    set_base(m.text_base + slide);
+    if !enabled() && crate::builds::chosen().is_some() && check().iter().all(|&r| crate::settings_menu::section_hash(m, r) == Some(r.2)) {
+        enable_builders();
+    }
+    enabled()
 }
 
 /// Call only once the code has matched [`CHECK`].
@@ -697,6 +709,12 @@ pub unsafe fn button(id: &'static str, label: &'static str, action: u64) -> Butt
     button
 }
 
+/// Makes a button Discord's grey (secondary) one.
+pub unsafe fn secondary(mut button: Button) -> Button {
+    (button.0.as_mut_ptr() as *mut u8).add(VARIANT).write(SECONDARY);
+    button
+}
+
 /// Makes a button Discord's red one.
 pub unsafe fn danger(mut button: Button) -> Button {
     (button.0.as_mut_ptr() as *mut u8).add(VARIANT).write(DANGER);
@@ -716,6 +734,7 @@ unsafe impl Sync for VTable {}
 unsafe extern "C" fn nothing_to_drop(_: *mut u8) {}
 /// Arguments after `this` are gpui's (event, window, app).
 unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
+    if crate::question::owns(*this) { return crate::question::clicked(*this, a2, a3); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
 }
 
@@ -752,6 +771,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
     // Once per press: on the way back up (phase 0, "bubble"), and only if the
     // mouse is on this box.
     if phase as u8 == 0 && hovered(hitbox, window) {
+        if crate::question::owns(*data) { return crate::question::clicked(*data, window, app); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }
 }

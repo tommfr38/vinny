@@ -2202,10 +2202,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     }
     let at = |f: u64| m.text_base + f + slide;
     // Text is built through `ui` whether or not the other builders are there.
-    ui::set_base(m.text_base + slide);
-    if ui::check().iter().all(|&(a, b, want)| code(a, b).map(fnv) == Some(want)) {
-        ui::enable_builders();
-    } else {
+    if !ui::prepare(m, slide) {
         crate::log("settings page: Discord's UI builders differ on this build; plain text only");
     }
     LOG.store(std::env::var_os("VINNY_PAGE_LOG").is_some(), Ordering::Relaxed);

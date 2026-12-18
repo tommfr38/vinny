@@ -66,7 +66,7 @@ const OF_A_SERVER: u8 = 2;
 const PNG: u8 = 1;
 pub const APNG: u8 = 2;
 
-const ATTACH_FILES: u64 = 1 << 15;
+pub(crate) const ATTACH_FILES: u64 = 1 << 15;
 const USE_EXTERNAL_STICKERS: u64 = 1 << 37;
 
 /// Longer than any sticker name (Discord allows 30 characters).
@@ -172,8 +172,9 @@ pub unsafe fn of(cache: u64, channel: u64, id: u64) -> Option<StickerFacts> {
 }
 
 /// A sticker just picked: Discord's own answer about sending it (sendability:
-/// 0 sendable), as if Vinny's picker hooks weren't in, and its format and kind.
-pub struct Picked { pub answer: u8, pub format: u8, pub standard: bool }
+/// 0 sendable), as if Vinny's picker hooks weren't in, its format and kind, and
+/// whether you may attach files in the channel (an animated one goes as a GIF file).
+pub struct Picked { pub answer: u8, pub format: u8, pub standard: bool, pub attach: bool }
 
 /// About sticker `id`, picked to send in `channel`. `None` if Discord doesn't
 /// have the sticker, or Vinny doesn't know its functions.
@@ -195,7 +196,8 @@ pub unsafe fn picked(cache: u64, channel: u64, id: u64) -> Option<Picked> {
     let kind = safe_read(record + KIND as u64, 2)?;
     let standard = match kind[0] { STANDARD => true, OF_A_SERVER => false, _ => return None };
     let answer = unsafe { crate::sticker_unlock::real_sendability(cache, channel, record as *const u8) }?;
-    Some(Picked { answer, format: researched(kind[1], standard), standard })
+    let attach = unsafe { where_to(discord.channel, discord.permissions, cache, channel) }.ok()?.may(ATTACH_FILES);
+    Some(Picked { answer, format: researched(kind[1], standard), standard, attach })
 }
 
 fn check(m: &vinny_hook::macho::MachO) -> Result<(), String> {

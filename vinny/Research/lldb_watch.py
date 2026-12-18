@@ -10,6 +10,8 @@
 # MEMS: 8-byte words to print, [BP@]REG+OFF[>OFF...]: x0+0x38 = [x0+0x38];
 #   0x3d37de8@x1+0x0>0x18 = [[x1]+0x18], only at the breakpoint +0x3d37de8.
 # RETS=OFF,OFF (environment): also print x0/x1 when those functions return.
+# BT=N (environment): backtrace depth (default 16).
+# Any exception or signal stop is printed too (STOP ..., with 60 frames).
 # D15: print only ids, pointers, tags and flags. Never point MEMS at text, and
 # never paste a user id into the vault.
 import sys, time
@@ -83,6 +85,12 @@ try:
         if st != lldb.eStateStopped:
             continue
         for th in process:
+            if th.GetStopReason() in (lldb.eStopReasonException, lldb.eStopReasonSignal):
+                # A fault: where, and how it got there (once per thread and place).
+                fr = th.GetFrameAtIndex(0)
+                print(f"STOP {th.GetStopDescription(200)} t={th.GetName()} at {off(fr.GetPC())}", flush=True)
+                print("   bt " + " ".join(off(th.GetFrameAtIndex(i).GetPC()) for i in range(0, min(th.GetNumFrames(), 60))), flush=True)
+                continue
             if th.GetStopReason() != lldb.eStopReasonBreakpoint:
                 continue
             fr = th.GetFrameAtIndex(0)
@@ -107,7 +115,7 @@ try:
                     v = process.ReadUnsignedFromMemory(v + o, 8, e)
                     if not e.Success(): ok = False; break
                 regs += f" [{label}]=" + (f"{v:#x}" if ok else "?")
-            bt = " ".join(off(th.GetFrameAtIndex(i).GetPC()) for i in range(1, min(th.GetNumFrames(), 16)))
+            bt = " ".join(off(th.GetFrameAtIndex(i).GetPC()) for i in range(1, min(th.GetNumFrames(), int(__import__("os").environ.get("BT", "16")))))
             print(f"HIT +{key:#x} #{n} t={th.GetName()} {regs}\n   bt {bt}", flush=True)
             if key in rets:
                 lr = fr.FindRegister("lr").GetValueAsUnsigned()

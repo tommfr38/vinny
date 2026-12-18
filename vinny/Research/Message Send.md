@@ -148,6 +148,8 @@ Code: `crates/loader/src/emoji_facts.rs`. Why: READY on this build lists the ser
 - **Built 2026-12-18** (`emoji_unlock.rs`, [[Log/2026-12-18]]); what was planned here first: one hook on `+0xbaeb1e8` that answers 0xff instead of 0, 1 and 2 when "what for" is chat. That plan would also have unlocked role-restricted emoji you lack and missed what for 4 and the role-subscription patch; the built hook follows [[Research/FakeNitro Picker]] Q4. Picker, autocomplete and `:name:` all follow it; `emoji_facts.rs` asks the original, so its 4 and 5 are Discord's own.
 
 ## A question before sending ("Hold on!")
+Built 2026-12-18 another way, with Vinny's own dialog over the window root, for sends and edits: [[Research/FakeNitro Hold On]]. Discord's "Hold Up!" card below was not used (no checkbox, no edits).
+
 Vencord asks when the link would get no preview. Vinny holds the message back and only logs it. Discord's own dialog can ask. **Not built; everything here is [V] unless tagged.**
 
 **What Discord has** (content_warning.rs): a card over the chat box: title "Hold Up!", a text, maybe a second one, **Edit Message** (ESC) and **Send Now** (ENTER). Used for "this pings everyone" and "this looks like an API token".

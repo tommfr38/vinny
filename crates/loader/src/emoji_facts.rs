@@ -326,7 +326,24 @@ pub(crate) struct Where { pub(crate) server: Option<u64>, pub(crate) bits: u64 }
 
 impl Where {
     /// Whether you may do `what` (a permission bit) there.
-    pub(crate) fn may(&self, what: u64) -> bool { self.server.is_none() || self.bits & what != 0 }
+    pub(crate) fn may(&self, what: u64) -> bool {
+        if research_denied() & what != 0 { return false; }
+        self.server.is_none() || self.bits & what != 0
+    }
+}
+
+/// Research only: `VINNY_RESEARCH_DENY=embed,attach` answers "no" for Embed Links and Attach
+/// Files everywhere (DMs too), to see FakeNitro's "Hold on!" questions where you have both.
+/// Unset in a plain launch: nothing is denied.
+fn research_denied() -> u64 {
+    static DENIED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *DENIED.get_or_init(|| {
+        let list = std::env::var("VINNY_RESEARCH_DENY").unwrap_or_default();
+        let bit = |name: &str, bit: u64| if list.split(',').any(|w| w.trim() == name) { bit } else { 0 };
+        let denied = bit("embed", EMBED_LINKS) | bit("attach", crate::sticker_facts::ATTACH_FILES);
+        if denied != 0 { crate::log(&format!("research: VINNY_RESEARCH_DENY={list}: Discord's answer is \"no\" for these everywhere")); }
+        denied
+    })
 }
 
 /// [`Where`] `channel` is, from Discord's own functions.

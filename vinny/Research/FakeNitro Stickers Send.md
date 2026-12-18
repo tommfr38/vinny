@@ -164,7 +164,7 @@ Agent "stickers-send", 2026-12-18. Build: **stable 2.0.101652** only (frozen cop
      - The embed check as FakeNitro does now (`NoEmbedPermission` → drop, or later the "Hold Up!" card of [[Research/Message Send]]).
      - Then **`+0x5064444(&client, channel)` removes the sticker**, `put` swaps the text, and Discord's function goes on. `+0x5202270`/`+0x518e824`/`+0x5220af4` then find no sticker and send the text with the link.
   5. Remove the sticker **only after** both checks passed: an unusable sticker left staged after the box empties would hit error 7 in the task.
-  6. `NoAttachPermission` → drop (the box and the sticker stay) and log. Vencord shows an OK alert; "Hold Up!" has no OK-only form.
+  6. `NoAttachPermission` → drop (the box and the sticker stay) and log. (Since 2026-12-18 evening: the attach "Hold on!" is shown, and a pick without Attach Files makes no GIF; it goes at once so the question shows at once. A sticker sent at once is taken off the box again on a close that doesn't send. [[Research/FakeNitro Hold On]].) Vencord shows a "Hold on!" (Cancel + OK). Since 2026-12-18 Vinny shows it too: [[Research/FakeNitro Hold On]].
   7. `Gif` → see Q6 (gap).
 - **Changes the hook needs:**
   - accept tag 0xc/-1 with an **empty** String when a sticker is staged (`put` already handles an old String with cap 0);
@@ -336,7 +336,7 @@ All under Discord's cache lock, as `emoji_facts.rs` does: `LOCK(cache + 0x10, &H
 - **Every mod alone (D25):** all of this lives in FakeNitro's sticker part. The picker unlock ([[Research/FakeNitro Stickers Picker]]) is separate; without it, Phoenix's picker may not even offer a locked sticker. The send side must still work on its own when a locked sticker reaches it: the suggestion list, a favourite, a pick made before Nitro ran out [G which of these exist].
 - **Not 1:1 (write into the difference list):**
   - APNG → GIF (gap);
-  - the two "Hold on!" alerts for R1 (the pick is staged instead), and R2's NoAttach (a drop, not an OK alert);
+  - the two "Hold on!" alerts for R1 (the pick is staged instead), and R2's NoAttach (a drop then; both dialogs since 2026-12-18, [[Research/FakeNitro Hold On]]);
   - forum posts and chat_host sends (not converted; Vencord's composer-only scope may or may not include its forum composer [G]).
 
 ## To confirm live (lldb)

@@ -30,7 +30,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Once, OnceLock};
 
-use vinny::core::{EmojiFacts, Outgoing, Place, StickerFacts, StickerGif, Verdict};
+use vinny::core::{EmojiFacts, Outgoing, Place, Question, StickerFacts, StickerGif, Verdict};
 
 use crate::sticker_file::Got;
 
@@ -134,6 +134,9 @@ struct Discord {
     /// `DROP_STRINGS`, if it is the known one: without it a message with a GIF
     /// is held, and the next Enter sends it ([`Discord::hold`]).
     drop_strings: Option<unsafe extern "C-unwind" fn(*mut [u64; 3])>,
+    /// Shows a plugin's question ([`crate::question::ask`]): `(question, where the message
+    /// waits, window, cx) -> shown`.
+    ask: unsafe fn(Question, Option<crate::question::Waiting>, u64, u64) -> bool,
     /// Research only (`VINNY_RESEARCH_STICKER_GIF_HOLD=1`): a message with a GIF
     /// is held, the GIF and the text wait in the box, and the next Enter sends
     /// them (Vencord before 2026-12-05).
@@ -160,6 +163,8 @@ enum Plan {
     Changed(String, bool),
     /// This text, without the sticker, and with it as a GIF file.
     WithGif(String, StickerGif),
+    /// Send nothing yet: a plugin asks this first. The box keeps its text and its sticker.
+    Ask(Question),
 }
 
 /// Where the message keeps its string, and whether it has files.
@@ -224,6 +229,7 @@ fn plan(verdict: Verdict, typed: &str, files: bool, sticker: bool) -> Plan {
         Verdict::WithStickerGif(new, _) if !sticker => plan(Verdict::Replace(new), typed, files, sticker),
         // A file goes, so even no text is something to send.
         Verdict::WithStickerGif(new, gif) => Plan::WithGif(new, gif),
+        Verdict::Ask(question) => Plan::Ask(question),
     }
 }
 
@@ -303,7 +309,7 @@ unsafe fn server_of(discord: &Discord, cache: u64, channel: u64) -> Option<u64> 
 ///
 /// # Safety
 /// The arguments must be the ones `SEND` was given.
-unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFacts>, Option<StickerFacts>) -> Verdict, pane: u64, channel: u64, message: *mut u8, cx: u64) -> bool {
+unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFacts>, Option<StickerFacts>) -> Verdict, pane: u64, channel: u64, message: *mut u8, window: u64, cx: u64) -> bool {
     let Some((text, files)) = (unsafe { find_text(message) }) else { return true };
     // Discord's own peek, outside `catch_unwind` as its other functions are.
     let staged = unsafe { (discord.staged)(cx, channel) };
@@ -347,6 +353,18 @@ unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFac
             (was, now, unstick && unsafe { (discord.unstage)(cx, channel) })
         }
         Plan::WithGif(new, gif) => return unsafe { with_gif(discord, pane, channel, message, text, files, &typed, new, gif, cx) },
+        Plan::Ask(question) => {
+            unsafe { (discord.drop_message)(message) };
+            // Where it waits (for a "Send Anyway", or to take a sticker sent at once off): the pane, by its handle in `cx`.
+            let waiting = unsafe { crate::question::Waiting::of(Outgoing::Send, pane, channel, cx) };
+            let kept = if staged.is_some() { "its text and its sticker" } else { "its text" };
+            if unsafe { (discord.ask)(question, waiting, window, cx) } {
+                say(|| format!("{} asks first (\"{}\"); nothing was sent yet and the box keeps {kept}", question.by, question.title));
+            } else {
+                say(|| format!("{} would ask first, and Vinny can't ask here; nothing was sent and the box keeps {kept}", question.by));
+            }
+            return false;
+        }
     };
     say(|| format!("plugins changed the text ({was} to {now} characters){}", if unstuck { " and took the sticker off" } else { "" }));
     true
@@ -404,7 +422,7 @@ unsafe extern "C-unwind" fn send(pane: u64, channel: u64, typed: *const u8, type
     // With no such plugin on this is one atomic load, and nothing is looked at.
     if crate::native::sends_watched()
         && let Some(discord) = DISCORD.get()
-        && !unsafe { go_on(discord, |text, place, emoji, sticker| crate::native::outgoing(Outgoing::Send, text, place, emoji, sticker), pane, channel, message, cx) }
+        && !unsafe { go_on(discord, |text, place, emoji, sticker| crate::native::outgoing(Outgoing::Send, text, place, emoji, sticker, crate::question::confirmed(Outgoing::Send, channel)), pane, channel, message, window, cx) }
     {
         return;
     }
@@ -439,6 +457,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
             gif: crate::sticker_file::get,
             add_file: crate::sticker_file::add,
             drop_strings: known(DROP_STRINGS).then(|| std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut [u64; 3])>(at(DROP_STRINGS))),
+            ask: crate::question::ask,
             hold: std::env::var("VINNY_RESEARCH_STICKER_GIF_HOLD").is_ok_and(|v| v == "1"),
         }
     };
@@ -460,6 +479,7 @@ mod tests {
     const PANE: u64 = 0x50;
     const CHANNEL: u64 = 0xc4a;
     const SERVER: u64 = 0x5e7;
+    const WINDOW: u64 = 0x3d0;
 
     /// What the stand-ins for Discord's functions saw on this test's thread.
     struct Seen {
@@ -480,11 +500,15 @@ mod tests {
         added: Vec<(u64, StickerGif, usize, u64)>,
         add_answer: Option<bool>,
         dropped_strings: Vec<[u64; 3]>,
+        /// Questions shown: (question, where the message waits, window), and whether they can be.
+        questions: Vec<(Question, Option<crate::question::Waiting>, u64)>,
+        can_ask: bool,
     }
     thread_local!(static SEEN: RefCell<Seen> = RefCell::new(Seen {
         live: Default::default(), dropped: 0, asked_length: vec![], limit: 2000, no_memory: false,
         store: Box::new([0; 5]), client: Box::new([0; 0x7a0 / 8]), staged: None, unstaged: 0,
         gif: Got::Making, added: vec![], add_answer: Some(true), dropped_strings: vec![],
+        questions: vec![], can_ask: true,
     }));
     fn seen<T>(f: impl FnOnce(&mut Seen) -> T) -> T { SEEN.with(|s| f(&mut s.borrow_mut())) }
 
@@ -535,6 +559,11 @@ mod tests {
             sticker: vinny::core::StickerFact { id, name: "s".into(), format: 1, available: true, standard: false, server: Some(1) },
         })
     }
+    unsafe fn ask(question: Question, waiting: Option<crate::question::Waiting>, window: u64, cx: u64) -> bool {
+        assert_eq!(cx, 0xc0);
+        seen(|s| { s.questions.push((question, waiting, window)); s.can_ask })
+    }
+
     unsafe fn unstage(cx: u64, channel: u64) -> bool {
         assert_eq!((cx, channel), (0xc0, CHANNEL));
         seen(|s| { s.unstaged += 1; s.staged.take().is_some() })
@@ -557,7 +586,7 @@ mod tests {
         });
         Discord {
             drop_message, too_long, alloc, free, server: Some(ServerOf { store, server_of: server }), emoji, staged, sticker, unstage,
-            gif, add_file, drop_strings: Some(drop_strings), hold: false,
+            gif, add_file, drop_strings: Some(drop_strings), hold: false, ask,
         }
     }
 
@@ -580,7 +609,7 @@ mod tests {
         String::from_utf8(unsafe { std::slice::from_raw_parts(m[at + 1] as *const u8, m[at + 2] as usize) }.to_vec()).unwrap()
     }
     fn run(m: &mut [u64; 9], ask: impl FnOnce(&str, Place) -> Verdict) -> bool {
-        unsafe { go_on(&discord(), |text, place, _, _| ask(text, place), PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) }
+        unsafe { go_on(&discord(), |text, place, _, _| ask(text, place), PANE, CHANNEL, m.as_mut_ptr() as *mut u8, WINDOW, 0xc0) }
     }
     /// Discord frees the message in the end; nothing may be left or freed twice.
     fn finish(mut m: [u64; 9]) {
@@ -730,14 +759,14 @@ mod tests {
         for (typed, known) in [("hi <:a:1>", true), ("hi", false)] {
             let mut m = message(TEXT, typed);
             let mut got = None;
-            let go = unsafe { go_on(&discord(), |_, _, emoji, _| { got = Some(emoji); Verdict::Keep }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) };
+            let go = unsafe { go_on(&discord(), |_, _, emoji, _| { got = Some(emoji); Verdict::Keep }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, WINDOW, 0xc0) };
             assert!(go);
             assert_eq!(got.unwrap().map(|f| f.server), known.then_some(Some(CHANNEL)), "for this channel, with this text");
             finish(m);
         }
         // Without the known lookup there is no cache to ask, and the message still goes.
         let mut m = message(TEXT, "hi <:a:1>");
-        assert!(unsafe { go_on(&Discord { server: None, ..discord() }, |_, place, emoji, _| { assert_eq!((place.guild, emoji), (None, None)); Verdict::Keep }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) });
+        assert!(unsafe { go_on(&Discord { server: None, ..discord() }, |_, place, emoji, _| { assert_eq!((place.guild, emoji), (None, None)); Verdict::Keep }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, WINDOW, 0xc0) });
         finish(m);
     }
 
@@ -748,8 +777,23 @@ mod tests {
         seen(|s| (s.staged, s.unstaged, s.dropped) = (staged, 0, 0));
         let mut m = message(TEXT, typed);
         let mut told = None;
-        let go = unsafe { go_on(&discord(), |_, _, _, sticker| { told = Some(sticker.map(|f| f.sticker.id)); verdict }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) };
+        let go = unsafe { go_on(&discord(), |_, _, _, sticker| { told = Some(sticker.map(|f| f.sticker.id)); verdict }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, WINDOW, 0xc0) };
         (told, go, seen(|s| s.unstaged), m)
+    }
+
+    #[test]
+    fn a_question_holds_the_message_and_is_asked_once() {
+        let q = Question { title: "Hold on!", subtitle: None, body: None, confirm: "OK", cancel: "Cancel", critical: false, dont_show_again: None, resend: false, by: "FakeNitro" };
+        seen(|s| { s.questions.clear(); s.can_ask = true; });
+        let (_, go, unstaged, _) = with_sticker("hi", Some(STICKER), Verdict::Ask(q));
+        assert!(!go, "nothing is sent while it asks");
+        assert_eq!((unstaged, seen(|s| s.dropped)), (0, 1), "the sticker stays above the box; Discord's message is freed");
+        assert_eq!(seen(|s| s.questions.clone()), vec![(q, None, WINDOW)], "asked in the window that sent it (this test's cx has no pane handle to wait in)");
+        // Where it can't be asked, nothing is sent either.
+        seen(|s| { s.questions.clear(); s.can_ask = false; });
+        let (_, go, _, _) = with_sticker("hi", None, Verdict::Ask(Question { resend: true, ..q }));
+        assert!(!go);
+        seen(|s| s.can_ask = true);
     }
 
     #[test]
@@ -814,7 +858,7 @@ mod tests {
         });
         let mut m = message(tag, typed);
         if tag == TEXT { (m[4], m[5], m[6], m[7]) = (0, 8, 0, 0x01); } else { m[8] = 0x01; }
-        let go = unsafe { go_on(&d, |_, _, _, sticker| { assert!(sticker.is_some()); Verdict::WithStickerGif(new.into(), GIF) }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) };
+        let go = unsafe { go_on(&d, |_, _, _, sticker| { assert!(sticker.is_some()); Verdict::WithStickerGif(new.into(), GIF) }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, WINDOW, 0xc0) };
         (go, m)
     }
 

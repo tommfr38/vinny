@@ -1,0 +1,593 @@
+//! Vencord's `ConfirmModal`, for a plugin's [`Verdict::Ask`]: FakeNitro's two "Hold on!"
+//! dialogs. Vinny draws it over the whole window, with Discord's own buttons, and nothing is
+//! sent while it is open.
+//!
+//! Stable 2.0.101652 (research: `vinny/Research/FakeNitro Hold On.md`).
+//!
+//! **Where it is drawn.** The window's root view draw (`+0x5bdcec0(state, cx, window) ->
+//! AnyElement` through x8; window_root.rs and frame_root.rs) is wrapped. While a question is open
+//! in that window, the root's element goes in a box with the dialog over it. The root is drawn
+//! only when it is told to. Outside a draw (opening the dialog, a press) that is gpui's notify of
+//! the root (`+0xa0eb220(app, id)`). During the root's own draw (each frame of the fade) it is a
+//! request for the next frame (`+0x97dd668`, gpui's `request_animation_frame`): that one needs the
+//! view being drawn (`current_view()`, +0xa106984, which panics at window.rs:6150 outside a draw).
+//!
+//! **What the confirm button does.** It runs Discord's own send again, as Enter does, inside an
+//! update of the chat pane. This is how Discord's own "pane action" runner (`+0x54bd444`) does it:
+//! 1. gpui's entity read (`+0xa0d0398(app + 0x28, id) -> (data, vtable)`, null when the entity is
+//!    gone or busy): the pane must still be the one that asked, still in the same channel;
+//! 2. gpui's update (`+0xa0e9fdc(app, &entity, type name, length, &mut closure, vtable)`), which
+//!    leases the pane (`+0x9fe35b0`; a missing one would be a panic, hence the read first) and
+//!    calls the closure's `call_mut` with (closure, pane, vtable, app);
+//! 3. the closure makes the pane's Context and calls submit (`+0x52038dc(pane, 1, window, cx)`,
+//!    Enter's) or the edit's save (`+0x5236a48(pane, window, cx)`).
+//!
+//! The plugins then see the message again, with [`vinny::core::Clock::confirmed`] naming the
+//! plugin that asked. Any other way of closing the dialog sends nothing, and the box keeps its
+//! text, as Vencord's `{ cancel: true }` leaves it. A sticker sent at once from the picker
+//! (`sticker_send.rs`) is the exception: in Vencord it was never in the box, so a close that
+//! doesn't send it takes it off the box again (Discord's own remove, in the same pane update).
+//!
+//! Nothing here runs unless a plugin asks: with none, the root's draw is one lock and Discord's own.
+
+#![allow(unsafe_op_in_unsafe_fn)]
+
+use std::cell::Cell;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+use std::time::Instant;
+
+use vinny::core::{Outgoing, Question};
+
+use crate::settings_page::Element;
+use crate::ui;
+
+type Range = (u64, u64, u64);
+
+/// The window's root view draw. Wrapped.
+const ROOT: Range = (0x5bdcec0, 0x5bdd034, 0x8f61cafc4c188c82);
+/// gpui's entity read: `(app + ENTITIES, id low, id high) -> (data, vtable)`.
+const READ: Range = (0xa0d0398, 0xa0d05d4, 0xbfe667ebca83e639);
+/// gpui's update of an entity.
+const UPDATE: Range = (0xa0e9fdc, 0xa0ea1f0, 0xc1aafc722a3dc142);
+/// Relied on, not called: what `UPDATE` calls to lease the entity and run the closure.
+const LEASE: Range = (0x9fe35b0, 0x9fe36bc, 0x9608865b72e7e835);
+/// gpui's notify: `(app, id low, id high)`.
+const NOTIFY: Range = (0xa0eb220, 0xa0ebb04, 0x9d11e27373acea45);
+/// Asks for another frame and notifies the view being drawn: `(window, app)`. Only during a draw.
+const NEXT_FRAME: Range = (0x97dd668, 0x97dd700, 0xd3189a623f6df19e);
+/// The chat pane's submit, what Enter does: `(pane, 1, window, cx)`.
+const SUBMIT: Range = (0x52038dc, 0x5204104, 0xaa00fff289686ace);
+/// The chat pane's "save the edit", what Enter does in the edit box: `(pane, window, cx)`.
+const SAVE: Range = (0x5236a48, 0x52372b8, 0x05a24a92c6cdb106);
+const ALL: [Range; 8] = [ROOT, READ, UPDATE, LEASE, NOTIFY, NEXT_FRAME, SUBMIT, SAVE];
+
+/// In gpui's App: its entities (what `READ` takes).
+const ENTITIES: u64 = 0x28;
+/// In the chat pane: the channel it shows.
+const PANE_CHANNEL: u64 = 0x8;
+/// The pane's type, as gpui names it in a panic.
+const PANE_TYPE: &str = "discord_desktop_chat::chat::pane::ChatPaneView";
+
+type Root = unsafe extern "C-unwind" fn(u64, u64, u64) -> Element;
+type Read = unsafe extern "C-unwind" fn(u64, u32, u32) -> [u64; 2];
+type Update = unsafe extern "C-unwind" fn(u64, *const [u64; 4], *const u8, usize, *mut Again, *const VTable);
+type Notify = unsafe extern "C-unwind" fn(u64, u32, u32);
+type NextFrame = unsafe extern "C-unwind" fn(u64, u64);
+type Submit = unsafe extern "C-unwind" fn(u64, u64, u64, *const [u64; 5]);
+type Save = unsafe extern "C-unwind" fn(u64, u64, *const [u64; 5]);
+
+/// Discord's functions, where this is the build Vinny knows: `[root's original, read, update,
+/// notify, next frame, submit, save]`.
+static AT: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
+const ORIGINAL: usize = 0;
+
+fn at(i: usize) -> u64 { AT[i].load(Ordering::Relaxed) }
+
+/// Where a message waits for the confirm button: the chat pane that sent it (or saves the edit),
+/// by its gpui handle, and the channel it was for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub kind: Outgoing,
+    pub pane: u64,
+    /// The pane's `Entity`: id, weak handle to the entity map, type.
+    pub entity: [u64; 4],
+    pub channel: u64,
+}
+
+impl Waiting {
+    /// The pane `SUBMIT` or `SAVE` was given, with the `cx` it was given (gpui's `Context`: the
+    /// app, then the pane's handle).
+    ///
+    /// # Safety
+    /// `cx` must be that `Context`.
+    pub unsafe fn of(kind: Outgoing, pane: u64, channel: u64, cx: u64) -> Option<Waiting> {
+        let words = vinny_hook::inline::safe_read(cx + 8, 32)?;
+        let mut entity = [0u64; 4];
+        for (i, w) in words.chunks_exact(8).enumerate() { entity[i] = u64::from_le_bytes(w.try_into().ok()?); }
+        (pane != 0 && entity[0] != 0).then_some(Waiting { kind, pane, entity, channel })
+    }
+}
+
+/// The question on screen.
+struct Open {
+    question: Question,
+    /// Where the message waits, for a question whose confirm button sends it again.
+    waiting: Option<Waiting>,
+    window: u64,
+    app: u64,
+    /// When it started appearing.
+    since: Instant,
+    /// When it started going, if it is.
+    going: Option<Instant>,
+    /// Whether it has been logged as drawn.
+    drawn: bool,
+    /// Asked about a sticker sent at once from the picker.
+    at_once: bool,
+}
+
+static OPEN: Mutex<Option<Open>> = Mutex::new(None);
+
+fn open() -> std::sync::MutexGuard<'static, Option<Open>> { OPEN.lock().unwrap_or_else(|e| e.into_inner()) }
+
+/// Each window's root view, as it last drew: (window, app, root entity id).
+static ROOTS: Mutex<Vec<(u64, u64, u64)>> = Mutex::new(Vec::new());
+
+thread_local! {
+    /// While the confirm button sends a message again: who asked, what is sent and where.
+    static CONFIRMED: Cell<Option<(&'static str, Outgoing, u64)>> = const { Cell::new(None) };
+    /// While a sticker picked is sent at once (`sticker_send.rs`).
+    static AT_ONCE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `send`, a sticker picked being sent at once: a question it asks takes the sticker off the
+/// box again if it isn't sent.
+pub fn at_once<T>(send: impl FnOnce() -> T) -> T {
+    let before = AT_ONCE.try_with(|c| c.replace(true)).unwrap_or(false);
+    let out = send();
+    let _ = AT_ONCE.try_with(|c| c.set(before));
+    out
+}
+
+/// The plugin whose question the user just confirmed, while its message is sent (or its edit
+/// saved) again in `channel`. For the send and edit hooks, which pass it to the plugins.
+pub fn confirmed(kind: Outgoing, channel: u64) -> Option<&'static str> {
+    CONFIRMED.try_with(|c| c.get()).ok().flatten().filter(|&(_, k, ch)| k == kind && ch == channel).map(|(by, _, _)| by)
+}
+
+/// Whether Vinny can ask here: the build is the one it knows, and Discord's UI pieces are there.
+pub fn can_ask() -> bool { at(ORIGINAL) != 0 && ui::enabled() }
+
+/// Shows `question` in `window`. `waiting`: where the message waits, for a question whose
+/// confirm button sends it again. False if it can't be shown (then nothing waits).
+///
+/// A question already open in this window stays as it is: pressing Enter again doesn't ask twice.
+/// One open in another window gives way (that window may be gone).
+///
+/// # Safety
+/// From Discord's UI thread, with the `cx` of the hook that asks (gpui's `Context`, the app first).
+pub unsafe fn ask(question: Question, waiting: Option<Waiting>, window: u64, cx: u64) -> bool {
+    if !can_ask() || window == 0 { return false; }
+    let Some(app) = vinny_hook::inline::safe_read(cx, 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes) else { return false };
+    let Some(root) = root_of(window, app) else {
+        crate::log("question: this window's root hasn't drawn yet; nothing is asked");
+        return false;
+    };
+    {
+        let mut open = open();
+        if open.as_ref().is_some_and(|o| o.going.is_none() && o.window == window) { return true; }
+        let at_once = AT_ONCE.try_with(|c| c.get()).unwrap_or(false);
+        *open = Some(Open { question, waiting, window, app, since: Instant::now(), going: None, drawn: false, at_once });
+    }
+    crate::log(&format!("question: {} asks \"{}\"", question.by, question.title));
+    unsafe { notify(app, root) };
+    true
+}
+
+fn root_of(window: u64, app: u64) -> Option<u64> {
+    ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.0 == window && r.1 == app).map(|r| r.2)
+}
+
+/// Tells gpui the root changed: its window draws again. Outside a draw.
+///
+/// # Safety
+/// On Discord's UI thread, with the app and a root entity's id.
+unsafe fn notify(app: u64, root: u64) {
+    let f = at(3);
+    if f == 0 { return; }
+    let f: Notify = unsafe { std::mem::transmute(f as usize) };
+    unsafe { f(app, root as u32, (root >> 32) as u32) };
+}
+
+/// Draws the view being drawn again at the next frame.
+///
+/// # Safety
+/// Only from inside a view's draw (gpui panics otherwise), on Discord's UI thread.
+unsafe fn next_frame(window: u64, app: u64) {
+    let f = at(4);
+    if f == 0 { return; }
+    let f: NextFrame = unsafe { std::mem::transmute(f as usize) };
+    unsafe { f(window, app) };
+}
+
+/// How long the dialog takes to appear and to go (as Vinny's other popups), in milliseconds.
+const APPEAR: f32 = 180.0;
+const VANISH: f32 = 120.0;
+
+/// How visible the dialog is, from 0 to 1, `ms` after it started appearing or going; and whether
+/// it has finished moving.
+fn fade_at(ms: f32, going: bool) -> (f32, bool) {
+    let t = (ms / if going { VANISH } else { APPEAR }).clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - t).powi(3);
+    (if going { 1.0 - eased } else { eased }, t >= 1.0)
+}
+
+unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
+    let original: Root = unsafe { std::mem::transmute(at(ORIGINAL) as usize) };
+    let ids = vinny_hook::inline::safe_read(cx, 16).map(|b| (u64::from_le_bytes(b[..8].try_into().unwrap()), u64::from_le_bytes(b[8..].try_into().unwrap())));
+    if let Some((app, id)) = ids {
+        let mut roots = ROOTS.lock().unwrap_or_else(|e| e.into_inner());
+        match roots.iter_mut().find(|r| r.0 == window) {
+            Some(r) => *r = (window, app, id),
+            None => roots.push((window, app, id)),
+        }
+    }
+    // None: no question in this window. Some(None): one that has just finished going.
+    let shown = {
+        let mut open = open();
+        match open.as_mut().filter(|o| o.window == window) {
+            None => None,
+            Some(o) => {
+                let (shown, still) = match o.going {
+                    Some(since) => fade_at(since.elapsed().as_secs_f32() * 1000.0, true),
+                    None => fade_at(o.since.elapsed().as_secs_f32() * 1000.0, false),
+                };
+                if o.going.is_some() && still {
+                    *open = None;
+                    Some(None)
+                } else {
+                    if !o.drawn { o.drawn = true; crate::log("question: drawn"); }
+                    Some(Some((o.question, shown, still, o.app)))
+                }
+            }
+        }
+    };
+    let element = unsafe { original(state, cx, window) };
+    let Some(Some((question, shown, still, app))) = shown else { return element };
+    // The root is the view being drawn here.
+    if !still { unsafe { next_frame(window, app) }; }
+    unsafe {
+        let mut screen = ui::div();
+        ui::style(&mut screen).cover().flex_column();
+        ui::add_element(&mut screen, element);
+        ui::add_div(&mut screen, dialog(&question, shown));
+        ui::finish(screen)
+    }
+}
+
+// ------------------------------------------------------------------ the dialog
+
+/// Actions of the dialog's presses: a tag no other of Vinny's actions has, and which one.
+const TAG: u64 = 0x5155_4553_0000_0000;
+const CANCEL: u64 = TAG | 1;
+const CONFIRM: u64 = TAG | 2;
+const DONT_SHOW_AGAIN: u64 = TAG | 3;
+/// A press on the dim area around the dialog, which closes it as Discord's modals close.
+const AROUND: u64 = TAG | 4;
+/// A press on the card itself, which does nothing.
+const CARD: u64 = TAG | 5;
+
+/// Whether a press is the dialog's.
+pub fn owns(action: u64) -> bool { action & 0xffff_ffff_0000_0000 == TAG }
+
+/// The dim area behind, and the card's look. Measured on Discord's own "Delete Message" dialog
+/// (stable 2.0.101652, gpui pixels): 480 wide, 24 in from its edges, a 20 px title, a 16 px line
+/// under it, a cross 18 px across, and two 40 px buttons side by side, 8 apart.
+const SHADE: ui::Color = ui::Color(0.0, 0.0, 0.0, 0.7);
+const PANEL: ui::Color = ui::Color(0.0, 0.0, 0.0, 1.0);
+const OUTLINE: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.12);
+const TEXT: ui::Color = ui::Color(0.0, 0.0, 0.88, 1.0);
+const BRAND: ui::Color = ui::Color(0.653, 0.835, 0.649, 1.0);
+const WIDTH: f32 = 480.0;
+const PADDING: f32 = 24.0;
+/// Each button's width: half of what is inside the card's border and padding, less the gap.
+const HALF: f32 = (WIDTH - 2.0 - 2.0 * PADDING - 8.0) / 2.0;
+/// How far the card rises while it appears.
+const RISE: f32 = 24.0;
+
+/// Text in a box of its own, styled by `set`.
+unsafe fn line(parent: &mut ui::Div, text: &'static str, set: impl FnOnce(&ui::Style)) {
+    let mut line = ui::div();
+    set(&ui::style(&mut line));
+    ui::add_text(&mut line, text);
+    ui::add_div(parent, line);
+}
+
+/// The open question, `shown` of the way in.
+unsafe fn dialog(q: &Question, shown: f32) -> ui::Div {
+    let mut shade = ui::div();
+    ui::style(&mut shade).cover().flex_row().center().justify_center().background(SHADE).opacity(shown).padding_top((1.0 - shown) * 2.0 * RISE);
+    ui::block_mouse(&mut shade);
+    ui::on_press(&mut shade, AROUND);
+    let mut card = ui::column(0.0);
+    ui::style(&mut card).width(WIDTH).padding(PADDING).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::block_mouse(&mut card);
+    ui::on_press(&mut card, CARD);
+
+    // The title, with the cross at the right.
+    let mut top = ui::div();
+    ui::style(&mut top).flex_row().space_between();
+    line(&mut top, q.title, |s| { s.bold().text_size(20.0); });
+    let mut cross = ui::div();
+    ui::style(&mut cross).size(20.0, 20.0).center().justify_center();
+    ui::on_press(&mut cross, CANCEL);
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
+    ui::add_div(&mut top, cross);
+    ui::add_div(&mut card, top);
+    if let Some(subtitle) = q.subtitle {
+        line(&mut card, subtitle, |s| { s.text_size(16.0).padding_top(8.0).opacity(0.7); });
+    }
+    if let Some(body) = q.body {
+        line(&mut card, body, |s| { s.text_size(16.0).padding_top(24.0); });
+    }
+    // Discord's ModalCheckbox in the action bar: ticked while the setting is on.
+    if let Some(key) = q.dont_show_again {
+        let ticked = crate::native::named_setting(q.by, key).unwrap_or(false);
+        let mut row = ui::div();
+        ui::style(&mut row).flex_row().center().gap(8.0).padding_top(24.0);
+        ui::on_press(&mut row, DONT_SHOW_AGAIN);
+        let mut tick = ui::div();
+        ui::style(&mut tick).size(20.0, 20.0).radius(4.0).center().justify_center();
+        if ticked {
+            ui::style(&mut tick).background(BRAND);
+            ui::add_icon(&mut tick, "icons/CheckmarkSmallBold.svg", 16.0, ui::Color(0.0, 0.0, 1.0, 1.0));
+        } else {
+            ui::style(&mut tick).border(1.0, ui::Color(0.0, 0.0, 1.0, 0.4));
+        }
+        ui::add_div(&mut row, tick);
+        line(&mut row, "Don't show again", |s| { s.text_size(14.0); });
+        ui::add_div(&mut card, row);
+    }
+    // Cancel (secondary), then the confirm button: red for a critical one, else blue.
+    let mut actions = ui::div();
+    ui::style(&mut actions).flex_row().gap(8.0).padding_top(24.0);
+    for (id, label, action, red) in [("vinny-question-cancel", q.cancel, CANCEL, false), ("vinny-question-confirm", q.confirm, CONFIRM, q.critical)] {
+        let mut half = ui::div();
+        ui::style(&mut half).width(HALF).flex_column();
+        let button = ui::button(id, label, action);
+        let button = if red { ui::danger(button) } else if action == CANCEL { ui::secondary(button) } else { button };
+        ui::add_button(&mut half, button);
+        ui::add_div(&mut actions, half);
+    }
+    ui::add_div(&mut card, actions);
+    ui::add_div(&mut shade, card);
+    shade
+}
+
+// ------------------------------------------------------------------ presses
+
+/// The dialog's presses: from a button's click or a box's press, with gpui's window and app.
+pub fn clicked(action: u64, window: u64, app: u64) {
+    match action {
+        CARD => {}
+        DONT_SHOW_AGAIN => {
+            let Some((by, key)) = open().as_ref().and_then(|o| Some((o.question.by, o.question.dont_show_again?))) else { return };
+            let now = !crate::native::named_setting(by, key).unwrap_or(false);
+            crate::native::set_named_setting(by, key, now);
+            crate::log(&format!("question: \"Don't show again\" {}", if now { "ticked" } else { "unticked" }));
+            if let Some(root) = root_of(window, app) { unsafe { notify(app, root) }; }
+        }
+        CONFIRM | CANCEL | AROUND => {
+            let taken = {
+                let mut open = open();
+                match open.as_mut().filter(|o| o.going.is_none() && o.window == window) {
+                    Some(o) => {
+                        o.going = Some(Instant::now());
+                        Some((o.question, o.waiting, o.at_once))
+                    }
+                    None => None,
+                }
+            };
+            let Some((question, waiting, at_once)) = taken else { return };
+            if let Some(root) = root_of(window, app) { unsafe { notify(app, root) }; }
+            let confirmed = action == CONFIRM;
+            crate::log(match (confirmed, question.resend) {
+                (true, true) => "question: confirmed",
+                (true, false) => "question: confirmed; nothing is sent (it only tells why)",
+                (false, _) => "question: closed; nothing was sent",
+            });
+            match (closing(confirmed, question.resend, at_once), waiting) {
+                (Some(Action::Again), Some(w)) => unsafe { run(Action::Again, Some(question.by), w, window, app) },
+                (Some(Action::TakeBack), Some(w)) => unsafe { run(Action::TakeBack, None, w, window, app) },
+                (Some(_), None) => crate::log("question: but the chat it was asked in can't be found; nothing more is done"),
+                (None, _) => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What the closure does with the pane that asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    /// Sends the message again (or saves the edit again), as Enter does.
+    Again,
+    /// Takes the sticker sent at once off the box, as its ✕ does.
+    TakeBack,
+}
+
+/// What closing the dialog does: send again (a confirmed question that sends), take a sticker
+/// sent at once off the box (any other close of one: in Vencord it was never in the box), or
+/// nothing (the box keeps what it had).
+fn closing(confirmed: bool, resend: bool, at_once: bool) -> Option<Action> {
+    match (confirmed && resend, at_once) {
+        (true, _) => Some(Action::Again),
+        (false, true) => Some(Action::TakeBack),
+        (false, false) => None,
+    }
+}
+
+/// What gpui's update hands the closure: the pane that asked, the window, its Context's handle,
+/// the message's kind and channel, what to do, and whether it ran.
+#[repr(C)]
+struct Again { pane: u64, window: u64, entity: [u64; 4], kind: Outgoing, channel: u64, action: Action, ran: bool }
+
+#[repr(C)]
+struct VTable([*const (); 5]);
+unsafe impl Sync for VTable {}
+
+unsafe extern "C" fn nothing_to_drop(_: *mut Again) {}
+
+/// The closure's `call_mut`: gpui's update calls it with the pane leased.
+unsafe extern "C-unwind" fn run_again(env: *mut Again, data: u64, _vtable: u64, app: u64) {
+    let env = unsafe { &mut *env };
+    // Only the pane the read found: the same one that asked.
+    if data != env.pane { return; }
+    let cx: [u64; 5] = [app, env.entity[0], env.entity[1], env.entity[2], env.entity[3]];
+    match (env.action, env.kind) {
+        (Action::Again, Outgoing::Send) => {
+            let submit: Submit = unsafe { std::mem::transmute(at(5) as usize) };
+            unsafe { submit(data, 1, env.window, &cx) };
+            env.ran = true;
+        }
+        (Action::Again, Outgoing::Edit) => {
+            let save: Save = unsafe { std::mem::transmute(at(6) as usize) };
+            unsafe { save(data, env.window, &cx) };
+            env.ran = true;
+        }
+        (Action::TakeBack, _) => {
+            // Discord's own remove, from the pane's own Context (as the send hook does during a send).
+            env.ran = unsafe { crate::sticker_send::unstage(cx.as_ptr() as u64, env.channel) };
+            // The box shows what is staged when the pane draws again.
+            unsafe { notify(app, env.entity[0]) };
+        }
+    }
+}
+
+/// drop, size, align, call_once, call_mut.
+static AGAIN: VTable = VTable([
+    nothing_to_drop as *const (), std::mem::size_of::<Again>() as *const (), 8 as *const (),
+    run_again as *const (), run_again as *const (),
+]);
+
+/// Does `action` with the pane that asked: sends the waiting message again (or saves the edit
+/// again), as Enter would, with the plugins told `by` confirmed it; or takes a sticker sent at once
+/// off its box. Nothing happens if the pane isn't the one that asked any more, or shows another
+/// channel now (what is in its box isn't what was asked about).
+///
+/// # Safety
+/// From a press, on Discord's UI thread, with gpui's window and app.
+unsafe fn run(action: Action, by: Option<&'static str>, w: Waiting, window: u64, app: u64) {
+    let (read, update) = (at(1), at(2));
+    if read == 0 || update == 0 { return; }
+    let read: Read = unsafe { std::mem::transmute(read as usize) };
+    let [data, _] = unsafe { read(app + ENTITIES, w.entity[0] as u32, (w.entity[0] >> 32) as u32) };
+    if data != w.pane {
+        crate::log("question: the chat that asked is gone; nothing was sent");
+        return;
+    }
+    let channel = vinny_hook::inline::safe_read(w.pane + PANE_CHANNEL, 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes);
+    if channel != Some(w.channel) {
+        crate::log("question: the chat shows another channel now; nothing was sent");
+        return;
+    }
+    let mut env = Again { pane: w.pane, window, entity: w.entity, kind: w.kind, channel: w.channel, action, ran: false };
+    if let Some(by) = by { let _ = CONFIRMED.try_with(|c| c.set(Some((by, w.kind, w.channel)))); }
+    let update: Update = unsafe { std::mem::transmute(update as usize) };
+    unsafe { update(app, &w.entity, PANE_TYPE.as_ptr(), PANE_TYPE.len(), &mut env, &AGAIN) };
+    // Whether or not the send reached the plugins: the yes was for this one press.
+    let _ = CONFIRMED.try_with(|c| c.set(None));
+    crate::log(&match action {
+        Action::Again => format!("question: confirmed; Discord's own {} ran again{}", match w.kind { Outgoing::Send => "send", Outgoing::Edit => "save" }, if env.ran { "" } else { " (no, the pane wasn't there)" }),
+        Action::TakeBack => format!("question: the sticker sent at once was taken off the box again, as in Vencord{}", if env.ran { "" } else { " (no, none was there)" }),
+    });
+}
+
+// ------------------------------------------------------------------ install
+
+/// Wraps the root's draw and finds the rest, if this is the build Vinny knows.
+pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    if let Some(range) = ALL.into_iter().find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
+        return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
+    }
+    vinny_hook::points::hookable(m, m.text_base + ROOT.0)?;
+    let place = |r: Range| m.text_base + slide + r.0;
+    for (i, r) in [READ, UPDATE, NOTIFY, NEXT_FRAME, SUBMIT, SAVE].into_iter().enumerate() {
+        AT[i + 1].store(place(r), Ordering::Relaxed);
+    }
+    // Before Discord's main(): nothing is drawing yet.
+    let hook = unsafe { vinny_hook::inline::install(place(ROOT) as usize, root as *const () as usize)? };
+    AT[ORIGINAL].store(hook.original as u64, Ordering::Relaxed);
+    std::mem::forget(hook);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_dialogs_presses_are_its_own() {
+        for a in [CANCEL, CONFIRM, DONT_SHOW_AGAIN, AROUND, CARD] { assert!(owns(a)); }
+        // Vinny's settings actions are small numbers, or tagged in the top byte.
+        for a in [0, 4, 0x42, 1 << 56, u64::MAX >> 1] { assert!(!owns(a)); }
+    }
+
+    #[test]
+    fn it_fades_in_and_out() {
+        assert_eq!(fade_at(0.0, false), (0.0, false));
+        assert_eq!(fade_at(APPEAR, false), (1.0, true));
+        assert_eq!(fade_at(0.0, true), (1.0, false));
+        assert_eq!(fade_at(VANISH * 2.0, true), (0.0, true));
+    }
+
+    #[test]
+    fn a_yes_is_for_its_own_message_only() {
+        assert_eq!(confirmed(Outgoing::Send, 7), None);
+        CONFIRMED.with(|c| c.set(Some(("FakeNitro", Outgoing::Send, 7))));
+        assert_eq!(confirmed(Outgoing::Send, 7), Some("FakeNitro"));
+        assert_eq!(confirmed(Outgoing::Edit, 7), None, "an edit isn't the send");
+        assert_eq!(confirmed(Outgoing::Send, 8), None, "nor another channel");
+        CONFIRMED.with(|c| c.set(None));
+    }
+
+    #[test]
+    fn closing_sends_only_a_confirmed_resend_and_takes_back_only_an_at_once_sticker() {
+        // (confirmed, resend, at once)
+        assert_eq!(closing(true, true, false), Some(Action::Again), "Send Anyway");
+        assert_eq!(closing(true, true, true), Some(Action::Again), "Send Anyway on a sticker sent at once sends it");
+        assert_eq!(closing(false, true, false), None, "Cancel: the box keeps its text and sticker");
+        assert_eq!(closing(false, true, true), Some(Action::TakeBack), "Cancel on a sticker sent at once");
+        assert_eq!(closing(true, false, false), None, "OK on the attach question sends nothing");
+        assert_eq!(closing(true, false, true), Some(Action::TakeBack), "OK on an at-once animated sticker");
+        assert_eq!(closing(false, false, false), None);
+    }
+
+    #[test]
+    fn a_sticker_sent_at_once_is_marked_only_while_it_is_sent() {
+        let now = || AT_ONCE.with(|c| c.get());
+        assert!(!now());
+        assert!(at_once(|| { assert!(at_once(now), "nested"); now() }));
+        assert!(!now(), "unmarked after");
+    }
+
+    #[test]
+    fn the_closure_has_rusts_layout() {
+        // gpui reads call_mut at +0x20 (`LEASE`, +0x9fe3614).
+        assert_eq!(std::mem::size_of::<VTable>(), 0x28);
+        assert_eq!(AGAIN.0[4], run_again as *const ());
+    }
+
+    /// The addresses are this build's: each range hashes as written, on the frozen Discord.
+    #[test]
+    fn this_is_the_discord_it_is_for() {
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        for r in ALL { assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0); }
+        vinny_hook::points::hookable(&m, m.text_base + ROOT.0).unwrap();
+        let mut flipped = ROOT;
+        flipped.2 ^= 1;
+        assert_ne!(crate::settings_menu::section_hash(&m, flipped), Some(flipped.2));
+    }
+}

@@ -24,6 +24,7 @@ mod sticker_facts;
 mod sticker_file;
 mod sticker_send;
 mod sticker_unlock;
+mod question;
 mod server_names;
 mod hover_bar;
 mod forget;
@@ -434,6 +435,13 @@ fn install_hooks() {
     match builds::choose(&m) {
         Some(b) => log(&format!("Discord build: {} (Vinny's table for it)", b.name)),
         None => log("Discord build: none of Vinny's tables match; the settings pages and themes stay off"),
+    }
+    // Plugins' questions (FakeNitro's "Hold on!"): Discord's UI pieces, then the root's draw.
+    // Neither needs the settings hooks.
+    match (ui::prepare(&m, slide), question::install(&m, slide)) {
+        (true, Ok(())) => log("hooked the window's root draw: plugins can ask before a message is sent"),
+        (false, _) => log("questions off: Discord's UI builders differ on this build; a message a plugin would ask about isn't sent"),
+        (true, Err(e)) => log(&format!("questions off: a message a plugin would ask about isn't sent: {e}")),
     }
     // Vinny's rows in Discord's settings sidebar (probe ids 14 and 15).
     match settings_menu::install(&m, slide, (14, 15), probe_hit) {
