@@ -74,7 +74,8 @@
 - [x] Step 4c · Message-send plugins: hooks on sending and on saving an edit (2026-12-17). ClearURLs, TextReplace, Unindent, SendTimestamps and FakeNitro (emoji) seen working: [[Log/2026-12-17]]
   - [x] FakeNitro: emoji you can't use offered in the picker, edit-box picker, autocomplete and `:name:`; reactions, status and poll pickers stay locked as in Vencord (2026-12-18, [[Log/2026-12-18]])
   - [x] FakeNitro: stickers (sticker bypass, `stickerSize`): picker offers every sticker, links for PNG/GIF/Lottie, animated ones as a GIF file in the same message (2026-12-18, [[Log/2026-12-18]])
-  - [ ] FakeNitro: a sticker picked from an empty box is sent at once, as in Vencord (now it waits above the box for Enter; owner's call)
+  - [x] FakeNitro: a sticker picked from an empty box is sent at once, as in Vencord (2026-12-18, through Discord's own Enter; an animated one only once its GIF is made)
+  - [ ] FakeNitro: an animated sticker's first pick, and a pick from the autocomplete suggestions, still wait for Enter (the first needs a way back onto Discord's UI thread once the GIF is made; owner's call)
   - [ ] FakeNitro: "Hold on!" dialogs (embed links, attach files); `transformEmojis`/`transformStickers`; stream quality
   - [ ] SendTimestamps: the message bar's calendar button
   - [ ] The first message of a new thread or forum post goes through another Discord route: not changed yet

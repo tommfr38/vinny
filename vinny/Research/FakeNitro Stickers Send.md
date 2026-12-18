@@ -3,6 +3,8 @@
 Agent "stickers-send", 2026-12-18. Build: **stable 2.0.101652** only (frozen copy in `reference/stable-2.0.101652`). Offsets from vmaddr 0x100000000. Tags: **[V]** read in the code, **[L]** seen live, **[G]** guess. Static reading only: no Discord launch, no lldb, so nothing here is [L]. Background: [[Research/Message Send]], [[Research/FakeNitro Picker UI]], [[Research/FakeNitro Picker]]. Vencord's side in full: [[Research/FakeNitro Stickers Vencord]]. Plugin side (already written): `sticker_plan` in `crates/vinny/src/plugins/fake_nitro.rs`, `StickerFacts` in `crates/vinny/src/core.rs`.
 
 ## Summary
+> [!note] Built differently (2026-12-18 afternoon): "sent at once" goes through Discord's own submit from the picker's handler, not the dispatch + task hooks recommended below. See "Sent at once: built" at the end.
+
 - **Two ways a sticker leaves the chat box** [V]:
   - **Staged** (box has text, or files are waiting, or a sticker is already staged): it sits above the box, and Enter sends it **with the text, in one message**, through `+0x5202270`.
   - **Sent at once** (empty box): its own task with empty content.
@@ -376,3 +378,13 @@ Add the slide: `image list -o -f Discord`, then `br s -a <slide+addr>`. Read ids
 - With the map at L+0xa980 and the readable-pointers pre-check, picking a server sticker from an empty box stages it (no crash; pid 31358 and later), and Enter sends the link (`0 to 106 characters ... took the sticker off`). In #test-channel (server channel) too, alone and with text (pid 32686), on the UI thread with `real_sendability`'s lazy permission path: no freeze.
 - The dispatch's stage bit: Vinny sets it only for a sticker Discord's own answer (real perks) says it wouldn't send; pack stickers from an empty box still go at once through Discord's task, and pack stickers staged with text (or with the text then deleted: tag 0xc, len 0) go as Discord's own sticker.
 - An animated sticker's GIF: see [[Research/FakeNitro Stickers Upload]] "Checked live".
+
+## Sent at once: built 2026-12-18 afternoon (integrator) [L]
+The R1 plan above (dispatch + hooks A and B inside the task) was **not** built. Measured instead:
+- **A picker click goes picker → `+0x5196178` → pane trait slot `+0x52acc30` (vtable `0x18a02410`) → `+0x5217d4c(pane, &item, source, x3, x4, window x5, cx x6)` → select `+0x5217ea8` (no window) → stage-or-send `+0x51339c0` → dispatch `+0x5218060`** [L, lldb on pid 34200]. Slot `+0x52acbf0` (select without the window) wasn't hit by a click.
+- **x5 there is the window:** the same pointer submit `+0x52038dc(pane, 1, window, cx)` gets on Enter [L]. Both `cx` hold the same app pointer and pane entity id in their first two words [L], so the pick's `cx` can be handed to submit.
+- **So:** `+0x5217d4c` is hooked (`sticker_send.rs`, `pick`). While it runs, the dispatch hook marks a pick it staged in Discord's place (Discord's stage bit was 0: an empty box). When the original returns (picker closed, sticker staged), Vinny calls submit, which is exactly Enter: the message goes through the send hook, and FakeNitro sends the link or the GIF as for a staged sticker. Nothing in Discord's task is changed.
+- **An animated sticker** goes at once only if its GIF is made already (`sticker_file::ready`, which changes nothing); else it waits above the box for Enter (the GIF is started at the pick and takes ~0.3-0.4 s). Vencord waits for it and sends at once.
+- **Not covered:** the autocomplete sticker suggestion `+0x52064c4` (it seems to have the window as x5 too [G], not measured) and slot `+0x52acc78` reach the dispatch without `+0x5217d4c`, so a sticker from them still waits for Enter.
+- Guards: `PICK (0x5217d4c, 0x5217ea8, 0xa1d791c46006cd0b)`, `SUBMIT (0x52038dc, 0x5204104, 0xaa00fff289686ace)`, relied on: slot `(0x52acc30, 0x52acc78, 0x87e9ffaab2a411b1)`, Enter slot `(0x52a8f24, 0x52a8f34, 0xf691964e601d0465)`. If any fails, only the at-once part is off: picks still stage.
+- Seen on screen: see [[Log/2026-12-18]] "Sticker sent at once".

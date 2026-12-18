@@ -396,7 +396,7 @@ unsafe fn with_gif(discord: &Discord, pane: u64, channel: u64, message: *mut u8,
         return false;
     }
     if let (false, Some(drop_strings)) = (files, discord.drop_strings) { unsafe { as_files(drop_strings, message) }; }
-    say(|| format!("plugins {} ({was} to {now} characters), {off} and sent it as a GIF ({} bytes) with the text", if new == typed { "kept the text" } else { "changed the text" }, bytes.len()));
+    say(|| format!("plugins {} ({was} to {now} characters), {off} and sent it as a GIF ({} bytes){}", if new == typed { "kept the text" } else { "changed the text" }, bytes.len(), if now == 0 { " alone" } else { " with the text" }));
     true
 }
 

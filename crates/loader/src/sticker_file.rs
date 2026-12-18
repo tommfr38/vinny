@@ -131,6 +131,15 @@ fn look(all: &mut Vec<(StickerGif, Got)>, gif: StickerGif) -> Option<Got> {
     Some(got)
 }
 
+/// Whether the sticker's GIF is made, without changing anything (a failed one
+/// is still there to be said by [`get`]).
+fn is_ready(all: &[(StickerGif, Got)], gif: StickerGif) -> bool {
+    all.iter().any(|(g, got)| *g == gif && matches!(got, Got::Ready(_)))
+}
+
+/// Whether the sticker's GIF is made already. Changes nothing.
+pub fn ready(gif: StickerGif) -> bool { is_ready(&gifs(), gif) }
+
 /// Starts making the sticker's GIF, on a thread of its own, unless it is made
 /// or being made already. Never waits.
 pub fn make(gif: StickerGif) {
@@ -233,14 +242,18 @@ mod tests {
         let (gif, other) = (StickerGif { id: 1, size: 160 }, StickerGif { id: 1, size: 512 });
         let mut all = vec![];
         assert!(look(&mut all, gif).is_none(), "not asked for yet");
+        assert!(!is_ready(&all, gif));
         assert!(reserve(&mut all, gif));
         assert!(!reserve(&mut all, gif), "being made: not again");
+        assert!(!is_ready(&all, gif), "being made isn't made");
         assert!(matches!(look(&mut all, gif), Some(Got::Making)));
         all[0].1 = Got::Ready(Arc::new(vec![1, 2, 3]));
+        assert!(is_ready(&all, gif) && !is_ready(&all, other), "made, at this size only");
         assert!(!reserve(&mut all, gif), "made: not again");
         assert!(matches!(look(&mut all, gif), Some(Got::Ready(b)) if *b == [1, 2, 3]), "and kept");
         assert!(look(&mut all, other).is_none(), "another size is another GIF");
         all[0].1 = Got::Failed;
+        assert!(!is_ready(&all, gif) && all.len() == 1, "a failed one isn't made, and is still there to be said");
         assert!(matches!(look(&mut all, gif), Some(Got::Failed)), "said once");
         assert!(look(&mut all, gif).is_none(), "then forgotten");
         all.push((gif, Got::Failed));

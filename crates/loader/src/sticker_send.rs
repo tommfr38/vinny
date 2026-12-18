@@ -16,13 +16,24 @@
 //! (Vencord's APNG branch): its GIF is started here, when it is picked, so it
 //! is ready by the time Enter is pressed (`sticker_file.rs`).
 //!
+//! Sent at once, as Vencord does: when Discord would have sent the sticker
+//! picked at once (an empty box), Vinny stages it and then does what Enter
+//! does, through Discord's own submit, so the message passes the send hook like
+//! any other. Only the picker's own handler `+0x5217d4c` has the window submit
+//! needs (measured: the window it gets is the one submit gets on Enter, and
+//! both `cx` hold the same app and pane). An animated sticker goes at once only
+//! if its GIF is made already (picked before); else it waits for Enter.
+//!
 //! The dispatch hook is in only with the send hook, Discord's own sticker
 //! answer, its file add, and the store's peek and remove all known. It changes nothing while
 //! no plugin asks ([`crate::native::STICKER_BYPASS`]): Discord stages and sends
 //! as it would without Vinny (D25).
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
+
+use vinny::core::StickerGif;
 
 use crate::native::STICKER_BYPASS;
 
@@ -47,6 +58,19 @@ const MEANING: [Range; 3] = [
     (0x521855c, 0x5218738, 0x4601b26347a87fb3),
     (0x5064624, 0x506472c, 0x282455d74dfcc434),
     (0xabfab38, 0xabfabb8, 0xd4c18b5d514ab13e),
+];
+
+/// The picker's handler for a pick, hooked: `(pane, &item, source, x3, x4,
+/// window, cx)`, from the pane's trait slot `+0x52acc30` (the one a click in
+/// the picker takes). Nothing PC-relative in its first 16 bytes.
+const PICK: Range = (0x5217d4c, 0x5217ea8, 0xa1d791c46006cd0b);
+/// Discord's submit, what Enter does: `(pane, 1, window, cx)`.
+const SUBMIT: Range = (0x52038dc, 0x5204104, 0xaa00fff289686ace);
+/// Relied on, not called: the trait slot that hands the picker's handler the
+/// window (x5) and `cx` (x6); the Enter slot that calls submit with 1.
+const PICK_MEANING: [Range; 2] = [
+    (0x52acc30, 0x52acc78, 0x87e9ffaab2a411b1),
+    (0x52a8f24, 0x52a8f34, 0xf691964e601d0465),
 ];
 
 /// In the store: the client. In the client: the cache. In the pane: whether it
@@ -76,6 +100,46 @@ struct Discord {
 static DISCORD: OnceLock<Discord> = OnceLock::new();
 /// Discord's dispatch, as moved by the hook.
 static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+
+type Pick = unsafe extern "C-unwind" fn(u64, *const u8, u64, u64, u64, u64, u64);
+type Submit = unsafe extern "C-unwind" fn(u64, u32, u64, u64);
+/// Discord's picker handler, as moved by the hook, and its submit.
+static PICK_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+static SUBMIT_AT: AtomicUsize = AtomicUsize::new(0);
+
+/// What the dispatch did in Discord's place during one pick: a sticker Discord
+/// would have sent at once, staged instead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Forced {
+    Nothing,
+    Still,
+    Animated(StickerGif),
+}
+
+thread_local! {
+    /// Set while the picker handles a pick (Discord's UI thread); `None` outside one.
+    static PICKING: Cell<Option<Forced>> = const { Cell::new(None) };
+}
+
+/// What to do once Discord's picker is done with a pick.
+#[derive(Debug, PartialEq, Eq)]
+enum After {
+    /// Nothing Vinny did: Discord's own pick.
+    Nothing,
+    /// Do what Enter does, so it goes at once, as Discord would have sent it.
+    Send,
+    /// Its GIF isn't made yet: it waits above the box for Enter.
+    WaitForGif,
+}
+
+fn after(forced: Option<Forced>, ready: impl Fn(StickerGif) -> bool) -> After {
+    match forced {
+        Some(Forced::Still) => After::Send,
+        Some(Forced::Animated(gif)) if ready(gif) => After::Send,
+        Some(Forced::Animated(_)) => After::WaitForGif,
+        Some(Forced::Nothing) | None => After::Nothing,
+    }
+}
 
 /// Where the client is kept (`&client`, as Discord's own callers pass it) and
 /// the cache, from `cx`. `None` if either isn't there.
@@ -146,15 +210,49 @@ unsafe extern "C-unwind" fn dispatch(pane: u64, item: *const u8, source: u64, st
         stage = 1;
         // An animated one goes as a GIF: start it now (the network is never waited for on this thread).
         let animated = picked.format == crate::sticker_facts::APNG && !picked.standard;
-        if animated { crate::sticker_file::make(vinny::core::StickerGif { id, size: crate::native::sticker_gif_size() }); }
+        let gif = StickerGif { id, size: crate::native::sticker_gif_size() };
+        if animated { crate::sticker_file::make(gif); }
+        // Discord would have sent it at once: the picker's hook does what Enter does once the pick is done.
+        let at_once = staged_here && PICKING.with(|p| {
+            let picking = p.get().is_some();
+            if picking { p.set(Some(if animated { Forced::Animated(gif) } else { Forced::Still })); }
+            picking
+        });
         let _ = std::panic::catch_unwind(|| crate::log(&format!(
-            "sticker: Discord wouldn't send the sticker picked (kind {}, format {}); it waits above the box{}, and FakeNitro sends it when you press Enter{}",
+            "sticker: Discord wouldn't send the sticker picked (kind {}, format {}); {}{}",
             if picked.standard { "pack" } else { "server" }, picked.format,
-            if staged_here { "" } else { " (as Discord puts it there anyway)" },
-            if animated { " as a GIF, which Vinny is making now" } else { "" },
+            match (staged_here, at_once) {
+                (_, true) => "Vinny puts it above the box, to send it at once as Discord would have (FakeNitro changes it on the way)",
+                (true, false) => "it waits above the box, and FakeNitro sends it when you press Enter",
+                (false, _) => "it waits above the box (as Discord puts it there anyway), and FakeNitro sends it when you press Enter",
+            },
+            if animated { "; it goes as a GIF, which Vinny is making now" } else { "" },
         )));
     }
     unsafe { original(pane, item, source, stage, has_nonce, nonce, cx) }
+}
+
+/// # Safety
+/// Called by Discord in place of the picker's handler, with its arguments, on
+/// its UI thread.
+unsafe extern "C-unwind" fn pick(pane: u64, item: *const u8, source: u64, x3: u64, x4: u64, window: u64, cx: u64) {
+    let original = unsafe { std::mem::transmute::<usize, Pick>(PICK_ORIGINAL.load(Ordering::Relaxed)) };
+    let outer = PICKING.with(|p| p.replace(Some(Forced::Nothing)));
+    unsafe { original(pane, item, source, x3, x4, window, cx) };
+    let forced = PICKING.with(|p| p.replace(outer));
+    match after(forced, crate::sticker_file::ready) {
+        After::Nothing => {}
+        After::WaitForGif => {
+            let _ = std::panic::catch_unwind(|| crate::log("sticker: the animated sticker's GIF isn't made yet, so it waits above the box: press Enter to send it (Vencord waits for it and sends at once)"));
+        }
+        After::Send => {
+            let submit = SUBMIT_AT.load(Ordering::Relaxed);
+            if submit == 0 || window == 0 || cx == 0 { return; }
+            let _ = std::panic::catch_unwind(|| crate::log("sticker: sending the sticker picked at once (Discord's own Enter)"));
+            // The pick is done (the picker closed, the sticker staged): what Enter does, with the pick's own window and cx.
+            unsafe { std::mem::transmute::<usize, Submit>(submit)(pane, 1, window, cx) };
+        }
+    }
 }
 
 fn check<const N: usize>(m: &vinny_hook::macho::MachO, ranges: [Range; N]) -> Result<(), String> {
@@ -194,9 +292,49 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
 /// Whether [`install`] hooked the dispatch.
 pub fn hooked() -> bool { ORIGINAL.load(Ordering::Relaxed) != 0 }
 
+/// Hooks the picker's handler, so a sticker Discord would have sent at once
+/// still goes at once. Only with the dispatch hooked; without this a picked
+/// sticker waits above the box for Enter.
+pub fn install_at_once(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    if !hooked() { return Err("picking a sticker isn't hooked".into()); }
+    check(m, [PICK, SUBMIT])?;
+    check(m, PICK_MEANING)?;
+    vinny_hook::points::hookable(m, m.text_base + PICK.0)?;
+    let at = |r: Range| (m.text_base + slide + r.0) as usize;
+    SUBMIT_AT.store(at(SUBMIT), Ordering::Relaxed);
+    // No other thread runs yet: nothing calls the hook before its trampoline is stored.
+    let hook = unsafe { vinny_hook::inline::install(at(PICK), pick as *const () as usize)? };
+    PICK_ORIGINAL.store(hook.original, Ordering::Relaxed);
+    std::mem::forget(hook);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_done_once_a_pick_is_done() {
+        let gif = StickerGif { id: 7, size: 160 };
+        assert_eq!(after(None, |_| true), After::Nothing, "not a pick through the picker");
+        assert_eq!(after(Some(Forced::Nothing), |_| true), After::Nothing, "Discord's own pick");
+        assert_eq!(after(Some(Forced::Still), |_| false), After::Send);
+        assert_eq!(after(Some(Forced::Animated(gif)), |g| g == gif), After::Send, "its GIF is made");
+        assert_eq!(after(Some(Forced::Animated(gif)), |_| false), After::WaitForGif);
+    }
+
+    /// The dispatch only marks a pick it staged in Discord's place, and only
+    /// inside the picker's handler.
+    #[test]
+    fn a_pick_is_marked_only_inside_the_picker() {
+        let mark = |forced: Forced| PICKING.with(|p| { let picking = p.get().is_some(); if picking { p.set(Some(forced)); } picking });
+        assert!(!mark(Forced::Still), "outside a pick: nothing marked");
+        assert_eq!(PICKING.with(Cell::get), None);
+        let outer = PICKING.with(|p| p.replace(Some(Forced::Nothing)));
+        assert!(mark(Forced::Still));
+        assert_eq!(PICKING.with(|p| p.replace(outer)), Some(Forced::Still));
+        assert_eq!(PICKING.with(Cell::get), None, "and cleared after");
+    }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen
     /// copy of stable 2.0.101652.
@@ -209,6 +347,9 @@ mod tests {
         let all = |m: &vinny_hook::macho::MachO| check(m, [DISPATCH, PEEK, DROP_ITEM, DROP_ITEM_BODY, REMOVE, STORE]).and(check(m, MEANING));
         assert_eq!(all(&m), Ok(()));
         vinny_hook::points::hookable(&m, m.text_base + DISPATCH.0).unwrap();
+        let at_once = |m: &vinny_hook::macho::MachO| check(m, [PICK, SUBMIT]).and(check(m, PICK_MEANING));
+        assert_eq!(at_once(&m), Ok(()));
+        vinny_hook::points::hookable(&m, m.text_base + PICK.0).unwrap();
         let text = m.section("__TEXT", "__text").unwrap();
         for r in [DISPATCH, PEEK, DROP_ITEM_BODY, REMOVE, STORE].into_iter().chain(MEANING) {
             let mut other = file.clone();
@@ -218,5 +359,10 @@ mod tests {
         let mut other = file.clone();
         other[(text.offset + m.text_base + DROP_ITEM.0 + 1 - text.addr) as usize] ^= 1;
         assert!(all(&vinny_hook::macho::MachO::parse(&other).unwrap()).is_err(), "the four-byte branch too");
+        for r in [PICK, SUBMIT].into_iter().chain(PICK_MEANING) {
+            let mut other = file.clone();
+            other[(text.offset + m.text_base + r.0 + 8 - text.addr) as usize] ^= 1;
+            assert!(at_once(&vinny_hook::macho::MachO::parse(&other).unwrap()).is_err(), "one changed bit at +{:#x} is refused", r.0);
+        }
     }
 }

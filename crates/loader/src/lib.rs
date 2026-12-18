@@ -415,6 +415,10 @@ fn install_hooks() {
         Ok(()) => log("hooked picking a sticker: one Discord wouldn't send waits above the box, for FakeNitro to send"),
         Err(e) => log(&format!("FakeNitro: stickers go as Discord sends them: {e}")),
     }
+    match sticker_send::install_at_once(&m, slide) {
+        Ok(()) => log("hooked the sticker picker: one Discord would have sent at once still goes at once"),
+        Err(e) => log(&format!("FakeNitro: a sticker picked waits above the box for Enter: {e}")),
+    }
     match sticker_unlock::install(&m, slide) {
         Ok(()) => log("hooked Discord's \"can you send this sticker\": FakeNitro can offer every sticker"),
         Err(e) => log(&format!("FakeNitro: the sticker picker shows what Discord allows, and the sticker bypass is off: {e}")),
