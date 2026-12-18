@@ -382,9 +382,19 @@ pub fn toggle_plugin(index: usize) -> Option<(&'static str, bool)> {
     Some((name, on))
 }
 
-/// The nth plugin's kth setting was switched. Returns the plugin, the setting
-/// and its new state.
+/// The nth plugin's kth setting was switched by you, on the settings page.
+/// Returns the plugin, the setting and its new state.
 pub fn toggle_setting(index: usize, k: usize) -> Option<(&'static str, &'static str, bool)> {
+    let (name, key, on) = flip(index, k)?;
+    // GameActivityToggle's "Is enabled" is Discord's own "Share my activity":
+    // switched here, it is written to Discord. Only here: when Vinny sets it to
+    // match Discord (see `panel::follow`), it must not be written back.
+    if name == "GameActivityToggle" && key == "isEnabled" { crate::panel::apply(on); }
+    Some((name, key, on))
+}
+
+/// Switches the nth plugin's kth setting and has the vinny thread save it.
+fn flip(index: usize, k: usize) -> Option<(&'static str, &'static str, bool)> {
     let (name, key, on, live) = {
         let mut rows = shown();
         let row = rows.get_mut(index).filter(|r| r.works)?;
@@ -397,8 +407,6 @@ pub fn toggle_setting(index: usize, k: usize) -> Option<(&'static str, &'static 
         (name, setting.key, on, live)
     };
     send(if live { Work::LiveSetting(name, key, on) } else { Work::SetSetting(name, key, on) });
-    // GameActivityToggle's "Is enabled" is Discord's own "Share my activity".
-    if name == "GameActivityToggle" && key == "isEnabled" { crate::panel::apply(on); }
     Some((name, key, on))
 }
 
@@ -408,21 +416,23 @@ pub fn named_setting(plugin: &str, key: &str) -> Option<bool> {
 }
 
 /// Sets the named plugin's named on/off setting, if it isn't that already.
+/// Nothing else follows: GameActivityToggle's "Is enabled" set this way isn't
+/// written to Discord (it is set to match what Discord already has).
 pub fn set_named_setting(plugin: &str, key: &str, on: bool) {
     let now = shown().iter().find(|r| r.name == plugin)
         .and_then(|r| r.settings.iter().find(|s| s.key == key)).and_then(|s| s.value);
     if now.is_some_and(|v| v != on) { toggle_named_setting(plugin, key); }
 }
 
-/// Switches the named plugin's named on/off setting, as its switch in the
-/// plugin's popup would. Returns the new state.
+/// Switches the named plugin's named on/off setting and saves it. Returns
+/// the new state. (Not [`toggle_setting`]: nothing is written to Discord.)
 pub fn toggle_named_setting(plugin: &str, key: &str) -> Option<bool> {
     let (index, k) = {
         let rows = shown();
         let index = rows.iter().position(|r| r.name == plugin)?;
         (index, rows[index].settings.iter().position(|s| s.key == key)?)
     };
-    toggle_setting(index, k).map(|(_, _, on)| on)
+    flip(index, k).map(|(_, _, on)| on)
 }
 
 /// The rows of the settings page, with everything but the choices made once.
@@ -1091,6 +1101,28 @@ fn fetch(url: &str) -> (u16, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Share my activity" is written to Discord only when you switch "Is
+    /// enabled" on the settings page. Vinny setting it to match Discord (the
+    /// panel's `follow`, the controller button) writes nothing back: a value
+    /// read before Discord had your account's settings once turned sharing
+    /// off on the account (2026-12-18). The only test that touches `SHOWN`.
+    #[test]
+    fn only_your_switch_writes_activity_sharing() {
+        let mut row = PluginRow::sample("GameActivityToggle", "", "", true, false);
+        row.settings.push(Setting { key: "isEnabled", title: "", description: "", id: "", value: Some(true), applied: Some(true),
+            default: Some(true), live: true, kind: Kind::Switch });
+        *shown() = vec![row];
+        let asked = || crate::panel::APPLY_ASKED.load(std::sync::atomic::Ordering::Relaxed);
+        let before = asked();
+        set_named_setting("GameActivityToggle", "isEnabled", false);
+        assert_eq!(named_setting("GameActivityToggle", "isEnabled"), Some(false));
+        assert_eq!(toggle_named_setting("GameActivityToggle", "isEnabled"), Some(true));
+        assert_eq!(asked(), before, "matching Discord writes nothing to it");
+        assert_eq!(toggle_setting(0, 0), Some(("GameActivityToggle", "isEnabled", false)));
+        assert_eq!(asked(), before + 1, "your switch does");
+        shown().clear();
+    }
 
     const READY: &str = r#"{"user":{"id":"1","premium_type":0},"relationships":[{"id":"9","type":2}],"guilds":[{"id":"100","emojis":[{"id":"500"}],"channels":[{"id":"201","nsfw":true}]},{"id":"101","emojis":[{"id":"600"}]}]}"#;
 

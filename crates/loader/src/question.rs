@@ -222,7 +222,24 @@ fn fade_at(ms: f32, going: bool) -> (f32, bool) {
     (if going { 1.0 - eased } else { eased }, t >= 1.0)
 }
 
+thread_local! { static DRAWING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+
+/// Whether Discord is drawing a window's root view on this thread now. What it
+/// reads for the account on screen is read here (the account panel's settings
+/// store: `panel.rs`).
+pub fn drawing() -> bool { DRAWING.with(|d| d.get() > 0) }
+
+/// Marks the root draw while it runs, also if it unwinds.
+struct Drawing;
+impl Drawing {
+    fn enter() -> Drawing { DRAWING.with(|d| d.set(d.get() + 1)); Drawing }
+}
+impl Drop for Drawing {
+    fn drop(&mut self) { DRAWING.with(|d| d.set(d.get().saturating_sub(1))); }
+}
+
 unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
+    let drawing = Drawing::enter();
     let original: Root = unsafe { std::mem::transmute(at(ORIGINAL) as usize) };
     let ids = vinny_hook::inline::safe_read(cx, 16).map(|b| (u64::from_le_bytes(b[..8].try_into().unwrap()), u64::from_le_bytes(b[8..].try_into().unwrap())));
     if let Some((app, id)) = ids {
@@ -253,6 +270,7 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
         }
     };
     let element = unsafe { original(state, cx, window) };
+    drop(drawing);
     let Some(Some((question, shown, still, app))) = shown else { return element };
     // The root is the view being drawn here.
     if !still { unsafe { next_frame(window, app) }; }

@@ -11,10 +11,14 @@
 //!   one setter for any setting, by number. The number's name is checked at
 //!   start against Discord's own table. The reader locks, reads and unlocks.
 //! - Both take the client's store, which Vinny picks up from a function that
-//!   reads it all the time.
+//!   reads it all the time. Each signed-in account has its own store, and
+//!   Discord reads them all, on the main thread too. The one read while a
+//!   window's root view is drawn is the account on screen; only that one is
+//!   kept (see `store_seen`).
 //! - Discord's cache lock checks the order locks are taken in, and panics when
-//!   it's wrong. Reading where the pair is built is fine: Discord reads there
-//!   itself, just before.
+//!   it's wrong. Reading where the pair is built is fine: Discord reads the
+//!   same store in the same draw (its own "Share my activity" reader isn't
+//!   called there: checked 2026-12-18).
 //!
 //! Nothing is hooked unless every function still has the code measured here.
 
@@ -167,7 +171,8 @@ fn build() -> &'static PanelBuild { &BUILDS[CHOSEN.load(Ordering::Relaxed)] }
 /// Where `+0` of Discord's executable is loaded.
 static BASE: AtomicU64 = AtomicU64::new(0);
 static PAIR: AtomicU64 = AtomicU64::new(0);
-/// The client's store (an `Arc`), as last seen. Each one seen is kept alive.
+/// The store of the account on screen (an `Arc`), as last read in a window's
+/// root draw. Each one seen is kept alive.
 static STORE: AtomicU64 = AtomicU64::new(0);
 
 unsafe fn f<F: Copy>(at: Range) -> F {
@@ -179,18 +184,67 @@ extern "C" fn store_seen(_: u64, regs: *const [u64; 9]) {
     let holder = unsafe { (*regs)[0] } as *const u64;
     // The caller's `&Arc`, which the function hooked reads straight away.
     let store = unsafe { holder.read() };
+    let drawing = crate::question::drawing();
+    if research_stores() && store != 0 { count(drawing, store); }
+    // Each signed-in account has a store. Only the one read while a window's
+    // root view is drawn is the account on screen; the others are read
+    // elsewhere, on the main thread too (measured 2026-12-18 with two accounts
+    // signed in: Discord's own "Share my activity" switch changed the store
+    // read in the draw, never the other).
+    if !drawing { return; }
     if STORE.load(Ordering::Relaxed) == store || store == 0 { return; }
     // One more owner, never given back: the pointer stays good.
     let strong = unsafe { &*(store as *const AtomicU64) };
     strong.fetch_add(1, Ordering::Relaxed);
     STORE.store(store, Ordering::Release);
     static SEEN: AtomicU64 = AtomicU64::new(0);
-    crate::log(&format!("account panel: settings store seen ({})", SEEN.fetch_add(1, Ordering::Relaxed) + 1));
+    let n = SEEN.fetch_add(1, Ordering::Relaxed) + 1;
+    if n <= 20 { crate::log(&format!("account panel: the account on screen has settings store #{} ({n})", store_number(store))); }
+}
+
+/// Research: `VINNY_RESEARCH_STORES=1` counts, by number, the stores read
+/// inside and outside a window's root draw, and logs the counts and each
+/// store's "Share my activity" at the panel's draws (the first 60, and when
+/// a value changes). Unset in a plain launch.
+fn research_stores() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VINNY_RESEARCH_STORES").is_ok_and(|v| v == "1"))
+}
+static COUNTS: std::sync::Mutex<Vec<(bool, usize, u64)>> = std::sync::Mutex::new(Vec::new());
+fn count(drawing: bool, store: u64) {
+    let number = store_number(store);
+    let mut c = COUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    match c.iter_mut().find(|e| e.0 == drawing && e.1 == number) { Some(e) => e.2 += 1, None => c.push((drawing, number, 1)) }
+}
+fn research_at_draw() {
+    if !research_stores() { return; }
+    let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let values: Vec<String> = known.iter().enumerate()
+        .map(|(i, &s)| format!("#{} {}", i + 1, match sharing_in(s) { Some(true) => "on", Some(false) => "off", None => "?" })).collect();
+    static LAST: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let changed = { let mut l = LAST.lock().unwrap_or_else(|e| e.into_inner()); let c = *l != values; *l = values.clone(); c };
+    static N: AtomicU64 = AtomicU64::new(0);
+    if N.fetch_add(1, Ordering::Relaxed) < 60 || changed {
+        let mut c = COUNTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        c.sort();
+        let list = |d: bool| c.iter().filter(|e| e.0 == d).map(|e| format!("#{} x{}", e.1, e.2)).collect::<Vec<_>>().join(" ");
+        crate::log(&format!("research: stores read in the draw: {}; elsewhere: {}; drawing with #{}; sharing: {}",
+            list(true), list(false), store_number(STORE.load(Ordering::Relaxed)), values.join(", ")));
+    }
+}
+
+/// The stores seen, in order: logged by number, not address.
+static KNOWN: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+fn store_number(store: u64) -> usize {
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    known.iter().position(|&s| s == store).unwrap_or_else(|| { known.push(store); known.len() - 1 }) + 1
 }
 
 /// Whether your activity is shared now; `None` before the store is known.
-fn sharing() -> Option<bool> {
-    let store = STORE.load(Ordering::Acquire);
+fn sharing() -> Option<bool> { sharing_in(STORE.load(Ordering::Acquire)) }
+
+/// "Share my activity" as this store holds it.
+fn sharing_in(store: u64) -> Option<bool> {
     if store == 0 { return None; }
     let read: unsafe extern "C-unwind" fn(*const u64, u64) -> [u64; 4] = unsafe { f(build().read) };
     let place = match build().place {
@@ -206,8 +260,9 @@ unsafe extern "C" {
     fn dispatch_async_f(queue: *const u8, ctx: *mut u8, work: extern "C" fn(*mut u8));
 }
 
-/// The click: sharing switched, then "Is enabled" set to match. The setting
-/// is written from the main queue, not from inside Discord's handling of it.
+/// The click: sharing switched, then "Is enabled" set to match (which writes
+/// nothing more). The setting is written from the main queue, not from inside
+/// Discord's handling of it.
 pub fn toggle() {
     extern "C" fn run(_: *mut u8) {
         let Some(on) = sharing() else { return };
@@ -216,8 +271,14 @@ pub fn toggle() {
     unsafe { dispatch_async_f(&raw const _dispatch_main_q, std::ptr::null_mut(), run) };
 }
 
+/// How many times [`apply`] was asked (tests).
+#[cfg(test)]
+pub static APPLY_ASKED: AtomicU64 = AtomicU64::new(0);
+
 /// "Is enabled" was switched on the plugin's page: sharing follows.
 pub fn apply(on: bool) {
+    #[cfg(test)]
+    APPLY_ASKED.fetch_add(1, Ordering::Relaxed);
     if !plugin_on() { return; }
     extern "C" fn run(on: *mut u8) { write(!on.is_null()); }
     unsafe { dispatch_async_f(&raw const _dispatch_main_q, on as usize as *mut u8, run) };
@@ -250,9 +311,38 @@ fn setting(row: &crate::native::PluginRow, key: &str) -> Option<bool> {
 }
 fn plugin_on() -> bool { row().is_some_and(|r| r.works && r.enabled) }
 
+/// Discord has applied a READY: the settings it read are your account's.
+static READY: AtomicBool = AtomicBool::new(false);
+
+/// Called once Discord has applied a batch holding READY.
+pub fn ready_applied() {
+    if !READY.swap(true, Ordering::Relaxed) { crate::log("account panel: READY applied, \"Is enabled\" follows Discord from now"); }
+}
+
+/// Research: `VINNY_RESEARCH_STALE_SHARING=1` hands `follow` one "off" at
+/// the first draw after READY, as if Discord's settings weren't your
+/// account's yet, to see that nothing is written to the account and "Is
+/// enabled" comes back to Discord's value. Unset in a plain launch.
+fn research_stale() -> Option<bool> {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    static DONE: AtomicBool = AtomicBool::new(false);
+    let on = *ON.get_or_init(|| {
+        let on = std::env::var("VINNY_RESEARCH_STALE_SHARING").is_ok_and(|v| v == "1");
+        if on { crate::log("research: VINNY_RESEARCH_STALE_SHARING=1: one stale \"off\" after READY"); }
+        on
+    });
+    if !on || !READY.load(Ordering::Relaxed) || DONE.swap(true, Ordering::Relaxed) { return None; }
+    crate::log("research: the panel is handed a stale \"off\" once");
+    Some(false)
+}
+
 /// "Is enabled" follows Discord when sharing changes anywhere else (Discord's
-/// own switch, another device): checked as the panel draws.
+/// own switch, another device): checked as the panel draws. Not before
+/// Discord has applied READY: until then the panel can read a value that
+/// isn't your account's yet (2026-12-18, pid 45981: off, while the account
+/// had it on). It only sets "Is enabled"; nothing is written to Discord.
 fn follow(on: bool) {
+    if !READY.load(Ordering::Relaxed) { return; }
     static SEEN: AtomicU64 = AtomicU64::new(2);
     if SEEN.swap(on as u64, Ordering::Relaxed) == on as u64 { return; }
     if row().is_some_and(|r| setting(&r, "isEnabled") != Some(on)) {
@@ -502,7 +592,8 @@ unsafe extern "C-unwind" fn pair(kind: u64, a1: u64, a2: u64, a3: u64) -> u64 {
     // Kind 0 is the mute pair.
     if kind & 1 != 0 || !ui::enabled() || !plugin_on() { return theirs; }
     let Some(on) = sharing() else { return theirs };
-    follow(on);
+    research_at_draw();
+    follow(research_stale().unwrap_or(on));
     if !shown() { return theirs; }
     // A button that can't be given its message isn't drawn.
     let Some(message) = message() else { return theirs };
@@ -518,9 +609,11 @@ unsafe extern "C-unwind" fn pair(kind: u64, a1: u64, a2: u64, a3: u64) -> u64 {
             let_go(row);
             return theirs;
         }
-        static DRAWN: AtomicU64 = AtomicU64::new(2);
-        if DRAWN.swap(on as u64, Ordering::Relaxed) != on as u64 {
-            crate::log(&format!("account panel: drawing the button, sharing {}", if on { "on" } else { "off" }));
+        static DRAWN: AtomicU64 = AtomicU64::new(0);
+        let number = store_number(STORE.load(Ordering::Relaxed)) as u64;
+        let drawn = number << 1 | on as u64;
+        if DRAWN.swap(drawn, Ordering::Relaxed) != drawn {
+            crate::log(&format!("account panel: drawing the button, sharing {} (store #{number})", if on { "on" } else { "off" }));
         }
         style(&mut row).flex_row().center().gap(8.0);
         row = child(row, button);

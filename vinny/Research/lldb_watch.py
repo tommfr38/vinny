@@ -53,8 +53,17 @@ def wait_state(want, timeout=10):
     return process.GetState() == want
 
 wait_state(lldb.eStateStopped)
-exe = target.GetModuleAtIndex(0)
-hdr = exe.GetObjectFileHeaderAddress().GetLoadAddress(target)
+# Discord's own binary, by name (module 0 isn't always it).
+# Don't attach before READY: attaching while Vinny was still starting crashed
+# Discord three times on 2026-12-18 (an EXC_BREAKPOINT outside Discord's
+# binary, with the address right too), whatever the breakpoint.
+exe = next((target.GetModuleAtIndex(i) for i in range(target.GetNumModules())
+            if target.GetModuleAtIndex(i).GetFileSpec().GetFilename() == "Discord"), None)
+hdr = exe.GetObjectFileHeaderAddress().GetLoadAddress(target) if exe else lldb.LLDB_INVALID_ADDRESS
+if hdr == lldb.LLDB_INVALID_ADDRESS:
+    print("Discord's binary isn't loaded yet; detaching without a breakpoint", flush=True)
+    process.Detach()
+    sys.exit(1)
 print(f"attached; header at {hdr:#x}", flush=True)
 bps = []
 for o in offs:

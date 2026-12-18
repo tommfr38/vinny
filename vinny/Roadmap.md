@@ -79,7 +79,8 @@
   - [x] FakeNitro: "Hold on!" dialogs (embed links for sends and edits, attach files), Vinny's own dialog over the window (2026-12-18, [[Research/FakeNitro Hold On]]; seen through a research switch only)
   - [ ] FakeNitro: `transformEmojis`/`transformStickers`; stream quality
   - [ ] Questions: Escape and Enter in the "Hold on!" dialog, and its colours from the theme
-  - [ ] GameActivityToggle: at launch, the panel can read "share my activity" before Discord's settings load and write that "off" to the account (seen 2026-12-18, pid 45981; [[Log/2026-12-18]]). Wait for the settings before `follow()` acts
+  - [x] GameActivityToggle read and wrote the other signed-in account's "Share my activity" (two stores); now only the store read in the window's draw, and matching Discord writes nothing back (2026-12-18; [[Log/2026-12-18]])
+  - [ ] With two accounts signed in, `set_me` keeps the last READY's id (the other account): Ignore Self may use the wrong id
   - [ ] With other plugins on, the first click on the sticker button after a launch opens no picker (seen 2026-12-18; the last commit does it too, so not from the "Hold on!" work; not looked into)
   - [ ] SendTimestamps: the message bar's calendar button
   - [ ] The first message of a new thread or forum post goes through another Discord route: not changed yet

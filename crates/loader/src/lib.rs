@@ -155,7 +155,9 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
         }
         // READY holds your token and more: only its reduced form leaves here.
         // An event about a server you lost gets the server's name, read before it was applied.
-        let events = server_names::add(ready::settle(gateway::read_batch(batch)));
+        let events = gateway::read_batch(batch);
+        if events.iter().any(|(name, _)| name == "READY") { panel::ready_applied(); }
+        let events = server_names::add(ready::settle(events));
         if !events.is_empty() { native::send(native::Work::Gateway(events)); }
     }
     if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "ops.typing") {
