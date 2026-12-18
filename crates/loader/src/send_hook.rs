@@ -14,16 +14,25 @@
 //! Vinny stands in for that function. It asks the plugins, puts their text in
 //! the place of Discord's (in memory from Discord's own allocator, as Discord
 //! frees it), and goes on with Discord's function. Slash commands, `s/old/new`
-//! and reactions pass through untouched; forwards, stickers, GIFs from the
-//! picker, polls and voice messages never come here. If anything isn't as
-//! expected, the message goes out exactly as written. Text is never logged,
-//! only lengths.
+//! and reactions pass through untouched; forwards, stickers sent at once, GIFs
+//! from the picker, polls and voice messages never come here. A sticker waiting
+//! above the box goes with the message (Discord takes it further down): plugins
+//! that asked are told about it, even with no text, and may have it taken off
+//! (`sticker_send.rs`), or sent as a GIF file (`sticker_file.rs`): the GIF is
+//! added to the files waiting above the box, and a message without files
+//! becomes Discord's own "text with files" message, so Discord's files route
+//! sends the text and the GIF as one message, as Vencord's one Enter does. If
+//! anything isn't as expected, the message goes out exactly as written; with a
+//! GIF asked for, nothing is sent and the box keeps everything. Text is never
+//! logged, only lengths.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Once, OnceLock};
 
-use vinny::core::{EmojiFacts, Outgoing, Place, Verdict};
+use vinny::core::{EmojiFacts, Outgoing, Place, StickerFacts, StickerGif, Verdict};
+
+use crate::sticker_file::Got;
 
 type Range = (u64, u64, u64);
 
@@ -70,6 +79,15 @@ const SERVER_OF: Range = (0xb120de0, 0xb120fa4, 0xd447ae08becfd52e);
 const STORE_CLIENT: u64 = 0x20;
 const CLIENT_CACHE: u64 = 0x798;
 
+/// `(&Vec<String>)`: frees the list a plain-text message keeps after its string
+/// (the emoji it uses), when the message becomes one with files.
+const DROP_STRINGS: Range = (0xc18cb74, 0xc18cbc0, 0xc871e7c8feceaf00);
+/// In a plain-text message: the list, and a flag byte. In one with files: the
+/// flag byte (its words `+0x8..+0x28` are never read nor freed by Discord).
+const TEXT_LIST: usize = 0x20;
+const TEXT_FLAG: usize = 0x38;
+const FILES_FLAG: usize = 0x40;
+
 /// The message's first word: plain text (string at `+0x8`), and text with
 /// files (string at `+0x28`). Every other value is something plugins don't see.
 const TEXT: i64 = 0xc;
@@ -102,6 +120,24 @@ struct Discord {
     /// What Discord knows about the text's emoji, if a plugin wants to know:
     /// `(cache, channel id, text)`.
     emoji: unsafe fn(u64, u64, &str) -> Option<EmojiFacts>,
+    /// The sticker waiting above the box, if a plugin wants to know: `(cx,
+    /// channel id) -> (sticker id, cache)`.
+    staged: unsafe fn(u64, u64) -> Option<(u64, u64)>,
+    /// What Discord knows about it: `(cache, channel id, sticker id)`.
+    sticker: unsafe fn(u64, u64, u64) -> Option<StickerFacts>,
+    /// Takes it off: `(cx, channel id) -> it was there`.
+    unstage: unsafe fn(u64, u64) -> bool,
+    /// An animated sticker's GIF, if it is made.
+    gif: fn(StickerGif) -> Got,
+    /// Adds it to the files waiting above the box: `(pane, gif, bytes, cx) -> taken`.
+    add_file: unsafe fn(u64, StickerGif, &[u8], u64) -> Option<bool>,
+    /// `DROP_STRINGS`, if it is the known one: without it a message with a GIF
+    /// is held, and the next Enter sends it ([`Discord::hold`]).
+    drop_strings: Option<unsafe extern "C-unwind" fn(*mut [u64; 3])>,
+    /// Research only (`VINNY_RESEARCH_STICKER_GIF_HOLD=1`): a message with a GIF
+    /// is held, the GIF and the text wait in the box, and the next Enter sends
+    /// them (Vencord before 2026-12-05).
+    hold: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -118,9 +154,12 @@ static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 #[derive(Debug, PartialEq, Eq)]
 enum Plan {
     AsWritten,
-    /// Send nothing; the box keeps its text.
+    /// Send nothing; the box keeps its text, and the sticker waiting above it.
     Nothing(&'static str),
-    Changed(String),
+    /// This text, and (`true`) without the sticker waiting above the box.
+    Changed(String, bool),
+    /// This text, without the sticker, and with it as a GIF file.
+    WithGif(String, StickerGif),
 }
 
 /// Where the message keeps its string, and whether it has files.
@@ -132,8 +171,8 @@ fn text_at(tag: i64) -> Option<(usize, bool)> {
     }
 }
 
-/// The string inside the message, and whether the message has files. `None`
-/// for messages plugins don't see, and for files sent without text.
+/// The string inside the message (it may be empty), and whether the message
+/// has files. `None` for messages plugins don't see.
 ///
 /// # Safety
 /// `message` must be the message `SEND` was given.
@@ -142,7 +181,7 @@ unsafe fn find_text(message: *mut u8) -> Option<(*mut Text, bool)> {
     let (at, files) = text_at(unsafe { (message as *const i64).read() })?;
     let text = unsafe { message.add(at) } as *mut Text;
     let t = unsafe { text.read() };
-    (t.len > 0 && t.len <= t.cap && t.cap <= SANE).then_some((text, files))
+    (t.len <= t.cap && t.cap <= SANE).then_some((text, files))
 }
 
 /// A copy of the text. `None` if it isn't readable, valid text.
@@ -151,6 +190,7 @@ unsafe fn find_text(message: *mut u8) -> Option<(*mut Text, bool)> {
 /// `text` must come from `find_text`.
 unsafe fn copy(text: *const Text) -> Option<String> {
     let t = unsafe { text.read() };
+    if t.len == 0 { return Some(String::new()); }
     String::from_utf8(vinny_hook::inline::safe_read(t.ptr as u64, t.len)?).ok()
 }
 
@@ -168,14 +208,43 @@ fn blank(text: &str) -> bool {
 /// Text length as Discord counts it (UTF-16 units: most emoji are 2). For the log.
 fn length(text: &str) -> usize { text.encode_utf16().count() }
 
-/// The plugins' answer as a plan.
-fn plan(verdict: Verdict, typed: &str, files: bool) -> Plan {
+/// The plugins' answer as a plan, for a message with or without files and a
+/// sticker waiting above the box.
+fn plan(verdict: Verdict, typed: &str, files: bool, sticker: bool) -> Plan {
     match verdict {
         Verdict::Keep => Plan::AsWritten,
         Verdict::Drop => Plan::Nothing("a plugin stopped the message"),
         Verdict::Replace(new) if new == typed => Plan::AsWritten,
-        Verdict::Replace(new) if !files && blank(&new) => Plan::Nothing("the plugins left no text to send"),
-        Verdict::Replace(new) => Plan::Changed(new),
+        Verdict::Replace(new) if !files && !sticker && blank(&new) => Plan::Nothing("the plugins left no text to send"),
+        Verdict::Replace(new) => Plan::Changed(new, false),
+        // Only a message with a sticker has one to take off (the runtime sees to it).
+        Verdict::WithoutSticker(new) if !sticker => plan(Verdict::Replace(new), typed, files, sticker),
+        Verdict::WithoutSticker(new) if !files && blank(&new) => Plan::Nothing("the plugins left nothing to send"),
+        Verdict::WithoutSticker(new) => Plan::Changed(new, true),
+        Verdict::WithStickerGif(new, _) if !sticker => plan(Verdict::Replace(new), typed, files, sticker),
+        // A file goes, so even no text is something to send.
+        Verdict::WithStickerGif(new, gif) => Plan::WithGif(new, gif),
+    }
+}
+
+/// Makes a plain-text message (`TEXT`) one with files (`TEXT_WITH_FILES`), as
+/// Discord's classifier writes it when files wait above the box: the string
+/// moves to `+0x28` and the flag to `+0x40`, and the emoji list is freed.
+///
+/// # Safety
+/// `message` must be a live `TEXT` message as `SEND` was given it.
+unsafe fn as_files(drop_strings: unsafe extern "C-unwind" fn(*mut [u64; 3]), message: *mut u8) {
+    let words = message as *mut u64;
+    // Everything first: the string's new place covers the list's old one.
+    let text: [u64; 3] = unsafe { [words.add(1).read(), words.add(2).read(), words.add(3).read()] };
+    let mut list: [u64; 3] = unsafe { (message.add(TEXT_LIST) as *const [u64; 3]).read() };
+    let flag = unsafe { message.add(TEXT_FLAG).read() };
+    unsafe { drop_strings(&mut list) };
+    unsafe {
+        words.write(TEXT_WITH_FILES as u64);
+        for i in 1..5 { words.add(i).write(0); }
+        for (i, w) in text.into_iter().enumerate() { words.add(5 + i).write(w); }
+        message.add(FILES_FLAG).write(flag);
     }
 }
 
@@ -234,8 +303,12 @@ unsafe fn server_of(discord: &Discord, cache: u64, channel: u64) -> Option<u64> 
 ///
 /// # Safety
 /// The arguments must be the ones `SEND` was given.
-unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFacts>) -> Verdict, pane: u64, channel: u64, message: *mut u8, cx: u64) -> bool {
+unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFacts>, Option<StickerFacts>) -> Verdict, pane: u64, channel: u64, message: *mut u8, cx: u64) -> bool {
     let Some((text, files)) = (unsafe { find_text(message) }) else { return true };
+    // Discord's own peek, outside `catch_unwind` as its other functions are.
+    let staged = unsafe { (discord.staged)(cx, channel) };
+    // Files sent without text, and nothing at all: not the plugins' to see.
+    if unsafe { (*text).len } == 0 && staged.is_none() { return true; }
     let Some(typed) = catch_unwind(|| unsafe { copy(text) }).ok().flatten() else {
         static ONCE: Once = Once::new();
         ONCE.call_once(|| say(|| "the text isn't where Vinny expects it; messages go out as written".into()));
@@ -244,18 +317,19 @@ unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFac
     let cache = unsafe { cache_of(discord, cx) };
     let place = Place { channel: (channel != 0).then_some(channel), guild: cache.and_then(|c| unsafe { server_of(discord, c, channel) }) };
     let emoji = cache.and_then(|c| unsafe { (discord.emoji)(c, channel, &typed) });
-    let planned = catch_unwind(AssertUnwindSafe(|| plan(ask(&typed, place, emoji), &typed, files))).unwrap_or_else(|_| {
+    let sticker = staged.and_then(|(id, cache)| unsafe { (discord.sticker)(cache, channel, id) });
+    let planned = catch_unwind(AssertUnwindSafe(|| plan(ask(&typed, place, emoji, sticker), &typed, files, staged.is_some()))).unwrap_or_else(|_| {
         say(|| "Vinny failed while asking the plugins; the message went out as written".into());
         Plan::AsWritten
     });
-    let (was, now) = match planned {
+    let (was, now, unstuck) = match planned {
         Plan::AsWritten => return true,
         Plan::Nothing(why) => {
             unsafe { (discord.drop_message)(message) };
-            say(|| format!("{why}; nothing was sent and the text box keeps its text"));
+            say(|| format!("{why}; nothing was sent and the text box keeps its text{}", if staged.is_some() { " and its sticker" } else { "" }));
             return false;
         }
-        Plan::Changed(new) => {
+        Plan::Changed(new, unstick) => {
             let (was, now) = (length(&typed), length(&new));
             // Always Discord's own check: it would refuse too long text later
             // too, but only after it has emptied the box.
@@ -268,10 +342,61 @@ unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFac
                 say(|| "no memory for the changed text; the message went out as written".into());
                 return true;
             }
-            (was, now)
+            // Last, once nothing can stop the message: Discord's send further
+            // down then finds no sticker, and sends the text alone.
+            (was, now, unstick && unsafe { (discord.unstage)(cx, channel) })
         }
+        Plan::WithGif(new, gif) => return unsafe { with_gif(discord, pane, channel, message, text, files, &typed, new, gif, cx) },
     };
-    say(|| format!("plugins changed the text ({was} to {now} characters)"));
+    say(|| format!("plugins changed the text ({was} to {now} characters){}", if unstuck { " and took the sticker off" } else { "" }));
+    true
+}
+
+/// Sends the message with the sticker above the box as a GIF file instead: every
+/// refusal first, then the text, the GIF into the waiting files, the sticker
+/// off, and (unless held) the message made one with files. Anything that stops
+/// it before the GIF is in leaves the box as it was; Discord's own refusal of
+/// the file (too big, too many) leaves the sticker where it is, as Vencord's
+/// "too many uploads" does.
+///
+/// # Safety
+/// As [`go_on`], with `text` and `files` from `find_text`, and no lock of
+/// Discord's held.
+#[allow(clippy::too_many_arguments)]
+unsafe fn with_gif(discord: &Discord, pane: u64, channel: u64, message: *mut u8, text: *mut Text, files: bool, typed: &str, new: String, gif: StickerGif, cx: u64) -> bool {
+    let nothing = |why: &str| {
+        unsafe { (discord.drop_message)(message) };
+        say(|| format!("{why}; nothing was sent and the text box keeps its text and its sticker"));
+        false
+    };
+    let bytes = match (discord.gif)(gif) {
+        Got::Ready(bytes) => bytes,
+        Got::Making => return nothing("the animated sticker isn't a GIF yet (Vinny is making it): press Enter again in a moment"),
+        Got::Failed => return nothing("the animated sticker couldn't be made into a GIF (Vencord sends nothing then either)"),
+    };
+    let hold = discord.hold || (!files && discord.drop_strings.is_none());
+    let (was, now) = (length(typed), length(&new));
+    if !hold && new != typed {
+        if unsafe { (discord.too_long)(pane, new.as_ptr(), new.len(), cx) } != 0 {
+            return nothing(&format!("the plugins made the text too long ({was} to {now} characters); Discord says so"));
+        }
+        if !unsafe { put(discord, text, &new) } { return nothing("no memory for the changed text"); }
+    }
+    match unsafe { (discord.add_file)(pane, gif, &bytes, cx) } {
+        Some(true) => {}
+        Some(false) => return nothing("Discord didn't take the animated sticker's GIF (it says why when the file is too big or there are too many)"),
+        None => return nothing("Vinny couldn't hand the animated sticker's GIF to Discord"),
+    }
+    // From here the GIF waits above the box: the sticker goes, whatever comes next.
+    let unstuck = unsafe { (discord.unstage)(cx, channel) };
+    let off = if unstuck { "took the sticker off" } else { "found no sticker to take off" };
+    if hold {
+        unsafe { (discord.drop_message)(message) };
+        say(|| format!("the animated sticker waits above the box as a GIF ({} bytes), and Vinny {off}; this message is held, and Enter sends the text and the GIF", bytes.len()));
+        return false;
+    }
+    if let (false, Some(drop_strings)) = (files, discord.drop_strings) { unsafe { as_files(drop_strings, message) }; }
+    say(|| format!("plugins {} ({was} to {now} characters), {off} and sent it as a GIF ({} bytes) with the text", if new == typed { "kept the text" } else { "changed the text" }, bytes.len()));
     true
 }
 
@@ -279,7 +404,7 @@ unsafe extern "C-unwind" fn send(pane: u64, channel: u64, typed: *const u8, type
     // With no such plugin on this is one atomic load, and nothing is looked at.
     if crate::native::sends_watched()
         && let Some(discord) = DISCORD.get()
-        && !unsafe { go_on(discord, |text, place, emoji| crate::native::outgoing(Outgoing::Send, text, place, emoji), pane, channel, message, cx) }
+        && !unsafe { go_on(discord, |text, place, emoji, sticker| crate::native::outgoing(Outgoing::Send, text, place, emoji, sticker), pane, channel, message, cx) }
     {
         return;
     }
@@ -308,6 +433,13 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
             free: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut u8, usize, usize)>(at(FREE)),
             server,
             emoji: crate::emoji_facts::of,
+            staged: crate::sticker_send::staged,
+            sticker: crate::sticker_facts::of,
+            unstage: crate::sticker_send::unstage,
+            gif: crate::sticker_file::get,
+            add_file: crate::sticker_file::add,
+            drop_strings: known(DROP_STRINGS).then(|| std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut [u64; 3])>(at(DROP_STRINGS))),
+            hold: std::env::var("VINNY_RESEARCH_STICKER_GIF_HOLD").is_ok_and(|v| v == "1"),
         }
     };
     DISCORD.set(discord).map_err(|_| "already hooked".to_string())?;
@@ -316,6 +448,9 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     std::mem::forget(hook);
     Ok(())
 }
+
+/// Whether [`install`] hooked the send.
+pub fn hooked() -> bool { ORIGINAL.load(Ordering::Relaxed) != 0 }
 
 #[cfg(test)]
 mod tests {
@@ -336,10 +471,20 @@ mod tests {
         no_memory: bool,
         store: Box<[u64; 5]>,
         client: Box<[u64; 0x7a0 / 8]>,
+        /// The sticker waiting above the box, and how often it was taken off.
+        staged: Option<u64>,
+        unstaged: usize,
+        /// The animated sticker's GIF as `sticker_file` has it, the files added
+        /// (pane, GIF, size, cx), Discord's answer to an add, and the lists freed.
+        gif: Got,
+        added: Vec<(u64, StickerGif, usize, u64)>,
+        add_answer: Option<bool>,
+        dropped_strings: Vec<[u64; 3]>,
     }
     thread_local!(static SEEN: RefCell<Seen> = RefCell::new(Seen {
         live: Default::default(), dropped: 0, asked_length: vec![], limit: 2000, no_memory: false,
-        store: Box::new([0; 5]), client: Box::new([0; 0x7a0 / 8]),
+        store: Box::new([0; 5]), client: Box::new([0; 0x7a0 / 8]), staged: None, unstaged: 0,
+        gif: Got::Making, added: vec![], add_answer: Some(true), dropped_strings: vec![],
     }));
     fn seen<T>(f: impl FnOnce(&mut Seen) -> T) -> T { SEEN.with(|s| f(&mut s.borrow_mut())) }
 
@@ -377,12 +522,43 @@ mod tests {
         text.contains('<').then(|| EmojiFacts { nitro: true, server: Some(channel), external: true, embed: true, emojis: vec![] })
     }
 
+    const STICKER: u64 = 0x571c;
+    unsafe fn staged(cx: u64, channel: u64) -> Option<(u64, u64)> {
+        assert_eq!((cx, channel), (0xc0, CHANNEL));
+        seen(|s| s.staged).map(|id| (id, 0xcac4e))
+    }
+    /// Knows the one sticker.
+    unsafe fn sticker(cache: u64, channel: u64, id: u64) -> Option<StickerFacts> {
+        assert_eq!((cache, channel), (0xcac4e, CHANNEL));
+        (id == STICKER).then(|| StickerFacts {
+            premium: 0, server: Some(SERVER), external: true, embed: true, attach: true,
+            sticker: vinny::core::StickerFact { id, name: "s".into(), format: 1, available: true, standard: false, server: Some(1) },
+        })
+    }
+    unsafe fn unstage(cx: u64, channel: u64) -> bool {
+        assert_eq!((cx, channel), (0xc0, CHANNEL));
+        seen(|s| { s.unstaged += 1; s.staged.take().is_some() })
+    }
+
+    fn gif(g: StickerGif) -> Got {
+        assert_eq!(g, GIF);
+        seen(|s| s.gif.clone())
+    }
+    unsafe fn add_file(pane: u64, g: StickerGif, bytes: &[u8], cx: u64) -> Option<bool> {
+        seen(|s| { s.added.push((pane, g, bytes.len(), cx)); s.add_answer })
+    }
+    unsafe extern "C-unwind" fn drop_strings(list: *mut [u64; 3]) { seen(|s| s.dropped_strings.push(unsafe { list.read() })); }
+    const GIF: StickerGif = StickerGif { id: STICKER, size: 160 };
+
     fn discord() -> Discord {
         seen(|s| {
             s.client[(CLIENT_CACHE / 8) as usize] = 0xcac4e;
             s.store[(STORE_CLIENT / 8) as usize] = s.client.as_ptr() as u64;
         });
-        Discord { drop_message, too_long, alloc, free, server: Some(ServerOf { store, server_of: server }), emoji }
+        Discord {
+            drop_message, too_long, alloc, free, server: Some(ServerOf { store, server_of: server }), emoji, staged, sticker, unstage,
+            gif, add_file, drop_strings: Some(drop_strings), hold: false,
+        }
     }
 
     /// A message as Discord lays it out, with spare room in its string.
@@ -404,7 +580,7 @@ mod tests {
         String::from_utf8(unsafe { std::slice::from_raw_parts(m[at + 1] as *const u8, m[at + 2] as usize) }.to_vec()).unwrap()
     }
     fn run(m: &mut [u64; 9], ask: impl FnOnce(&str, Place) -> Verdict) -> bool {
-        unsafe { go_on(&discord(), |text, place, _| ask(text, place), PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) }
+        unsafe { go_on(&discord(), |text, place, _, _| ask(text, place), PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) }
     }
     /// Discord frees the message in the end; nothing may be left or freed twice.
     fn finish(mut m: [u64; 9]) {
@@ -554,14 +730,189 @@ mod tests {
         for (typed, known) in [("hi <:a:1>", true), ("hi", false)] {
             let mut m = message(TEXT, typed);
             let mut got = None;
-            let go = unsafe { go_on(&discord(), |_, _, emoji| { got = Some(emoji); Verdict::Keep }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) };
+            let go = unsafe { go_on(&discord(), |_, _, emoji, _| { got = Some(emoji); Verdict::Keep }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) };
             assert!(go);
             assert_eq!(got.unwrap().map(|f| f.server), known.then_some(Some(CHANNEL)), "for this channel, with this text");
             finish(m);
         }
         // Without the known lookup there is no cache to ask, and the message still goes.
         let mut m = message(TEXT, "hi <:a:1>");
-        assert!(unsafe { go_on(&Discord { server: None, ..discord() }, |_, place, emoji| { assert_eq!((place.guild, emoji), (None, None)); Verdict::Keep }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) });
+        assert!(unsafe { go_on(&Discord { server: None, ..discord() }, |_, place, emoji, _| { assert_eq!((place.guild, emoji), (None, None)); Verdict::Keep }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) });
         finish(m);
+    }
+
+    /// Sends `typed` with `staged` waiting above the box; the plugins answer `verdict`.
+    /// What they were told about a sticker, whether the message goes, and how often
+    /// the sticker was taken off.
+    fn with_sticker(typed: &str, staged: Option<u64>, verdict: Verdict) -> (Option<Option<u64>>, bool, usize, [u64; 9]) {
+        seen(|s| (s.staged, s.unstaged, s.dropped) = (staged, 0, 0));
+        let mut m = message(TEXT, typed);
+        let mut told = None;
+        let go = unsafe { go_on(&discord(), |_, _, _, sticker| { told = Some(sticker.map(|f| f.sticker.id)); verdict }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) };
+        (told, go, seen(|s| s.unstaged), m)
+    }
+
+    #[test]
+    fn a_sticker_waiting_above_the_box_goes_with_the_text() {
+        // Enter with no text: Discord sends the sticker alone, and the plugins see it.
+        let (told, go, unstaged, m) = with_sticker("", Some(STICKER), Verdict::WithoutSticker("[s](link)".into()));
+        assert_eq!((told, go, unstaged), (Some(Some(STICKER)), true, 1), "taken off once");
+        assert_eq!(text(&m), "[s](link)");
+        assert_eq!(seen(|s| std::mem::take(&mut s.asked_length)), [(PANE, 9, 0xc0)], "Discord's own length check first");
+        finish(m);
+        // With text.
+        let (_, go, unstaged, m) = with_sticker("hi", Some(STICKER), Verdict::WithoutSticker("hi [s](link)".into()));
+        assert_eq!((go, unstaged, text(&m).as_str()), (true, 1, "hi [s](link)"));
+        finish(m);
+        // Left alone: it goes as Discord has it.
+        for verdict in [Verdict::Keep, Verdict::Replace(String::new())] {
+            let (_, go, unstaged, m) = with_sticker("", Some(STICKER), verdict);
+            assert_eq!((go, unstaged, m[3]), (true, 0, 0), "no text, and the sticker stays for Discord's send");
+            finish(m);
+        }
+        let (_, go, unstaged, m) = with_sticker("hi", Some(STICKER), Verdict::Replace("yo".into()));
+        assert_eq!((go, unstaged, text(&m).as_str()), (true, 0, "yo"), "other plugins may change the text and keep the sticker");
+        finish(m);
+        // Stopped: nothing goes, and the box keeps its text and its sticker.
+        let (_, go, unstaged, _) = with_sticker("", Some(STICKER), Verdict::Drop);
+        assert_eq!((go, unstaged, seen(|s| (s.dropped, s.staged))), (false, 0, (1, Some(STICKER))));
+        // A sticker Discord doesn't know: the plugins are told there is none.
+        let (told, go, _, m) = with_sticker("", Some(7), Verdict::Keep);
+        assert_eq!((told, go), (Some(None), true));
+        finish(m);
+        // No sticker and no text: not the plugins' to see.
+        let (told, go, _, m) = with_sticker("", None, Verdict::Drop);
+        assert_eq!((told, go), (None, true));
+        finish(m);
+    }
+
+    #[test]
+    fn the_sticker_stays_unless_the_new_text_goes() {
+        // Too long: Discord says so, and the sticker stays with the box.
+        seen(|s| s.limit = 5);
+        let (_, go, unstaged, _) = with_sticker("", Some(STICKER), Verdict::WithoutSticker("[s](link)".into()));
+        assert_eq!((go, unstaged, seen(|s| s.staged)), (false, 0, Some(STICKER)));
+        seen(|s| s.limit = 2000);
+        // No memory: the message goes as written, sticker and all, for Discord to judge.
+        seen(|s| s.no_memory = true);
+        let (_, go, unstaged, m) = with_sticker("", Some(STICKER), Verdict::WithoutSticker("[s](link)".into()));
+        assert_eq!((go, unstaged, m[3]), (true, 0, 0));
+        seen(|s| s.no_memory = false);
+        finish(m);
+        // Nothing left to send.
+        let (_, go, unstaged, _) = with_sticker("", Some(STICKER), Verdict::WithoutSticker(" ".into()));
+        assert_eq!((go, unstaged), (false, 0));
+    }
+
+    /// A message of kind `tag` with `typed`, its emoji list and flag set, and the
+    /// sticker above the box; the plugins answer with its GIF and `new`.
+    fn with_gif(tag: i64, typed: &str, new: &str, d: Discord) -> (bool, [u64; 9]) {
+        seen(|s| {
+            (s.staged, s.unstaged, s.dropped) = (Some(STICKER), 0, 0);
+            s.added.clear();
+            s.dropped_strings.clear();
+        });
+        let mut m = message(tag, typed);
+        if tag == TEXT { (m[4], m[5], m[6], m[7]) = (0, 8, 0, 0x01); } else { m[8] = 0x01; }
+        let go = unsafe { go_on(&d, |_, _, _, sticker| { assert!(sticker.is_some()); Verdict::WithStickerGif(new.into(), GIF) }, PANE, CHANNEL, m.as_mut_ptr() as *mut u8, 0xc0) };
+        (go, m)
+    }
+
+    #[test]
+    fn an_animated_sticker_goes_as_a_gif_with_the_text_in_one_message() {
+        seen(|s| s.gif = Got::Ready(std::sync::Arc::new(vec![7; 300])));
+        // Plain text becomes text with files, as Discord writes it when files wait above the box.
+        let (go, m) = with_gif(TEXT, "hi", "hi", discord());
+        assert!(go);
+        assert_eq!(seen(|s| (s.added.clone(), s.unstaged, s.dropped)), (vec![(PANE, GIF, 300, 0xc0)], 1, 0), "the GIF in, the sticker off, the message sent");
+        assert_eq!(m[0] as i64, TEXT_WITH_FILES);
+        assert_eq!(&m[1..5], &[0; 4], "words Discord never reads for this kind, zero");
+        assert_eq!(text(&m), "hi", "the text moved to its place for files");
+        assert_eq!(m[8] & 0xff, 0x01, "the flag too");
+        assert_eq!(seen(|s| s.dropped_strings.clone()), [[0, 8, 0]], "the emoji list freed once, with Discord's own drop");
+        finish(m);
+        // The text changed by another plugin: Discord's length check, then the new text.
+        let (go, m) = with_gif(TEXT, "hi", "hi there", discord());
+        assert!(go);
+        assert_eq!((m[0] as i64, text(&m).as_str()), (TEXT_WITH_FILES, "hi there"));
+        assert_eq!(seen(|s| std::mem::take(&mut s.asked_length)), [(PANE, 8, 0xc0)]);
+        finish(m);
+        // No text at all: the GIF alone.
+        let (go, m) = with_gif(TEXT, "", "", discord());
+        assert_eq!((go, m[0] as i64, text(&m).as_str()), (true, TEXT_WITH_FILES, ""));
+        finish(m);
+        // Files already: only the GIF joins them.
+        let (go, m) = with_gif(TEXT_WITH_FILES, "hi", "hi", discord());
+        assert_eq!((go, m[0] as i64, text(&m).as_str(), seen(|s| s.dropped_strings.len())), (true, TEXT_WITH_FILES, "hi", 0));
+        finish(m);
+    }
+
+    #[test]
+    fn a_gif_that_cant_go_leaves_the_box_as_it_was() {
+        let box_kept = || seen(|s| (s.dropped, s.staged, s.unstaged));
+        // Not made yet, or not at all: nothing added, nothing taken off.
+        for got in [Got::Making, Got::Failed] {
+            seen(|s| s.gif = got);
+            let (go, _) = with_gif(TEXT, "hi", "hi", discord());
+            assert_eq!((go, box_kept(), seen(|s| s.added.len())), (false, (1, Some(STICKER), 0), 0));
+        }
+        seen(|s| s.gif = Got::Ready(std::sync::Arc::new(vec![7; 300])));
+        // Too long: Discord says so, before the GIF goes in.
+        seen(|s| s.limit = 3);
+        let (go, _) = with_gif(TEXT, "hi", "hi there", discord());
+        assert_eq!((go, box_kept(), seen(|s| s.added.len())), (false, (1, Some(STICKER), 0), 0));
+        seen(|s| s.limit = 2000);
+        // Discord refuses the file (too big, too many: it says so), or Vinny can't add it.
+        for answer in [Some(false), None] {
+            seen(|s| s.add_answer = answer);
+            let (go, _) = with_gif(TEXT, "hi", "hi", discord());
+            assert_eq!((go, box_kept(), seen(|s| s.added.len())), (false, (1, Some(STICKER), 0), 1), "the sticker stays");
+        }
+        seen(|s| s.add_answer = Some(true));
+        assert!(seen(|s| s.live.is_empty()), "nothing leaked");
+    }
+
+    #[test]
+    fn a_held_message_leaves_the_gif_and_the_text_for_the_next_enter() {
+        seen(|s| s.gif = Got::Ready(std::sync::Arc::new(vec![7; 300])));
+        for d in [Discord { hold: true, ..discord() }, Discord { drop_strings: None, ..discord() }] {
+            let (go, _) = with_gif(TEXT, "hi", "hi there", d);
+            assert_eq!((go, seen(|s| (s.added.len(), s.unstaged, s.dropped, s.staged))), (false, (1, 1, 1, None)), "the GIF in, the sticker off, nothing sent");
+            assert_eq!(seen(|s| (s.asked_length.len(), s.dropped_strings.len())), (0, 0), "the text is the next Enter's");
+        }
+        assert!(seen(|s| s.live.is_empty()));
+    }
+
+    #[test]
+    fn what_becomes_of_each_answer() {
+        assert_eq!(plan(Verdict::WithStickerGif(String::new(), GIF), "", false, true), Plan::WithGif(String::new(), GIF), "a file goes, so no text is fine");
+        assert_eq!(plan(Verdict::WithStickerGif("hi".into(), GIF), "hi", false, false), Plan::AsWritten, "no sticker, no GIF");
+        assert_eq!(plan(Verdict::Replace(String::new()), "hi", false, true), Plan::Changed(String::new(), false), "the sticker goes alone");
+        assert_eq!(plan(Verdict::Replace(String::new()), "hi", false, false), Plan::Nothing("the plugins left no text to send"));
+        assert_eq!(plan(Verdict::WithoutSticker("l".into()), "", false, true), Plan::Changed("l".into(), true));
+        assert_eq!(plan(Verdict::WithoutSticker("l".into()), "", false, false), Plan::Changed("l".into(), false), "no sticker to take off");
+        assert_eq!(plan(Verdict::WithoutSticker(String::new()), "", true, true), Plan::Changed(String::new(), true), "files go without text");
+    }
+
+    /// `cargo test -p vinny-loader -- --ignored`: every guard the send hook uses
+    /// against the frozen copy of stable 2.0.101652, the optional ones too (a
+    /// wrong `DROP_STRINGS` would quietly make a GIF take two Enters).
+    #[test]
+    #[ignore]
+    fn this_is_the_discord_it_is_for() {
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        let known = |m: &vinny_hook::macho::MachO, range: Range| crate::settings_menu::section_hash(m, range) == Some(range.2);
+        for range in CHECKED.into_iter().chain([STORE, SERVER_OF, DROP_STRINGS]) {
+            assert!(known(&m, range), "+{:#x}", range.0);
+        }
+        vinny_hook::points::hookable(&m, m.text_base + SEND.0).unwrap();
+        let text = m.section("__TEXT", "__text").unwrap();
+        for range in [SEND, DROP_STRINGS] {
+            let mut other = file.clone();
+            other[(text.offset + m.text_base + range.0 + 4 - text.addr) as usize] ^= 1;
+            assert!(!known(&vinny_hook::macho::MachO::parse(&other).unwrap(), range), "one changed bit at +{:#x} is refused", range.0);
+        }
     }
 }

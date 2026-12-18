@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use vinny::core::{Clock, Config, Effect, EmojiFacts, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Outgoing, Param, Place, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot, Verdict};
+use vinny::core::{Clock, Config, Effect, EmojiFacts, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Outgoing, Param, Place, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot, StickerFacts, Verdict};
 
 pub const STORE_PLUGINS: &str = "vinny.plugins";
 const NOT_YET: &str = "not on Vinny's own hooks yet";
@@ -49,8 +49,8 @@ pub enum Work {
     /// A plugin's hover-toolbar button was clicked.
     HoverClick(u32, MenuSubject),
     /// Text about to be sent, or saved as an edit, with what Discord knows about
-    /// its emoji: what plugins make of it goes back on `reply`.
-    Outgoing(Outgoing, String, Place, Option<EmojiFacts>, std::sync::mpsc::SyncSender<Verdict>),
+    /// its emoji and the sticker sent with it: what plugins make of it goes back on `reply`.
+    Outgoing(Outgoing, String, Place, Option<EmojiFacts>, Option<StickerFacts>, std::sync::mpsc::SyncSender<Verdict>),
 }
 
 /// Whether a running plugin changes what you send, or the edits you save (kept
@@ -63,6 +63,43 @@ static EMOJI_FACTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 
 /// The same, for the hooks: with none, Discord is never asked.
 pub fn emoji_facts_wanted() -> bool { EMOJI_FACTS.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// Whether a running plugin's sticker bypass wants to know about the sticker
+/// sent with a message (it is then also told [`STICKER_BYPASS`]).
+static STICKER_FACTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The same, for the hooks: with none, Discord is never asked.
+pub fn sticker_facts_wanted() -> bool { STICKER_FACTS.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// How far running plugins open Discord's emoji checks ([`UNLOCK_ROLE_SUBSCRIPTIONS`], [`UNLOCK_IN_CHAT`]).
+static EMOJI_UNLOCK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Role-subscription emoji count as yours, whatever they are for (Vencord's getUserIsAdmin patch).
+pub const UNLOCK_ROLE_SUBSCRIPTIONS: u8 = 1;
+/// Emoji you can't use in chat are offered there (Vencord's emoji bypass).
+pub const UNLOCK_IN_CHAT: u8 = 2;
+
+/// The same, for the emoji hook: 0, and Discord's answer is passed on as it is.
+pub fn emoji_unlock() -> u8 { EMOJI_UNLOCK.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// The flags for the plugins' asks (handle → in chat too).
+fn unlock_flags(asks: &std::collections::HashMap<u32, bool>) -> u8 {
+    let any = if asks.is_empty() { 0 } else { UNLOCK_ROLE_SUBSCRIPTIONS };
+    any | if asks.values().any(|in_chat| *in_chat) { UNLOCK_IN_CHAT } else { 0 }
+}
+
+/// Whether a running plugin's sticker bypass opens Discord's sticker checks ([`STICKER_BYPASS`]).
+static STICKER_UNLOCK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Stickers you can't send are offered as if you could (Vencord's sticker bypass patches).
+pub const STICKER_BYPASS: u8 = 1;
+
+/// The same, for the sticker hooks: 0, and Discord's answers are passed on as they are.
+pub fn sticker_unlock() -> u8 { STICKER_UNLOCK.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// The size of the GIF an animated sticker is sent as (the bypass's `stickerSize`).
+static STICKER_GIF_SIZE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(160);
+
+/// The same, for the dispatch hook, which starts the GIF when such a sticker is picked.
+pub fn sticker_gif_size() -> u32 { STICKER_GIF_SIZE.load(std::sync::atomic::Ordering::Relaxed) }
 
 /// Whether a running plugin asked to hear of servers you lose.
 static SERVER_NAMES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -78,11 +115,11 @@ pub fn sends_watched() -> bool { SEND_WATCHED.load(std::sync::atomic::Ordering::
 /// thread before it uses the text. Waits a quarter of a second at most; if the
 /// vinny thread doesn't answer in time, the text goes out as it was written.
 /// The text is never logged (D15).
-pub fn outgoing(kind: Outgoing, text: &str, place: Place, emoji: Option<EmojiFacts>) -> Verdict {
+pub fn outgoing(kind: Outgoing, text: &str, place: Place, emoji: Option<EmojiFacts>, sticker: Option<StickerFacts>) -> Verdict {
     let watched = match kind { Outgoing::Send => &SEND_WATCHED, Outgoing::Edit => &EDIT_WATCHED };
     if !watched.load(std::sync::atomic::Ordering::Relaxed) { return Verdict::Keep; }
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    send(Work::Outgoing(kind, text.to_string(), place, emoji, tx));
+    send(Work::Outgoing(kind, text.to_string(), place, emoji, sticker, tx));
     rx.recv_timeout(Duration::from_millis(250)).unwrap_or_else(|_| {
         crate::log(match kind {
             Outgoing::Send => "send: the plugins didn't answer in time; the message went out as written",
@@ -512,6 +549,10 @@ pub struct NativeHost {
     outgoing: HashMap<u32, (u32, Outgoing)>,
     /// Handles of plugins that want to know about the emoji in outgoing text.
     emoji_facts: std::collections::HashSet<u32>,
+    emoji_unlock: std::collections::HashMap<u32, bool>,
+    /// Handles of plugins whose sticker bypass is on.
+    /// Handle → the GIF size it asked for.
+    sticker_bypass: std::collections::HashMap<u32, u32>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -544,6 +585,17 @@ impl NativeHost {
     }
     fn publish_emoji_facts(&self) {
         if !self.quiet { EMOJI_FACTS.store(!self.emoji_facts.is_empty(), std::sync::atomic::Ordering::Relaxed); }
+    }
+    fn publish_emoji_unlock(&self) {
+        if !self.quiet { EMOJI_UNLOCK.store(unlock_flags(&self.emoji_unlock), std::sync::atomic::Ordering::Relaxed); }
+    }
+    fn publish_sticker_bypass(&self) {
+        if self.quiet { return; }
+        let on = !self.sticker_bypass.is_empty();
+        STICKER_FACTS.store(on, std::sync::atomic::Ordering::Relaxed);
+        // One plugin asks (FakeNitro); with more, the largest.
+        if let Some(size) = self.sticker_bypass.values().max() { STICKER_GIF_SIZE.store(*size, std::sync::atomic::Ordering::Relaxed); }
+        STICKER_UNLOCK.store(if on { STICKER_BYPASS } else { 0 }, std::sync::atomic::Ordering::Relaxed);
     }
     fn publish_server_names(&self) {
         if !self.quiet { SERVER_NAMES.store(!self.tags_for(crate::server_names::LOST).is_empty(), std::sync::atomic::Ordering::Relaxed); }
@@ -598,6 +650,8 @@ impl Host for NativeHost {
         if self.rewrites.remove(&handle.0).is_some() { self.publish_rewrites(); }
         if self.outgoing.remove(&handle.0).is_some() { self.publish_outgoing(); }
         if self.emoji_facts.remove(&handle.0) { self.publish_emoji_facts(); }
+        if self.emoji_unlock.remove(&handle.0).is_some() { self.publish_emoji_unlock(); }
+        if self.sticker_bypass.remove(&handle.0).is_some() { self.publish_sticker_bypass(); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -616,6 +670,23 @@ impl Host for NativeHost {
         let h = self.grant();
         self.emoji_facts.insert(h.0);
         self.publish_emoji_facts();
+        Ok(h)
+    }
+    fn unlock_emoji(&mut self, _: u32, in_chat: bool) -> Result<Handle, String> {
+        // As for sending: the hook goes in after the plugins start, and the log says if it was refused.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.emoji_unlock.insert(h.0, in_chat);
+        self.publish_emoji_unlock();
+        Ok(h)
+    }
+    fn sticker_bypass(&mut self, _: u32, gif_size: u32) -> Result<Handle, String> {
+        // As for emoji: the hooks go in after the plugins start, the picker's only after the send
+        // side's (so a sticker offered can be sent), and the log says if one was refused.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.sticker_bypass.insert(h.0, gif_size);
+        self.publish_sticker_bypass();
         Ok(h)
     }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {
@@ -854,9 +925,9 @@ impl Vinny {
     }
 
     /// What running plugins make of outgoing text.
-    pub fn outgoing(&self, kind: Outgoing, text: &str, place: Place, emoji: Option<&EmojiFacts>) -> Verdict {
+    pub fn outgoing(&self, kind: Outgoing, text: &str, place: Place, emoji: Option<&EmojiFacts>, sticker: Option<&StickerFacts>) -> Verdict {
         let offset_min = |at_ms: u64| crate::rpc::local_offset_s((at_ms / 1000) as i64).map(|s| (s / 60) as i32);
-        let clock = Clock { now_ms: self.host.now_ms(), offset_min: &offset_min, place, emoji };
+        let clock = Clock { now_ms: self.host.now_ms(), offset_min: &offset_min, place, emoji, sticker };
         self.rt.outgoing(kind, &self.host.tags_for_outgoing(kind), text, &clock)
     }
 
@@ -909,7 +980,7 @@ impl Vinny {
                         .unwrap_or(RequestVerdict::Keep);
                     let _ = reply.try_send(v);
                 }
-                Ok(Work::Outgoing(kind, text, place, emoji, reply)) => { let _ = reply.try_send(self.outgoing(kind, &text, place, emoji.as_ref())); }
+                Ok(Work::Outgoing(kind, text, place, emoji, sticker, reply)) => { let _ = reply.try_send(self.outgoing(kind, &text, place, emoji.as_ref(), sticker.as_ref())); }
                 Ok(Work::Live(name, on)) => {
                     self.rt.set_enabled(&mut self.host, name, on);
                     self.held.remove(&(name, ""));
@@ -1033,13 +1104,31 @@ mod tests {
     }
 
     #[test]
+    fn fake_nitro_opens_discords_emoji_checks_as_vencord() {
+        let (mut v, dir) = vinny_with("emoji-unlock", &[]);
+        assert_eq!(unlock_flags(&v.host.emoji_unlock), 0, "off: Discord's own answers");
+        // Vencord's role-subscription patch has no setting; its bypass is a setting.
+        v.rt.set_option(&mut v.host, "FakeNitro", "enableEmojiBypass", false.into());
+        v.rt.set_enabled(&mut v.host, "FakeNitro", true);
+        assert_eq!(unlock_flags(&v.host.emoji_unlock), UNLOCK_ROLE_SUBSCRIPTIONS, "on without the bypass: role subscriptions only");
+        assert!(v.host.emoji_facts.is_empty(), "and nothing is asked when sending");
+        v.rt.set_option(&mut v.host, "FakeNitro", "enableEmojiBypass", true.into());
+        assert_eq!(unlock_flags(&v.host.emoji_unlock), UNLOCK_ROLE_SUBSCRIPTIONS | UNLOCK_IN_CHAT, "the bypass switched on counts at once");
+        assert_eq!(v.host.emoji_unlock.len(), 1, "one ask, not one per restart");
+        v.rt.set_enabled(&mut v.host, "FakeNitro", false);
+        assert_eq!(unlock_flags(&v.host.emoji_unlock), 0, "off again: Discord's own answers");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn fake_nitro_goes_by_what_discord_says() {
         let (mut v, dir) = vinny_with("emoji-facts", &[]);
         let facts = emoji_of_another_server();
-        let send = |v: &Vinny, facts| v.outgoing(Outgoing::Send, "<:x:600>", Place { channel: Some(201), guild: Some(100) }, facts);
+        let send = |v: &Vinny, facts| v.outgoing(Outgoing::Send, "<:x:600>", Place { channel: Some(201), guild: Some(100) }, facts, None);
         assert_eq!(send(&v, Some(&facts)), Verdict::Keep, "off");
         v.rt.set_enabled(&mut v.host, "FakeNitro", true);
         assert_eq!(v.host.emoji_facts.len(), 1, "it asks for the facts");
+        assert_eq!(unlock_flags(&v.host.emoji_unlock), UNLOCK_ROLE_SUBSCRIPTIONS | UNLOCK_IN_CHAT, "and has the picker offer every emoji in chat");
         assert!(matches!(send(&v, Some(&facts)), Verdict::Replace(_)), "another server's emoji becomes a link, with no READY and no other plugin");
         assert_eq!(send(&v, None), Verdict::Keep, "Discord couldn't say: as written");
         v.rt.set_option(&mut v.host, "FakeNitro", "emojiSize", 64.into());
@@ -1047,6 +1136,44 @@ mod tests {
         assert_eq!(v.host.emoji_facts.len(), 1);
         v.rt.set_enabled(&mut v.host, "FakeNitro", false);
         assert!(v.host.emoji_facts.is_empty(), "off again: Discord isn't asked");
+        assert!(v.host.emoji_unlock.is_empty(), "and the picker is Discord's own again");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// What Discord says about sticker 300 of server 101, sent in server 100 without Nitro.
+    fn sticker_of_another_server() -> StickerFacts {
+        let s = vinny::core::StickerFact { id: 300, name: "s".into(), format: 1, available: true, standard: false, server: Some(101) };
+        StickerFacts { premium: 0, server: Some(100), external: true, embed: true, attach: true, sticker: s }
+    }
+
+    /// On its own, with every other plugin off, and each bypass without the other.
+    #[test]
+    fn fake_nitros_sticker_bypass_is_its_own_switch() {
+        let (mut v, dir) = vinny_with("sticker-bypass", &[]);
+        let (emoji, sticker) = (emoji_of_another_server(), sticker_of_another_server());
+        let place = Place { channel: Some(201), guild: Some(100) };
+        let send = |v: &Vinny, e: Option<&EmojiFacts>, s: Option<&StickerFacts>| v.outgoing(Outgoing::Send, "<:x:600>", place, e, s);
+        let asked = |v: &Vinny| (v.host.emoji_facts.len(), v.host.sticker_bypass.len(), v.host.tags_for_outgoing(Outgoing::Send).len());
+        assert_eq!(asked(&v), (0, 0, 0), "off: nothing asked");
+        assert_eq!(send(&v, Some(&emoji), Some(&sticker)), Verdict::Keep);
+        v.rt.set_enabled(&mut v.host, "FakeNitro", true);
+        assert_eq!(asked(&v), (1, 1, 1), "both bypasses are on by default, as in Vencord");
+        assert!(matches!(send(&v, Some(&emoji), Some(&sticker)), Verdict::WithoutSticker(t) if t.contains("/stickers/300.png") && t.contains("/emojis/600.webp")));
+        assert_eq!(v.host.sticker_bypass.values().copied().collect::<Vec<_>>(), [160], "the GIF size asked for is the sticker size");
+        let animated = StickerFacts { sticker: vinny::core::StickerFact { format: 2, ..sticker.sticker.clone() }, ..sticker.clone() };
+        assert_eq!(send(&v, None, Some(&animated)), Verdict::WithStickerGif("<:x:600>".into(), vinny::core::StickerGif { id: 300, size: 160 }), "an animated one goes as a GIF, the text as it is");
+        v.rt.set_option(&mut v.host, "FakeNitro", "enableEmojiBypass", false.into());
+        assert_eq!(asked(&v), (0, 1, 1), "stickers without the emoji bypass");
+        assert!(matches!(send(&v, Some(&emoji), Some(&sticker)), Verdict::WithoutSticker(t) if t.starts_with("<:x:600> [s](")));
+        v.rt.set_option(&mut v.host, "FakeNitro", "enableStickerBypass", false.into());
+        assert_eq!(asked(&v), (0, 0, 0), "both off: no listener at all");
+        assert_eq!(unlock_flags(&v.host.emoji_unlock), UNLOCK_ROLE_SUBSCRIPTIONS, "the role-subscription patch has no switch");
+        v.rt.set_option(&mut v.host, "FakeNitro", "enableEmojiBypass", true.into());
+        assert_eq!(asked(&v), (1, 0, 1), "emoji without the sticker bypass");
+        assert!(matches!(send(&v, Some(&emoji), Some(&sticker)), Verdict::Replace(t) if !t.contains("/stickers/")));
+        v.rt.set_option(&mut v.host, "FakeNitro", "enableStickerBypass", true.into());
+        v.rt.set_enabled(&mut v.host, "FakeNitro", false);
+        assert_eq!(asked(&v), (0, 0, 0), "off again: Discord's own picker and send");
         let _ = std::fs::remove_dir_all(dir);
     }
 

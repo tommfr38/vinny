@@ -105,7 +105,32 @@ pub const QUICK_REACTIONS: &str = "quick-reactions";
 
 /// What to do with outgoing message text.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Verdict { Keep, Drop, Replace(String) }
+pub enum Verdict {
+    Keep,
+    Drop,
+    Replace(String),
+    /// Send this text, and not the sticker that waits above the box ([`Clock::sticker`]):
+    /// Vencord's `extra.stickers.length = 0`. Only for a sent message: an edit has no sticker.
+    WithoutSticker(String),
+    /// Send this text, not the sticker above the box, and that sticker made into a GIF as one
+    /// more file ([`StickerGif`]): Vencord's animated-sticker branch (its `CloudUpload` of
+    /// `{id}.gif` in `attachmentsToUpload`, with `extra.stickers.length = 0`). Only for a sent
+    /// message with a sticker.
+    WithStickerGif(String, StickerGif),
+}
+
+/// An animated (APNG) sticker to send as a GIF file of `size`×`size` pixels, made from its
+/// picture at `https://media.discordapp.net/stickers/{id}.png?size={size}`, as Vencord's
+/// `makeAnimatedStickerFile` makes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StickerGif { pub id: u64, pub size: u32 }
+
+impl StickerGif {
+    /// Vencord's `getStickerLink` for an APNG sticker, which it fetches and converts.
+    pub fn url(&self) -> String { format!("https://media.discordapp.net/stickers/{}.png?size={}", self.id, self.size) }
+    /// The file's name, Vencord's `${stickerId}.gif`.
+    pub fn file_name(&self) -> String { format!("{}.gif", self.id) }
+}
 
 /// Text on its way out: a new message (Vencord's pre-send listeners) or the
 /// saved text of an edit (its pre-edit listeners). A plugin asks for each on
@@ -180,6 +205,10 @@ pub struct Clock<'a> {
     /// What Discord knows about the custom emoji in the text, for plugins that
     /// asked ([`Ctx::emoji_facts`]). `None`: nothing is known, so change nothing.
     pub emoji: Option<&'a EmojiFacts>,
+    /// What Discord knows about the sticker that waits above the box, sent with
+    /// the text, for plugins that asked ([`Ctx::sticker_bypass`]). `None`: there
+    /// is none, or nothing is known.
+    pub sticker: Option<&'a StickerFacts>,
 }
 
 /// What Discord itself knows about the custom emoji in outgoing text, and about
@@ -219,9 +248,42 @@ impl EmojiFacts {
     pub fn emoji(&self, id: u64) -> Option<&EmojiFact> { self.emojis.iter().find(|e| e.id == id) }
 }
 
+/// What Discord itself knows about the sticker an outgoing message carries, and about you in the
+/// channel it goes to, at that moment. Facts only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StickerFacts {
+    /// Discord's `premium_type`: 0 none, 1 Nitro Classic, 2 Nitro, 3 Nitro Basic.
+    pub premium: u8,
+    /// The server the message goes to. `None` is a DM or a group, and only that.
+    pub server: Option<u64>,
+    /// You may use other servers' stickers in this channel (always, in a DM or group).
+    pub external: bool,
+    /// Links you send in this channel get a preview (always, in a DM or group).
+    pub embed: bool,
+    /// You may attach files in this channel (always, in a DM or group).
+    pub attach: bool,
+    /// The message's (first) sticker.
+    pub sticker: StickerFact,
+}
+
+/// One sticker, as Discord has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StickerFact {
+    pub id: u64,
+    pub name: String,
+    /// Discord's `format_type`: 1 PNG, 2 APNG, 3 Lottie, 4 GIF.
+    pub format: u8,
+    /// A server sticker the server can't offer now (it lost its boost level) is not.
+    pub available: bool,
+    /// One of Discord's own (a pack sticker, free for everyone).
+    pub standard: bool,
+    /// The server it belongs to, for a server sticker.
+    pub server: Option<u64>,
+}
+
 impl Clock<'_> {
     /// A fixed clock: `now_ms` in a zone `offset_min` from UTC (for tests).
-    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min, place: Place::default(), emoji: None } }
+    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min, place: Place::default(), emoji: None, sticker: None } }
 }
 
 /// What a plugin does with an intercepted gateway event (before Discord sees it).
@@ -391,6 +453,17 @@ pub trait Host {
     fn hook_edit(&mut self, _tag: u32) -> Result<Handle, String> { Err("can't change edits here".into()) }
     /// Outgoing text with custom emoji comes with what Discord knows about them ([`Clock::emoji`]).
     fn emoji_facts(&mut self, _tag: u32) -> Result<Handle, String> { Err("can't ask Discord about emoji here".into()) }
+    /// Discord's emoji checks as Vencord's FakeNitro patches them: role-subscription emoji count as
+    /// yours wherever they are used; with `in_chat`, Discord's picker, autocomplete and `:name:` also
+    /// offer emoji you can't use in chat (its emoji bypass), and the plugin sends them as links.
+    fn unlock_emoji(&mut self, _tag: u32, _in_chat: bool) -> Result<Handle, String> { Err("can't change Discord's emoji picker here".into()) }
+    /// Vencord's FakeNitro sticker bypass on Discord's side: its sticker picker offers stickers you
+    /// can't send as if you could, and picking one puts it above the box; the message sent with it
+    /// comes with what Discord knows about it ([`Clock::sticker`]), and the plugin may send it
+    /// without the sticker ([`Verdict::WithoutSticker`]), or with it as a GIF file
+    /// ([`Verdict::WithStickerGif`]) of `gif_size` pixels, which Vinny starts making when the
+    /// sticker is picked.
+    fn sticker_bypass(&mut self, _tag: u32, _gif_size: u32) -> Result<Handle, String> { Err("can't change Discord's stickers here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -532,6 +605,19 @@ impl Ctx<'_> {
     /// Has [`Clock::emoji`] filled in for text with custom emoji.
     pub fn emoji_facts(&mut self) -> Result<(), String> {
         let r = self.host.emoji_facts(self.tag(0));
+        self.own(r)
+    }
+    /// Has Discord take role-subscription emoji as yours and, with `in_chat`, offer emoji you can't
+    /// use in chat as if you could ([`Host::unlock_emoji`]).
+    pub fn unlock_emoji(&mut self, in_chat: bool) -> Result<(), String> {
+        let r = self.host.unlock_emoji(self.tag(0), in_chat);
+        self.own(r)
+    }
+    /// Has Discord offer and stage stickers you can't send, and [`Clock::sticker`] filled in when a
+    /// message is sent with one; an animated one is made ready as a GIF of `gif_size` pixels
+    /// ([`Host::sticker_bypass`]).
+    pub fn sticker_bypass(&mut self, gif_size: u32) -> Result<(), String> {
+        let r = self.host.sticker_bypass(self.tag(0), gif_size);
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -958,6 +1044,10 @@ impl Runtime {
     /// that panics is passed over, as Vencord passes over a listener that throws.
     pub fn outgoing(&self, kind: Outgoing, tags: &[u32], text: &str, clock: &Clock) -> Verdict {
         let mut now: Option<String> = None;
+        // A plugin took the sticker off (only a sent message with one has it to take),
+        // and maybe asked for it as a GIF.
+        let mut unstuck = false;
+        let mut gif = None;
         for &tag in tags {
             let Some((e, local)) = self.running(tag) else { continue };
             let seen = now.as_deref().unwrap_or(text);
@@ -967,11 +1057,24 @@ impl Runtime {
             }));
             match asked {
                 Ok(Verdict::Replace(new)) => now = Some(new),
+                Ok(Verdict::WithoutSticker(new)) => {
+                    unstuck |= kind == Outgoing::Send && clock.sticker.is_some();
+                    now = Some(new);
+                }
+                Ok(Verdict::WithStickerGif(new, g)) => {
+                    if kind == Outgoing::Send && clock.sticker.is_some() { (unstuck, gif) = (true, Some(g)); }
+                    now = Some(new);
+                }
                 Ok(Verdict::Drop) => return Verdict::Drop,
                 Ok(Verdict::Keep) | Err(_) => {}
             }
         }
-        match now { Some(new) if new != text => Verdict::Replace(new), _ => Verdict::Keep }
+        match (now, gif) {
+            (now, Some(gif)) => Verdict::WithStickerGif(now.unwrap_or_else(|| text.to_string()), gif),
+            (now, None) if unstuck => Verdict::WithoutSticker(now.unwrap_or_else(|| text.to_string())),
+            (Some(new), None) if new != text => Verdict::Replace(new),
+            _ => Verdict::Keep,
+        }
     }
 
     pub fn on_request(&self, tag: u32, route: Route, req: &RequestInfo) -> RequestVerdict {
@@ -1101,6 +1204,8 @@ pub mod tests {
         fn hook_send(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
         fn hook_edit(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
         fn emoji_facts(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
+        fn unlock_emoji(&mut self, tag: u32, _: bool) -> Result<Handle, String> { self.grant(tag) }
+        fn sticker_bypass(&mut self, tag: u32, _: u32) -> Result<Handle, String> { self.grant(tag) }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
@@ -1260,6 +1365,73 @@ pub mod tests {
         assert_eq!(run(bug, Outgoing::Send, None), Verdict::Replace("hic".into()), "a plugin that panics is passed over");
         assert_eq!(run(vec![Box::new(Letter("N", "", false))], Outgoing::Send, None), Verdict::Keep, "unchanged text is kept");
         assert_eq!(run(three(), Outgoing::Edit, None), Verdict::Replace("hia!b!c!".into()), "edits have their own answer");
+    }
+
+    /// Takes the sticker off and adds a link (FakeNitro's sticker bypass).
+    struct Unstick;
+    impl Plugin for Unstick {
+        fn name(&self) -> &'static str { "Unstick" }
+        fn description(&self) -> &'static str { "" }
+        fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.hook_send(1) }
+        fn on_send_at(&self, _: u16, text: &str, _: &Clock, _: &Config) -> Verdict { Verdict::WithoutSticker(format!("{text} link")) }
+    }
+
+    /// Asks for the sticker as a GIF, leaving the text as it is.
+    struct Gif;
+    impl Plugin for Gif {
+        fn name(&self) -> &'static str { "Gif" }
+        fn description(&self) -> &'static str { "" }
+        fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.hook_send(1) }
+        fn on_send_at(&self, _: u16, text: &str, _: &Clock, _: &Config) -> Verdict { Verdict::WithStickerGif(text.to_string(), StickerGif { id: 7, size: 160 }) }
+    }
+
+    #[test]
+    fn a_plugin_can_send_the_sticker_as_a_gif() {
+        let facts = StickerFacts {
+            premium: 0, server: None, external: true, embed: true, attach: true,
+            sticker: StickerFact { id: 7, name: "s".into(), format: 2, available: true, standard: false, server: Some(5) },
+        };
+        let run = |plugins: Vec<Box<dyn Plugin>>, sticker: Option<&StickerFacts>, kind: Outgoing| {
+            let mut rt = Runtime::new(plugins);
+            let mut host = FakeHost::default();
+            let names: Vec<&'static str> = rt.plugins().map(|p| p.name).collect();
+            for n in &names { rt.set_enabled(&mut host, n, true); }
+            let tags: Vec<u32> = (0..names.len()).map(|i| encode_tag(i, 1)).collect();
+            let clock = Clock { sticker, ..Clock::fixed(0, &|_| Some(0)) };
+            rt.outgoing(kind, &tags, "hi", &clock)
+        };
+        let gif = StickerGif { id: 7, size: 160 };
+        assert_eq!(run(vec![Box::new(Gif)], Some(&facts), Outgoing::Send), Verdict::WithStickerGif("hi".into(), gif), "the text unchanged");
+        let after: Vec<Box<dyn Plugin>> = vec![Box::new(Gif), Box::new(Letter("A", "a", false))];
+        assert_eq!(run(after, Some(&facts), Outgoing::Send), Verdict::WithStickerGif("hia".into(), gif), "later plugins still change the text");
+        let before: Vec<Box<dyn Plugin>> = vec![Box::new(Unstick), Box::new(Gif)];
+        assert_eq!(run(before, Some(&facts), Outgoing::Send), Verdict::WithStickerGif("hi link".into(), gif), "the GIF wins over a plain take-off");
+        let stop: Vec<Box<dyn Plugin>> = vec![Box::new(Gif), Box::new(Letter("X", "x", false))];
+        assert_eq!(run(stop, Some(&facts), Outgoing::Send), Verdict::Drop, "a later cancel keeps the sticker, and no GIF is added");
+        assert_eq!(run(vec![Box::new(Gif)], None, Outgoing::Send), Verdict::Keep, "no sticker, no GIF");
+        assert_eq!(run(vec![Box::new(Gif)], Some(&facts), Outgoing::Edit), Verdict::Keep, "an edit has no sticker");
+    }
+
+    #[test]
+    fn a_plugin_can_send_the_text_without_its_sticker() {
+        let facts = StickerFacts {
+            premium: 0, server: None, external: true, embed: true, attach: true,
+            sticker: StickerFact { id: 7, name: "s".into(), format: 1, available: true, standard: false, server: Some(5) },
+        };
+        let run = |plugins: Vec<Box<dyn Plugin>>, sticker: Option<&StickerFacts>| {
+            let mut rt = Runtime::new(plugins);
+            let mut host = FakeHost::default();
+            let names: Vec<&'static str> = rt.plugins().map(|p| p.name).collect();
+            for n in &names { rt.set_enabled(&mut host, n, true); }
+            let tags: Vec<u32> = (0..names.len()).map(|i| encode_tag(i, 1)).collect();
+            let clock = Clock { sticker, ..Clock::fixed(0, &|_| Some(0)) };
+            rt.outgoing(Outgoing::Send, &tags, "", &clock)
+        };
+        let with_after = || -> Vec<Box<dyn Plugin>> { vec![Box::new(Unstick), Box::new(Letter("A", "a", false))] };
+        assert_eq!(run(with_after(), Some(&facts)), Verdict::WithoutSticker(" linka".into()), "later plugins see the text with the link");
+        let stop: Vec<Box<dyn Plugin>> = vec![Box::new(Unstick), Box::new(Letter("X", "x", false))];
+        assert_eq!(run(stop, Some(&facts)), Verdict::Drop, "a later cancel keeps the sticker where it is");
+        assert_eq!(run(with_after(), None), Verdict::Replace(" linka".into()), "with no sticker there is none to take off");
     }
 
     /// A plugin with a hover-toolbar button on even message ids, which undoes one effect when switched off.

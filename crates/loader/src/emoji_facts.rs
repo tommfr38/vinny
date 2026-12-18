@@ -25,21 +25,21 @@ use vinny_hook::inline::safe_read;
 type Range = (u64, u64, u64);
 
 /// `(lock, &place in the source) -> guard`: takes the cache's lock for reading.
-const LOCK: Range = (0xb7d06b4, 0xb7d079c, 0xef5e3d9d0de99c99);
+pub(crate) const LOCK: Range = (0xb7d06b4, 0xb7d079c, 0xef5e3d9d0de99c99);
 /// `(&guard)`: gives it back.
-const UNLOCK: Range = (0xadb1190, 0xadb12d4, 0x35fbdd136c7b3eac);
+pub(crate) const UNLOCK: Range = (0xadb1190, 0xadb12d4, 0x35fbdd136c7b3eac);
 /// `(channels, &channel id) -> &record`, or 0.
-const CHANNEL: Range = (0xd1e4ce4, 0xd1e4e4c, 0x5f51b2cb4ca10fdd);
+pub(crate) const CHANNEL: Range = (0xd1e4ce4, 0xd1e4e4c, 0x5f51b2cb4ca10fdd);
 /// `(cache, channel id) -> bits`: your permissions there, 0 if Discord can't say.
-const PERMISSIONS: Range = (0xd28f554, 0xd28fd74, 0x0fa3c9fd4df18d22);
+pub(crate) const PERMISSIONS: Range = (0xd28f554, 0xd28fd74, 0x0fa3c9fd4df18d22);
 /// `(cache, channel id, what for) -> Asking`.
 const ASKING: Range = (0xbad545c, 0xbad5568, 0xe3a4734b21a8ddc0);
 /// `(&Asking, server id) -> (ptr, length)`: your roles there.
 const MY_ROLES: Range = (0xbaeb4d0, 0xbaeb5f0, 0x0669bc721d353c7e);
-/// `(&Asking, emoji's server, your roles there, their number, &emoji) -> Answer`.
-const MAY_USE: Range = (0xbaeb1e8, 0xbaeb4d0, 0xc1c24d9f5ad7c234);
+// "may use" `(&Asking, emoji's server, your roles there, their number, &emoji) -> answer`
+// belongs to `emoji_unlock.rs`, which checks it and hooks it; Vinny asks its original.
 
-const CALLED: [Range; 7] = [LOCK, UNLOCK, CHANNEL, PERMISSIONS, ASKING, MY_ROLES, MAY_USE];
+const CALLED: [Range; 6] = [LOCK, UNLOCK, CHANNEL, PERMISSIONS, ASKING, MY_ROLES];
 
 /// Not called. Each one reads the cache the way Vinny does below, so it shows
 /// that the layout is still this one: the emoji of a server by id; an emoji's
@@ -88,12 +88,12 @@ const EMOJI_AVAILABLE: usize = 0x4a;
 const SHARED_TEXT: u64 = 0x10;
 
 const VIEW_CHANNEL: u64 = 1 << 10;
-const EMBED_LINKS: u64 = 1 << 14;
+pub(crate) const EMBED_LINKS: u64 = 1 << 14;
 const USE_EXTERNAL_EMOJIS: u64 = 1 << 18;
 
 /// "What for": an emoji in a message.
 const CHAT: u8 = 3;
-/// `MAY_USE`'s two answers for a role-subscription emoji you don't have.
+/// "may use"'s two answers for a role-subscription emoji you don't have.
 const NO_SUBSCRIPTION: [u8; 2] = [4, 5];
 
 /// More than Discord has of each; a bigger number isn't one.
@@ -104,19 +104,28 @@ const LONGEST_NAME: u64 = 1 << 8;
 
 /// What Discord's `LOCK` hands out: the lock, and its note of who holds it.
 #[repr(C)]
-struct Guard { lock: u64, note: [u64; 3] }
+pub(crate) struct Guard { pub(crate) lock: u64, pub(crate) note: [u64; 3] }
 
 /// A `core::panic::Location` as Discord's Rust lays it out: where a lock was
 /// taken, for its messages about locks.
 #[repr(C)]
-struct Location { file: *const u8, len: usize, line: u32, column: u32 }
+pub(crate) struct Location { pub(crate) file: *const u8, pub(crate) len: usize, pub(crate) line: u32, pub(crate) column: u32 }
 // It only points at a constant.
 unsafe impl Sync for Location {}
 
-const FILE: &[u8] = b"vinny/emoji_facts.rs\0";
-static HERE: Location = Location { file: FILE.as_ptr(), len: FILE.len() - 1, line: 1, column: 1 };
+impl Location {
+    /// `file` ends in a NUL, which isn't counted.
+    pub(crate) const fn of(file: &'static [u8]) -> Location { Location { file: file.as_ptr(), len: file.len() - 1, line: 1, column: 1 } }
+}
 
-/// Who asks about an emoji, and where: what `MAY_USE` decides with.
+pub(crate) type Lock = unsafe extern "C-unwind" fn(u64, *const Location) -> Guard;
+pub(crate) type Unlock = unsafe extern "C-unwind" fn(*mut Guard);
+pub(crate) type ChannelOf = unsafe extern "C-unwind" fn(u64, *const u64) -> u64;
+pub(crate) type PermissionsIn = unsafe extern "C-unwind" fn(u64, u64) -> u64;
+
+static HERE: Location = Location::of(b"vinny/emoji_facts.rs\0");
+
+/// Who asks about an emoji, and where: what "may use" decides with.
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct Asking {
@@ -137,35 +146,36 @@ struct Roles { ptr: u64, len: u64 }
 /// Discord's functions, where they are in this process.
 #[derive(Clone, Copy)]
 struct Discord {
-    lock: unsafe extern "C-unwind" fn(u64, *const Location) -> Guard,
-    unlock: unsafe extern "C-unwind" fn(*mut Guard),
-    channel: unsafe extern "C-unwind" fn(u64, *const u64) -> u64,
-    permissions: unsafe extern "C-unwind" fn(u64, u64) -> u64,
+    lock: Lock,
+    unlock: Unlock,
+    channel: ChannelOf,
+    permissions: PermissionsIn,
     asking: unsafe extern "C-unwind" fn(u64, u64, u8) -> Asking,
     my_roles: unsafe extern "C-unwind" fn(*const Asking, u64) -> Roles,
-    may_use: unsafe extern "C-unwind" fn(*const Asking, u64, u64, u64, u64) -> u8,
+    may_use: unsafe extern "C-unwind" fn(*const Asking, u64, u64, u64, u64) -> u32,
 }
 
 static DISCORD: OnceLock<Discord> = OnceLock::new();
 
 /// Research only: `VINNY_PREMIUM=0` makes the facts say you have no Nitro, to
 /// see what FakeNitro does without it on an account that has it.
-fn pretend_no_nitro() -> bool {
+pub(crate) fn pretend_no_nitro() -> bool {
     static ASKED: OnceLock<bool> = OnceLock::new();
     *ASKED.get_or_init(|| std::env::var("VINNY_PREMIUM").as_deref() == Ok("0"))
 }
 
 /// The cache, locked for reading until this is dropped (a panic of Discord's
 /// own on the way gives the lock back too).
-struct Locked { guard: Guard, unlock: unsafe extern "C-unwind" fn(*mut Guard) }
+pub(crate) struct Locked { guard: Guard, unlock: Unlock }
 
 impl Locked {
     /// # Safety
-    /// `cache` must be the client's cache, and this thread may take its lock.
-    unsafe fn new(discord: &Discord, cache: u64) -> Locked {
-        Locked { guard: unsafe { (discord.lock)(cache + CACHE_LOCK, &HERE) }, unlock: discord.unlock }
+    /// `cache` must be the client's cache, and this thread may take its lock;
+    /// `lock` and `unlock` are Discord's.
+    pub(crate) unsafe fn new(lock: Lock, unlock: Unlock, cache: u64, here: &'static Location) -> Locked {
+        Locked { guard: unsafe { lock(cache + CACHE_LOCK, here) }, unlock }
     }
-    fn cache(&self) -> u64 { self.guard.lock + LOCKED }
+    pub(crate) fn cache(&self) -> u64 { self.guard.lock + LOCKED }
 }
 
 impl Drop for Locked {
@@ -173,7 +183,7 @@ impl Drop for Locked {
 }
 
 pub(crate) fn word(bytes: &[u8], at: usize) -> Option<u64> { Some(u64::from_le_bytes(bytes.get(at..at.checked_add(8)?)?.try_into().ok()?)) }
-fn byte(bytes: &[u8], at: usize) -> Option<u8> { bytes.get(at).copied() }
+pub(crate) fn byte(bytes: &[u8], at: usize) -> Option<u8> { bytes.get(at).copied() }
 
 /// An emoji found in the cache: its server, where its record is, the record.
 struct Found { id: u64, server: u64, at: u64, record: Vec<u8> }
@@ -265,7 +275,7 @@ fn fact(f: &Found, mine: &[u64], no_subscription: bool) -> Result<EmojiFact, &'s
 }
 
 /// Vinny's own part of the work: a panic in it is an `Err`.
-fn careful<T>(f: impl FnOnce() -> Result<T, &'static str>) -> Result<T, &'static str> {
+pub(crate) fn careful<T>(f: impl FnOnce() -> Result<T, &'static str>) -> Result<T, &'static str> {
     catch_unwind(AssertUnwindSafe(f)).unwrap_or(Err("Vinny failed while reading them"))
 }
 
@@ -274,19 +284,58 @@ fn careful<T>(f: impl FnOnce() -> Result<T, &'static str>) -> Result<T, &'static
 /// # Safety
 /// `cache` must be the client's cache, on a thread that may take its lock now.
 unsafe fn collect(discord: &Discord, cache: u64, channel: u64, ids: &[u64], no_nitro: bool) -> Result<EmojiFacts, &'static str> {
-    let locked = unsafe { Locked::new(discord, cache) };
+    let locked = unsafe { Locked::new(discord.lock, discord.unlock, cache, &HERE) };
     let cache = locked.cache();
 
     let found = careful(|| find(cache, ids))?;
-    let premium = careful(|| {
+    let premium = premium_type(cache)?;
+    let place = unsafe { where_to(discord.channel, discord.permissions, cache, channel) }?;
+    let (server, external, embed, bits) = (place.server, place.may(USE_EXTERNAL_EMOJIS), place.may(EMBED_LINKS), place.bits);
+
+    let mut asking = unsafe { (discord.asking)(cache, channel, CHAT) };
+    if asking.cache != cache || asking.what_for != CHAT || (asking.external == 1) != (bits & USE_EXTERNAL_EMOJIS != 0) {
+        return Err("Discord's check of an emoji isn't what Vinny expects");
+    }
+    // Everything allowed: what is left of the answer is about the emoji's roles.
+    (asking.permissions, asking.external, asking.nitro_everywhere, asking.nitro_animated) = (0, 1, 1, 1);
+    let mut emojis = Vec::with_capacity(found.len());
+    for f in &found {
+        let roles = unsafe { (discord.my_roles)(&asking, f.server) };
+        let answer = unsafe { (discord.may_use)(&asking, f.server, roles.ptr, roles.len, f.at) };
+        emojis.push(careful(|| fact(f, &id_list(roles.ptr, roles.len)?, NO_SUBSCRIPTION.contains(&(answer as u8))))?);
+    }
+    Ok(EmojiFacts { nitro: premium > 0 && !no_nitro, server, external, embed, emojis })
+}
+
+/// Your `premium_type` (0 none, 1 Nitro Classic, 2 Nitro, 3 Nitro Basic), from the locked `cache`.
+pub(crate) fn premium_type(cache: u64) -> Result<u8, &'static str> {
+    careful(|| {
         let odd = "your account isn't where Vinny expects it";
         let me = safe_read(cache + ME, 8).and_then(|b| word(&b, 0)).ok_or(odd)?;
         if me == NOBODY { return Err("Discord doesn't know your account yet"); }
         let b = safe_read(cache + PREMIUM_TYPE, 2).ok_or(odd)?;
         match (byte(&b, 0), byte(&b, 1)) { (Some(0), _) => Ok(0), (Some(1), Some(kind)) => Ok(kind), _ => Err(odd) }
-    })?;
+    })
+}
 
-    let record = unsafe { (discord.channel)(cache + CHANNELS, &channel) };
+/// Where a message goes: its server (`None` for a DM or group, and only
+/// then) and your permission bits there, as Discord answers. A DM's or group's
+/// bits are Discord's fixed set, which says nothing about emoji, stickers or
+/// links: everything counts as allowed there, as in Vencord.
+pub(crate) struct Where { pub(crate) server: Option<u64>, pub(crate) bits: u64 }
+
+impl Where {
+    /// Whether you may do `what` (a permission bit) there.
+    pub(crate) fn may(&self, what: u64) -> bool { self.server.is_none() || self.bits & what != 0 }
+}
+
+/// [`Where`] `channel` is, from Discord's own functions.
+///
+/// # Safety
+/// `cache` is the locked cache, on the thread that holds the lock; `channel_of`
+/// and `permissions` are Discord's.
+pub(crate) unsafe fn where_to(channel_of: ChannelOf, permissions: PermissionsIn, cache: u64, channel: u64) -> Result<Where, &'static str> {
+    let record = unsafe { channel_of(cache + CHANNELS, &channel) };
     if record == 0 { return Err("Discord doesn't know this channel"); }
     let (server, kind) = careful(|| {
         let odd = "the channel isn't what Vinny expects";
@@ -299,28 +348,14 @@ unsafe fn collect(discord: &Discord, cache: u64, channel: u64, ids: &[u64], no_n
             _ => Err(odd),
         }
     })?;
-    let bits = unsafe { (discord.permissions)(cache, channel) };
-    let (server, external, embed) = match server {
-        _ if PRIVATE.contains(&kind) => (None, true, true),
+    let bits = unsafe { permissions(cache, channel) };
+    match server {
+        _ if PRIVATE.contains(&kind) => Ok(Where { server: None, bits }),
         // No bits at all is Discord's "don't know"; where you can write, you can read.
-        Some(_) if bits & VIEW_CHANNEL == 0 => return Err("Discord can't say what you may do in this channel"),
-        Some(server) => (Some(server), bits & USE_EXTERNAL_EMOJIS != 0, bits & EMBED_LINKS != 0),
-        None => return Err("this channel is neither in a server nor private"),
-    };
-
-    let mut asking = unsafe { (discord.asking)(cache, channel, CHAT) };
-    if asking.cache != cache || asking.what_for != CHAT || (asking.external == 1) != (bits & USE_EXTERNAL_EMOJIS != 0) {
-        return Err("Discord's check of an emoji isn't what Vinny expects");
+        Some(_) if bits & VIEW_CHANNEL == 0 => Err("Discord can't say what you may do in this channel"),
+        Some(server) => Ok(Where { server: Some(server), bits }),
+        None => Err("this channel is neither in a server nor private"),
     }
-    // Everything allowed: what is left of the answer is about the emoji's roles.
-    (asking.permissions, asking.external, asking.nitro_everywhere, asking.nitro_animated) = (0, 1, 1, 1);
-    let mut emojis = Vec::with_capacity(found.len());
-    for f in &found {
-        let roles = unsafe { (discord.my_roles)(&asking, f.server) };
-        let answer = unsafe { (discord.may_use)(&asking, f.server, roles.ptr, roles.len, f.at) };
-        emojis.push(careful(|| fact(f, &id_list(roles.ptr, roles.len)?, NO_SUBSCRIPTION.contains(&answer)))?);
-    }
-    Ok(EmojiFacts { nitro: premium > 0 && !no_nitro, server, external, embed, emojis })
 }
 
 /// What Discord knows about the custom emoji in `text`, about to be sent to or
@@ -353,6 +388,8 @@ fn check(m: &vinny_hook::macho::MachO) -> Result<(), String> {
 /// Finds Discord's functions if this is the build Vinny knows. Patches nothing.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     check(m)?;
+    // Its one owner checks it (and hooks it): `emoji_unlock::install` goes first.
+    let may_use = crate::emoji_unlock::original().ok_or("Discord's \"may you use this emoji\" isn't what Vinny knows")?;
     let at = |range: Range| (m.text_base + slide + range.0) as usize;
     let discord = unsafe {
         Discord {
@@ -362,7 +399,8 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
             permissions: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64, u64) -> u64>(at(PERMISSIONS)),
             asking: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64, u64, u8) -> Asking>(at(ASKING)),
             my_roles: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*const Asking, u64) -> Roles>(at(MY_ROLES)),
-            may_use: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*const Asking, u64, u64, u64, u64) -> u8>(at(MAY_USE)),
+            // Discord's own answer even where FakeNitro's picker hook sits on it.
+            may_use: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*const Asking, u64, u64, u64, u64) -> u32>(may_use),
         }
     };
     DISCORD.set(discord).map_err(|_| "already found".to_string())?;
@@ -385,7 +423,7 @@ mod tests {
         static BITS: Cell<u64> = const { Cell::new(0) };
         static RECORD: Cell<u64> = const { Cell::new(0) };
         static MINE: RefCell<Vec<u64>> = const { RefCell::new(vec![]) };
-        static ANSWER: Cell<u8> = const { Cell::new(0xff) };
+        static ANSWER: Cell<u32> = const { Cell::new(0xffff_ffff) };
         static ASKED: RefCell<Vec<(u64, u64, u8)>> = const { RefCell::new(vec![]) };
         static PANICS: Cell<bool> = const { Cell::new(false) };
     }
@@ -412,7 +450,7 @@ mod tests {
         Asking { in_server: 1, server: HERE_ID, cache, permissions: 1, external: (BITS.get() >> 18 & 1) as u8, nitro_everywhere: 0, nitro_animated: 0, what_for }
     }
     unsafe extern "C-unwind" fn my_roles(_: *const Asking, _: u64) -> Roles { locked(); MINE.with_borrow(|m| Roles { ptr: m.as_ptr() as u64, len: m.len() as u64 }) }
-    unsafe extern "C-unwind" fn may_use(a: *const Asking, server: u64, _: u64, _: u64, emoji: u64) -> u8 {
+    unsafe extern "C-unwind" fn may_use(a: *const Asking, server: u64, _: u64, _: u64, emoji: u64) -> u32 {
         locked();
         let a = unsafe { &*a };
         assert_eq!((a.permissions, a.external, a.nitro_everywhere, a.nitro_animated, a.what_for), (0, 1, 1, 1, CHAT));
@@ -506,6 +544,8 @@ mod tests {
         ASKED.with_borrow(|a| assert!(a.contains(&(THERE_ID, 201, CHAT)) && a.contains(&(HERE_ID, 101, CHAT)), "asked about each with its own server and record"));
         ANSWER.set(4);
         assert!(c.ask(&[201]).unwrap().emojis[0].no_subscription);
+        ANSWER.set(0x105);
+        assert!(c.ask(&[201]).unwrap().emojis[0].no_subscription, "Discord's answer is its low byte");
         ANSWER.set(0);
         assert!(!c.ask(&[201]).unwrap().emojis[0].no_subscription, "only the subscription answers count");
     }
@@ -606,7 +646,7 @@ mod tests {
         assert_eq!(check(&m), Ok(()));
         let mut other = file.clone();
         let text = m.section("__TEXT", "__text").unwrap();
-        other[(text.offset + m.text_base + MAY_USE.0 + 8 - text.addr) as usize] ^= 1;
+        other[(text.offset + m.text_base + ASKING.0 + 8 - text.addr) as usize] ^= 1;
         assert!(check(&vinny_hook::macho::MachO::parse(&other).unwrap()).is_err(), "one changed bit is refused");
     }
 }

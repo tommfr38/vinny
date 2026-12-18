@@ -1,0 +1,222 @@
+//! FakeNitro's sticker send in the chat box: a sticker you can't send waits
+//! above the box when picked, and the message sent with it asks the plugins
+//! first (`send_hook.rs`), so FakeNitro can send a link in its place.
+//!
+//! Stable 2.0.101652 (`vinny/Research/FakeNitro Stickers Send.md`). Every
+//! sticker picked in the chat box goes through one dispatch, `+0x5218060(pane,
+//! &item, source, stage, has nonce, nonce, cx)`. With `stage` set it waits above
+//! the box ("staged"); else it is sent at once, from Discord's own task, where
+//! no plugin is asked. Discord stages when the box has text, files or a sticker
+//! already; Vinny also stages a sticker Discord itself wouldn't send (its own
+//! answer, without Vinny's picker hooks). A staged sticker is in the client's
+//! store under the channel: the send hook peeks at it, and takes it off when
+//! a plugin says so, before Discord's own send takes it.
+//!
+//! An animated sticker Discord wouldn't send goes as a GIF file instead
+//! (Vencord's APNG branch): its GIF is started here, when it is picked, so it
+//! is ready by the time Enter is pressed (`sticker_file.rs`).
+//!
+//! The dispatch hook is in only with the send hook, Discord's own sticker
+//! answer, its file add, and the store's peek and remove all known. It changes nothing while
+//! no plugin asks ([`crate::native::STICKER_BYPASS`]): Discord stages and sends
+//! as it would without Vinny (D25).
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
+
+use crate::native::STICKER_BYPASS;
+
+type Range = (u64, u64, u64);
+
+/// The dispatch, hooked. Nothing PC-relative in its first 16 bytes.
+const DISPATCH: Range = (0x5218060, 0x52181a0, 0xee026bc72a5b105f);
+/// `(&client, channel; x8 = item or -1)`: a copy of the chat box's staged sticker.
+const PEEK: Range = (0xabf6c80, 0xabf6d94, 0x58aaab930dd06647);
+/// `(&item)`: frees a copy (a branch to the second).
+const DROP_ITEM: Range = (0xc18d1dc, 0xc18d1e0, 0xd788d87bf56d0f8e);
+const DROP_ITEM_BODY: Range = (0xc18cddc, 0xc18ce18, 0x968933fd6b67255d);
+/// `(&client, channel) -> removed`: takes the staged sticker off, as its ✕ does.
+const REMOVE: Range = (0x5064444, 0x5064518, 0xeba30eadcde4a2e8);
+/// `(cx) -> &store`: the client in the store at `+0x20`.
+const STORE: Range = (0x5299ecc, 0x5299f58, 0x4212d5676b76a9b2);
+
+/// Relied on for what they do, not called: staging (the store under the
+/// channel); the take in the text send (what the send hook's peek sees); the
+/// message classifier's peek and drop (how a copy is read and freed).
+const MEANING: [Range; 3] = [
+    (0x521855c, 0x5218738, 0x4601b26347a87fb3),
+    (0x5064624, 0x506472c, 0x282455d74dfcc434),
+    (0xabfab38, 0xabfabb8, 0xd4c18b5d514ab13e),
+];
+
+/// In the store: the client. In the client: the cache. In the pane: whether it
+/// has a channel, and the channel.
+const STORE_CLIENT: u64 = 0x20;
+const CLIENT_CACHE: u64 = 0x798;
+const PANE_CHANNEL: u64 = 0x8;
+/// In a sticker item: the sticker's id.
+const ITEM_ID: usize = 0x18;
+/// A peek's "none".
+const NONE: u64 = u64::MAX;
+
+/// A copy of a staged sticker (its name `String`, id, a byte), or `NONE` first.
+#[repr(C)]
+struct Item([u64; 5]);
+
+type Dispatch = unsafe extern "C-unwind" fn(u64, *const u8, u64, u32, u32, u64, u64);
+
+#[derive(Clone, Copy)]
+struct Discord {
+    peek: unsafe extern "C-unwind" fn(u64, u64) -> Item,
+    drop_item: unsafe extern "C-unwind" fn(*mut Item),
+    remove: unsafe extern "C-unwind" fn(u64, u64) -> u8,
+    store: unsafe extern "C-unwind" fn(u64) -> u64,
+}
+
+static DISCORD: OnceLock<Discord> = OnceLock::new();
+/// Discord's dispatch, as moved by the hook.
+static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
+
+/// Where the client is kept (`&client`, as Discord's own callers pass it) and
+/// the cache, from `cx`. `None` if either isn't there.
+///
+/// # Safety
+/// `cx` as Discord passes it on its UI thread.
+unsafe fn client_and_cache(discord: &Discord, cx: u64) -> Option<(u64, u64)> {
+    let store = unsafe { (discord.store)(cx) };
+    if store == 0 { return None; }
+    let at = store + STORE_CLIENT;
+    let client = unsafe { (at as *const u64).read() };
+    if client == 0 { return None; }
+    let cache = unsafe { ((client + CLIENT_CACHE) as *const u64).read() };
+    (cache != 0).then_some((at, cache))
+}
+
+/// The id of the sticker waiting above the chat box in `channel`, if one does
+/// and a plugin asks. Also the cache, for its facts.
+///
+/// # Safety
+/// `cx` as the send hook was given it, on Discord's UI thread.
+pub unsafe fn staged(cx: u64, channel: u64) -> Option<(u64, u64)> {
+    if !crate::native::sticker_facts_wanted() || channel == 0 { return None; }
+    let discord = DISCORD.get()?;
+    let (client, cache) = unsafe { client_and_cache(discord, cx) }?;
+    let mut item = unsafe { (discord.peek)(client, channel) };
+    if item.0[0] == NONE { return None; }
+    let id = item.0[ITEM_ID / 8];
+    unsafe { (discord.drop_item)(&mut item) };
+    (id != 0).then_some((id, cache))
+}
+
+/// Takes the sticker waiting above the chat box in `channel` off, as its ✕
+/// does. `false` if there was none.
+///
+/// # Safety
+/// As [`staged`].
+pub unsafe fn unstage(cx: u64, channel: u64) -> bool {
+    let Some(discord) = DISCORD.get() else { return false };
+    let Some((client, _)) = (unsafe { client_and_cache(discord, cx) }) else { return false };
+    unsafe { (discord.remove)(client, channel) & 1 == 1 }
+}
+
+/// The sticker picked (`item`) in `pane` if it is one Discord itself wouldn't
+/// send: its id and format.
+///
+/// # Safety
+/// The dispatch's own arguments, on Discord's UI thread.
+unsafe fn wont_send(discord: &Discord, pane: u64, item: *const u8, cx: u64) -> Option<(u64, crate::sticker_facts::Picked)> {
+    if pane == 0 || item.is_null() || unsafe { (pane as *const u64).read() } == 0 { return None; }
+    let channel = unsafe { ((pane + PANE_CHANNEL) as *const u64).read() };
+    let id = unsafe { (item.add(ITEM_ID) as *const u64).read() };
+    let (_, cache) = unsafe { client_and_cache(discord, cx) }?;
+    let picked = unsafe { crate::sticker_facts::picked(cache, channel, id) }?;
+    (picked.answer != crate::sticker_unlock::SENDABLE).then_some((id, picked))
+}
+
+/// # Safety
+/// Called by Discord in place of the dispatch, with its arguments.
+unsafe extern "C-unwind" fn dispatch(pane: u64, item: *const u8, source: u64, stage: u32, has_nonce: u32, nonce: u64, cx: u64) {
+    let original = unsafe { std::mem::transmute::<usize, Dispatch>(ORIGINAL.load(Ordering::Relaxed)) };
+    let mut stage = stage;
+    if crate::native::sticker_unlock() & STICKER_BYPASS != 0
+        && let Some(discord) = DISCORD.get()
+        && let Some((id, picked)) = unsafe { wont_send(discord, pane, item, cx) }
+    {
+        let staged_here = stage & 1 == 0;
+        stage = 1;
+        // An animated one goes as a GIF: start it now (the network is never waited for on this thread).
+        let animated = picked.format == crate::sticker_facts::APNG && !picked.standard;
+        if animated { crate::sticker_file::make(vinny::core::StickerGif { id, size: crate::native::sticker_gif_size() }); }
+        let _ = std::panic::catch_unwind(|| crate::log(&format!(
+            "sticker: Discord wouldn't send the sticker picked (kind {}, format {}); it waits above the box{}, and FakeNitro sends it when you press Enter{}",
+            if picked.standard { "pack" } else { "server" }, picked.format,
+            if staged_here { "" } else { " (as Discord puts it there anyway)" },
+            if animated { " as a GIF, which Vinny is making now" } else { "" },
+        )));
+    }
+    unsafe { original(pane, item, source, stage, has_nonce, nonce, cx) }
+}
+
+fn check<const N: usize>(m: &vinny_hook::macho::MachO, ranges: [Range; N]) -> Result<(), String> {
+    match ranges.into_iter().find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
+        Some(range) => Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0)),
+        None => Ok(()),
+    }
+}
+
+/// Hooks the dispatch if this is the build Vinny knows, and finds the staged
+/// sticker's peek and remove. Only once the send hook and the sticker facts
+/// are in: without them a staged sticker couldn't be sent as anything else.
+pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    if !crate::send_hook::hooked() { return Err("the send hook isn't in".into()); }
+    if !crate::sticker_facts::found() || !crate::sticker_unlock::prepared() { return Err("Vinny can't ask Discord about stickers".into()); }
+    if !crate::sticker_file::found() { return Err("Vinny can't add an animated sticker's GIF to the files".into()); }
+    check(m, [DISPATCH, PEEK, DROP_ITEM, DROP_ITEM_BODY, REMOVE, STORE])?;
+    check(m, MEANING)?;
+    vinny_hook::points::hookable(m, m.text_base + DISPATCH.0)?;
+    let at = |r: Range| (m.text_base + slide + r.0) as usize;
+    let discord = unsafe {
+        Discord {
+            peek: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64, u64) -> Item>(at(PEEK)),
+            drop_item: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut Item)>(at(DROP_ITEM)),
+            remove: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64, u64) -> u8>(at(REMOVE)),
+            store: std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64) -> u64>(at(STORE)),
+        }
+    };
+    DISCORD.set(discord).map_err(|_| "already hooked".to_string())?;
+    // No other thread runs yet: nothing calls the hook before its trampoline is stored.
+    let hook = unsafe { vinny_hook::inline::install(at(DISPATCH), dispatch as *const () as usize)? };
+    ORIGINAL.store(hook.original, Ordering::Relaxed);
+    std::mem::forget(hook);
+    Ok(())
+}
+
+/// Whether [`install`] hooked the dispatch.
+pub fn hooked() -> bool { ORIGINAL.load(Ordering::Relaxed) != 0 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen
+    /// copy of stable 2.0.101652.
+    #[test]
+    #[ignore]
+    fn these_are_the_functions_it_is_for() {
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        let all = |m: &vinny_hook::macho::MachO| check(m, [DISPATCH, PEEK, DROP_ITEM, DROP_ITEM_BODY, REMOVE, STORE]).and(check(m, MEANING));
+        assert_eq!(all(&m), Ok(()));
+        vinny_hook::points::hookable(&m, m.text_base + DISPATCH.0).unwrap();
+        let text = m.section("__TEXT", "__text").unwrap();
+        for r in [DISPATCH, PEEK, DROP_ITEM_BODY, REMOVE, STORE].into_iter().chain(MEANING) {
+            let mut other = file.clone();
+            other[(text.offset + m.text_base + r.0 + 8 - text.addr) as usize] ^= 1;
+            assert!(all(&vinny_hook::macho::MachO::parse(&other).unwrap()).is_err(), "one changed bit at +{:#x} is refused", r.0);
+        }
+        let mut other = file.clone();
+        other[(text.offset + m.text_base + DROP_ITEM.0 + 1 - text.addr) as usize] ^= 1;
+        assert!(all(&vinny_hook::macho::MachO::parse(&other).unwrap()).is_err(), "the four-byte branch too");
+    }
+}

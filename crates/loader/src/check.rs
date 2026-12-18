@@ -18,8 +18,8 @@ fn main() -> std::process::ExitCode {
     check(running.contains(&"RelationshipNotifier"), "RelationshipNotifier runs on Vinny's own gateway hook");
     check(running.contains(&"ClearURLs"), "ClearURLs runs on Vinny's own send hook");
     let link = "see https://example.com/?utm_source=a&id=1";
-    check(v.outgoing(Outgoing::Send, link, Place::default(), None) == Verdict::Replace("see https://example.com/?id=1".into()), "a link you send loses its trackers");
-    check(v.outgoing(Outgoing::Send, "hello", Place::default(), None) == Verdict::Keep, "other text goes out as written");
+    check(v.outgoing(Outgoing::Send, link, Place::default(), None, None) == Verdict::Replace("see https://example.com/?id=1".into()), "a link you send loses its trackers");
+    check(v.outgoing(Outgoing::Send, "hello", Place::default(), None, None) == Verdict::Keep, "other text goes out as written");
 
     // READY (whole payload, as gateway.apply carries it), then a friend removing you.
     let ready = r#"{"t":"READY","s":1,"op":0,"d":{"user":{"id":"1"},"relationships":[{"id":"42","type":1,"user":{"id":"42","username":"amy","global_name":"Amy"}}],"guilds":[]}}"#;

@@ -19,6 +19,11 @@ mod edit_last;
 mod send_hook;
 mod edit_hook;
 mod emoji_facts;
+mod emoji_unlock;
+mod sticker_facts;
+mod sticker_file;
+mod sticker_send;
+mod sticker_unlock;
 mod server_names;
 mod hover_bar;
 mod forget;
@@ -385,9 +390,34 @@ fn install_hooks() {
         Ok(()) => log("hooked saving an edit: plugins can change the text you save"),
         Err(e) => log(&format!("edit: plugins can't change the edits you save: {e}")),
     }
+    // Before the facts: they ask the original "may use", not the hooked one.
+    match emoji_unlock::install(&m, slide) {
+        Ok(()) => log("hooked Discord's \"may you use this emoji\" and its poll picker: FakeNitro can offer every emoji in chat, not in polls"),
+        Err(e) => log(&format!("FakeNitro: the emoji picker shows what Discord allows: {e}")),
+    }
     match emoji_facts::install(&m, slide) {
         Ok(()) => log("found Discord's own answers about emoji, your permissions and Nitro: FakeNitro can ask"),
         Err(e) => log(&format!("FakeNitro: Vinny can't ask Discord about emoji, so it leaves every message alone: {e}")),
+    }
+    // The sticker bypass, in this order: the facts, Discord's own answers, the
+    // file add for animated ones' GIFs (needs the send hook), the stage on pick
+    // (needs those), then the picker (needs the rest).
+    match sticker_facts::install(&m, slide) {
+        Ok(()) => log("found Discord's own answers about stickers: FakeNitro can ask"),
+        Err(e) => log(&format!("FakeNitro: Vinny can't ask Discord about stickers: {e}")),
+    }
+    if let Err(e) = sticker_unlock::prepare(&m, slide) { log(&format!("FakeNitro: Discord's own sticker answer isn't known: {e}")); }
+    match sticker_file::install(&m, slide) {
+        Ok(()) => log("found Discord's own add of a pasted image: FakeNitro can send an animated sticker as a GIF"),
+        Err(e) => log(&format!("FakeNitro: Vinny can't add files to a message: {e}")),
+    }
+    match sticker_send::install(&m, slide) {
+        Ok(()) => log("hooked picking a sticker: one Discord wouldn't send waits above the box, for FakeNitro to send"),
+        Err(e) => log(&format!("FakeNitro: stickers go as Discord sends them: {e}")),
+    }
+    match sticker_unlock::install(&m, slide) {
+        Ok(()) => log("hooked Discord's \"can you send this sticker\": FakeNitro can offer every sticker"),
+        Err(e) => log(&format!("FakeNitro: the sticker picker shows what Discord allows, and the sticker bypass is off: {e}")),
     }
     match forget::install(&m, slide) {
         Ok(()) => log("found Discord's own message remove: MessageLogger can clear what it kept"),

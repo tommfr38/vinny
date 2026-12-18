@@ -43,6 +43,7 @@ pub mod show_timeout_duration;
 pub mod silent_message_toggle;
 pub mod silent_typing;
 pub mod spotify_share_commands;
+pub mod sticker_gif;
 pub mod text_replace;
 pub mod tweaks;
 pub mod translate;

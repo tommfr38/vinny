@@ -72,7 +72,10 @@
   - [x] Text boxes can be filled with a value (`replace_text_in_range`), so settings open with what's saved
 - [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
 - [x] Step 4c · Message-send plugins: hooks on sending and on saving an edit (2026-12-17). ClearURLs, TextReplace, Unindent, SendTimestamps and FakeNitro (emoji) seen working: [[Log/2026-12-17]]
-  - [ ] FakeNitro: locked emoji in the picker, "Hold on!" dialog, stickers
+  - [x] FakeNitro: emoji you can't use offered in the picker, edit-box picker, autocomplete and `:name:`; reactions, status and poll pickers stay locked as in Vencord (2026-12-18, [[Log/2026-12-18]])
+  - [x] FakeNitro: stickers (sticker bypass, `stickerSize`): picker offers every sticker, links for PNG/GIF/Lottie, animated ones as a GIF file in the same message (2026-12-18, [[Log/2026-12-18]])
+  - [ ] FakeNitro: a sticker picked from an empty box is sent at once, as in Vencord (now it waits above the box for Enter; owner's call)
+  - [ ] FakeNitro: "Hold on!" dialogs (embed links, attach files); `transformEmojis`/`transformStickers`; stream quality
   - [ ] SendTimestamps: the message bar's calendar button
   - [ ] The first message of a new thread or forum post goes through another Discord route: not changed yet
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw

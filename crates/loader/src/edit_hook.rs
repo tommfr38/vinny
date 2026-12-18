@@ -102,7 +102,9 @@ fn for_a_cancelled_edit(now: Instant) -> bool {
 fn verdict(text: &[u8], ask: impl FnOnce(&str) -> Verdict) -> Verdict {
     let Ok(text) = std::str::from_utf8(text) else { return Verdict::Keep };
     if text.trim().is_empty() { return Verdict::Keep; }
-    match ask(text) {
+    // An edit has no sticker to take off: only the text counts.
+    let asked = match ask(text) { Verdict::WithoutSticker(new) | Verdict::WithStickerGif(new, _) => Verdict::Replace(new), v => v };
+    match asked {
         Verdict::Replace(new) if new == text => Verdict::Keep,
         Verdict::Replace(new) if new.trim().is_empty() => {
             crate::log("edit: a plugin left nothing of an edit; it was saved as written");
@@ -132,7 +134,7 @@ unsafe fn stand_in(original: Prepare, ask: impl FnOnce(&str) -> Verdict, client:
             let _ = CANCELLED.try_with(|c| c.set(Some(Instant::now())));
             Outcome::WAIT
         }
-        Verdict::Replace(new) => {
+        Verdict::Replace(new) | Verdict::WithoutSticker(new) | Verdict::WithStickerGif(new, _) => {
             let out = unsafe { original(client, channel, message, new.as_ptr(), new.len()) };
             // Discord drops more than blank space (a last line that is only "> "),
             // so its own answer decides. An `EMPTY` outcome owns nothing.
@@ -169,7 +171,7 @@ unsafe extern "C-unwind" fn prepare(client: u64, channel: u64, message: u64, tex
     let _ = CANCELLED.try_with(|c| c.set(None));
     let place = Place { channel: Some(channel), guild: None };
     let emoji = unsafe { emoji(client, channel, text, len) };
-    unsafe { stand_in(original, |t| crate::native::outgoing(Outgoing::Edit, t, place, emoji), client, channel, message, text, len) }
+    unsafe { stand_in(original, |t| crate::native::outgoing(Outgoing::Edit, t, place, emoji, None), client, channel, message, text, len) }
 }
 
 unsafe extern "C-unwind" fn too_quick(pane: u64, cx: u64) {
