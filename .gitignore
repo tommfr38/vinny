@@ -9,3 +9,7 @@ vinny/.obsidian/community-plugins.json
 
 # Real names behind the placeholders in the notes (the repo is public)
 vinny/Private.md
+
+# Vinny's Google OAuth client (FakeNitro's Drive upload), baked in at build time
+vinny-google-client.json
+client_secret*.json
