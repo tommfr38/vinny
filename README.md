@@ -82,5 +82,8 @@ impl Plugin for Example {
     }
 }
 ```
+## Cannot add
+
+-Unlocked streaming quality to FakeNitro
 
 Hooks a plugin can use through `Ctx`: `decorate`, `hook_send`, `intercept`, `command` (with async Discord requests via `Outcome::Request`; menu and message actions can do the same with `Effect::Request`), `menu_action`, `message_action`, `double_tap`, `subscribe` (gateway events), `tweak`. Settings come from `options()` and show up in the Vinny menu automatically. Everything a plugin registers is released when it's turned off.
