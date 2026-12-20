@@ -75,12 +75,12 @@
   - [x] FakeNitro: emoji you can't use offered in the picker, edit-box picker, autocomplete and `:name:`; reactions, status and poll pickers stay locked as in Vencord (2026-12-18, [[Log/2026-12-18]])
   - [x] FakeNitro: stickers (sticker bypass, `stickerSize`): picker offers every sticker, links for PNG/GIF/Lottie, animated ones as a GIF file in the same message (2026-12-18, [[Log/2026-12-18]])
   - [x] FakeNitro: a sticker picked from an empty box is sent at once, as in Vencord (2026-12-18, through Discord's own Enter; an animated one only once its GIF is made)
-  - [ ] FakeNitro: an animated sticker's first pick, and a pick from the autocomplete suggestions, still wait for Enter (the first needs a way back onto Discord's UI thread once the GIF is made; owner's call)
+  - [~] FakeNitro: an animated sticker's first pick, and a pick from the autocomplete suggestions, still wait for Enter (the first needs a way back onto Discord's UI thread once the GIF is made; owner 2026-12-20: not worth fixing, a regular user won't notice)
   - [x] FakeNitro: "Hold on!" dialogs (embed links for sends and edits, attach files), Vinny's own dialog over the window (2026-12-18, [[Research/FakeNitro Hold On]]; seen through a research switch only)
   - [x] FakeNitro: `transformEmojis` (with `transformCompoundSentence`), 2026-12-18
   - [x] FakeNitro: `transformStickers`: sticker links drawn as stickers (2026-12-19, [[Log/2026-12-19]])
   - [x] FakeNitro: someone else's GIF sticker of a sticker the store knows is drawn as the sticker (seen 2026-12-19); your own stay GIFs on purpose
-  - [ ] FakeNitro: GIF stickers stay GIFs until the sticker picker has opened once in a run (Phoenix's lazy sticker store); pasted links to a GIF sticker are unit-tested only ([[Research/FakeNitro Transform]])
+  - [~] FakeNitro: GIF stickers stay GIFs until the sticker picker has opened once in a run (Phoenix's lazy sticker store); pasted links to a GIF sticker are unit-tested only ([[Research/FakeNitro Transform]]) (owner 2026-12-20: not worth fixing)
   - [ ] FakeNitro: stream quality
   - [ ] Move Vinny to Discord 2.0.101989 (2026-12-19: every hook is off on it; Vinny runs on the kept 2.0.101652 build, which expires about 2026-12-26)
   - [ ] Questions: Escape and Enter in the "Hold on!" dialog, and its colours from the theme
@@ -103,7 +103,7 @@
 - [x] MessageLogger: deleted messages stay and are drawn red like Vencord (message row hook `+0x3bdb734`, 2026-12-15; seen by Claude on screen, owner to confirm)
 - [x] MessageLogger: draw edit history between name and text (2026-12-15, see [[Handoff Plugins]]); own deletes stay too
 - [ ] MessageLogger: remember messages loaded from history (now only ones that arrived while Vinny ran)
-- [ ] MessageLogger: deleted media gray, in colour while hovered (Vencord). Seen on screen 2026-12-19: images, GIFs, video, file cards, embed GIFs, edit-removed attachments. Also seen 21:40: Clear Message History drops kept attachments (`inject.rs`), no Remove on a deleted attachment (`deleted_remove.rs`), stickers and inline emoji gray; MessageLogger alone and off both checked. Still to see: voice messages (need a phone), jumbo emoji, reply preview, custom reaction emoji (may stay in colour), unicode role icons (may turn gray) ([[Log/2026-12-19]], [[Research/MessageLogger Media]])
+- [ ] MessageLogger: deleted media gray, in colour while hovered (Vencord). Seen on screen 2026-12-19: images, GIFs, video, file cards, embed GIFs, edit-removed attachments. Also seen 21:40: Clear Message History drops kept attachments (`inject.rs`), no Remove on a deleted attachment (`deleted_remove.rs`), stickers and inline emoji gray; MessageLogger alone and off both checked. 2026-12-20: jumbo, reactions (gray at once on delete), reply preview, role icons, file cards in colour, the 150 ms fade and repeated Remove Attachment all seen right; left: voice messages (need the mic), a delete by the other account (needs the other client), DeArrow/ValidUser with Remove or Suppress Embeds answers now rewritten (untested) ([[Log/2026-12-19]], [[Research/MessageLogger Media]])
 - [x] Native `Effect::Enqueue` through Discord's own local apply (`inject.rs`, 2026-12-19; seen with MessageLogger's Clear history. DeArrow and ValidUser use it too: not yet seen for them)
 - [x] MessageLogger: Clear Message History / Clear Message Log in context menus (message, DM, group DM, channel, server; 2026-12-16, seen on screen), Vencord's deleted-message menu and Toggle Deleted Highlight
 - [x] Every plugin on its own (2026-12-16, [[Decisions]] D25): Vinny learns your account from READY itself (Ignore Self without CustomRPC); CustomRPC's Streaming patch only while CustomRPC runs

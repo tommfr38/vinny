@@ -36,6 +36,7 @@ mod server_names;
 mod hover_bar;
 mod forget;
 mod inject;
+mod window_refresh;
 mod menus;
 mod typing;
 mod composer;
@@ -374,6 +375,10 @@ fn install_hooks() {
         Ok(()) => log("hooked gateway.parse and its per-event dispatch: plugins can rewrite events"),
         Err(e) => log(&format!("gateway.parse off: {e}")),
     }
+    match window_refresh::install(&m, slide) {
+        Ok(()) => log("found gpui's window refresh: a deleted message's reactions change look at once"),
+        Err(e) => log(&format!("MessageLogger: reactions of a newly deleted message keep their look until the row is drawn again: {e}")),
+    }
     match message_row::install(&m, slide) {
         Ok(()) => log("hooked message rows: MessageLogger can colour deleted messages"),
         Err(e) => log(&format!("message rows off: {e}")),
@@ -476,6 +481,10 @@ fn install_hooks() {
     match inject::install(&m, slide) {
         Ok(()) => log("found Discord's own local apply: plugins can hand Discord a MESSAGE_UPDATE"),
         Err(e) => log(&format!("plugins can't hand Discord events (MessageLogger's Clear Message History keeps removed attachments; DeArrow and ValidUser change nothing): {e}")),
+    }
+    match inject::install_own(&m, slide) {
+        Ok(()) => log("hooked Discord's own local apply: plugins rewrite its MESSAGE_UPDATEs (Remove Attachment's answer, …) as the gateway's"),
+        Err(e) => log(&format!("Discord's own local MESSAGE_UPDATEs go by unrewritten (MessageLogger may lose an attachment it kept when you remove another): {e}")),
     }
     match forget::install(&m, slide) {
         Ok(()) => log("found Discord's own message remove: MessageLogger can clear what it kept"),

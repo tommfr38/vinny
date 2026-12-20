@@ -20,12 +20,23 @@
 //! what the message had (attachments are replaced only when the update has
 //! them).
 //!
+//! Discord's own local MESSAGE_UPDATEs (the server's answer to Remove
+//! Attachment, Modify, Suppress Embeds, …: `+0xb087280` turns it into JSON and
+//! calls the local apply) never pass the gateway either, so Vinny stands in
+//! for the local apply too ([`install_own`]): a MESSAGE_UPDATE that a running
+//! plugin rewrites gets the same rewrite as the gateway's, as Vencord's patch
+//! of the store's handler sees every source. Not Vinny's own (`vinny-inject`)
+//! and not the optimistic edit (the gateway's echo carries the edit, as in
+//! Vencord; a refused one leaves nothing behind). `vinny/Research/MessageLogger
+//! Media.md` § "Own edits' local apply (agent 12)".
+//!
 //! The lock's order check panics (a panic in Discord's code ends the app) if
 //! the thread already holds a cache guard, and the plugin thread is the one
 //! the gateway waits on while holding that lock. So every update is applied on
 //! Vinny's own thread, `vinny-inject`, in the order asked; nothing of Vinny's
 //! is locked during the call. Logging is counts only (D15).
 
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{mpsc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -59,6 +70,32 @@ const VISITOR: (u64, u64, u64) = (0xdb07dfc, 0xdb0a5c0, 0x2e7b666cbe6e18d7);
 /// and the MESSAGE_UPDATE reducer (attachments kept unless the update has them).
 const REDUCER: (u64, u64, u64) = (0xd39bb40, 0xd39fc10, 0x23ae2371891bf275);
 const GUARDS: [(u64, u64, u64); 14] = [APPLY, LOCK, RUNTIME, BY_NAME, PARSE, KIND, APPLY_KIND, PUBLISH, DROP_ITEMS, DROP_BUF, LOCAL_EVENT, DISCORDS_OWN, VISITOR, REDUCER];
+
+/// For standing in for the local apply: the optimistic edit (its call returns
+/// to [`OPTIMISTIC_RETURN`]), Remove Attachment's task, the JSON writer of the
+/// Message (snowflakes as strings, `attachments` always written), the rollback
+/// of a refused edit and the outbox that calls it only on a refusal.
+const OPTIMISTIC_EDIT: (u64, u64, u64) = (0xb0f81e8, 0xb0f861c, 0x8cb2d8dcf86d1d52);
+const OPTIMISTIC_RETURN: u64 = 0xb0f844c;
+const REMOVE: (u64, u64, u64) = (0x547d34c, 0x547dc88, 0xcbfd6f905ac4e643);
+const TO_JSON: (u64, u64, u64) = (0xdabd188, 0xdabd198, 0x763150e568e171e6);
+const MESSAGE_JSON: (u64, u64, u64) = (0xda91f2c, 0xda926ac, 0x2f4e9519e831c639);
+const MESSAGE_JSON_HEAD: (u64, u64, u64) = (0xda91ad4, 0xda91f2c, 0x225fa741cea619c6);
+const SNOWFLAKE_JSON: (u64, u64, u64) = (0xdac3880, 0xdac3974, 0xb0ba8c5950ca1e4c);
+const ROLLBACK: (u64, u64, u64) = (0xb0f6dd8, 0xb0f6fd4, 0x3e8932e256d66fc7);
+const ROLLBACK_TAKE: (u64, u64, u64) = (0xb0f7fbc, 0xb0f81e8, 0xcf34be4260e32a39);
+const OUTBOX: (u64, u64, u64) = (0xaefbde8, 0xaefeec4, 0xb5c34e2e48831cd2);
+const OWN_GUARDS: [(u64, u64, u64); 10] = [OPTIMISTIC_EDIT, REMOVE, TO_JSON, MESSAGE_JSON, MESSAGE_JSON_HEAD, SNOWFLAKE_JSON, ROLLBACK, ROLLBACK_TAKE, OUTBOX, DISCORDS_OWN];
+/// Discord's local apply, past the stand-in (0: not standing in).
+static ORIGINAL: AtomicU64 = AtomicU64::new(0);
+/// Where Discord's code is loaded (`text_base + slide`).
+static BASE: AtomicU64 = AtomicU64::new(0);
+thread_local! {
+    /// Set on `vinny-inject`: what Vinny applies isn't rewritten again.
+    static VINNYS_OWN: Cell<bool> = const { Cell::new(false) };
+}
+/// The longest JSON a local MESSAGE_UPDATE is read for (a message is far less).
+const MAX_JSON: usize = 4 << 20;
 
 /// `core::panic::Location` of ops/group_dms.rs:49, the one every caller of
 /// `APPLY` read passes (`+0xb087280`, `+0xb0f81e8`, `+0xafabcd4`, …).
@@ -168,6 +205,99 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     r
 }
 
+/// Stands in for Discord's local apply (after [`install`] found it): plugins
+/// rewrite Discord's own local MESSAGE_UPDATEs as they do the gateway's.
+pub fn install_own(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    if STATE.load(Ordering::Relaxed) != 1 { return Err("Discord's local apply wasn't found".into()); }
+    for range in OWN_GUARDS {
+        if crate::settings_menu::section_hash(m, range) != Some(range.2) {
+            return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
+        }
+    }
+    // The optimistic edit's call is the one passed over by its return address.
+    let at = m.text_base + slide + OPTIMISTIC_RETURN - 4;
+    let call = safe_read(at, 4).map(|b| u32::from_le_bytes(b[..4].try_into().unwrap())).ok_or("the optimistic edit's call isn't readable")?;
+    if !calls_to(call, at, m.text_base + slide + APPLY.0) {
+        return Err("the optimistic edit doesn't call the local apply where Vinny knows".into());
+    }
+    vinny_hook::points::hookable(m, m.text_base + APPLY.0)?;
+    BASE.store(m.text_base + slide, Ordering::Relaxed);
+    // SAFETY: APPLY was checked to be Discord's local apply; the stand-in has its ABI.
+    let hook = unsafe { vinny_hook::inline::install((m.text_base + slide + APPLY.0) as usize, local_apply as *const () as usize)? };
+    ORIGINAL.store(hook.original as u64, Ordering::Relaxed);
+    std::mem::forget(hook);
+    Ok(())
+}
+
+/// Whether `word`, at `at`, is a `bl` to `target`.
+fn calls_to(word: u32, at: u64, target: u64) -> bool {
+    word & 0xfc00_0000 == 0x9400_0000 && at.wrapping_add(((((word << 6) as i32) >> 6) as i64 * 4) as u64) == target
+}
+
+/// The return address of the function this is inlined into (its frame record's).
+#[inline(always)]
+fn return_address() -> u64 {
+    let fp: u64;
+    #[cfg(target_arch = "aarch64")]
+    unsafe { std::arch::asm!("mov {}, x29", out(reg) fp, options(nomem, nostack, preserves_flags)) };
+    #[cfg(not(target_arch = "aarch64"))]
+    { fp = 0; }
+    if fp == 0 { return 0; }
+    safe_read(fp + 8, 8).map_or(0, |b| u64::from_le_bytes(b[..8].try_into().unwrap()))
+}
+
+/// Discord's local apply, with Vinny in front.
+unsafe extern "C-unwind" fn local_apply(client: *const u64, args: *const Args, location: u64) -> Out {
+    let back = return_address();
+    // SAFETY: set before the hook went in, to the trampoline of Discord's function.
+    let original: ApplyFn = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Relaxed) as usize) };
+    let json = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { rewritten(client, args, back) })).ok().flatten();
+    match json {
+        Some(json) => {
+            let a = unsafe { &*args };
+            let copy = Args { name: a.name, name_len: a.name_len, json: json.as_ptr(), json_len: json.len(), key: a.key };
+            unsafe { original(client, &copy, location) }
+        }
+        None => unsafe { original(client, args, location) },
+    }
+}
+
+/// What the plugins make of a local MESSAGE_UPDATE Discord is applying (None:
+/// Discord's own goes ahead). `back`: where the call returns to.
+///
+/// # Safety
+/// `args` is the local apply's live second argument.
+unsafe fn rewritten(client: *const u64, args: *const Args, back: u64) -> Option<String> {
+    static REWROTE: AtomicU64 = AtomicU64::new(0);
+    static PASSED: AtomicU64 = AtomicU64::new(0);
+    if VINNYS_OWN.with(Cell::get) { return None; }
+    let a = unsafe { &*args };
+    if a.name_len != MESSAGE_UPDATE.len() || safe_read(a.name as u64, a.name_len)? != MESSAGE_UPDATE.as_bytes() { return None; }
+    if !crate::gateway::REWRITTEN.lock().is_ok_and(|w| w.iter().any(|e| e == MESSAGE_UPDATE)) { return None; }
+    let from = back.wrapping_sub(BASE.load(Ordering::Relaxed));
+    if from == OPTIMISTIC_RETURN {
+        static SKIPPED: AtomicU64 = AtomicU64::new(0);
+        log_first(&SKIPPED, 5, "local apply: Discord's optimistic edit passed over (the gateway's echo carries it)");
+        return None;
+    }
+    if a.json_len == 0 || a.json_len > MAX_JSON { return None; }
+    let json = String::from_utf8(safe_read(a.json as u64, a.json_len)?).ok()?;
+    let me = crate::gateway::me_of(client as u64);
+    match crate::native::rewrite_for(vec![(MESSAGE_UPDATE.into(), json)], me).into_iter().next().flatten() {
+        Some((name, json)) if name == MESSAGE_UPDATE => {
+            let n = REWROTE.fetch_add(1, Ordering::Relaxed) + 1;
+            if n <= 20 || n % 100 == 0 { crate::log(&format!("local apply: plugins rewrote one of Discord's own MESSAGE_UPDATEs (from +{from:#x}; {n} so far)")); }
+            Some(json)
+        }
+        Some(_) => { log_first(&PASSED, 5, "local apply: a plugin wanted Discord's own MESSAGE_UPDATE turned into another event; it went ahead as it was"); None }
+        None => {
+            static WENT: AtomicU64 = AtomicU64::new(0);
+            log_first(&WENT, 10, &format!("local apply: Discord's own MESSAGE_UPDATE from +{from:#x} went ahead as it was"));
+            None
+        }
+    }
+}
+
 /// A snowflake as Discord's JSON has it: a string of digits, or a number.
 fn snowflake(v: &Value) -> Option<u64> {
     match v {
@@ -255,6 +385,7 @@ pub fn message_update(account: Option<u64>, data: &Value) -> Result<(), String> 
     let tx = WORK.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<Job>();
         let spawned = std::thread::Builder::new().name("vinny-inject".into()).spawn(move || {
+            VINNYS_OWN.with(|o| o.set(true));
             while let Ok(job) = rx.recv() {
                 if let Err(e) = std::panic::catch_unwind(|| run(job)) {
                     let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
@@ -282,7 +413,13 @@ fn run((account, update): Job) {
     static APPLIED: AtomicU64 = AtomicU64::new(0);
     static REFUSED: AtomicU64 = AtomicU64::new(0);
     static NO_CLIENT: AtomicU64 = AtomicU64::new(0);
-    let Some(calls) = CALLS.get().copied() else { return };
+    let Some(mut calls) = CALLS.get().copied() else { return };
+    // Past Vinny's stand-in, if it is in: what Vinny built isn't rewritten again.
+    let original = ORIGINAL.load(Ordering::Relaxed);
+    if original != 0 {
+        // SAFETY: the trampoline of Discord's local apply, same ABI.
+        calls.apply = unsafe { std::mem::transmute::<usize, ApplyFn>(original as usize) };
+    }
     // SAFETY: the client is held strongly by `with_client` for the call; this
     // thread holds no cache guard of Discord's.
     match crate::forget::with_client(account, update.channel, |client| unsafe { apply_one(&calls, client, update.channel, &update.json) }) {
@@ -341,6 +478,17 @@ mod tests {
         // In tests nothing installs: the wait doesn't happen, and it says why.
         assert!(ready().is_err());
         assert!(message_update(None, &json!({"id": "1", "channel_id": "2"})).is_err(), "nothing queued without Discord's functions");
+    }
+
+    #[test]
+    fn the_optimistic_edits_call_is_read_right() {
+        // +0xb0f8448: `bl 0x10ad3f43c` (seen with llvm-objdump).
+        let (at, target) = (0x10b0f8448u64, 0x10ad3f43cu64);
+        let word = 0x9400_0000 | ((target.wrapping_sub(at) as i64 / 4) as u32 & 0x03ff_ffff);
+        assert!(calls_to(word, at, target));
+        assert!(!calls_to(word, at, target + 4));
+        assert!(!calls_to(word & !0x8000_0000, at, target), "b, not bl");
+        assert!(calls_to(0x97ff_ffff, 0x1000, 0xffc), "backwards");
     }
 
     #[test]
@@ -449,6 +597,8 @@ mod tests {
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
+        for range in OWN_GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
+        vinny_hook::points::hookable(&m, m.text_base + APPLY.0).unwrap();
         let text = m.section("__TEXT", "__text").unwrap();
         for r in [APPLY, VISITOR, REDUCER] {
             let mut other = file.clone();

@@ -684,3 +684,434 @@ Vencord grays embed images and iframes in **any** deleted message, so for embeds
 - Delete (from the other client) a message with: a unicode emoji, a still custom emoji, an animated custom emoji, a jumbo emoji-only message, a reply to a message with emoji, reactions (unicode and custom), and in a server a header with a role icon and a clan tag.
 - Expect: every emoji in the message gray; each in colour only while the mouse is on it, gray again when it leaves (the animated one keeps animating gray); avatar, name colour, role icon, clan tag, decoration in colour; attachments and stickers as before (each hovered on its own, also while an animated emoji in the same message animates).
 - Toggle the highlight off: emoji in colour. Clear Message History or MessageLogger off (restart): Discord's own look.
+
+## Round 2 plan (2026-12-20)
+Owner: "fix the fixes and test the tests solo subagents". Fixes: (1) a deleted file card's colour as Vencord, (2) Vencord's 150 ms ease-in-out fade between gray and colour. Tests, each fixed if wrong: (3) voice messages, (4) a message deleted by the alt, (5) jumbo emoji, (6) reply preview, (7) custom reaction emoji, (8) unicode role icon.
+- **Agent 9 (Opus, code):** the fade, in `crates/loader/src/deleted_media.rs` only. Writes § "Fade (agent 9)".
+- **Agent 10 (Opus, research only):** reactions, role icons, reply preview, jumbo emoji and the voice message player: which paint path each takes and how to gray or spare it. Writes § "Reactions, role icons, voice (agent 10)". No code edits.
+- **Integrator (main):** Vencord reference on screen for file cards and each test case (owner's Electron+Vencord client), on-screen tests in Vinny with every other plugin off, then the fixes agent 10 points to (after agent 9 is done, same file), build, test, vault.
+
+## Reactions, role icons, voice (agent 10)
+(agent 10, 2026-12-20. Static reading of stable 2.0.101652 only; no lldb, no screen. Offsets from vmaddr 0x100000000; guards are `vinny-locate --hash` over the whole function. [V] read in code, [L] seen live (by the integrator, 2026-12-20, only MessageLogger on), [G] guess. Section written in parts; later parts below.)
+
+**Not done yet when this part was written: the custom-emoji reaction's paint path (item 1) and the file card question (item 6). See the later parts.**
+
+### Integrator's on-screen results this agent builds on [L]
+- Unicode reaction (👍) on a deleted message: gray, colour on hover (already right).
+- **Custom-emoji reaction on a deleted message: stays in colour (wrong).**
+- Jumbo emoji, a deleted reply's own emoji and its preview's emoji: gray (right). A live reply quoting a deleted message: preview in colour (right).
+- Role icons (unicode ❄️ and image), badges, server tags in rows drawn deleted: in colour (right).
+
+### Voice messages (item 5) [V]
+- **Every non-visual attachment, voice messages included, is inside a box named `non-visual-{message}-{place}`, so `deleted_media.rs::parse` already grays it.** No new id is needed.
+- The list builder `+0x571f994` `(0x571f994, 0x57200f4, 0xadffac4f6e97e9a6)` (only caller: the mosaic builder `+0x574535c` at `+0x5745724`) walks 0x108-byte items (`x19`, `add x19, x19, #0x108` at `+0x571ff78`). Kind = `[x19] - 3`, tags 0..2 → 3 (`subs/csel` at `+0x571f9fc`):
+  | kind (tag) | builder | own id (setter) | wrapped by `+0x5731b20` `(0x5731b20, 0x5731c24, 0xdbb1d26237c79a5e)`, then id via `+0x85c4324` |
+  |---|---|---|---|
+  | 0 (3) file | file card `+0x574d608` | `file-card-{}-{}` inside | `file-spoiler-{msg}-{…}` (`+0x571faac`) |
+  | 1 (4) audio | `+0x574d14c` `(0x574d14c, 0x574d418, 0xed586c9c68947044)` (not obscured) or `+0x574c73c` `(0x574c73c, 0x574c920, 0x462446dfd6ead2ab)` (when `+0x875fc48` says hide) | `audio-{place}` through the other id setter `+0x73b7cc0` `(0x73b7cc0, 0x73b7db4, 0x14784752b5b9f953)` (template `0x13822ac0` = `\x06audio-\xc0\x00`) | `audio-spoiler-{msg}-{[att+0x1f0]}` (`+0x571fcb4`): the second number here is the attachment **id** |
+  | 2 (5) voice | `+0x574d418` `(0x574d418, 0x574d608, 0x280a80b3b5c84886)` | `voice-{place}` through `+0x73b7cc0` (template `0x137c1dd2` = `\x06voice-\xc0\x00`) | none (`+0x571fb50`) |
+  | 3 (0..2) text preview | `+0x5731f88` | | `text-preview-spoiler-…` |
+- Every branch ends at `+0x571febc` with the item box in `x26`; `+0x571fee4` makes a new box (`+0x62d9264`), `+0x571ff40` names it with `+0x85c4324` and template `0x138228c2` = `\x0bnon-visual-\xc0\x01-\xc0\x00`, args `[(&[props+0x28], u64 Display +0xdcc6a9c), (&[x19 + table[kind]], Display +0xddde504)]`, and `+0x571ff58` adds the item as its child (`+0x85c44e8`).
+- **The second number's field per kind** is the byte table at `0x10e712fe0` = `e8 f0 10 f8`: kind 0 → item `+0xe8`, kind 1 → `+0xf0`, kind 2 → `+0x10`, kind 3 → `+0xf8`. In each branch that same field is the `x1` given to the builder whose own id is `audio-{x1}` / `voice-{x1}`, i.e. the attachment's place (the main session saw `non-visual-…-1` for a file at place 1 [L]). So `non-visual-{msg}-{place}` for every kind, as `gone_at` expects.
+- Which of kind 1 / kind 2 Discord uses for a message with IS_VOICE_MESSAGE: [G] kind 2 (tag 5, `voice-{}`; `+0x74160b0` and `+0x7415130` both carry `VOICE_MESSAGES_A11Y_LABEL`). Either way the player is inside `non-visual-{msg}-{place}`.
+- The player itself: the chat crate registers `+0x551d9cc` `(0x551d9cc, 0x551dddc, 0xbaaded633dd9a137)` (from the registry `+0x5121888`, `voice_messages.rs:80–130`, "voice-message-cover", `VoiceMessageView`), a hosted part. So the `VoiceMessageView` entity is a child element of the leyline box tree, painted inside the gray box's effect group [G that the hosted view element is a child of the wrapper's children paint; V that cached views replayed there are gray, agent 3]. Its waveform/playback repaint notifies that view: gpui marks its ancestors dirty, so the row repaints with the wrapper [G].
+- **Spot for hover:** the effect probe `+0x93fe2e0` records the non-visual box's rect as for a file card. Nothing to add.
+- **A consequence for item 6:** `non-visual-{msg}-{place}` doesn't say which kind it wraps. To treat file cards differently from voice/audio (if Vencord leaves file cards in colour, item 6), the kind is `[x19]` at `+0x571febc` (tag: 3 file, 4 audio, 5 voice, else text preview), or the id set just before on the same handle chain (`file-spoiler-` for files, `audio-spoiler-` for audio, none for voice, `text-preview-spoiler-` for text). See item 6 below for the plan.
+- lldb (counts only): with a deleted voice message on screen, `b +0x571ff40` and count `[x19]` tags seen (expect 5 or 4 once per voice message); `b +0x93fe2e0` with `*(float*)($x2+0x78) == 0` must hit while the player paints.
+
+### Reactions (item 1): what is refuted [V]
+- **Agent 7's basis is wrong.** `+0x974e404` `(0x974e404, 0x974e480, 0x202401f9a2df1e05)` is not a paint: it clamps `s0` to 0..1, stores it at `[x0+0xa4]` (an opacity) and copies the 0xb0-byte builder to `x8`. It has ~120 callers all over (the div builder `+0xe0091f4` too). The blob-mask paint `+0x974e480` `(0x974e480, 0x974edf4, 0xcda84e2bd13baa92)` is only called from `blob_mask/sprite.rs` `+0x981fd40` `(0x981fd40, 0x9821c8c, 0x868bea597a70223d)`. Being next to it in the file means nothing.
+- The pill `+0x285bc4c` `(0x285bc4c, 0x285d898, 0xf31e2441bf4d86f9)` (from the bar `+0x283cac4` `(0x283cac4, 0x283cd5c, 0x965a010275877b7e)`) does not build the picture. Each reaction entry (0x28 bytes, `[x22+0x20]`, count `[x22+0x28]`) carries a `dyn Fn` (vtable slot `+0x28`, called at `+0x283cb7c`) that builds it. The pill only wraps the result: a 32-byte `ImageSource` at `sp+0x210` → mana's image builder `+0x967f4d4` `(0x967f4d4, 0x967f54c, 0x4fbb690e6680beef)` (source copied to builder `+0x58`, opacity `+0xa4` = 1.0) → opacity `+0x974e404` → into an element `+0x988ae88` `(0x988ae88, 0x988aedc, 0x479df8f5761381d0)` (arena, vtable `0x18d17748`, size 0x120; paint slot `+0x985133c` → `+0x979133c` → `+0x98412d4`).
+- Reaction emoji source helper `+0x29b73a4` `(0x29b73a4, 0x29b745c, 0x5b4f8131154fcf98)`: unicode (`[x1] != -1`) → `+0x7407870` `(0x7407870, 0x74078e0, 0xa0391bb8668ba768)` (the `emoji/{cp}.svg` path writer `+0x74074f4` is on its way); custom → the custom emoji request `+0x8a4cc5c` (size 44), which returns `ImageSource::Custom` with vtable `0x18c994e0` (`+0x8a0bb7c` stores tag 4 at `+0x8a0bc64`). It is called twice from `+0x28c9b6c` `(0x28c9b6c, 0x28c9e9c, 0x677789dbfc11577a)` (only caller `+0x29cecc8`).
+- **Still open, first [G]:** which code paints the custom reaction's picture. The pill's picture comes from a per-entry `dyn Fn` (`+0x283cb7c`), which I couldn't follow statically in the time I had. Since the unicode reaction in the same bar does go gray [L], the fill probe and `deleted_row` both work inside the reaction bar. The custom one fails at exactly one of these:
+  - **(a)** It is an `Img` painted by the image fill `+0xa0ac858` `(0xa0ac858, 0xa0ad0e8, 0x6b04d06a6eb0dd6f)`, but `picture()` stops early: source tag not 0/4, a third `Custom` vtable, a URL `custom_emoji_url` rejects, or `[C+0x38] != Img+0x531`.
+  - **(b)** It isn't painted by the fill at all. Candidates are the only other `paint_image` routes in mana: `LayoutImage` paint `+0x9849f5c` `(0x9849f5c, 0x984a7c0, 0xd119a8b89c55f242)` (its own grayscale byte at element `+0x2b0` → `+0x93fea3c` `(0x93fea3c, 0x93fef80, 0x2ee41b048a56098a)` → `paint_image` `w6`; Drawable paint `+0x978d690` `(0x978d690, 0x978d8a0, 0x1c31a113309cd65e)`), or the blob-mask sprite `+0x981fd40` (Drawable paint `+0x9792848` `(0x9792848, 0x9792aac, 0x40dc98e26b374720)`; grayscale hard-wired 0 in `+0x974e480`/`+0x9793f40`/`+0x9794374`).
+
+### Reactions (item 1): lldb recipe to pick the branch (counts and code offsets only, D15)
+With Vinny showing one deleted message that has **only** a custom-emoji reaction (still, not animated), mouse away, MessageLogger alone, force a repaint (scroll a little):
+1. Hit counts while the row repaints: `+0xa0ac858` (fill), `+0x9849f5c` (LayoutImage), `+0x9792848` (blob sprite). Compare with the same message's unicode-reaction case (fill only, expected).
+2. At `+0xa0ac858`, extend `lldb_emoji_decide.py` (research script; the integrator's to edit). Today it `continue`s silently on tags other than 0/4. Make it count `("tag", tag)` for those. For `other-custom`, add `hex(vt - base)` (a code offset, no data) and the box size `[C+0x50]`. A 16–22 px box under the row's slot with an unknown vtable or tag is the reaction.
+3. If (b) LayoutImage: at `+0x9849f5c` print `*(uint8_t*)($x0+0x2b0)` and the 4 f32 at `[$x3]` (size only), and scan the 0x320-byte element for the word `base+0x18c994e0` (print the offset where it sits, not the value). That gives the source field the hook can check.
+
+### Reactions (item 1): hook plan per branch
+Common to all three: gate on `deleted_row(window)` (innermost known row on the entity stack, drawn deleted, as `picture()` does). Remember the picture's box as a `Spot` (row, top view), so the existing dispatch probe redraws on enter/leave. Gray = 1 unless the mouse is in the box. Never gray anything that isn't proven to be an emoji: avatars (blob mask) and image role icons paint in the same row and must stay in colour (they do today [L]).
+- **(a) fill, unknown source:** don't widen `is_emoji` to "any Custom in a deleted row", because that would gray role icons, badges and clan tags. Find the new vtable's maker with `vinny-locate --refs <vt>` (an `adrp/add` followed by `mov w8,#4; str x8,[x19]`, as `+0x8a0bc58..+0x8a0bc68`). Add it as a third known loader: hash its maker, check its size and call at install as `loader_is` does, and add it to the `--ignored` test. If the tag isn't 0/4 (e.g. 3, a RenderImage per frame), the discriminator has to come from build time instead (below).
+- **(b) LayoutImage:** a probe at `+0x9849f5c` entry (`x0` = &LayoutImage, `x3` = &Bounds<Pixels>, `x6` = window; registers only, so a `probe` can write through `x0`). If `deleted_row(x6)` holds and the element's source (field from recipe 3) is the custom emoji loader `0x18c994e0` (or a `/emojis/` URL), write `[x0+0x2b0] = 1`, or 0 while the mouse is in `[x3]`. The element is rebuilt each render, so writing it is safe; still, only write 0 back where Vinny wrote 1 (track it like `picture()` does). The byte reaches `paint_image` on both the sprite and the HDR path, and through the effect group (`+0x93fea3c` → `+0x93feec4`). Guards: `+0x9849f5c`, `+0x978d690`, `+0x93fea3c`, `paint_image` `(0xa105d68, 0xa1068f8, 0xdc346935b66ab0cf)`, and the `ldrb w6` read at `+0x93feaec`'s setup (`+0x984a5f4` passes `&self+0x2b0`).
+- **(c) blob sprite:** no flag of its own. Probe `+0x9792848` entry to open a thread-local scope (only if `deleted_row` and the sprite's source is the custom emoji loader; the source offset needs recipe 3 on `+0x9792848`'s `x0`), then force `w6 = 1` at `paint_image` `+0xa105d68` entry while the scope is open (bounds `x1` for hover), and close the scope at return (an `around` hook). Avatars take this path too, so the source check is mandatory.
+- **Fallback if no source check is possible:** mark at build. The reaction bar `+0x283cac4` is built inside the row's render (message known: `message_row::drawing()` or `deleted_row` on the stack during layout, agent 7 [G]). The pill's picture goes through `+0x967f4d4`'s builder, whose opacity Discord sets with `+0x974e404` at `+0x285c558`/`+0x285c61c`/`+0x285cf2c`. That is the one place every reaction picture passes, and it is reaction-only when filtered by return address. But it is an opacity, not a grayscale, so it can't gray by itself. It can only *tag* the element (e.g. remember its arena pointer) for a paint-time check. Prefer (a)/(b)/(c).
+
+### Role icons, badges, tags (item 2)
+- Seen in colour in deleted rows [L]. Why, for the image ones [V from `deleted_media.rs`]: role icons are `https://cdn…/role-icons/…`, badges and clan tags other CDN paths, and `custom_emoji_url` accepts only the `/emojis/{digits}.{ext}` first segment. The unicode ❄️ role icon also stays in colour [L], so it does **not** reach the fill as an `emoji/<hex>.svg` path inside the row [G for the exact route; not traced]. **To keep it so:** never widen `is_emoji` beyond Discord's exact Twemoji path and the CDN `/emojis/` URL, and gate any new reaction path on its own loader (item 1), not on "picture in a deleted row".
+
+### Reply preview and jumbo emoji (items 3, 4)
+- All seen right on screen [L]: a deleted reply's own emoji and its preview's emoji are gray, and a live reply quoting a deleted message has its preview in colour. `deleted_row` takes the **innermost** row on the entity stack, which is the replying row, not the quoted message, so each `li` decides for itself, as in Vencord. Jumbo emoji are gray (same fill, bigger box). Nothing to change.
+
+### File cards and the other non-visual items (item 6)
+- **Vencord's patch** (`src/plugins/messageLogger/index.tsx`, fetched 2026-12-20) [V]: on the renderer found by `#{intl::REMOVE_ATTACHMENT_TOOLTIP_TEXT}` it inserts `"messagelogger-deleted-attachment": item?.originalItem?.deleted` into the classNames object right after `.SPOILER,` (`match: /\.SPOILER,(?=\[\i\.\i\]:)(?<=item:(\i),.{0,200}?)/`), and sets `canRemoveItem && !deleted`. So the class goes on whatever element that renderer gives the spoiler class to: the mosaic item's wrapper. The CSS (`messageLogger.css`) grays `.messagelogger-deleted-attachment` and, inside `.messagelogger-deleted`, only `.emoji`, `[data-type="sticker"]`, `[class*="embedIframe"]`, `[class*="embedSpotify"]`, `[class*="imageContainer"]`.
+- **The primary evidence is on screen** [L, the integrator, earlier]: the owner's Vencord client grayed an edit-removed image but kept an edit-removed **file card in colour**. So Discord web doesn't render a generic file through that class-bearing wrapper (or the wrapper the class lands on isn't the file card's). In a deleted message a file card has no `imageContainer`, so it stays in colour there too [G from the CSS].
+- Voice messages and audio files: whether Discord web renders them through the same class-bearing item as images isn't decidable from Vencord's source [G]. Vencord PR #4342 (the current patch) says nothing about kinds. Check on screen if a voice message can be had (desktop can't record one); otherwise treat them like the file card [G], as the closest kind on Discord web (both are non-mosaic attachment components).
+- **How Vinny can tell the kinds apart at build time [V]:** in `+0x571f994` each item's own spoiler id goes through the same setter Vinny wraps (`+0x85c4324`) **immediately before** that item's `non-visual-` id on the same thread, with no other `+0x85c4324` call in between: kind 0 file → `file-spoiler-{msg}-…` (`+0x571fac8`); kind 1 audio → `audio-spoiler-{msg}-{att id}` (`+0x571fcd0`); kind 3 text preview (or its file-card fallback) → `text-preview-spoiler-…` (`+0x571fe90`); kind 2 voice → **none** (the voice branch names only through `+0x73b7cc0`). So `set_id` can keep a thread-local "last item kind + message" set by those three prefixes and taken (and cleared) by the next `non-visual-{msg}-{place}` with the same message. Kept → that kind; nothing (or another message) → voice. If item 6 is settled as "file cards stay in colour", gray `non-visual-` only for kinds that should go gray. Unit-test the sequence; lldb: `b +0x85c4324` with `$lr` in `+0x571f994`, print only the id's prefix up to the first digit (no numbers) to confirm the order.
+- **Alternative (no sequence state):** the kind tag is `x22` (`ldr x22, [x19]` at `+0x571fec0`) when `+0x85c4324` is called from `+0x571ff40`. A replacement can't read a callee-saved register reliably from Rust, so this needs an asm shim; the sequence above is simpler.
+
+### Summary for the integrator
+1. Custom reaction: path **unproven**. Run the recipe, then the matching branch plan (a/b/c). Agent 7's blob-mask link is refuted.
+2. Role icons: nothing to do. Keep `is_emoji` exact.
+3/4. Reply preview, jumbo: right as they are.
+5. Voice: already `non-visual-{msg}-{place}` → gray today [V]. The player is a hosted `VoiceMessageView` inside that box [G].
+6. File card: Vencord leaves it in colour [L]. To match, tell the kinds apart with the spoiler-id sequence above. Voice/audio: [G] treat like the file card unless seen otherwise.
+- Checked [V]: the three spoiler templates (`0x13822880`, `0x13822893`, `0x138228a7`) are loaded only in `+0x571f994`, and the wrapper `+0x5731b20` calls no box id setter, so nothing else can set the "last kind" between a spoiler id and its `non-visual-` id. **Second user of `non-visual-{}-{}`:** `+0x6a9b1fc` (0x6a9b1fc, 0x6a9bba8, 0x35268e319f9b0f62), (it also builds both players `+0x7415130`/`+0x74160b0`; probably the search/inbox timeline, not read). There the sequence wasn't checked: a `non-visual-` with no kept kind is "voice" by the rule above. Either gate the kind rule on the setter's return address (`+0x571ff44`), or accept that timeline items follow the message's look.
+
+## Fade (agent 9)
+(agent 9, 2026-12-20. Static reading of stable 2.0.101652 and of the shaders embedded in it; nothing run in Discord, no lldb. Offsets from vmaddr 0x100000000; guards are `vinny-locate --hash`. Code: `crates/loader/src/deleted_media.rs` only. Tags: [V] read in code, [L] seen live, [G] guess.)
+
+**Not seen live yet, first:** none of this has run in Discord. The attachment/sticker/embed fade only writes a value where 0.999 was written before. The emoji fade is new: mid-fade, Vinny calls Discord's effect paint `+0x93fe2e0` with an effect and closure it built itself. It is read in code and checked by the `--ignored` test, but has never run. If it is wrong, Discord can crash on the first hover over a deleted message's emoji. Not done: Vencord's fade **when a message becomes deleted** (and when the highlight is toggled back on). Vinny goes gray at once there. It needs one line in `message_row.rs` (below).
+
+### What Vencord does [V, messageLogger.css, fetched today]
+- `.messagelogger-deleted-attachment, .messagelogger-deleted :is(.emoji, [data-type="sticker"], [class*="embedIframe"], [class*="embedSpotify"], [class*="imageContainer"]) { filter: grayscale(1) !important; transition: 150ms filter ease-in-out; &:hover { filter: grayscale(0) !important } }`.
+- So each item fades on its own, over 150 ms with `ease-in-out` (`cubic-bezier(0.42, 0, 0.58, 1)`): gray to colour on hover, back on leave. Because the transition sits on the gray rule, it also fades when the class arrives on a node already on the page: a message deleted while on screen, an attachment removed by an edit, or the highlight toggled on. Toggling the highlight off drops the transition with the class, so that change is instant.
+
+### The shaders (metallib embedded in the binary) [V]
+- The binary holds six `MTLB` blobs. The gpui one starts at file offset `0x128819fb` (340413 bytes: `effect_vertex` … `damage_copy_fragment`). Each function is LLVM bitcode in a `0x0B17C0DE` wrapper, and Homebrew's `llvm-dis` (LLVM 23) reads them.
+- **`polychrome_sprite_fragment`:** `PolychromeSprite = { i32 order, i32 layer, AtlasTile, i32 grayscale, f32 opacity, Bounds, ContentMask, corner radii }`. The shader does `icmp eq i32 grayscale, 0`; when it isn't 0, rgb becomes `0.2126 r + 0.7152 g + 0.0722 b`. **It is on/off: no sprite field can hold a fraction of gray.** `paint_image` stores `Img+0x531` there as a u32 (agent 7). The only float is opacity, which multiplies alpha.
+- **`effect_fragment`:** when `params[5].y` (the saturation) or `.z` ≠ 1, it un-premultiplies and applies exactly CSS `saturate(s)`: rows `(0.213+0.787s, 0.715-0.715s, 0.072-0.072s)`, `(0.213-0.213s, 0.715+0.285s, …)`, `(…, 0.072+0.928s)`. It then multiplies by `.z`, clamps and premultiplies again. CSS `grayscale(g)` is the same matrix with `s = 1 - g`, so **saturation = 1 - grayness is exact CSS**. The end values match the sprite's own grayscale to about 0.3% (0.213 vs 0.2126).
+
+### The effect paint, as an emoji's fade calls it [V]
+- `+0x93fe2e0` `(0x93fe2e0, 0x93fea3c, 0x1c81fc88606203b7)`: x0 = window, x1 = &bounds (logical px), x2 = &effect, x3 = &closure.
+- **Effect (x2):**
+  - `[+0]` i32 is the mask tag; -1 means none, and then `+4..+0x5c` are only read on the mask path (`+0x93fe628`).
+  - `+0x60` q are read only when `+0x80` > 0.
+  - `+0x70` opacity, `+0x74` blur, `+0x78` saturation, `+0x7c` the other factor.
+  - `+0x84` is a flag byte; with it 0, the group's padding is 0.
+  - The effect is skipped when opacity ≥ 1, blur 0, both factors 1, no mask and `+0x80` ≤ 0.
+- **Closure (x3):**
+  - `[+0]` = & a flag byte; with it 0, `[+8]`/`[+0x10]` are never read.
+  - `[+0x18]` = the App, only handed on to the child.
+  - `[+0x20]` = the child, an `ArenaBox<dyn Element>`.
+- **Every way through it paints the child exactly once** with flag 0 and `+0x84` 0:
+  - no effect: `+0x93fe7b4`;
+  - the effects check `+0xa0e0144(window+0x37a8)` false (a RefCell'd mode byte `== 2`): `+0x93fe8c8`;
+  - the effect path, after begin-effect `+0x93fe6c4`: `+0x93fe9fc`.
+  - The flag-set paths (`+0x93fe828`, `+0x93fe95c`) aren't taken.
+- The effect paint also saves the element opacity (window `+0x412c`), sets it to 1 for the child, folds it into the group's opacity, and puts it back. Its content-mask push (window `+0x2cc8`, `+0x93fe6d8..+0x93fe720`) happens only when the `+0x84` flag gives the group padding, so it is skipped for Vinny's call.
+- Children paint `+0x9fc8db4` `(0x9fc8db4, 0x9fc8df0, 0x8bcd8c0a5929add1)`:
+  - `ldr x8,[x0]; ldrb w8,[x8,#0x10]; tbz → panic` (the arena-live check);
+  - `ldp x8, x9, [x0,#8]; ldr x3,[x9,#0x30]; br x3`, so the child's paint is called with (data, window, App).
+- **A group opened only at paint is legal [V]:**
+  - Begin-effect `+0x9fc44f8` `(0x9fc44f8, 0x9fc4e2c, 0x272c420312bd9332)`:
+    - It copies the 0xb8 descriptor into a new box, pushes it as op tag 0xf onto the frame's op list (`+0x658`, 0x100-byte ops), and adds 1 to the nesting count `+0x830`.
+    - If a group is already skipped (`+0x828` ≠ 0) or the opacity is ≤ 0, it adds 1 to `+0x828` and returns.
+    - Otherwise it reads the frame's current clip (top of `+0x800` → entry of `+0x7e8`; bounds-checked, panics `+0x9fc4de4`) and pushes its group state onto `+0x5e0` (0xd8 each).
+  - End-effect `+0x9fc39c0` `(0x9fc39c0, 0x9fc44f8, 0xf0f7cec691d56b2c)` pushes op 0x10, takes 1 off `+0x830` (not below 0), then takes 1 off `+0x828` if it isn't 0, or else pops `+0x5e0`.
+  - So each begin/end pair is balanced within itself, and neither reads anything a prepaint left.
+  - The prepaint helper `+0x93fd8dc` (called by the wrapper's prepaint `+0x95b9988`) opens its own begin/end pair on the same frame (`+0x93fdc48`, `+0x93fdd20`) around the children's prepaint, balanced the same way. Nothing found matches prepaint groups to paint groups by order.
+  - The group is recorded inside the emoji's own paint, so a cached view's replay copies it whole.
+  - Guarded: both functions, and the effects check `+0xa0e0144` `(0xa0e0144, 0xa0e017c, 0x53cd68857eff415d)`.
+- The image fill `+0xa0ac858` takes x0 and x1 only. All four calls (`+0xa03172c`, `+0xa0317a4`, `+0xa0318b0`, `+0xa031928`) are `mov x0, sp; mov x1, x19; bl`.
+  - Its result isn't used: three calls go on to code that writes or ignores x0.
+  - The call at `+0xa0317a4` branches straight to its caller's `ret` (`+0xa03194c`), so x0 leaves `+0xa03167c` as the fill left it. That function's other ways out leave x0 as other calls left it, so it returns nothing either.
+  - Vinny's replacement still hands x0 back as the original returned it, so nothing changes even there. On the faded path, x0 is what the effect paint returned. The `--ignored` test asserts those words, the children paint's seven words, the effect's four reads from x2, and its five `bl` to the children paint.
+
+### What Vinny does (`deleted_media.rs`)
+- **Fade per box:**
+  - A `Fade { from, to, start, factor }` per gray box, keyed by (row, view, the box's rect bits): 1 = gray, 0 = colour.
+  - Value = `from + (to - from) · ease_in_out(elapsed / (150 ms · factor))`.
+  - `ease_in_out` solves CSS `cubic-bezier(0.42, 0, 0.58, 1)` by bisection.
+- **Reversal [V, drafts.csswg.org/css-transitions-1 fetched today, §3 "reversing-adjusted start value"]:** this is CSS Transitions 1, "Faster reversing of interrupted transitions". A running fade given the other end starts from its current value. Its factor = |eased progress × old factor + 1 − old factor|, clamped to 0..1, so a fade left at 1/3 of its time comes back in 23% of 150 ms.
+- **First sight:** a box seen for the first time starts at its target with no fade: gray, or in colour if the mouse is already on it. A box already seen fades when the mouse goes onto or off it.
+- **Attachments, embeds, stickers:** the effect probe writes `saturation_of(g) = clamp(1 - g, 0, 0.999)` into the paint's stack copy (only when ≠ 0). `HOVERED` stays the cap.
+  - Why 0.999 still matters: the wrapper's prepaint chose the effect path from the wrapper's own 0, and exactly 1.0 would make the paint skip the effect.
+  - A faded value is never taken for Discord's: the wrapper paint rebuilds the stack copy from the wrapper on every paint (`+0x95b9518`, `+0x95b9658..64`), so the probe reads 0 again next frame.
+- **Emoji:**
+  - The fill `+0xa0ac858` is now replaced (`inline::install`), where agent 8 had a probe there; the decision is the same `picture` logic. The emoji fade calls the effect paint through the EFFECT probe's `original`, the relocated entry (`inline::probe` returns its trampoline page there [V]).
+  - At rest the sprite's byte does it (1 gray, 0 colour). Mid-fade (0 < g < 1) the byte is set to 0 and Vinny calls the effect paint: x1 = the emoji's own box `[C+0x50]`, the effect `{-1, …, 1.0, 0, 1-g, 1.0, 0, 0}`, and the closure `{&0, 0, 0, 0, &child}`.
+  - The child is `{&ARENA_LIVE (byte +0x10 = 1), C, &vtable (+0x30 = paint_child)}`, and `paint_child(C, window, _)` runs Discord's original fill. So the emoji paints in colour inside one desaturated group.
+  - The saturation there is never 0, so Vinny's own effect probe passes it by. The call goes to the probe's trampoline once that is installed.
+- **Frames:**
+  - A running fade arms one `dispatch_after_f` 8 ms ahead on the main queue. It redraws (`notify_entity`) the row and the view of each box whose fade hasn't had its last frame drawn, then arms again while any remain.
+  - A fade whose end no paint has drawn 100 ms after that end (its row stopped painting, or the main thread was held up) gets one last redraw and is then given up, so a held-up timer still lands the end value. Nothing is armed while nothing fades.
+  - Mouse events still redraw on enter/leave, as before; the paint starts the fade.
+- **D25:** with nothing deleted no box is gray. The effect probe returns at its first test, and the fill wrapper calls Discord's fill after the same three loads as before. No timer is armed.
+- **Guards:**
+  - The emoji part as before, plus `FADE_RELIED`, checked on its own: the effect paint, the children paint `(0x9fc8db4, 0x9fc8df0, 0x8bcd8c0a5929add1)`, the effects check, and begin- and end-effect.
+  - On a mismatch, emoji switch between gray and colour at once (as before), and the log says "… without the fade: …".
+  - Attachments need nothing new: the effect paint was already guarded.
+
+### Differences from Vencord left (each with what fixes it)
+1. **No fade when a message becomes deleted while on screen**, when an edit removes an attachment, or when the highlight is toggled back on. Vencord fades to gray over 150 ms; Vinny goes gray at once. Paint can't tell "just turned gray" from "first time painted" (a row scrolled back in, a channel switch). Only the look's change time can, and `message_row::set` has it.
+   - **Proposed (integrator):** in `deleted_media.rs`, add `pub(crate) fn turned_gray(message: u64)`, which records message → `Instant::now()`. In `grayness`, a first-seen box in a row whose message (`row_message`) turned gray < 300 ms ago starts as `Fade::rest(0.0, now).toward(1.0, now)` instead of at rest.
+   - In `message_row::set`, call it when `drawn_deleted()` goes false→true or `gone_at` gains a place. Toggling off stays instant, as in Vencord.
+   - Edge [G]: when an edit removes an attachment and the others shift, they are first-seen at new rects and would fade from colour too.
+2. **Scrolling a box under a still mouse:** the box is painted at a new place each frame, so each frame it is first-seen and takes its target at once (colour under the mouse). Chrome holds the hover until the scroll ends and then fades. Keying the fade by something scroll-proof needs the box's place inside its row, which paint doesn't give. Same as before this change, just without a fade.
+3. **The 8 ms timer** isn't synced to the display. gpui draws at its next frame, so on 60 Hz every frame gets a fresh value; at 120 Hz most do.
+
+### How to check
+- **lldb (counts only, D15):**
+  0. Break at `+0x93fe2f0`, not `+0x93fe2e0`: the entry's first 16 bytes are Vinny's probe jump, and the emoji fade enters through the probe's trampoline, which rejoins at `+0x10` (x0–x3 untouched until `+0x93fe310`).
+  1. With a deleted message holding a custom emoji, `b <slide>+0x93fe2f0 -c '*(float*)($x2+0x78) > 0 && *(float*)($x2+0x78) < 0.999'` while hovering the emoji: about 9–18 hits per hover (one per frame for 150 ms). For Vinny's own calls, `*(char*)*(long*)$x3 == 0` (the closure's flag) and the return address is in `libvinny_loader`.
+  2. Hover an image: the same breakpoint at `+0x93fe2f0` shows `+0x78` rising from 0 to 0.999 over the frames.
+  3. Idle, mouse away: no hits of the condition, and no `dispatch_after_f` from the loader (`b dispatch_after_f` with the caller in `libvinny_loader`: 0 hits).
+- **On screen (every other plugin off):**
+  - Hover a deleted image, file card, sticker and emoji: each fades to colour in about 0.15 s and back to gray in about 0.15 s.
+  - Leave half-way: it turns back at once from where it was, with no jump.
+  - Look for cropping or a pop at the start or end of an emoji's fade: a 1-px edge, a brightness step at 0.999 to sprite, or the emoji clipped by its box.
+  - Animated emoji keep animating while fading.
+- **loader.log:**
+  - "hooked the image fill: MessageLogger draws a deleted message's emoji gray, fading to colour while hovered". If instead it says "… without the fade: …", the emoji fade's guards failed.
+  - Once, the first time an emoji fades: "MessageLogger: a deleted message's emoji fades in a saturation group".
+  - No ids anywhere.
+
+## Window refresh (agent 11)
+(agent 11, 2026-12-20. Static reading of stable 2.0.101652 only: no lldb, no screen, no code edits. Offsets from vmaddr 0x100000000; guards are `vinny-locate --hash`. [V] read in code, [L] seen live, [G] guess. Written in parts; later parts below.)
+
+**Not done, first:**
+- **Nothing here has been seen live.** It is all read in code.
+- **Where the fork sets `refreshing` back to 0 is not found** (what was searched: "Not found" below). That is why the plan calls refresh only in phase 0, outside any draw, where Discord itself calls it. The research section's lldb recipe 1 finds the clear site.
+- No code changed.
+
+### First findings (part 1) [V]
+- **`Window::refresh` is `+0xa118178` (84 bytes), x0 = `&mut Window`.** `ldr x8,[x0,#0x37a8]` (the invalidator, an `Rc<RefCell<…>>`), borrow check `[x8+0x10] < isize::MAX` (else panic at `+0xa1181b8`), phase byte `[x8+0x70]`; if the phase is 1 or 2 it returns; else `strb 1 → [x0+0x4146]` (`refreshing`) and tail-calls `+0xa0dece8(invalidator, 1)` (`set_dirty(true)`).
+- **`set_dirty` `+0xa0dece8`:** `borrow_mut` (`[rc+0x10]` must be 0, else panic `+0xa0dee38`), dirty byte `[rc+0x71]` set, update count `+0x48` += 1, clones the platform waker (`Option<Rc<dyn Fn()>>` at `+0x38`/`+0x40`), drops the borrow and calls it (vtable `+0x28`): a frame is asked for. (Corrected in part 2: the waker is called on **every** call, not only on clean → dirty.)
+- **The fork's cached-view reuse check reads it:** in the cached prepaint `+0xa11f874` (from the view prepaint `+0xa119c68`, view.rs:629), after the cache-key compares, `+0xa121820` `bl +0xa013c98(window+0x3838, &entity)` (`dirty_views.contains`) and `+0xa12182c` `ldrb w8,[window+0x40ec+0x5a]` = `window+0x4146`; either set → `b +0xa12025c` (render again). So `refreshing` re-renders every cached view, as upstream's `AnyView::cached`.
+
+## Own edits' local apply (agent 12)
+(agent 12, 2026-12-20. **Static reading of stable 2.0.101652 only: no lldb, no screen, no code changed.** Which update reached the cache last in the integrator's run (the order of the gateway echo and the server's answer) is **[G] until the lldb recipe below is run**. Offsets from vmaddr 0x100000000; guards are `vinny-locate --hash`. Tags: [V] read in code, [L] lldb, [G] guess.)
+
+**The bug, explained [V for the path, G for the order].** Remove Attachment's server answer is applied through Discord's own local apply `+0xad3f43c`, which Vinny doesn't hook, so MessageLogger never rewrites it. Second removal in the integrator's run: the gateway echo `[B]` was rewritten to `[A(kept), B, zip(kept)]` and the look got `gone_at = [0, 2]`; then the server's answer `[B]` replaced the cached list. Discord drew `[B]` with place 0 gray. In the first removal the answer came first and the echo second, so the rewrite won. It is a race between the HTTP answer and the gateway echo.
+
+### 1. Where the answer is applied [V]
+- `confirm_remove_attachment`'s poll `+0x547d34c` `(0x547d34c, 0x547dc88, 0xcbfd6f905ac4e643)`. When the PATCH future answers Ok (tag ≠ 2), it copies the answer's 0x230-byte Message to `sp+0x80` and calls `+0xb087280(x0 = &Client [fut+0x88], x1 = channel [fut+0x90], x2 = &Message)` at **`+0x547d950`**. It is called on success only.
+- `+0xb087280` `(0xb087280, 0xb087494, 0xe522a46b2d855db5)`:
+  - It serializes that Message to JSON text through `+0xdabd188` `(0xdabd188, 0xdabd198, 0x763150e568e171e6)` → `+0xda91f2c` `(0xda91f2c, 0xda926ac, 0x2f4e9519e831c639)` (serde, the API's key names), into a `String` at `sp+0`.
+  - It builds `Args {name "MESSAGE_UPDATE" (0x112a8707c, 14), json ptr, json len, &key}` at `sp+0x80` and calls **`+0xad3f43c`** at `+0xb08738c` (returns to `+0xb087390`).
+  - It drops `Out`'s Vec, sends local event 9 `{channel}`, then frees its String (`+0xc18d1dc` at `+0xb087410`).
+  - **So it is JSON text through Discord's local apply, and nothing builds a store update directly.** The reducer (`+0xd39bb40`, § Q6) writes the attachments at message `+0xa0/+0xa8/+0xb0`, as for a gateway event.
+- `+0xad3f43c` `(0xad3f43c, 0xad3f5d8, 0xf2b21956e88a58ad)` only **borrows** the Args: `ldp x1,x2,[x21]`, `ldp x3,x4,[x21,#0x10]`, `ldr x8,[x21,#0x20]` at `+0xad3f504..+0xad3f50c`, passed straight to `+0xb76c738`. It takes the cache write lock itself at `+0xad3f4a4` (`+0xb7d3068`), so **no caller holds a cache guard at its entry** (the lock-order check would panic otherwise).
+- **The JSON's form, compared with the gateway's:**
+  - The Message serializer writes snowflakes through `+0xdac3880` `(0xdac3880, 0xdac3974, 0xb0ba8c5950ca1e4c)`: `:` (0x11360b565), then itoa into a 20-byte buffer (`+0xdd44c84` `(0xdd44c84, 0xdd44cb8, 0x9effdf7e68915921)`), then `+0xdc73970` `(0xdc73970, 0xdc739e4, 0xadd1fdfa27d5c4a3)`, which writes `"` (0x11361c0b7), the text, and `"`. **Ids are quoted strings**, as the plugin reads them.
+  - The attachment item serializer `+0xda91ad4` `(0xda91ad4, 0xda91f2c, 0x225fa741cea619c6)` (from the list serializer `+0xdac55f0` `(0xdac55f0, 0xdac5768, 0x5b14ca60c3f8c4be)`, stride 0x230) writes `"id"` from item `+0x1f0` through the same `+0xdac3880`.
+  - `"attachments"` is written unconditionally (`+0xda921b8`, the Message's Vec at `+0xa0`; there is no skip check), so the answer **always carries the full list**, empty or not. To MessageLogger, an empty list means "all removed".
+  - There is no `op`/`d` wrapper, so `rewrite_event` takes it as the bare `d`.
+
+### All local MESSAGE_UPDATE sources (every caller of the reducer chain, by `--refs`) [V unless tagged]
+| Source | Path | JSON | Attachments? |
+|---|---|---|---|
+| Remove Attachment `+0x547d950` | `+0xb087280` → `+0xad3f43c` | server answer (whole Message) | yes, server's list |
+| Suppress Embeds `+0x547e1e4`, `+0x549ebc0` | same | server answer [V shape: 0x230 copy from the poll result, as Remove] | yes |
+| Forum add media `+0x654fccc` | same | server answer [V shape] | yes |
+| Modify Attachment `+0x70898a0` | same | server answer [V shape] | yes |
+| Edit result `+0xb0f6dd8` (messages.rs:1317; from the outbox `+0xaefbde8` at `+0xaefe73c`, and `+0x6b8652c`, `+0x89438ac`, `+0xb0f7400`) `(0xb0f6dd8, 0xb0f6fd4, 0x3e8932e256d66fc7)` | if `[arg+0x2c8] != -1`: `+0xb087280` at `+0xb0f6e80`; **else** `+0xad05de4` at `+0xb0f6ed4` (see below) | server answer | yes |
+| Optimistic text edit `+0xb0f81e8` (messages.rs:1274–1281) `(0xb0f81e8, 0xb0f861c, 0x8cb2d8dcf86d1d52)`, from `+0x6b8652c`, `+0x89438ac`, `+0xaefbde8` | `+0xad3f43c` at `+0xb0f8448` | a Map with `content` (0x112a847e7) and `components` (0x112a847ee); `id`/`channel_id` [G, required or it isn't applied] | no |
+| AI `+0xb03d65c` (ops/ai.rs:510; UI chat/ai.rs:86 `+0x50d8e98`) `(0xb03d65c, 0xb03de24, 0x5979a7aa242620cd)` | `+0xad3f43c` at `+0xb03dbb0` | Map `id`, `channel_id`, `content` [G: "show original" after a translation] | no |
+| Publish/crosspost `+0x6bd9ee8` (publish.rs:195, channel_following.rs:135) `(0x6bd9ee8, 0x6bda3d4, 0xb0b195afcb0a5d12)` | `+0xafabcd4` → `+0xad3f43c` | whole Message via `+0xdabd188` (server answer) | yes |
+| Polls `+0x50d7070` (pane_polls.rs:301, reactions.rs:2090) `(0x50d7070, 0x50d74e4, 0x3397a0cba2731bbb)` | `+0xafabcd4` → `+0xad3f43c` | not read [G: poll results] | [G] |
+| **Translate** `+0x4f93c34` (ops/ai.rs:409/410, from `+0x50f613c`) `(0x4f93c34, 0x4f93fdc, 0x8986082ac73a612b)` | **bypasses `+0xad3f43c`**: own lock `+0xb0fc04c`, then `+0xb76c738` at `+0x4f93ed0`, release `+0xb0fdc10` | Map `id`, `channel_id` (0x10e568df2), `content` | **no** |
+- Other callers of `+0xad3f43c` apply other names: GUILD_DELETE `+0xaeb0ca0`, GUILD_MEMBER_UPDATE `+0xaffb3c4`, and the `+0xafabbf0` wrapper (USER_UPDATE, CHANNEL_DELETE, THREAD_CREATE, GUILD_MEMBER_UPDATE).
+- The sibling `+0xad3effc` (group_dms.rs:68, via `+0xb087184`/`+0xafab7cc`) carries only CHANNEL_CREATE/UPDATE/DELETE: none of its 9 callers names MESSAGE_UPDATE.
+- The other reducer entries are the gateway (`+0xb78dd40`), push replay (`+0xd1505b4` MESSAGE_ACK, `+0xd150ce8`, `+0xd151e2c`), READY (`+0xd2744e4`, `+0xd21b968`, `+0xd27b818`), `+0xad4fc24` (outbox MESSAGE_CREATE) and `+0xad4f3d8` (CHANNEL_DELETE).
+- **So every local MESSAGE_UPDATE that can carry attachments goes through `+0xad3f43c`.** The one that bypasses it, Translate, carries only `content`. Leaving it alone is right: Discord's translation isn't an edit.
+- **Direct store write, no JSON:** `+0xad05de4` `(0xad05de4, 0xad05ef8, 0xf1b2b6478c7ed5ef)` takes the write lock, finds the channel (`+0xd06f284` on cache `+0xac10`) and inserts the Message struct with `+0xd1ffa88(channel, &msg, 1)` `(0xd1ffa88, 0xd1ffe88, 0xc40eec55691381f3)` (a vec_deque insert). Its only caller is `+0xb0f6dd8`'s `[arg+0x2c8] == -1` branch.
+  - [G] That branch is a **send** finishing (the sent message replacing its pending copy). An edit carries the old text at `+0x2c8` and takes the `+0xb087280` branch. lldb check 3 below settles it.
+  - If an own **edit** ever takes `+0xad05de4`, a hook on `+0xad3f43c` won't see it. `+0xad1d2b8` (also `+0xd1ffa88`) is the other direct insert [G: message pages fetched over REST].
+
+### 2. Optimistic update on Remove Attachment [V]
+None. Between the click and the answer, `+0x547d34c` calls `+0xb0875a8` (the cached ids), the filter `+0x5570b08`, the body serializer `+0xc279314`, the http future `+0x5437e2c` (http/client.rs), `threads.rs:793` `+0x548c470`, and drop/glue functions. No call to `+0xad3f43c`, `+0xb087280`, `+0xb76c738`, `+0xd265194`, `+0xafb4fb8` or `+0xad05de4`. The only store-touching call is `+0xb087280` at `+0x547d950`, after an Ok answer.
+- The callees' own callees weren't all walked. A direct store write hidden deeper is unlikely, since every entry into the reducer chain is listed above: [G]. lldb check 2 counts it.
+- The future is the `confirm_remove_attachment::{{closure}}` task (poll in the vtable at `0x18a38f58`, spawned via `+0x559f1c8` from `+0x4fb02a8`). Which thread runs it (gpui's main thread or the client's runtime) is [G]: lldb check 4.
+
+### 3. Hook plan
+**Where:** replace **`+0xad3f43c`** (inline stand-in, `vinny_hook::inline::install`, keep `.original`), in a new loader module (e.g. `local_apply.rs`; it touches neither `gateway.rs` nor `inject.rs`'s guards).
+- **Signature** (as `inject.rs` already calls it, ABI proven by `the_answer_comes_back_through_x8`): `unsafe extern "C-unwind" fn(client: *const u64, args: *const Args, location: u64) -> Out` (Out is 0x20 bytes, returned through x8).
+- **Prologue** `sub sp; stp ×4; add x29` has no PC-relative instruction, and nothing branches back into the first 16 bytes [V]. Still run `points::hookable` at install.
+
+**Stand-in, in order:**
+1. If nothing is asked of this call, return `original(client, args, location)` untouched. That is: `REWRITTEN` doesn't contain the event's name, the name isn't exactly `MESSAGE_UPDATE` (read `[args+0]`/`[args+8]` with `safe_read`, len 14), or this is Vinny's own inject (step 5). Only MESSAGE_UPDATE: GUILD_DELETE, USER_UPDATE etc. come through here too, and no plugin has seen them from this path.
+2. Read the JSON (`[args+0x10]`, `[args+0x18]`, `safe_read`, ≤ 64 MB, must start with `{`, UTF-8).
+3. Ask the plugins **for this client's account**: `native::rewrite_for(vec![(name, json)], gateway::me_of(client as u64))`. Don't use `rewrite()`: the `CLIENT` thread-local is only set on the gateway's thread, and MessageLogger's log is per account, so the wrong `me` silently returns Keep. It waits 150 ms at most (as the gateway does). No cache guard is held here [V], so the plugin thread can't deadlock with it.
+4. `Some((new_name, new_json))` with `new_name == "MESSAGE_UPDATE"`: build a copy of `Args` with `json = new_json.as_ptr(), json_len = new_json.len()` (name and `key` pointer unchanged), call `original(client, &copy, location)`, then drop `new_json`. Discord only borrows the slice [V above]. A different name, or `None`: call with Discord's own `args`. Log counts only (D15): "local apply: rewrote a MESSAGE_UPDATE (json N bytes; from +0x…)", with the caller as `lr - slide` (the gateway's rewrite logs the same way).
+5. **Vinny's own injects must not come back through it.** `inject.rs` calls `at(APPLY.0)`, the raw address, which after the hook is the stand-in. Two layers:
+   - (a) `inject.rs` calls the trampoline: `Calls.apply = hook.original` when the hook is in. The hook's install must then run before `inject::install`, or hand it the original afterwards.
+   - (b) A thread flag on `vinny-inject` that the stand-in checks first, so (a) can't be bypassed by ordering. Otherwise DeArrow's and ValidUser's partial updates and Clear Message History's update would be fed back to their own plugins.
+   - The guards still hash the file on disk (`section_hash` reads `m.data`), so hooking doesn't break `inject.rs`'s `APPLY` guard [V].
+6. Everything in `catch_unwind`. A panic or unreadable Args falls back to `original` with Discord's own args.
+
+**Guards (all must match, or no hook and say so):**
+- **Must match (the hook's own code):** `APPLY (0xad3f43c, 0xad3f5d8, 0xf2b21956e88a58ad)` (Args layout and borrow), `DISCORDS_OWN (0xb087280, 0xb087494, 0xe522a46b2d855db5)` (name, Args at sp+0x80, String freed after), `REMOVE (0x547d34c, 0x547dc88, 0xcbfd6f905ac4e643)`, `SERIALIZE (0xdabd188, 0xdabd198, 0x763150e568e171e6)`, `MESSAGE_SER (0xda91f2c, 0xda926ac, 0x2f4e9519e831c639)`, `ATTACHMENT_SER (0xda91ad4, 0xda91f2c, 0x225fa741cea619c6)`, `SNOWFLAKE_SER (0xdac3880, 0xdac3974, 0xb0ba8c5950ca1e4c)`, `EDIT_RESULT (0xb0f6dd8, 0xb0f6fd4, 0x3e8932e256d66fc7)`.
+- **Optional, to keep the source list above true:** `OPTIMISTIC_EDIT (0xb0f81e8, 0xb0f861c, 0x8cb2d8dcf86d1d52)`, `AI (0xb03d65c, 0xb03de24, 0x5979a7aa242620cd)`, `PUBLISH (0x6bd9ee8, 0x6bda3d4, 0xb0b195afcb0a5d12)`, `POLLS (0x50d7070, 0x50d74e4, 0x3397a0cba2731bbb)`, `WRAPPER (0xafabcd4, 0xafabd78, 0x531ca41b621bf7a0)`, `TRANSLATE (0x4f93c34, 0x4f93fdc, 0x8986082ac73a612b)`, `DIRECT_INSERT (0xad05de4, 0xad05ef8, 0xf1b2b6478c7ed5ef)`.
+
+**MessageLogger itself (crates/vinny/src/plugins/message_logger.rs).** The brief's "keep_removed is idempotent" is **only half true** [V, read in `on_rewrite`]:
+- The **list** is stable. Server list `[B]` against logged `[A,B,zip]` gives `[A,B,zip]` every time, `gone = [A, zip]`, the same `gone_at = [0, 2]` from both sources.
+- **`gone` is not stable.** It is "old ids missing from the new list", and `logged.gone = gone` overwrites the marks. A list that already holds the kept items (`[A,B,zip]` fed back) returns `gone = []`. That clears `logged.gone`, and on a message with edit history it emits a `MessageLook` with `gone: []` (the gray goes).
+- With step 5 and the sources above, no such list should reach it: every attachment-carrying local source is a server answer [V shape; G for the polls JSON]. Still, make it truly idempotent: `gone` = old ids missing from new **∪** previous `logged.gone` ids still in the result list. An id the server dropped never comes back with the same id.
+- A unit test: rewrite `[B]`, then feed the rewritten `[A,B,zip]` back; `gone` and the look must stay `[A, zip]` / `[0, 2]`.
+
+**Side effects to expect (not blockers):**
+- The optimistic edit `{content, components}` now reaches MessageLogger before the echo. The history entry comes earlier, the same one. A refused edit may leave a phantom history entry [G: how Discord reverts wasn't traced].
+- The AI `{id, channel_id, content}` (`+0xb03d65c`) also reaches it. Logged content never saw the translation (`+0x4f93c34` bypasses), so a restore to the original text is "no change" [G].
+- DeArrow and ValidUser now also see server answers (Suppress Embeds, Remove…). A server answer carries the original embeds, and DeArrow's "not again" means its title isn't re-applied after such an answer [G, DeArrow's own issue, as on the gateway echo].
+- The UI-crate callers (`+0xafabcd4`: polls, publish) may run on the main thread, so a slow plugin is a ≤150 ms hitch there, only with a MESSAGE_UPDATE plugin on.
+- **D25:** with MessageLogger, DeArrow and ValidUser off, `REWRITTEN` has no MESSAGE_UPDATE and step 1 returns at once.
+
+### 4. lldb recipes (lengths, counts and code offsets only; never the name or JSON text, D15)
+Use `vinny/Research/lldb_watch.py` on Vinny with only MessageLogger on, after READY. Own message with 3 attachments; Remove one, wait 3 s, Remove another.
+1. **Arrival order (the main one).**
+   ```
+   xcrun python3 vinny/Research/lldb_watch.py PID ad3f43c,ae8f334,547d950,d39e450 90 40 x2,lr "ad3f43c@x1+0x8,ad3f43c@x1+0x18,ae8f334@x1+0x20,ae8f334@x1+0x30,ae8f334@x1+0x40"
+   ```
+   - `+0xad3f43c`: `[x1+0x8]` = name length, 14 for MESSAGE_UPDATE; `[x1+0x18]` = the JSON's length. The backtrace's second frame must be `+0xb087390` and the third `+0x547d954`: Remove's answer.
+   - `+0xae8f334` with `x2 = 0`: a gateway event about to apply. `[x1+0x20]` = name length (14), `[x1+0x30]` low byte = JSON form (0 = own text), `[x1+0x40]` = JSON length. After Vinny's rewrite this is the rewritten size, e.g. 2999.
+   - `+0xd39e450`: the reducer replaced a message's attachments.
+   - Expected per removal: one `+0x547d950`, one `+0xad3f43c` from it, one gateway MESSAGE_UPDATE, and two `+0xd39e450`. **Whichever of the two comes last is what the screen shows.** Before the fix, the bad case is `+0xad3f43c` last with the server answer's (shorter) length.
+   - Don't compare name pointers: each caller has its own "MESSAGE_UPDATE" copy.
+2. **No optimistic write:** in the same run, between the click and the `+0x547d950` hit there must be no `+0xd39e450` and no `+0xad3f43c` hit. Add `ad05de4,d1ffa88` to the list: 0 hits during a Remove.
+3. **Edit result branch:** `lldb_watch.py PID b0f6e80,b0f6ed4,b0f8448 60 10`. Edit your own message's text once, then send one message.
+   - [G] expected: the edit hits `+0xb0f8448` (optimistic) then `+0xb0f6e80` (`+0xb087280`).
+   - [G] expected: the send hits `+0xb0f6ed4` (direct insert) and no `+0xb0f6e80`.
+   - If an edit hits `+0xb0f6ed4`, own text edits also need a hook there (it is a struct, not JSON).
+4. **Thread of Remove's answer:** plain lldb, `br s -a <slide+0x547d950> -C "thread info" -G true`. It prints the thread's name/queue only. Main thread vs a runtime worker decides how much a 150 ms wait can cost.
+5. **After the fix:** the loader log shows one "local apply: rewrote a MESSAGE_UPDATE" per Remove and the gateway's "rewrote … at parse". On screen, after Remove on the zip: A gray, B in colour, zip card gray (3 tiles). Check again after a relaunch of Vinny, which shows the server's list only, as before.
+
+### Part 2: function, flag, call plan
+**Not done: nothing here is seen live, and the clear of `refreshing` is not found (see "Not found").** Found: the function, the flag, how the fork's cache reads it, how to reach every live window from the App alone, and the call plan with its guards. The missing clear doesn't block a call in phase 0, where Discord's own refreshes happen. Cached views replay in normal frames [L], so the flag is 0 then and is cleared somewhere.
+
+#### What `refresh` is and what it does [V]
+- **`+0xa118178` `(0xa118178, 0xa1181cc, 0xccc15fb86f839258)`** is gpui's `Window::refresh(&mut self)`. It is the target of the Window method thunk `+0x7c13140` (next to `+0x7c13154` → `paint_view` `+0xa118e98` and `+0x7c13158` → the view prepaint `+0xa119c68`). Discord calls it with `x0` = the window (e.g. `+0x1825ca4`, `+0x5a22d74`), and `dispatch_event` `+0xa107480` calls it three times. It takes x0 only and returns nothing, with no closures.
+- **Its gate:** `w9 = phase - 3; cmn w9, #3; b.hi ret`. It returns when `phase` ∈ {1, 2}: **1 = prepaint, 2 = paint** (`+0xa0e0144` `(0xa0e0144, 0xa0e017c, 0x53cd68857eff415d)` is `is_paint`: `phase == 2`). It acts in phase 0 (not drawing) and 3 (focus). **So during paint (the fill probe, the row draw) it does nothing at all.**
+- **The flag is `window+0x4146` (`refreshing`).** The window's debug dump `+0xa102204` `(0xa102204, 0xa105654, 0xf3868454c9d25448)` writes the key `"refreshi"` (`0x1129db190`) + `"ng"` next to `ldrb [window+0x4146]` (`+0xa104974`). Writers seen: refresh itself, about 15 inlined copies of it (each `strb 1` behind the same gate, followed by `set_dirty(true)`), the draw's start `+0xa114688` (`prepare_frame()` → refresh, base `window+0x3338`), the App's RefreshWindows effect (below), `draw_roots` `+0xa0f83d0` (`refreshing |= [window+0x2790]`), and paint_view's cached path `+0xa11db40` `(0xa11db40, 0xa11f874, 0x5bcb86fcc75f8010)` (saves it, sets 1 around `+0xa12362c`, puts it back at `+0xa11e038`; what that path is for: [G]).
+- **The invalidator** is `Rc<RefCell<Inner>>` at `[window+0x37a8]`: borrow flag `+0x10`, waker `Option<Rc<dyn Fn()>>` `+0x38`/`+0x40`, update count `+0x48`, phase byte `+0x70`, dirty byte `+0x71`.
+- **`set_dirty` `+0xa0dece8` `(0xa0dece8, 0xa0deed8, 0xf6d2ee87c4448225)`, x0 = the invalidator Rc, w1 = bool.** It does `borrow_mut` (`[rc+0x10]` must be 0, else panic `+0xa0dee38`), keeps the old dirty byte, sets `dirty = 1` and `update_count += 1`, clones the waker (`+0xa0ded44..+0xa0ded5c`) and drops the borrow. Only when it wasn't dirty before does it record the frame as pending (`+0xa016748`). **It then calls `waker()` (vtable `+0x28`, `+0xa0dede8..+0xa0dee08`) on both branches, on every call**, unlike upstream, which wakes only on clean → dirty. **That asks the platform for a frame:** the same waker gpui's notify `+0xa0eb220` calls in its inlined `invalidate_view` (`+0xa0eb5d4..+0xa0eb690`: same gate, `dirty = 1`, waker `+0x38`, also on every call), which is seen to redraw live [L]. **So refresh alone schedules a frame. No notify is needed, but one does no harm.**
+- **Locking (task item 4):** refresh and `set_dirty` touch only the window (`+0x4146`) and its invalidator (`[w+0x37a8]`, its own `RefCell`), plus a profiler static and `Instant::now`. They never touch the App or its `RefCell`, so no App borrow can trip them. The only borrow to check is the invalidator's flag.
+
+#### How the fork's view cache reads it [V]
+- **The view prepaint `+0xa119c68` `(0xa119c68, 0xa11b004, 0x813eb8438eb133c9)` (view.rs:629):**
+  - Its window is the stack argument `[x29+0x30]` → `x21`.
+  - It pushes the view on `rendered_entity_stack` (`[x21+0x2ca0]`/`+0x2ca8`, `+0xa119d48..+0xa119d78`).
+  - It passes `x21` on as the cached prepaint's stack argument (`stp x21, x23, [sp, #8]` at `+0xa11a020`).
+- **The cached prepaint `+0xa11f874` `(0xa11f874, 0xa1233f0, 0x1b661ebcd75d9f76)` (view/discord_cached.rs):**
+  - Its window is `x20 = [x29+0x18]`.
+  - It compares the cache key: the recording's bounds, content mask, text style, rem size and opacity fields against the frame's.
+  - Then `+0xa121820` `bl +0xa013c98(window+0x3838, &entity)` (`dirty_views.contains`, `(0xa013c98, 0xa013da8, 0x15630e79988cf2db)`).
+  - Then `+0xa12182c` `ldrb w8, [window+0x40ec+0x5a]`, which is `window+0x4146`.
+  - Either one set → `b +0xa12025c`: the view renders again (and so do its cached children, which pass the same check with the flag still set).
+  - Only when both are clear does it go on to `+0xa0c6828` and reuse the recording. This is upstream's `!dirty_views.contains(id) && !refreshing`.
+- **Why the reaction bar stays in colour:** a notify on the row puts the row and its *ancestors* into `dirty_views` (upstream's `mark_view_dirty` = `view_path_reversed`). Its *children* (1408, 905, 1392) stay out, so they replay. `refreshing` is the one bit that makes every cached view render again.
+
+#### Reaching the windows from the App alone (no stale pointer) [V]
+- **The App's RefreshWindows effect, inlined in `flush_effects` `+0xa0e625c` `(0xa0e625c, 0xa0e8658, 0xbbcbeb037f41ae45)` at `+0xa0e79e8..+0xa0e7a54` (x25 = `&mut App`)**, is upstream's `apply_refresh_effect` (`for w in windows.values_mut() { if let Some(w) { w.invalidate_for_refresh() } }`):
+  - `ldp x8, x9, [App+0x108]` gives the slot array and its length. Slot 0 is skipped. Each slot is 16 bytes: `+0` `Option<Box<Window>>` (0 while the window is taken out for an update), `+8` u32 version (odd = occupied).
+  - For each live one: `strb 1 → [w+0x4146]` and `set_dirty([w+0x37a8], 1)`.
+- **It is the App Vinny already has:**
+  - `flush_effects` reads `App+0x570`/`+0x578` (`+0xa0e6568`), the same hash table `settings_page::notify_entity` checks before calling notify `+0xa0eb220` (x0 = App, `[x19+0x570]`).
+  - The `app` that `message_row::ROWS` keeps is that App.
+- **The Box is the window Vinny sees elsewhere:**
+  - The row draw `+0x54f94ec` gets `x1` = the window. It is handed straight to `+0xa10bc80` `(0xa10bc80, 0xa10bcd0, 0x67cb48a5d5408045)` → `+0xa0d2100` `(0xa0d2100, 0xa0d2560, 0x349b7e766706b4fb)`, which uses `[x0+0x37a8]` (invalidator) and `[x0+0x2ca0]`/`+0x2ca8` (entity stack) together.
+  - The effect paint's x0 goes to `+0xa0e0144(window+0x37a8)`.
+  - `dispatch_event` uses `+0x37a8` and `+0x4048` (the mouse) on one window.
+  - So `deleted_media::WINDOW`, the row draw's `x1`, refresh's `x0` and the App's slot values are all the same `Window` layout.
+
+#### Call plan (for the integrator)
+- **Where:** from `message_row::redraw_soon`'s `on_main`, coalesced (see "Coalesce" below) (a look changed: deleted, the highlight toggled, history cleared, MessageLogger switched off and its kept deletes dropped). That runs on the main queue via `dispatch_async_f`, outside any draw. Do the refresh first, then the row notify Vinny does today (harmless; the frame is already asked for). Not in `deleted_media::tick` or `after_event`: those already notify the (row, view) of the box they change. The assumption to check is that after one fresh paint, `Spot.view` holds the inner view (1392), so hover and fade reach the reaction.
+- **What, for each live window of the row's App:**
+  1. Read `slots = [app+0x108]`, `len = [app+0x110]` with `safe_read`.
+  2. Sanity-check them: `len` ≤ 64, and the array is readable.
+  3. For `i` in `1..len`: `ver = u32 [slots+16i+8]`; skip it if even. Then `w = [slots+16i]`; skip it if 0.
+  4. **Preconditions before calling (both panics are in Discord's code, beyond Vinny's `catch_unwind`):**
+     - main thread;
+     - `inv = [w+0x37a8]` readable and non-zero;
+     - `[inv+0x10] == 0` (no borrow of the invalidator; covers refresh's shared check and `set_dirty`'s `borrow_mut`);
+     - **`phase = u8 [inv+0x70]` == 0 only.** 1/2 mean the callback is nested in a draw (refresh would return anyway). 3 (focus) is inside the draw's tail, where a flag set might be wiped by the clear that isn't found.
+  5. Call `refresh(w)`: `extern "C-unwind" fn(u64)` at `text_base + 0xa118178`.
+  - **Not met → try again, don't skip:** if the slot array isn't readable, a slot's window is 0, the invalidator is borrowed or the phase isn't 0, `dispatch_async_f` the pass again on the main queue (bounded, e.g. 10 tries, then one log line with counts). A silent skip would bring the stale reaction back at random.
+  - **Coalesce:** the waker is called on every refresh. Switching MessageLogger off calls `redraw_soon` for many rows, so keep one atomic "refresh pending" flag. The first look change sets it and dispatches one pass; the pass clears it and refreshes each window once.
+- **Why not `WINDOW`:** it is a raw pointer from an earlier paint (closing a popout leaves it dangling), and it is only set once a deleted row has painted (0 before the first delete). The App's slots are current at the moment of the call. If a slot's window is 0 (taken out for an update on the stack below), skip it, as `flush_effects` does.
+- **Why not during paint:** refresh is a no-op in phases 1–2. Writing the byte by hand during paint comes after this frame's prepaint read it, and asks for no new frame; whether the byte would survive into a later frame depends on the clear that isn't found. Outside the draw it is the same thing Discord does on its own hover changes and focus moves.
+- **Cost:** one frame where every cached view in each window renders again (each `Img` passes Vinny's fill hook after three loads). Discord already pays that on its own refreshes: the draw start (`prepare_frame`), `dispatch_event`'s three calls, and the mouse listeners with hitbox checks such as `+0x9f5b128` (which refresh on a hover change [G for what they serve]).
+- **D25:** nothing new runs while no look changes. The refresh only follows a MessageLogger look change, and it also puts reaction bars back in colour when kept deletes are dropped, which today has the same staleness [G, same mechanism].
+- **Guards (all must match, or no refresh and a log line; the row notify stays as now):**
+  - called: refresh `(0xa118178, 0xa1181cc, 0xccc15fb86f839258)`;
+  - relied on:
+    - `set_dirty` `(0xa0dece8, 0xa0deed8, 0xf6d2ee87c4448225)`;
+    - the cached prepaint `(0xa11f874, 0xa1233f0, 0x1b661ebcd75d9f76)` (the read at `+0xa12182c`);
+    - the view prepaint `(0xa119c68, 0xa11b004, 0x813eb8438eb133c9)`;
+    - `dirty_views.contains` `(0xa013c98, 0xa013da8, 0x15630e79988cf2db)`;
+    - `flush_effects` `(0xa0e625c, 0xa0e8658, 0xbbcbeb037f41ae45)` (proves the slot layout `App+0x108`, 16-byte slots, odd version);
+    - `is_paint` `(0xa0e0144, 0xa0e017c, 0x53cd68857eff415d)`;
+    - notify `(0xa0eb220, 0xa0ebb04, 0x9d11e27373acea45)`;
+    - the draw `(0xa114580, 0xa117db4, 0xf409f2221a379a13)`;
+    - `draw_roots` `(0xa0f7de8, 0xa100c04, 0x99effbe1a2c63759)` (the phase writes the phase check rests on: `+0xa0f7e3c` sets 1 = prepaint, `+0xa116f40` sets 0 at the draw's end).
+  - Optional for the `--ignored` test, decode:
+    - refresh's `ldr x8,[x0,#0x37a8]` / `ldrb w9,[x8,#0x70]` / `mov w9,#0x4146; strb` / `b +0xa0dece8`;
+    - `+0xa121814..+0xa12182c` (`mov w8,#0x3838`, `bl +0xa013c98`, `ldr x8,[sp,#0x140]`, `ldrb w8,[x8,#0x5a]`) and `+0xa11f908` (`mov w8,#0x40ec; add x8, x20, x8; str x8,[sp,#0x140]`);
+    - `+0xa0e79ec` `ldp x8, x9, [x25, #0x108]` and `+0xa0e7a40..+0xa0e7a50`.
+
+#### Not found, and the other way (child view ids)
+- **Where `refreshing` goes back to 0: not found [G].** What was scanned, and its limits:
+  - (a) Whole `__text`: every `ldrb`/`strb` (unsigned immediate) whose base register was built within 40 instructions before by `add #k` or `mov #k; add reg`, with k + imm = 0x4146. Also every `movz #0x4146`.
+  - (b) `+0x9e00000..+0xa200000` (gpui): `ldr`/`str`/`stp` of 2–16 bytes over 0x4146 with an `add #k` base, and a flow-insensitive tracker of "window + k" through registers and stack slots. The tracker is seeded only with x0–x5 at function entry, so it misses functions that get the window from memory or on the stack. It also missed six known writers (e.g. `+0xa0e7a44`, `+0xa0a3c70`) and the reader `+0xa12182c`.
+  - (c) By hand: the draw `+0xa114580` and its end around `+0xa116f40`; `draw_roots` `+0xa0f7de8` (base `window+0x3798`, every use of its stack slot `0x60`); `present` `+0xa11807c` (called right after the draw at `+0xa0a3c90`); the functions using base `window+0x40ec` (`+0xa0a7784`, `+0xa0a823c`, `+0xa0ade34`), `0x4144` (`+0xa0be354`, `+0xa10cf64`), `0x413e` (`+0xa1170e0`) and `0x4144` in the debug dump.
+
+  Everything found stores 1, ORs, or saves and restores. Not scanned: code outside gpui with a base built more than 40 instructions earlier, a base kept in memory, and block copies (`memcpy` / `mem::take` of a struct holding the flag). Live evidence that it is cleared: cached views replay in normal frames [L]. lldb recipe 1 gives the site.
+- **The other way (not recommended):** notify the row's child views. Upstream's `dirty_views` only takes the notified view's path up to the root. Vinny would need the row's descendants: either recorded from `rendered_entity_stack` above the row on every fill and effect paint (today `picture()` returns before reading the stack while nothing is deleted, and a view that only replays never shows up again), or read from the frame's dispatch tree (not mapped). The fork also records per-view access kinds (`+0xa0d2100`, a map at `window+0x3810` behind the RefCell flag `+0x3808`; the row draw records kind 5) [V for the recording, G for any "invalidate by kind" use]. Refresh is simpler and doesn't depend on any of this.
+
+#### lldb recipes (counts and code offsets only, D15)
+1. **The flag clears after one frame.** Attach to Vinny (slide = `image list` base − 0x100000000). Take the window from the row draw: `b <slide>+0x54f94ec`, read `$x1` once, then delete the breakpoint. Then `watchpoint set expression -w write -s 1 -- <window>+0x4146` with a command that prints only the PC as `pc - <slide>` and the new byte (0/1), and continues. Hover a few buttons. Expect a 1 from a refresh site (e.g. `+0xa1181a4`, `+0xa1088c8`, `+0x9f5b2e8`) and, within one frame, a 0 from the unknown clear site: **that PC is the missing offset**; hash its function.
+2. **Refresh re-renders cached views (before building).**
+   - Count hits at `<slide>+0xa121830` (just after the `ldrb`) with `$w8 == 1`, and at `<slide>+0xa12025c` (re-render), for 3 s with the mouse still.
+   - Then `expression -- (void)((void(*)(long))(<slide>+0xa118178))(<window>)` while stopped at a main-thread breakpoint outside the draw (e.g. on `dispatch_event` `+0xa107480` entry, phase 0). Check first that `*(long*)(*(long*)(<window>+0x37a8)+0x10) == 0`.
+   - Continue for 1 s. Expect one frame's worth of `$w8 == 1` hits, with re-render hits for every view on screen, then back to 0.
+3. **Same window (yes/no):** at `b <slide>+0x54f94ec` (the row draw), is `$x1` one of the non-zero slot pointers `*(long*)(*(long*)(<app>+0x108) + 16*i)` for `i` in `1..*(long*)(<app>+0x110)` with an odd `*(int*)(… + 8)`? (`<app>` = `*(long*)$x2` there: x2 is the row's `Context`, whose first word is the App, as `remember_row` reads it.) Print yes/no only.
+4. **The fix on screen:** a message with a custom-emoji reaction (and one with a unicode reaction), deleted from the other client, everything but MessageLogger off. The reaction goes gray at once with no scroll. Hover makes it colour, and leaving makes it gray again. Toggling the highlight off brings it back to colour at once. The log shows no "refused".
+
+### Corrections to agent 12's section above (same day, after a second read)
+**1. `+0xb0f6dd8` is the rollback of a refused edit or delete, not an "edit result" [V for the calls, G where tagged].** This replaces its row in the table, the "direct store write" bullet and lldb check 3.
+- The outbox `+0xaefbde8` `(0xaefbde8, 0xaefeec4, 0xb5c34e2e48831cd2)` queues the action optimistically:
+  - an edit (`[x19+0x618] != -1`, the new text) through `+0xb0f81e8` at `+0xaefdaa8`;
+  - a delete through `+0xb0f7014` at `+0xaefdab0` `(0xb0f7014, 0xb0f70f8, 0x0fb8dfb7fae23d3c)` (messages.rs:1301: cache lock, `+0xd274c84`, `+0xd1ffe88`, release, local event).
+- **Its only call to `+0xb0f6dd8`, at `+0xaefe73c`, is on the refusal path.**
+  - It comes after the warning "a pending message edit or delete was refused" (`0x112a84e6e`, 0x59 bytes with the next string), and the error is dropped after it.
+  - Its 0x320-byte argument comes from `sp+0x950`, filled by `+0xb0f7fbc(client, [x19+0x650])` at `+0xaefe468` `(0xb0f7fbc, 0xb0f81e8, 0xcf34be4260e32a39)` (messages.rs:1230). That function takes the saved action out of the `libdiscord.pending_message_actions` table (`+0xb0f72cc` `(0xb0f72cc, 0xb0f7400, 0x82403340747c702d)`, `+0xb0f7ca8` `(0xb0f7ca8, 0xb0f7fbc, 0xd9a099818016ddb4)`).
+  - The same three calls (`+0xb0f7fbc`, `+0xb0f81e8`, `+0xb0f6dd8`) appear in `+0x6b8652c` `(0x6b8652c, 0x6b86834, 0xe51d33fc1f567be4)` and `+0x89438ac` `(0x89438ac, 0x8943ba8, 0x48b1848ee8e2fdd5)` (messages.rs:1261) [G: retry/cancel from the UI]. `+0xb0f7400` `(0xb0f7400, 0xb0f7ca8, 0xc00c0dd3102d6131)` reaches `+0xb0f6dd8` at `+0xb0f78d4`.
+- **A successful own text edit has no local apply of the server's answer.** Only the optimistic `{content, components}` and the gateway echo, so no race for edits [V for `+0xaefbde8`'s calls].
+- In the rollback, `[arg+0x2c8] != -1` (a refused **edit**) re-applies the saved Message through `+0xb087280`. That Message is the **snapshot `+0xb0f81e8` took from the cache** before the optimistic edit (`+0xac737f8` `(0xac737f8, 0xac739f0, 0x1c72f694833c98b8)` reads the cache under the lock at `+0xb0f8224`) [G strong].
+  - **Its `attachments` therefore hold MessageLogger's kept items.** It is exactly the "list fed back" case that clears `gone`.
+- `[arg+0x2c8] == -1` (a refused **delete**) re-inserts the message struct through `+0xad05de4` → `+0xd1ffa88`. It is not a send.
+
+**2. Consequences for the hook plan.**
+- **The `gone` union fix in MessageLogger is required, shipped with the hook, not optional.** A refused edit on a message with a kept attachment would otherwise clear its marks, and with edit history ungray it.
+  - The polls source (`+0x50d7070`) is still unread [G]. The union covers it whatever it carries.
+- **Skip the optimistic edit by return address:** in the stand-in, `lr - slide == 0xb0f844c` (the return from `+0xb0f8448`) → straight to `original`.
+  - Then MessageLogger gets the edit's history from the gateway echo, as in Vencord (which sees only the store's MESSAGE_UPDATEs, the REST answer and the gateway).
+  - A refused edit leaves no phantom history: the rollback restores the old text, which equals the logged text, so nothing is recorded.
+- **Return addresses into the stand-in (`lr - slide`), per source:**
+
+  | Return to | Source | Second frame (`[x29+8]` at entry = the caller's saved lr) |
+  |---|---|---|
+  | `+0xb087390` | `+0xb087280` | `+0x547d954` Remove; `+0x547e1e8` / `+0x549ebc4` Suppress Embeds; `+0x654fcd0` forum media; `+0x70898a4` Modify; `+0xb0f6e84` rollback of a refused edit |
+  | `+0xb0f844c` | optimistic edit `+0xb0f81e8` | (skip) |
+  | `+0xb03dbb4` | AI `+0xb03d65c` | |
+  | `+0xafabd0c` | wrapper `+0xafabcd4` | `+0x50d7318` polls; `+0x6bda1a0` publish |
+  | `+0xaeb145c`, `+0xaffb664`, `+0xafabc38` | GUILD_DELETE, GUILD_MEMBER_UPDATE, wrapper `+0xafabbf0` | (not MESSAGE_UPDATE) |
+- The second frame is only needed if the integrator wants to tell the rollback apart. With the union fix the rollback is harmless (same list, same marks, old text = logged text), so it isn't required.
+
+**3. lldb check 1, corrected.** `+0xae8f334` fires twice for every gateway event of any kind, so the hit budget is gone before the click. Break on the **MESSAGE_UPDATE reducer entry `+0xd39bb40`** instead, and tell the source by the backtrace: gateway frames are `+0xb78dd40`/`+0xb0f9cc4`; local ones are `+0xad3f43c` → `+0xb087390` → `+0x547d954`; translate is `+0x4f93ed4`.
+```
+xcrun python3 vinny/Research/lldb_watch.py PID d39bb40,ad3f43c,547d950,d39e450 90 40 x2,lr "ad3f43c@x1+0x8,ad3f43c@x1+0x18"
+```
+- Per removal, expected: `+0x547d950` once; `+0xd39bb40` twice (one gateway, one local); `+0xd39e450` twice. **The later of the two `+0xd39bb40` hits is what the screen shows.**
+- The local hit's `[x1+0x18]` at `+0xad3f43c` is the server answer's JSON length.
+
+**4. lldb check 3, corrected** (`lldb_watch.py PID b0f8448,b0f6e80,b0f6ed4,b0f7070 60 10`):
+- A successful own edit: `+0xb0f8448` once, no `+0xb0f6e80`.
+- A delete: `+0xb0f7070` once.
+- `+0xb0f6e80` / `+0xb0f6ed4` only when the server refuses an edit / a delete. That is hard to cause on purpose, so leave it to the unit test of the union fix.
+
+**5. Small fixes and missing guards.**
+- The Message `+0x547d34c` hands `+0xb087280` is **0x2b0 bytes** (0x80 of fields at `sp+0x80`, then the 0x230 copy at `sp+0x100`), not 0x230. `+0xb0f6dd8` copies 0x2b0 too.
+- Guards cited above without hashes:
+  - `+0xafabbf0 (0xafabbf0, 0xafabcd4, 0x8a26bb3600d061f9)`, `+0xad1d2b8 (0xad1d2b8, 0xad1dba0, 0xc4a6190b51387395)`
+  - `+0x4fb02a8 (0x4fb02a8, 0x4fb03c8, 0x65b666ee1900195d)`, `+0x559f1c8 (0x559f1c8, 0x559f278, 0x95f15ef48604e584)`
+  - `+0x50d8e98 (0x50d8e98, 0x50d8f50, 0x5b4471312d911b12)`, `+0x50f613c (0x50f613c, 0x50f6e80, 0xb1cbd25b8158ceb0)`
+  - `+0xaeb0ca0 (0xaeb0ca0, 0xaeb22a4, 0x1b80fdb9e4a7e7c5)`, `+0xaffb3c4 (0xaffb3c4, 0xaffb7f8, 0x13f92575529942f7)`
+  - `+0xad3effc (0xad3effc, 0xad3f43c, 0xa66acdc5abcf7313)`, `+0xb087184 (0xb087184, 0xb087254, 0x7fafe3f8fa3e5fc9)`, `+0xafab7cc (0xafab7cc, 0xafab890, 0x95b11fa5526f6d51)`
+  - `+0xad4fc24 (0xad4fc24, 0xad503fc, 0xf5fb7838837970f0)`, `+0xad4f3d8 (0xad4f3d8, 0xad4f660, 0x799a630ba0d240c6)`
+  - `+0xd39bb40 (0xd39bb40, 0xd39fc10, 0x23ae2371891bf275)`, `+0xb76c738 (0xb76c738, 0xb76c82c, 0x690cf09d232c304a)`
+- For the hook, add to the must-match list: `OUTBOX (0xaefbde8, …)` (the refusal-only call), `ROLLBACK_TAKE (0xb0f7fbc, …)` and `OPTIMISTIC_EDIT (0xb0f81e8, 0xb0f861c, 0x8cb2d8dcf86d1d52)` (the skipped return address lives in it).

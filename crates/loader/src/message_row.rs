@@ -103,6 +103,11 @@ pub fn set(account: Option<u64>, id: u64, look: Look) {
     let account = account.unwrap_or(0);
     let was = kept_look(account, id).or_else(|| kept_look(0, id)).unwrap_or_default();
     let newly_deleted = look.deleted && !was.deleted;
+    // Its media fades to gray (Vencord's 150 ms transition when the class goes on).
+    // So does an attachment an edit just took away (it keeps its place, so the
+    // boxes already gray keep their fades).
+    let gone_more = look.gone_at.iter().any(|at| !was.gone_at.contains(at));
+    if (look.drawn_deleted() && !was.drawn_deleted()) || gone_more { crate::deleted_media::turned_gray(id); }
     // Your own edits made here are drawn by Discord before the gateway's
     // copy reaches the logger, so a new earlier version needs a redraw too.
     let changed = was != look;
@@ -181,6 +186,8 @@ pub fn redraw_soon(message: u64) {
         let _ = std::panic::catch_unwind(|| {
             let message = context as u64;
             let row = ROWS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|r| r.get(&message).copied());
+            // Its cached child views (the reaction bar) replay unless the window is refreshed.
+            if let Some((app, _)) = row { crate::window_refresh::soon(app); }
             if row.is_some_and(|(app, entity)| !crate::settings_page::notify_entity(app, entity)) {
                 crate::log("MessageLogger: Discord refused a row redraw");
             }

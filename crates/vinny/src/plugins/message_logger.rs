@@ -177,6 +177,16 @@ fn keep_removed(old: &[Value], new: &[Value]) -> (Vec<Value>, Vec<u64>) {
     (list, gone)
 }
 
+/// The kept attachments of `list` after an update: the ones it just took away
+/// (`newly`) and the ones taken away before (`before`) that are still in the
+/// list, in the list's order. The same update can come twice (the gateway's
+/// echo and Discord's own answer to Remove Attachment), and Discord can give
+/// back a copy of the message that already holds the kept ones (the rollback
+/// of a refused edit): neither clears a mark.
+fn still_gone(list: &[Value], before: &[u64], newly: &[u64]) -> Vec<u64> {
+    list.iter().filter_map(attachment_id).filter(|id| newly.contains(id) || before.contains(id)).collect()
+}
+
 /// The IDs in a comma-separated setting (spaces and new lines are allowed too).
 fn listed(list: &str, id: Option<&str>) -> bool {
     let Some(id) = id.filter(|i| !i.is_empty()) else { return false };
@@ -364,8 +374,8 @@ impl Plugin for MessageLogger {
                         let new = list.as_array().cloned().unwrap_or_default();
                         let (kept, gone) = keep_removed(&attachments(&logged.json), &new);
                         if kept != new { let mut nd = d.clone(); nd["attachments"] = Value::Array(kept.clone()); replaced = Some(nd); }
+                        logged.gone = still_gone(&kept, &logged.gone, &gone);
                         merged["attachments"] = Value::Array(kept);
-                        logged.gone = gone;
                         touched = true;
                     }
                 }
@@ -636,6 +646,30 @@ mod tests {
         assert_eq!(upd(&p, json!({"id": "3", "attachments": []}), &with("ignoreSelf", true.into())), Rewrite::keep(), "self");
         // Never logged messages are left alone.
         assert_eq!(upd(&p, json!({"id": "404", "attachments": []}), &cfg()), Rewrite::keep());
+    }
+
+    /// Seen 2026-12-20: [A, B, zip]; Remove A, then Remove zip. Each removal
+    /// reaches the log twice (the gateway's echo and Discord's own answer), and
+    /// a refused edit's rollback hands back the list with the kept ones in it.
+    #[test]
+    fn the_same_update_twice_or_the_list_handed_back_keeps_the_marks() {
+        let p = MessageLogger::default();
+        let c = cfg();
+        with_atts(&p, "1", &["5", "6", "7"]);
+        let first = upd(&p, json!({"id": "1", "attachments": [att("6"), att("7")]}), &c);
+        assert_eq!(first.later, vec![look(1, false, &[], &[5])]);
+        let again = upd(&p, json!({"id": "1", "attachments": [att("6"), att("7")]}), &c);
+        assert_eq!(again.later, first.later, "the echo of the same removal");
+        let second = upd(&p, json!({"id": "1", "attachments": [att("6")]}), &c);
+        let RewriteVerdict::Replace(d) = &second.verdict else { panic!("{second:?}") };
+        assert_eq!(ids_of(d), ["5", "6", "7"]);
+        let want = vec![Effect::MessageLook { account: Some(9), id: 1, deleted: false, plain: false, edits: vec![], gone: vec![5, 7], gone_at: vec![0, 2] }];
+        assert_eq!(second.later, want);
+        assert_eq!(upd(&p, json!({"id": "1", "attachments": [att("6")]}), &c).later, want, "Discord's own answer after the echo");
+        let handed_back = upd(&p, json!({"id": "1", "attachments": [att("5"), att("6"), att("7")]}), &c);
+        assert_eq!(handed_back.verdict, RewriteVerdict::Keep, "already the kept list");
+        assert_eq!(handed_back.later, want, "the kept ones stay marked");
+        assert_eq!(p.log(Some(9)).messages["1"].gone, vec![5, 7]);
     }
 
     #[test]

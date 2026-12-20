@@ -24,11 +24,21 @@
 //!   box (images, every GIF frame, video, a file card's or voice player's
 //!   shapes and text) into one desaturated group.
 //! - Hover: the flag isn't a style, so no hover style can undo it. At that
-//!   paint, a gray box with the mouse inside it gets saturation 0.999 (full
-//!   colour to the eye; it stays on the effect path the prepaint chose).
+//!   paint, a gray box with the mouse inside it fades to colour (saturation
+//!   up to 0.999: full colour to the eye; it stays on the effect path the
+//!   prepaint chose), and back to gray when the mouse leaves, as Vencord's
+//!   `transition: 150ms filter ease-in-out` (below, "Fade").
 //!   Nothing repaints when the mouse merely moves, so after each mouse event
 //!   (`dispatch_event` `+0xa107480`, mouse at window `+0x4048`) Vinny checks
 //!   whether it went onto or off a gray box and has its row drawn again.
+//! - Fade: each gray box keeps its own fade (keyed by row, view and box), eased
+//!   with CSS `ease-in-out` (`cubic-bezier(0.42, 0, 0.58, 1)`) over 150 ms; a
+//!   fade interrupted half-way turns back from where it is, shortened as CSS
+//!   Transitions shortens a reversed transition. The effect's shader applies
+//!   CSS `saturate(s)` (`effect_fragment`), and `grayscale(g)` is `saturate(1 - g)`,
+//!   so the box's saturation is `1 - grayness`. While a fade runs, its row and
+//!   view are drawn again every frame (a timer on the main queue, re-armed only
+//!   while a fade runs).
 //! - Which row: while a row paints, its view's entity id is on the window's
 //!   `rendered_entity_stack` (Vec at window `+0x2ca0`, length `+0x2ca8`), the
 //!   same id the row's draw gets (seen with lldb).
@@ -59,9 +69,16 @@
 //!   so the dispatch probe redraws its row and view when the mouse crosses
 //!   it). Anywhere else an emoji Vinny grayed gets 0 back (Discord never sets
 //!   it on emoji: its only setter `+0x64dd3b8` is gift_accept's and conjure's).
+//! - An emoji's fade: that byte becomes the sprite's `grayscale`, which the
+//!   shader (`polychrome_sprite_fragment`) only tests against 0: gray or not,
+//!   nothing in between. So at rest the byte does it, and while an emoji
+//!   fades Vinny stands in for the fill and paints it, in colour, inside
+//!   Discord's own effect paint `+0x93fe2e0` with the faded saturation: the
+//!   same saturation group leyline puts around a gray attachment.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -104,8 +121,16 @@ const EFFECT: Range = (0x93fe2e0, 0x93fea3c, 0x1c81fc88606203b7);
 /// `Window::dispatch_event`.
 const DISPATCH: Range = (0xa107480, 0xa10aa34, 0x8537d1bd96b6a1b9);
 
-/// gpui-pre's image fill: x0 = its closure, x1 = window.
+/// gpui-pre's image fill: x0 = its closure, x1 = window (its four calls set
+/// only those); returns nothing its caller uses, but one call is followed by
+/// its caller's `ret`, so Vinny hands x0 back as it came.
 const FILL: Range = (0xa0ac858, 0xa0ad0e8, 0x6b04d06a6eb0dd6f);
+/// An emoji's fade paints the fill inside the effect paint `EFFECT`, which
+/// paints its children with this: x0 = an `ArenaBox<dyn Element>` (`[+0]` =
+/// &its arena's live flag, byte `+0x10`; `[+8]`, `[+0x10]` = data, vtable),
+/// x1 = window, x2 = the App, then a tail call of the vtable's paint (`+0x30`)
+/// with (data, window, App).
+const CHILD_PAINT: Range = (0x9fc8db4, 0x9fc8df0, 0x8bcd8c0a5929add1);
 /// The closure: &Img, &its grayscale byte, &its box (logical window pixels).
 const C_IMG: u64 = 0;
 const C_GRAY: u64 = 0x38;
@@ -161,11 +186,236 @@ const SATURATION: u64 = 0x78;
 /// Window fields.
 const ENTITY_STACK: u64 = 0x2ca0;
 const MOUSE: u64 = 0x4048;
-/// Saturation while hovered: full colour to the eye, still the effect path.
+/// Saturation while hovered: full colour to the eye, still the effect path
+/// (the wrapper's prepaint read the wrapper's own saturation, 0, and chose
+/// the effect path; exactly 1.0 here would make the paint skip the effect).
+/// The probe only ever writes the stack copy the wrapper's paint makes from
+/// the wrapper (`+0x95b9658`), so the next paint reads 0 again: a faded value
+/// is never taken for Discord's own saturation.
 const HOVERED: f32 = 0.999;
 
 static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 static BASE: AtomicU64 = AtomicU64::new(0);
+
+/// Vencord's `transition: 150ms filter ease-in-out` (messageLogger.css).
+const FADE: Duration = Duration::from_millis(150);
+/// How often a running fade has its row drawn again: each frame, up to 120 Hz.
+const FRAME: Duration = Duration::from_millis(8);
+/// A fade whose last frame hasn't been drawn this long after its end (its row
+/// scrolled away, or was dropped) is given up: no more redraws for it.
+const LATE: Duration = Duration::from_millis(100);
+
+/// CSS `cubic-bezier(x1, y1, x2, y2)` at time `x` (0..=1): the curve's `t` with
+/// x(t) = x (x(t) only grows, as CSS requires x1, x2 in 0..=1), then y(t).
+fn cubic_bezier(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
+    if x.is_nan() || x <= 0.0 { return 0.0; }
+    if x >= 1.0 { return 1.0; }
+    // 3a·t(1-t)² + 3b·t²(1-t) + t³ with a, b the control points' coordinates.
+    let curve = |a: f64, b: f64, t: f64| ((1.0 + 3.0 * a - 3.0 * b) * t + (3.0 * b - 6.0 * a)) * t * t + 3.0 * a * t;
+    let (mut lo, mut hi) = (0.0, 1.0);
+    for _ in 0..48 {
+        let mid = (lo + hi) / 2.0;
+        if curve(x1, x2, mid) < x { lo = mid } else { hi = mid }
+    }
+    curve(y1, y2, (lo + hi) / 2.0)
+}
+
+/// CSS `ease-in-out`.
+fn ease_in_out(x: f32) -> f32 { cubic_bezier(0.42, 0.0, 0.58, 1.0, f64::from(x)) as f32 }
+
+/// One box's `filter: grayscale()` amount over time (1 = gray, 0 = colour), as
+/// a CSS transition runs it: from `from` to `to` over `FADE` × `factor`, eased.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Fade { from: f32, to: f32, start: Instant, factor: f32 }
+
+impl Fade {
+    /// Not moving: at `at` already.
+    fn rest(at: f32, now: Instant) -> Fade { Fade { from: at, to: at, start: now, factor: 0.0 } }
+    fn length(&self) -> Duration {
+        if self.factor > 0.0 { FADE.mul_f32(self.factor.min(1.0)) } else { Duration::ZERO }
+    }
+    fn end(&self) -> Instant { self.start + self.length() }
+    /// The share of its time gone, 0..=1.
+    fn progress(&self, now: Instant) -> f32 {
+        let length = self.length().as_secs_f32();
+        if length <= 0.0 { return 1.0; }
+        (now.saturating_duration_since(self.start).as_secs_f32() / length).clamp(0.0, 1.0)
+    }
+    fn value(&self, now: Instant) -> f32 { self.from + (self.to - self.from) * ease_in_out(self.progress(now)) }
+    fn running(&self, now: Instant) -> bool { self.progress(now) < 1.0 }
+    /// The mouse went onto or off the box: head for `to` from where it is now.
+    /// CSS Transitions 1 ("Faster reversing of interrupted transitions"): a
+    /// running transition turned back takes its eased progress (times its own
+    /// factor, plus what that factor left out) of the duration, so an
+    /// interrupted fade comes back as fast as it went. Gray and colour are the
+    /// only two ends, so any new target of a running fade is that reversal.
+    fn toward(self, to: f32, now: Instant) -> Fade {
+        if to == self.to { return self; }
+        let factor = if self.running(now) {
+            let factor = (ease_in_out(self.progress(now)) * self.factor + 1.0 - self.factor).abs();
+            if factor.is_nan() { 1.0 } else { factor.clamp(0.0, 1.0) }
+        } else { 1.0 };
+        Fade { from: self.value(now), to, start: now, factor }
+    }
+}
+
+/// A gray box's fade, by the box: the row and view it paints in and where.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Key { row: u64, view: u64, rect: [u32; 4] }
+
+impl Key {
+    fn of(row: u64, view: u64, rect: [f32; 4]) -> Key { Key { row, view, rect: rect.map(f32::to_bits) } }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Track {
+    fade: Fade,
+    app: u64,
+    /// The last paint of this box.
+    seen: Instant,
+    /// A paint has drawn the fade's end: no more redraws needed for it.
+    settled: bool,
+}
+
+/// Every gray box painted lately, with its fade.
+static FADES: Mutex<Option<HashMap<Key, Track>>> = Mutex::new(None);
+/// Room for every gray box of the deleted messages on screen, many times over.
+const TRACKS: usize = 4096;
+
+/// A gray box paints: its grayness now (1 = gray, 0 = colour), and whether it
+/// is still fading. A box seen for the first time starts where it should be
+/// (gray, or in colour under the mouse), as an element CSS just put on the page.
+#[cfg(test)]
+fn grayness(tracks: &mut HashMap<Key, Track>, key: Key, app: u64, hovered: bool, now: Instant) -> (f32, bool) {
+    grayness_of(tracks, key, app, hovered, false, now)
+}
+
+/// As `grayness`; `fresh`: the box's message has just turned gray (deleted, or
+/// its highlight toggled back on), so a box seen for the first time fades from
+/// colour to gray, as CSS runs the transition when the class goes on.
+fn grayness_of(tracks: &mut HashMap<Key, Track>, key: Key, app: u64, hovered: bool, fresh: bool, now: Instant) -> (f32, bool) {
+    let to = if hovered { 0.0 } else { 1.0 };
+    if tracks.len() >= TRACKS && !tracks.contains_key(&key) { forget_oldest(tracks); }
+    let first = if fresh && !hovered {
+        Track { fade: Fade::rest(0.0, now).toward(1.0, now), app, seen: now, settled: false }
+    } else {
+        Track { fade: Fade::rest(to, now), app, seen: now, settled: true }
+    };
+    let t = tracks.entry(key).or_insert(first);
+    t.fade = t.fade.toward(to, now);
+    t.app = app;
+    t.seen = now;
+    let running = t.fade.running(now);
+    // This paint draws the end value once the fade is over.
+    t.settled = !running;
+    (t.fade.value(now), running)
+}
+
+/// The half of the boxes painted longest ago go (a box still on screen that
+/// comes back starts at its target, without a fade).
+fn forget_oldest(tracks: &mut HashMap<Key, Track>) {
+    let mut seen: Vec<Instant> = tracks.values().map(|t| t.seen).collect();
+    let mid = seen.len() / 2;
+    let (_, &mut cut, _) = seen.select_nth_unstable(mid);
+    tracks.retain(|_, t| t.seen > cut);
+}
+
+/// The boxes whose rows must be drawn again for a fade: each fade whose end no
+/// paint has drawn yet. One that is late (its row stopped painting, or the
+/// timer was held up) gets this last frame and is given up, so the timer
+/// stops even if it never paints again. (App, row, view), each once.
+fn due(tracks: &mut HashMap<Key, Track>, now: Instant) -> Vec<(u64, u64, u64)> {
+    let mut due: Vec<(u64, u64, u64)> = tracks.iter_mut()
+        .filter(|(_, t)| !t.settled)
+        .map(|(k, t)| {
+            if now >= t.fade.end() + LATE { t.settled = true; }
+            (t.app, k.row, k.view)
+        })
+        .collect();
+    due.sort_unstable();
+    due.dedup();
+    due
+}
+
+/// The saturation that draws a grayness: CSS `grayscale(g)` is `saturate(1 - g)`.
+/// Full colour stays just under 1 (see `HOVERED`).
+fn saturation_of(gray: f32) -> f32 { (1.0 - gray).clamp(0.0, HOVERED) }
+
+/// Messages that just turned gray (drawn deleted after not being), and when.
+static TURNED: Mutex<Option<HashMap<u64, Instant>>> = Mutex::new(None);
+/// How long after turning gray a box seen for the first time still fades in:
+/// the row has to be drawn again first (one or two frames, more on a busy app).
+const TURNING: Duration = Duration::from_millis(300);
+
+/// `message_row::set`: a message is drawn deleted now and wasn't before.
+pub(crate) fn turned_gray(message: u64) {
+    let now = Instant::now();
+    let mut turned = TURNED.lock().unwrap_or_else(|e| e.into_inner());
+    let turned = turned.get_or_insert_with(HashMap::new);
+    turned.retain(|_, at| now.saturating_duration_since(*at) < TURNING);
+    turned.insert(message, now);
+}
+
+/// Whether any message turned gray lately (one lock, no row lookup, for every other paint).
+fn any_turned() -> bool {
+    let now = Instant::now();
+    let mut turned = TURNED.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(turned) = turned.as_mut() else { return false };
+    if turned.is_empty() { return false; }
+    turned.retain(|_, at| now.saturating_duration_since(*at) < TURNING);
+    !turned.is_empty()
+}
+
+/// Whether `message` turned gray just now.
+fn just_turned(message: u64, now: Instant) -> bool {
+    let turned = TURNED.lock().unwrap_or_else(|e| e.into_inner());
+    turned.as_ref().and_then(|t| t.get(&message)).is_some_and(|at| now.saturating_duration_since(*at) < TURNING)
+}
+
+/// A gray box paints: its grayness now, and a frame timer while it fades.
+fn fade_at(key: Key, app: u64, hovered: bool) -> f32 {
+    let now = Instant::now();
+    let fresh = any_turned() && crate::message_row::row_message(key.row).is_some_and(|(m, _)| just_turned(m, now));
+    let (gray, running) = {
+        let mut tracks = FADES.lock().unwrap_or_else(|e| e.into_inner());
+        grayness_of(tracks.get_or_insert_with(HashMap::new), key, app, hovered, fresh, now)
+    };
+    if running { tick_soon(); }
+    gray
+}
+
+static TICKING: AtomicBool = AtomicBool::new(false);
+
+/// One frame from now, the rows of running fades are drawn again (one timer
+/// at a time; none while nothing fades).
+fn tick_soon() {
+    if TICKING.swap(true, Ordering::AcqRel) { return; }
+    unsafe {
+        let when = dispatch_time(0, FRAME.as_nanos() as i64);
+        dispatch_after_f(when, &raw const _dispatch_main_q, std::ptr::null_mut(), tick);
+    }
+}
+
+/// The frame timer (main thread): redraw what fades; again next frame while any does.
+extern "C" fn tick(_: *mut u8) {
+    let _ = std::panic::catch_unwind(|| {
+        TICKING.store(false, Ordering::Release);
+        let due = {
+            let mut tracks = FADES.lock().unwrap_or_else(|e| e.into_inner());
+            tracks.as_mut().map(|t| due(t, Instant::now())).unwrap_or_default()
+        };
+        if due.is_empty() { return; }
+        let mut rows: Vec<(u64, u64)> = Vec::with_capacity(due.len() * 2);
+        for &(app, row, view) in &due {
+            rows.push((app, row));
+            if view != row { rows.push((app, view)); }
+        }
+        rows.sort_unstable();
+        rows.dedup();
+        for (app, entity) in rows { crate::settings_page::notify_entity(app, entity); }
+        tick_soon();
+    });
+}
 
 /// What a box id names.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -231,15 +481,47 @@ unsafe fn set_gray(handle: u64) -> u64 {
     slot
 }
 
+/// The spoiler ids Discord's non-visual list (`+0x571f994`) gives a file card,
+/// an audio player and a text preview, each set just before that item's
+/// `non-visual-{message}-{place}` box (a voice message has none).
+const COLOUR_KINDS: [&[u8]; 3] = [b"file-spoiler-", b"audio-spoiler-", b"text-preview-spoiler-"];
+
+/// The message of a file card's, audio player's or text preview's spoiler id.
+fn colour_kind(id: &[u8]) -> Option<u64> {
+    let rest = COLOUR_KINDS.iter().find_map(|p| id.strip_prefix(*p))?;
+    let digits = &rest[..rest.iter().position(|&b| b == b'-')?];
+    if digits.is_empty() || digits.len() > 20 || !digits.iter().all(u8::is_ascii_digit) { return None; }
+    std::str::from_utf8(digits).ok()?.parse().ok()
+}
+
+/// Ids in the order Discord sets them on one thread: `last` holds the message
+/// of the item just named by a spoiler id that stays in colour. Vencord grays
+/// a deleted image, video or voice message but leaves a file card in colour
+/// (seen on screen in the owner's Vencord client); audio and text previews go
+/// with the file card (Discord web draws them as file attachments too).
+fn gray_id(id: &[u8], last: &std::cell::Cell<Option<u64>>, look: impl Fn(u64) -> Option<crate::message_row::Look>) -> bool {
+    if let Some(m) = colour_kind(id) { last.set(Some(m)); return false; }
+    let item = parse(id);
+    if id.starts_with(b"non-visual-") {
+        let kept = last.take();
+        if let Some(Item::Attachment(m, _)) = item { if kept == Some(m) { return false; } }
+    }
+    item.is_some_and(|item| gray(item, look))
+}
+
+thread_local! {
+    static LAST_COLOUR_KIND: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
 /// Whether the id in `string` (`{cap, ptr, len}`) names a gray item.
 unsafe fn should_gray(string: *const u64) -> bool {
     let (ptr, len) = (*string.add(1), *string.add(2));
     // The shortest id is `media-1-1`; a cheap first test for every box.
     if !(9..=80).contains(&len) { return false; }
     let Some(first) = safe_read(ptr, 1) else { return false };
-    if !matches!(first[0], b'm' | b'n' | b'e') { return false; }
+    if !matches!(first[0], b'm' | b'n' | b'e' | b'f' | b'a' | b't') { return false; }
     let Some(bytes) = safe_read(ptr, len as usize) else { return false };
-    parse(&bytes).is_some_and(|item| gray(item, crate::message_row::look))
+    LAST_COLOUR_KIND.with(|last| gray_id(&bytes, last, crate::message_row::look))
 }
 
 /// Discord's box id setter, replaced.
@@ -266,8 +548,18 @@ fn painting_row(window: u64) -> Option<(u64, u64, u64)> {
     let b = safe_read(ptr, (len * 8) as usize)?;
     let ids: Vec<u64> = b.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect();
     let top = *ids.last()?;
-    ids.iter().rev().find_map(|&e| crate::message_row::row_message(e).map(|(_, app)| (app, e, top)))
+    let (at, app, row) = ids.iter().enumerate().rev()
+        .find_map(|(i, &e)| crate::message_row::row_message(e).map(|(_, app)| (i, app, e)))?;
+    in_row_paint(at).then_some((app, row, top))
 }
+
+/// Whether a row found at `at` on the entity stack is painting its own content.
+/// A row at the bottom is a deferred draw it started (gpui's `paint_deferred_draws`
+/// starts the stack at the draw's own view): a tooltip or popover, which Discord
+/// web puts in a layer outside the message (Vencord keeps them in colour). Seen
+/// live 2026-12-20: a reaction's tooltip paints with (row, tooltip view), a length
+/// of 2, while the row's own pictures have the window's views under the row.
+fn in_row_paint(at: usize) -> bool { at > 0 }
 
 /// A gray box as last painted: where, and what to redraw when the mouse goes
 /// onto or off it.
@@ -301,7 +593,7 @@ fn remember(spot: Spot) {
     if spots.len() > 1024 { spots.remove(0); }
 }
 
-/// The effect's paint: a gray box under the mouse is painted in colour.
+/// The effect's paint: a gray box fades to colour while the mouse is on it.
 extern "C" fn effect(_: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| unsafe {
         let (window, bounds, effect) = ((*regs)[0], (*regs)[1], (*regs)[2]);
@@ -313,7 +605,9 @@ extern "C" fn effect(_: u64, regs: *const [u64; 9]) {
         let Some(rect) = read_rect(bounds) else { return };
         WINDOW.store(window, Ordering::Relaxed);
         remember(Spot { rect, app, row, view, at: Instant::now() });
-        if mouse(window).is_some_and(|p| inside(rect, p)) { *saturation = HOVERED; }
+        let hovered = mouse(window).is_some_and(|p| inside(rect, p));
+        let s = saturation_of(fade_at(Key::of(row, view, rect), app, hovered));
+        if s != 0.0 { *saturation = s; }
     });
 }
 
@@ -334,6 +628,8 @@ thread_local! {
 unsafe extern "C" {
     static _dispatch_main_q: u8;
     fn dispatch_async_f(queue: *const u8, ctx: *mut u8, work: extern "C" fn(*mut u8));
+    fn dispatch_time(when: u64, delta: i64) -> u64;
+    fn dispatch_after_f(when: u64, queue: *const u8, ctx: *mut u8, work: extern "C" fn(*mut u8));
 }
 
 /// The same box of the same view.
@@ -442,33 +738,118 @@ unsafe fn is_emoji(img: u64) -> bool {
 fn emoji_gray(in_deleted_row: bool, over: bool) -> bool { in_deleted_row && !over }
 
 /// The image fill is about to paint an `Img`: an emoji is gray in a deleted
-/// message's row. Every other picture returns after three loads.
-extern "C" fn picture(_: u64, regs: *const [u64; 9]) {
-    let _ = std::panic::catch_unwind(|| unsafe {
-        let (c, window) = ((*regs)[0], (*regs)[1]);
-        let img = *((c + C_IMG) as *const u64);
-        if img == 0 || !matches!(*((img + IMG_SOURCE) as *const u64), SOURCE_PATH | SOURCE_CUSTOM) { return; }
-        let gray = *((c + C_GRAY) as *const u64);
-        if gray != img + IMG_GRAYSCALE { return; }
-        let gray = gray as *mut u8;
-        // Nothing drawn deleted and nothing Vinny grayed: Discord's own paint.
-        if *gray == 0 && !crate::message_row::any_deleted() { return; }
-        if !is_emoji(img) { return; }
-        let want = match deleted_row(window) {
-            Some((app, row, view)) => {
-                let Some(rect) = read_rect(*((c + C_BOUNDS) as *const u64)) else { return };
-                WINDOW.store(window, Ordering::Relaxed);
-                remember(Spot { rect, app, row, view, at: Instant::now() });
-                emoji_gray(true, mouse(window).is_some_and(|p| inside(rect, p)))
+/// message's row. Every other picture returns after three loads. Mid-fade, the
+/// saturation and the box to paint the emoji in a saturation group with.
+unsafe fn picture(c: u64, window: u64) -> Option<(f32, u64)> {
+    let img = *((c + C_IMG) as *const u64);
+    if img == 0 || !matches!(*((img + IMG_SOURCE) as *const u64), SOURCE_PATH | SOURCE_CUSTOM) { return None; }
+    let gray = *((c + C_GRAY) as *const u64);
+    if gray != img + IMG_GRAYSCALE { return None; }
+    let gray = gray as *mut u8;
+    // Nothing drawn deleted and nothing Vinny grayed: Discord's own paint.
+    if *gray == 0 && !crate::message_row::any_deleted() { return None; }
+    if !is_emoji(img) { return None; }
+    let (want, group) = match deleted_row(window) {
+        Some((app, row, view)) => {
+            let bounds = *((c + C_BOUNDS) as *const u64);
+            let rect = read_rect(bounds)?;
+            WINDOW.store(window, Ordering::Relaxed);
+            remember(Spot { rect, app, row, view, at: Instant::now() });
+            let hovered = mouse(window).is_some_and(|p| inside(rect, p));
+            if EFFECT_CALL.load(Ordering::Relaxed) == 0 {
+                // No saturation group to fade with: gray or colour at once.
+                (emoji_gray(true, hovered), None)
+            } else {
+                let g = fade_at(Key::of(row, view, rect), app, hovered);
+                match emoji_paint(g) {
+                    EmojiPaint::Sprite(want) => (want, None),
+                    EmojiPaint::Group(s) => (false, Some((s, bounds))),
+                }
             }
-            None => emoji_gray(false, false),
-        };
-        if want {
-            static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| crate::log("MessageLogger: a deleted message's emoji is drawn gray"));
         }
-        if *gray != u8::from(want) { *gray = u8::from(want); }
-    });
+        None => (emoji_gray(false, false), None),
+    };
+    if want {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| crate::log("MessageLogger: a deleted message's emoji is drawn gray"));
+    }
+    if *gray != u8::from(want) { *gray = u8::from(want); }
+    group
+}
+
+/// How an emoji at a grayness paints: at rest with the sprite's own grayscale
+/// (the shader's on/off), mid-fade in colour inside a saturation group.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum EmojiPaint { Sprite(bool), Group(f32) }
+
+fn emoji_paint(gray: f32) -> EmojiPaint {
+    if gray >= 1.0 { EmojiPaint::Sprite(true) }
+    else if gray <= 0.0 || gray.is_nan() { EmojiPaint::Sprite(false) }
+    // 0 < saturation: never taken for a gray box by `effect`, which skips any
+    // saturation but 0.
+    else { EmojiPaint::Group(saturation_of(gray)) }
+}
+
+static FILL_ORIGINAL: AtomicU64 = AtomicU64::new(0);
+/// The effect paint an emoji's fade calls (its hook's original once `EFFECT` is
+/// probed), or 0: no fade for emoji (its guards didn't match).
+static EFFECT_CALL: AtomicU64 = AtomicU64::new(0);
+
+/// gpui-pre's image fill, replaced: Discord's own fill, inside a saturation
+/// group while an emoji fades.
+unsafe extern "C-unwind" fn fill(c: u64, window: u64) -> u64 {
+    let original: unsafe extern "C-unwind" fn(u64, u64) -> u64 = std::mem::transmute(FILL_ORIGINAL.load(Ordering::Relaxed) as usize);
+    match std::panic::catch_unwind(|| picture(c, window)).ok().flatten() {
+        Some((saturation, bounds)) => paint_faded(c, window, saturation, bounds),
+        // Discord's paints run outside `catch_unwind`: their panics are another runtime's.
+        None => original(c, window),
+    }
+}
+
+/// The effect `EFFECT` reads (x2): no mask (`[+0]` = -1, so `+4..+0x60` are
+/// unread), corner radii `+0x60` (read only with `+0x80` > 0), opacity 1, blur 0,
+/// the saturation, the other colour factor 1, `+0x80` 0, flag byte `+0x84` 0.
+fn effect_for(saturation: f32) -> [u8; 0x90] {
+    let mut e = [0u8; 0x90];
+    e[0..4].copy_from_slice(&(-1i32).to_le_bytes());
+    for (at, v) in [(0x70, 1.0f32), (0x74, 0.0), (0x78, saturation), (0x7c, 1.0), (0x80, 0.0)] {
+        e[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    e
+}
+
+/// What the children paint (`CHILD_PAINT`) reads: the arena's live flag
+/// (`+0x10` set), and the vtable's paint at `+0x30`.
+static ARENA_LIVE: [u8; 0x18] = { let mut a = [0u8; 0x18]; a[0x10] = 1; a };
+#[repr(C)]
+struct ChildVtable { _unused: [usize; 6], paint: unsafe extern "C-unwind" fn(u64, u64, u64) -> u64 }
+static CHILD_VTABLE: ChildVtable = ChildVtable { _unused: [0; 6], paint: paint_child };
+/// The closure's first word points at this: 0, no content mask of its own.
+static NO_MASK: u8 = 0;
+
+/// The effect paints its one child: Discord's fill, as it would have run.
+unsafe extern "C-unwind" fn paint_child(c: u64, window: u64, _app: u64) -> u64 {
+    let original: unsafe extern "C-unwind" fn(u64, u64) -> u64 = std::mem::transmute(FILL_ORIGINAL.load(Ordering::Relaxed) as usize);
+    original(c, window)
+}
+
+/// The emoji's fill, in colour, inside Discord's effect paint with `saturation`
+/// (0 < it < 1): one desaturated group the size of the emoji's box. The
+/// effect's closure (x3): `[+0]` = &0 (no mask of its own: `+8`, `+0x10` are
+/// unread), `[+0x18]` = the App (only handed on to the child), `[+0x20]` =
+/// the child. With that flag 0 and the `+0x84` flag 0, every way through
+/// `EFFECT` paints the child exactly once.
+unsafe fn paint_faded(c: u64, window: u64, saturation: f32, bounds: u64) -> u64 {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| crate::log("MessageLogger: a deleted message's emoji fades in a saturation group"));
+    #[repr(C, align(16))]
+    struct Effect([u8; 0x90]);
+    let effect = Effect(effect_for(saturation));
+    let child: [u64; 3] = [ARENA_LIVE.as_ptr() as u64, c, &raw const CHILD_VTABLE as u64];
+    // The App word is only handed on to `paint_child`, which doesn't use it.
+    let closure: [u64; 5] = [&raw const NO_MASK as u64, 0, 0, 0, child.as_ptr() as u64];
+    let paint: unsafe extern "C-unwind" fn(u64, u64, *const u8, *const u64) -> u64 = std::mem::transmute(EFFECT_CALL.load(Ordering::Relaxed) as usize);
+    paint(window, bounds, effect.0.as_ptr(), closure.as_ptr())
 }
 
 static PENDING: AtomicBool = AtomicBool::new(false);
@@ -499,15 +880,20 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     let at = |r: Range| (m.text_base + slide + r.0) as usize;
     unsafe { std::mem::forget(vinny_hook::inline::probe(at(DISPATCH), 0, dispatch)?) };
     match install_emoji(m, slide, at) {
-        Ok(()) => crate::log("hooked the image fill: MessageLogger draws a deleted message's emoji gray, in colour while hovered"),
-        Err(e) => crate::log(&format!("MessageLogger: a deleted message's emoji stay in colour: {e}")),
+        Ok(Ok(())) => crate::log("hooked the image fill: MessageLogger draws a deleted message's emoji gray, fading to colour while hovered"),
+        Ok(Err(e)) => crate::log(&format!("hooked the image fill: MessageLogger draws a deleted message's emoji gray, in colour while hovered, without the fade: {e}")),
+        Err(e) =>crate::log(&format!("MessageLogger: a deleted message's emoji stay in colour: {e}")),
     }
     check(m, &[MAKE_MUT, NEW_RARE, RARE_MUT].iter().copied().chain(RELIED.iter().copied()).collect::<Vec<_>>(), &[SET_ID, EFFECT])?;
     unsafe {
         let hook = vinny_hook::inline::install(at(SET_ID), set_id as *const () as usize)?;
         ORIGINAL.store(hook.original as u64, Ordering::Relaxed);
         std::mem::forget(hook);
-        std::mem::forget(vinny_hook::inline::probe(at(EFFECT), 0, effect)?);
+        let probe = vinny_hook::inline::probe(at(EFFECT), 0, effect)?;
+        // Emoji fades call the effect paint past this probe (their saturation
+        // is never 0, so the probe would pass them by anyway).
+        if EFFECT_CALL.load(Ordering::Relaxed) != 0 { EFFECT_CALL.store(probe.original as u64, Ordering::Relaxed); }
+        std::mem::forget(probe);
     }
     Ok(())
 }
@@ -518,8 +904,24 @@ fn loader_is(loader: (u64, u64, u64), word: impl Fn(u64) -> Option<u64>, base: u
     word(1) == Some(loader.1) && word(3) == Some(base + loader.2)
 }
 
-/// The emoji part: its code, and both loaders' vtables as they are in memory.
-fn install_emoji(m: &vinny_hook::macho::MachO, slide: u64, at: impl Fn(Range) -> usize) -> Result<(), String> {
+/// Code an emoji's fade relies on without hooking it: the effect paint it
+/// calls (effect and closure layout, every way through it paints the child
+/// once), the children paint that calls the child, the effects check that
+/// picks the way, and begin- and end-effect (a pair kept within one paint: op
+/// 0xf and 0x10 on the frame's list, the nesting count `+0x830` up and down, a
+/// skipped group `+0x828` or the group stack `+0x5e0` pushed and popped).
+const FADE_RELIED: &[Range] = &[
+    EFFECT,
+    CHILD_PAINT,
+    (0xa0e0144, 0xa0e017c, 0x53cd68857eff415d),
+    (0x9fc44f8, 0x9fc4e2c, 0x272c420312bd9332),
+    (0x9fc39c0, 0x9fc44f8, 0xf0f7cec691d56b2c),
+];
+
+/// The emoji part: its code, and both loaders' vtables as they are in memory;
+/// then the emoji fade, checked on its own (a mismatch there leaves emoji
+/// switching between gray and colour at once). `Ok(Err(why))`: emoji without fade.
+fn install_emoji(m: &vinny_hook::macho::MachO, slide: u64, at: impl Fn(Range) -> usize) -> Result<Result<(), String>, String> {
     check(m, EMOJI_RELIED, &[FILL])?;
     let base = m.text_base + slide;
     for loader in [EMOJI_LOADER, URL_LOADER] {
@@ -527,8 +929,14 @@ fn install_emoji(m: &vinny_hook::macho::MachO, slide: u64, at: impl Fn(Range) ->
             return Err(format!("the image loader at +{:#x} isn't what Vinny knows", loader.0));
         }
     }
-    unsafe { std::mem::forget(vinny_hook::inline::probe(at(FILL), 0, picture)?) };
-    Ok(())
+    let fades = check(m, FADE_RELIED, &[]);
+    if fades.is_ok() { EFFECT_CALL.store(base + EFFECT.0, Ordering::Relaxed); }
+    unsafe {
+        let hook = vinny_hook::inline::install(at(FILL), fill as *const () as usize)?;
+        FILL_ORIGINAL.store(hook.original as u64, Ordering::Relaxed);
+        std::mem::forget(hook);
+    }
+    Ok(fades)
 }
 
 #[cfg(test)]
@@ -572,6 +980,57 @@ mod tests {
         assert!(!gray(Item::Attachment(1, 2), |_| None));
         let l = |m: u64| (m == 1).then(|| look(false, false, vec![0]));
         assert!(!gray(Item::Attachment(1, 1 << 40), l));
+    }
+
+    #[test]
+    fn a_file_card_audio_and_text_preview_stay_in_colour_a_voice_message_goes_gray() {
+        let deleted = |_: u64| Some(look(true, false, vec![]));
+        let last = std::cell::Cell::new(None);
+        // File card: its spoiler id, then its box.
+        assert!(!gray_id(b"file-spoiler-5-77", &last, deleted));
+        assert!(!gray_id(b"non-visual-5-0", &last, deleted));
+        // Voice message: no spoiler id before its box.
+        assert!(gray_id(b"non-visual-5-1", &last, deleted));
+        assert!(!gray_id(b"audio-spoiler-5-123", &last, deleted));
+        assert!(!gray_id(b"non-visual-5-2", &last, deleted));
+        assert!(!gray_id(b"text-preview-spoiler-5-9", &last, deleted));
+        assert!(!gray_id(b"non-visual-5-3", &last, deleted));
+        // An edit-removed file card stays in colour too.
+        let gone = |_: u64| Some(look(false, false, vec![0, 1]));
+        assert!(!gray_id(b"file-spoiler-5-77", &last, gone));
+        assert!(!gray_id(b"non-visual-5-0", &last, gone));
+        assert!(gray_id(b"non-visual-5-1", &last, gone));
+        // A kind kept for another message doesn't spare this one's box.
+        assert!(!gray_id(b"file-spoiler-6-1", &last, deleted));
+        assert!(gray_id(b"non-visual-5-4", &last, deleted));
+        assert_eq!(last.get(), None);
+        // Images are untouched by it.
+        assert!(gray_id(b"media-5-0", &last, deleted));
+        assert_eq!(colour_kind(b"file-spoiler-x-1"), None);
+        assert_eq!(colour_kind(b"file-spoiler-12"), None);
+    }
+
+    #[test]
+    fn a_deferred_draw_of_a_row_is_not_the_row() {
+        // (row, tooltip view): the row at the bottom.
+        assert!(!in_row_paint(0));
+        // (window views…, list, row[, inner view]).
+        assert!(in_row_paint(5));
+    }
+
+    #[test]
+    fn a_message_that_just_turned_gray_fades_in() {
+        let t = Instant::now();
+        let mut tracks = HashMap::new();
+        // First seen right after the delete: from colour toward gray.
+        assert_eq!(grayness_of(&mut tracks, key(0.0), 1, false, true, t), (0.0, true));
+        let (mid, running) = grayness_of(&mut tracks, key(0.0), 1, false, true, t + ms(75));
+        assert!(running && (mid - 0.5).abs() < 1e-3);
+        assert_eq!(grayness_of(&mut tracks, key(0.0), 1, false, true, t + ms(160)), (1.0, false));
+        // Already known boxes don't start over.
+        assert_eq!(grayness_of(&mut tracks, key(0.0), 1, false, true, t + ms(200)), (1.0, false));
+        // Under the mouse it starts in colour, as before.
+        assert_eq!(grayness_of(&mut tracks, key(40.0), 1, true, true, t), (0.0, false));
     }
 
     #[test]
@@ -725,6 +1184,226 @@ mod tests {
         let at = (text.offset + m.text_base + FILL.0 + 8 - text.addr) as usize;
         other[at] ^= 1;
         assert!(check(&vinny_hook::macho::MachO::parse(&other).unwrap(), EMOJI_RELIED, &[FILL]).is_err(), "one changed bit is refused");
+
+        // The emoji fade: its guards, and what it relies on in them.
+        assert_eq!(check(&m, FADE_RELIED, &[]), Ok(()));
+        // Each of the fill's four calls: `mov x0, sp; mov x1, x19; bl FILL`, and
+        // nothing after it reads x0 (a byte store, a branch, a load from x19).
+        let bl = |at: u64, to: u64| 0x9400_0000 | (((to as i64 - at as i64) >> 2) as u32 & 0x03ff_ffff);
+        for (call, next) in [(0xa03172c, 0x5280_0068), (0xa0317a4, 0x1400_0069), (0xa0318b0, 0x5280_0068), (0xa031928, 0xf956_6e68)] {
+            assert_eq!((word(call - 8), word(call - 4), word(call), word(call + 4)), (0x9100_03e0, 0xaa13_03e1, bl(call, FILL.0), next), "+{call:#x}");
+        }
+        // The children paint: `ldr x8, [x0]; ldrb w8, [x8, #0x10]; tbz w8, #0, panic;
+        // ldp x8, x9, [x0, #8]; ldr x3, [x9, #0x30]; mov x0, x8; br x3`.
+        let child: Vec<u32> = (0..7).map(|i| word(CHILD_PAINT.0 + i * 4)).collect();
+        assert_eq!(child, [0xf940_0008, 0x3940_4108, 0x3600_00a8, 0xa940_a408, 0xf940_1923, 0xaa08_03e0, 0xd61f_0060]);
+        // The effect paint reads opacity, blur (`+0x70`), saturation, the other
+        // factor (`+0x78`), the mask tag (`+0`) and `+0x80` from x2.
+        assert_eq!([word(0x93fe328), word(0x93fe32c), word(0x93fe330), word(0x93fe334)], [0x2d4e_3c4c, 0x2d4f_384d, 0xb940_005a, 0xbd40_8041]);
+        // Its closure's flag (`ldr x8, [x20]; ldrb w8, [x8]; tbz`) on every way
+        // through, and the child paints from `[x20 + 0x20]` (`ldp x21, x0, [x20, #0x18]`
+        // or `ldr x0, [x20, #0x20]`), each followed by `bl CHILD_PAINT`.
+        for at in [0x93fe7b4, 0x93fe828, 0x93fe8c8, 0x93fe95c, 0x93fe9fc] {
+            assert_eq!(word(at), bl(at, CHILD_PAINT.0), "+{at:#x}");
+        }
+    }
+
+    #[test]
+    fn ease_in_out_is_css() {
+        // CSS `ease-in-out` = `cubic-bezier(0.42, 0, 0.58, 1)`; values from a
+        // separate bisection of the same curve.
+        for (x, y) in [(0.0, 0.0), (0.1, 0.019722), (0.25, 0.129162), (1.0 / 3.0, 0.231775), (0.5, 0.5), (0.75, 0.870838), (0.9, 0.980278), (1.0, 1.0)] {
+            assert!((ease_in_out(x) - y).abs() < 1e-5, "{x}: {} vs {y}", ease_in_out(x));
+        }
+        // Out of range and NaN stay at the ends.
+        assert_eq!(ease_in_out(-1.0), 0.0);
+        assert_eq!(ease_in_out(2.0), 1.0);
+        assert_eq!(ease_in_out(f32::NAN), 0.0);
+        // Symmetric and only rising.
+        let mut last = 0.0;
+        for i in 0..=100 {
+            let x = i as f32 / 100.0;
+            assert!((ease_in_out(x) + ease_in_out(1.0 - x) - 1.0).abs() < 1e-5);
+            assert!(ease_in_out(x) >= last);
+            last = ease_in_out(x);
+        }
+    }
+
+    fn ms(n: u64) -> Duration { Duration::from_millis(n) }
+
+    #[test]
+    fn a_fade_takes_150_ms_eased() {
+        let t = Instant::now();
+        let rest = Fade::rest(1.0, t);
+        assert!(!rest.running(t));
+        assert_eq!(rest.value(t), 1.0);
+        // The mouse goes onto the box: gray to colour.
+        let f = rest.toward(0.0, t);
+        assert_eq!((f.from, f.to, f.factor), (1.0, 0.0, 1.0));
+        assert_eq!(f.value(t), 1.0);
+        assert!((f.value(t + ms(75)) - 0.5).abs() < 1e-3);
+        assert!((f.value(t + ms(37)) - (1.0 - ease_in_out(37.0 / 150.0))).abs() < 1e-3);
+        assert!(f.running(t + ms(149)));
+        assert!(!f.running(t + ms(150)));
+        assert_eq!(f.value(t + ms(150)), 0.0);
+        assert_eq!(f.value(t + ms(1000)), 0.0);
+        assert_eq!(f.end(), t + ms(150));
+        // The same target again changes nothing.
+        assert_eq!(f.toward(0.0, t + ms(50)), f);
+        // A finished fade turned around takes the whole 150 ms.
+        let back = f.toward(1.0, t + ms(500));
+        assert_eq!((back.from, back.to, back.factor, back.start), (0.0, 1.0, 1.0, t + ms(500)));
+    }
+
+    #[test]
+    fn leaving_mid_fade_turns_back_from_where_it_is_and_shortened() {
+        // CSS Transitions 1, "Faster reversing of interrupted transitions".
+        let t = Instant::now();
+        let f = Fade::rest(1.0, t).toward(0.0, t);
+        // Left at 50 ms: from the value there, back to gray in eased-progress × 150 ms.
+        let left = t + ms(50);
+        let p = ease_in_out(50.0 / 150.0);
+        let back = f.toward(1.0, left);
+        assert!((back.from - (1.0 - p)).abs() < 1e-6);
+        assert_eq!(back.to, 1.0);
+        assert!((back.factor - p).abs() < 1e-6);
+        assert!((back.length().as_secs_f32() - 0.150 * p).abs() < 1e-4);
+        // No jump: the value goes on from where it was.
+        assert!((back.value(left) - f.value(left)).abs() < 1e-6);
+        assert!(back.running(left + ms(30)));
+        assert!(!back.running(left + ms(35)));
+        assert_eq!(back.value(left + ms(35)), 1.0);
+        // Turned again half-way through that: factor = its progress × its factor + 1 - its factor.
+        let again_at = left + back.length() / 2;
+        let q = ease_in_out(back.progress(again_at));
+        let again = back.toward(0.0, again_at);
+        assert!((again.factor - (q * back.factor + 1.0 - back.factor)).abs() < 1e-5);
+        assert!((again.value(again_at) - back.value(again_at)).abs() < 1e-6);
+        assert!(again.factor <= 1.0 && again.factor > 0.0);
+        assert_eq!(again.value(again_at + FADE), 0.0);
+        // Turned back the very moment it starts: no time at all, already there.
+        let none = f.toward(1.0, t);
+        assert_eq!(none.factor, 0.0);
+        assert!(!none.running(t));
+        assert_eq!(none.value(t), 1.0);
+    }
+
+    fn key(x: f32) -> Key { Key::of(81, 82, [x, 0.0, 20.0, 20.0]) }
+
+    #[test]
+    fn a_box_fades_only_when_the_mouse_crosses_it() {
+        let t = Instant::now();
+        let mut tracks = HashMap::new();
+        // First seen: where it should be, no fade, nothing to redraw (also under the mouse).
+        assert_eq!(grayness(&mut tracks, key(0.0), 1, false, t), (1.0, false));
+        assert_eq!(grayness(&mut tracks, key(40.0), 1, true, t), (0.0, false));
+        assert!(due(&mut tracks, t).is_empty());
+        // Painted again as it was: still nothing.
+        assert_eq!(grayness(&mut tracks, key(0.0), 1, false, t + ms(500)), (1.0, false));
+        // The mouse goes onto it: the fade starts at gray, and its row and view want frames.
+        let on = t + ms(1000);
+        assert_eq!(grayness(&mut tracks, key(0.0), 1, true, on), (1.0, true));
+        assert_eq!(due(&mut tracks, on + ms(8)), vec![(1, 81, 82)]);
+        let (mid, running) = grayness(&mut tracks, key(0.0), 1, true, on + ms(75));
+        assert!(running && (mid - 0.5).abs() < 1e-3);
+        // Past the end, before a paint drew the end: one more frame is due.
+        assert_eq!(due(&mut tracks, on + ms(160)), vec![(1, 81, 82)]);
+        assert_eq!(grayness(&mut tracks, key(0.0), 1, true, on + ms(160)), (0.0, false));
+        assert!(due(&mut tracks, on + ms(170)).is_empty());
+        // Off again mid-way back: it reverses from the value it had.
+        let off = on + ms(400);
+        assert_eq!(grayness(&mut tracks, key(0.0), 1, false, off), (0.0, true));
+        let (g, _) = grayness(&mut tracks, key(0.0), 1, false, off + ms(40));
+        let (back, running) = grayness(&mut tracks, key(0.0), 1, true, off + ms(40));
+        assert!(running && (back - g).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_fade_that_never_paints_again_stops_asking_for_frames() {
+        // Its row scrolled away mid-fade: frames until a little after its end,
+        // one last one then, and none after it.
+        let t = Instant::now();
+        let mut tracks = HashMap::new();
+        grayness(&mut tracks, key(0.0), 1, false, t);
+        grayness(&mut tracks, key(0.0), 1, true, t);
+        assert_eq!(due(&mut tracks, t + FADE).len(), 1);
+        assert_eq!(due(&mut tracks, t + FADE + LATE - ms(1)).len(), 1);
+        assert_eq!(due(&mut tracks, t + FADE + LATE).len(), 1);
+        assert!(due(&mut tracks, t + FADE + LATE + ms(8)).is_empty());
+    }
+
+    #[test]
+    fn a_held_up_timer_still_draws_the_last_frame() {
+        // The first tick runs only well after the fade's end (the main thread
+        // was busy): the box still gets its frame at the end value, once.
+        let t = Instant::now();
+        let mut tracks = HashMap::new();
+        grayness(&mut tracks, key(0.0), 1, false, t);
+        grayness(&mut tracks, key(0.0), 1, true, t);
+        assert_eq!(due(&mut tracks, t + ms(2000)), vec![(1, 81, 82)]);
+        assert!(due(&mut tracks, t + ms(2008)).is_empty());
+        // That frame paints the end value.
+        assert_eq!(grayness(&mut tracks, key(0.0), 1, true, t + ms(2010)), (0.0, false));
+    }
+
+    #[test]
+    fn due_rows_are_listed_once() {
+        let t = Instant::now();
+        let mut tracks = HashMap::new();
+        for x in [0.0, 30.0] {
+            grayness(&mut tracks, key(x), 1, false, t);
+            grayness(&mut tracks, key(x), 1, true, t);
+        }
+        grayness(&mut tracks, Key::of(90, 90, [0.0; 4]), 1, false, t);
+        assert_eq!(due(&mut tracks, t + ms(8)), vec![(1, 81, 82)]);
+    }
+
+    #[test]
+    fn the_oldest_half_of_the_boxes_go_when_there_are_too_many() {
+        let t = Instant::now();
+        let mut tracks = HashMap::new();
+        for i in 0..TRACKS {
+            grayness(&mut tracks, key(i as f32), 1, false, t + Duration::from_micros(i as u64));
+        }
+        assert_eq!(tracks.len(), TRACKS);
+        grayness(&mut tracks, key(-1.0), 1, false, t + ms(10));
+        assert!(tracks.len() <= TRACKS / 2 + 1, "{}", tracks.len());
+        assert!(tracks.contains_key(&key(-1.0)) && tracks.contains_key(&key((TRACKS - 1) as f32)));
+        assert!(!tracks.contains_key(&key(0.0)));
+    }
+
+    #[test]
+    fn saturation_is_one_minus_grayness_under_full_colour() {
+        assert_eq!(saturation_of(1.0), 0.0);
+        assert_eq!(saturation_of(0.0), HOVERED);
+        assert!((saturation_of(0.25) - 0.75).abs() < 1e-6);
+        assert_eq!(saturation_of(1.5), 0.0);
+        assert_eq!(saturation_of(-0.5), HOVERED);
+    }
+
+    #[test]
+    fn an_emoji_fades_in_a_group_only_mid_fade() {
+        assert_eq!(emoji_paint(1.0), EmojiPaint::Sprite(true));
+        assert_eq!(emoji_paint(0.0), EmojiPaint::Sprite(false));
+        assert_eq!(emoji_paint(f32::NAN), EmojiPaint::Sprite(false));
+        assert_eq!(emoji_paint(0.25), EmojiPaint::Group(0.75));
+        // Never 0 (what `effect` takes for a gray box), never 1 or more.
+        for g in [1.0 - f32::EPSILON, 0.999_999, 1e-7, 0.5] {
+            let EmojiPaint::Group(s) = emoji_paint(g) else { panic!("{g}") };
+            assert!(s > 0.0 && s < 1.0, "{g}: {s}");
+        }
+    }
+
+    #[test]
+    fn the_effect_an_emoji_fades_in_is_laid_out_as_the_effect_paint_reads_it() {
+        let e = effect_for(0.4);
+        let f = |at: usize| f32::from_le_bytes(e[at..at + 4].try_into().unwrap());
+        assert_eq!(i32::from_le_bytes(e[0..4].try_into().unwrap()), -1);
+        assert_eq!((f(0x70), f(0x74), f(0x78), f(0x7c), f(0x80)), (1.0, 0.0, 0.4, 1.0, 0.0));
+        assert_eq!(e[0x84], 0);
+        assert!(e[4..0x70].iter().all(|&b| b == 0));
+        assert_eq!(ARENA_LIVE[0x10], 1);
+        assert_eq!(std::mem::offset_of!(ChildVtable, paint), 0x30);
     }
 
     #[test]
