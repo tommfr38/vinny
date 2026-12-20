@@ -340,6 +340,9 @@ impl FakeNitro {
     }
 }
 
+/// The "Connect my Drive" button's key in FakeNitro's settings.
+pub const DRIVE_KEY: &str = "googleDrive";
+
 const SEND_TAG: u16 = 100;
 const EDIT_TAG: u16 = 101;
 
@@ -360,6 +363,9 @@ impl Plugin for FakeNitro {
             Opt { key: "useHyperLinks", title: "Use hyperlinks", description: "Whether to use hyperlinks when sending fake emojis and stickers", kind: OptKind::Bool(true) },
             Opt { key: "hyperLinkText", title: "Hyperlink text", description: "What text the hyperlink should use. {{NAME}} will be replaced with the emoji/sticker name.", kind: OptKind::Text("{{NAME}}") },
             Opt { key: "disableEmbedPermissionCheck", title: "Disable embed permission check", description: "Whether to disable the embed permission check when sending fake emojis and stickers", kind: OptKind::Bool(false) },
+            // Vinny's own (Vencord has none): a button, drawn and run by the loader's `drive.rs`.
+            // It needs none of the options above (D25).
+            Opt { key: DRIVE_KEY, title: "Google Drive", description: "Send files over your upload limit through your own Google Drive. Uploads are shared as \"anyone with the link can view\".", kind: OptKind::Action },
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
@@ -700,6 +706,9 @@ mod tests {
     #[test]
     fn the_sticker_settings_follow_vencords_order() {
         let keys: Vec<&str> = FakeNitro.options().iter().map(|o| o.key).collect();
-        assert_eq!(keys, ["enableEmojiBypass", "emojiSize", "transformEmojis", "enableStickerBypass", "stickerSize", "transformStickers", "transformCompoundSentence", "useHyperLinks", "hyperLinkText", "disableEmbedPermissionCheck"]);
+        assert_eq!(keys, ["enableEmojiBypass", "emojiSize", "transformEmojis", "enableStickerBypass", "stickerSize", "transformStickers", "transformCompoundSentence", "useHyperLinks", "hyperLinkText", "disableEmbedPermissionCheck", DRIVE_KEY]);
+        // Vencord's ten, then Vinny's Drive button, which saves nothing.
+        let drive = FakeNitro.options().into_iter().last().unwrap();
+        assert_eq!((drive.default_value(), drive.kind), (Value::Null, OptKind::Action));
     }
 }

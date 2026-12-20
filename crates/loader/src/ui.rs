@@ -182,6 +182,7 @@ impl Style {
     /// Edges against the parent's (top, right, bottom, left at 0x1c8.. like padding).
     pub unsafe fn left(&self, px: f32) -> &Self { self.word(0x1e0, pixels(px)); self }
     pub unsafe fn right(&self, px: f32) -> &Self { self.word(0x1d0, pixels(px)); self }
+    pub unsafe fn bottom(&self, px: f32) -> &Self { self.word(0x1d8, pixels(px)); self }
     /// The bottom edge this share of the parent's height up from the parent's bottom.
     pub unsafe fn bottom_fraction(&self, share: f32) -> &Self { self.word(0x1d8, (share.to_bits() as u64) << 32 | 2); self }
     pub unsafe fn padding_bottom(&self, px: f32) -> &Self { self.pixels(&[0x1a8], px); self }
@@ -735,6 +736,7 @@ unsafe extern "C" fn nothing_to_drop(_: *mut u8) {}
 /// Arguments after `this` are gpui's (event, window, app).
 unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::question::owns(*this) { return crate::question::clicked(*this, a2, a3); }
+    if crate::drive_upload::owns(*this) { return crate::drive_upload::clicked(*this, a2, a3); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
 }
 
@@ -772,6 +774,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
     // mouse is on this box.
     if phase as u8 == 0 && hovered(hitbox, window) {
         if crate::question::owns(*data) { return crate::question::clicked(*data, window, app); }
+        if crate::drive_upload::owns(*data) { return crate::drive_upload::clicked(*data, window, app); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }
 }

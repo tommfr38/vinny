@@ -33,6 +33,7 @@ fn parse(kind: &OptKind, raw: &str) -> Result<Value, String> {
             Ok(Value::Array(rules)) if rules.iter().all(Value::is_object) => Ok(raw.into()),
             _ => Err(r#"expected a JSON list of rules: [{"name":"","find":"","replace":"","onlyIfIncludes":""}]"#.into()),
         },
+        OptKind::Action => Err("this is a button in Vinny's settings in Discord, it has no value to set".into()),
         _ => Ok(raw.into()),
     }
 }
@@ -114,6 +115,10 @@ pub(super) fn command(dir: &Path, args: &[&str]) -> Result<(), String> {
                 println!("No settings.");
             }
             for o in &p.options {
+                if o.kind == OptKind::Action {
+                    println!("  {}   {} (a button in Vinny's settings in Discord)", o.key, o.title);
+                    continue;
+                }
                 let current = p.config.get(o.key).unwrap();
                 println!(
                     "  {} = {}   {} (default {})",
@@ -211,6 +216,7 @@ mod tests {
     #[test]
     fn valid_settings_only() {
         assert!(parse(&OptKind::Number(1.), "inf").is_err());
+        assert!(parse(&OptKind::Action, "on").is_err());
         assert_eq!(parse(&OptKind::Number(1.), "2.5").unwrap(), 2.5);
         assert!(parse(&OptKind::Bool(true), "maybe").is_err());
         assert_eq!(parse(&OptKind::Multiline(""), "a\nb").unwrap(), "a\nb");

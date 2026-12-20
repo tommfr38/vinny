@@ -7,6 +7,8 @@
 
 pub mod core;
 pub mod css;
+pub mod drive;
+pub mod drive_queue;
 pub mod menu;
 pub mod plugins;
 pub mod themes;

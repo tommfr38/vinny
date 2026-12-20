@@ -193,9 +193,18 @@ unsafe fn owned(discord: &Discord, bytes: &[u8]) -> Option<Owned> {
 /// `pane` and `cx` as the send hook was given them, on Discord's UI thread,
 /// with no lock of Discord's held (the add takes the cache's and the uploads').
 pub unsafe fn add(pane: u64, gif: StickerGif, bytes: &[u8], cx: u64) -> Option<bool> {
+    unsafe { add_named(pane, &gif.file_name(), bytes, cx) }
+}
+
+/// Adds `bytes` to the files waiting above the chat box in `pane` under `name`, as Discord's
+/// own pasted file (its type from the name's extension). As [`add`]. Vinny's own add: the Drive
+/// upload's watch on Discord's adds (`drive_upload.rs`) leaves it alone.
+///
+/// # Safety
+/// As [`add`].
+pub unsafe fn add_named(pane: u64, name: &str, bytes: &[u8], cx: u64) -> Option<bool> {
     let discord = DISCORD.get()?;
-    if pane == 0 || bytes.is_empty() { return None; }
-    let name = gif.file_name();
+    if pane == 0 || bytes.is_empty() || name.is_empty() { return None; }
     let mut name = unsafe { owned(discord, name.as_bytes()) }?;
     let Some(mut bytes) = (unsafe { owned(discord, bytes) }) else {
         // Not handed over, so still Vinny's to give back.
@@ -203,7 +212,7 @@ pub unsafe fn add(pane: u64, gif: StickerGif, bytes: &[u8], cx: u64) -> Option<b
         return None;
     };
     // Both are Discord's from here, whatever it answers.
-    Some(unsafe { (discord.add)(pane, &mut name, &mut bytes, cx) } & 1 == 1)
+    Some(crate::drive_upload::own_add(|| unsafe { (discord.add)(pane, &mut name, &mut bytes, cx) }) & 1 == 1)
 }
 
 fn check(m: &vinny_hook::macho::MachO) -> Result<(), String> {

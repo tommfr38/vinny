@@ -302,6 +302,9 @@ const TAB_PICK: u64 = 0x70;
 const RESET_PLUGIN: u64 = 0x80_0000;
 const CHOICE_MENU: u64 = 0x100_0000;
 const CHOICE_PICK: u64 = 0x200_0000;
+/// A button setting (`Kind::Action`): `BUTTON_SETTING + 0x100 * plugin + setting`, up to `BUTTON_SETTING_END`.
+const BUTTON_SETTING: u64 = 0x800_0000;
+const BUTTON_SETTING_END: u64 = BUTTON_SETTING + 0x100 * 0x1000;
 /// The boxes of the two filters, and (from the numbers below up) their choices.
 const SHOW_MENU: u64 = 5;
 const TAG_MENU: u64 = 6;
@@ -1447,6 +1450,12 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
             i += 1;
             continue;
         };
+        // A button (FakeNitro's "Connect my Drive"): its label comes from what it runs.
+        if setting.kind == native::Kind::Action {
+            action_setting(&mut settings, plugin.name, n, k, setting);
+            i += 1;
+            continue;
+        }
         // A list of rules: its own editor, all the way across.
         if setting.kind == native::Kind::Rules {
             ui::add_div(&mut settings, rules_setting(plugin.name, n, k, setting, app));
@@ -1518,6 +1527,44 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
         body = ui::scrolling(keep(&scroll_name(plugin.name, open_tab)), body, if tabs.is_some() { TALLEST_TAB } else { 0.0 });
     }
     ui::add_div(window, body);
+}
+
+/// A button setting's (plugin, setting) from its action.
+fn action_of(action: u64) -> Option<(usize, usize)> {
+    let at = action.checked_sub(BUTTON_SETTING).filter(|_| action < BUTTON_SETTING_END)?;
+    Some(((at / 0x100) as usize, (at % 0x100) as usize))
+}
+
+/// What a button setting shows: (label, pressable, red, a line under it).
+fn action_button(plugin: &str, key: &str) -> Option<crate::drive::Button> {
+    match (plugin, key) {
+        ("FakeNitro", vinny::plugins::fake_nitro::DRIVE_KEY) => Some(crate::drive::button()),
+        _ => None,
+    }
+}
+
+/// A button setting: Discord's row (title, description, the button on the right), then a
+/// line with what happened last. A button that can't be pressed is left out, with its line
+/// (Discord's button has no disabled look that Vinny knows of).
+unsafe fn action_setting(settings: &mut ui::Div, plugin: &'static str, n: u64, k: usize, setting: &native::Setting) {
+    let Some(b) = action_button(plugin, setting.key) else {
+        let mut words = ui::column(2.0);
+        ui::add_text(&mut words, setting.title);
+        note(&mut words, "Not available here yet");
+        ui::add_div(settings, words);
+        return;
+    };
+    if b.enabled {
+        let mut button = ui::button(setting.id, b.label, BUTTON_SETTING + 0x100 * n + k as u64);
+        if b.danger { button = ui::danger(button); }
+        ui::add_row(settings, setting.title, setting.description, button);
+    } else {
+        let mut words = ui::column(2.0);
+        ui::add_text(&mut words, setting.title);
+        if !setting.description.is_empty() { note(&mut words, setting.description); }
+        ui::add_div(settings, words);
+    }
+    if let Some(line) = b.line { note(settings, keep(&line)); }
 }
 
 /// A text setting: its title over its box. What is typed is saved as it is
@@ -1916,7 +1963,16 @@ fn setting_action(action: u64, args: [u64; 3]) -> bool {
     if rule_op(action).is_some() {
         return rule_action_pressed(action, args);
     }
-    if let Some(t) = action.checked_sub(TAB_PICK).filter(|&t| t < 8) {
+    if let Some((n, k)) = action_of(action) {
+        MENU.store(0, Ordering::Relaxed);
+        let plugins = native::plugins();
+        let Some(s) = plugins.get(n).and_then(|p| p.settings.get(k).filter(|s| s.kind == native::Kind::Action).map(|s| (p.name, s.key))) else { return true };
+        // Saves nothing: no restart banner, nothing written to storage.json.
+        match s {
+            ("FakeNitro", vinny::plugins::fake_nitro::DRIVE_KEY) => crate::drive::press(),
+            (name, key) => crate::log(&format!("settings: {name} {key} does nothing here")),
+        }
+    } else if let Some(t) = action.checked_sub(TAB_PICK).filter(|&t| t < 8) {
         TAB.store(t, Ordering::Relaxed);
         MENU.store(0, Ordering::Relaxed);
     } else if (CHOICE_MENU..CHOICE_PICK).contains(&action) {
@@ -2038,7 +2094,8 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
         POPUP.store(0, Ordering::Relaxed);
         return settings;
     }
-    if let (Some(app), false) = (app, still) {
+    // Fading, or a button's job (the Drive's sign-in) changed what the popup shows.
+    if let (Some(app), true) = (app, !still || crate::drive::wants_frames()) {
         let next: NextFrame = std::mem::transmute(next_frame as usize);
         next(window, app);
     }
@@ -2346,6 +2403,7 @@ mod tests {
             ("RESET_PLUGIN", RESET_PLUGIN, CHOICE_MENU),
             ("CHOICE_MENU", CHOICE_MENU, CHOICE_PICK),
             ("CHOICE_PICK", CHOICE_PICK, CHOICE_PICK + 0x1000 * 0x400),
+            ("BUTTON_SETTING", BUTTON_SETTING, BUTTON_SETTING_END),
             ("the buttons of the other pages", 0x400, PICK_AREA + AREA_COLUMNS * AREA_ROWS),
             ("SILENT_TOGGLE", crate::composer::SILENT_TOGGLE, crate::composer::SILENT_TOGGLE + 1),
             ("GAME_ACTIVITY_TOGGLE", crate::panel::GAME_ACTIVITY_TOGGLE, crate::panel::GAME_ACTIVITY_TOGGLE + 1),
@@ -2370,6 +2428,18 @@ mod tests {
             assert_eq!(rule_op(other), None, "{other:#x}");
         }
         assert!(MAX_RULES <= 0x100, "a rule's number is one byte of the action");
+        // A button setting's action: its own range, round trip at the corners.
+        for (n, k) in [(0, 0), (0xfff, 0xff), (57, 10)] {
+            let a = BUTTON_SETTING + 0x100 * n as u64 + k as u64;
+            assert!((BUTTON_SETTING..BUTTON_SETTING_END).contains(&a), "{a:#x}");
+            assert_eq!(action_of(a), Some((n, k)));
+            assert_eq!((rule_op(a), popup_for(a), opens(a)), (None, None, None));
+            assert!(!filter(a) && !themes_action(a) && !updater_action(a) && !backup_action(a) && !patch_action(a), "{a:#x} belongs to a page");
+        }
+        for other in [BUTTON_SETTING - 1, BUTTON_SETTING_END, RULES, CHOICE_PICK + 9, SETTING + 5, crate::composer::SILENT_TOGGLE] {
+            assert_eq!(action_of(other), None, "{other:#x}");
+        }
+        assert!(BUTTON_SETTING_END <= crate::composer::SILENT_TOGGLE);
     }
 
     #[test]

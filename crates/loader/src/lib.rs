@@ -32,6 +32,7 @@ mod sticker_file;
 mod sticker_send;
 mod sticker_unlock;
 mod question;
+mod drive_upload;
 mod server_names;
 mod hover_bar;
 mod forget;
@@ -58,6 +59,7 @@ mod notifications;
 #[cfg(target_os = "macos")]
 mod permissions;
 mod backup;
+pub mod drive;
 mod patch_helper;
 
 pub fn data_dir() -> Option<PathBuf> {
@@ -504,6 +506,11 @@ fn install_hooks() {
         (true, Ok(())) => log("hooked the window's root draw: plugins can ask before a message is sent"),
         (false, _) => log("questions off: Discord's UI builders differ on this build; a message a plugin would ask about isn't sent"),
         (true, Err(e)) => log(&format!("questions off: a message a plugin would ask about isn't sent: {e}")),
+    }
+    // FakeNitro's "Upload and Send from Drive": Discord's "too big" popup, the add and the send.
+    match drive_upload::install(&m, slide) {
+        Ok(()) => log("drive upload: hooked Discord's file add, its too-big popup and Enter; on only while FakeNitro runs with a Drive connected"),
+        Err(e) => log(&format!("drive upload off (Discord's too-big popup stays its own): {e}")),
     }
     // Which account is on screen (several can be signed in).
     match panel::install_store(&m, slide) {

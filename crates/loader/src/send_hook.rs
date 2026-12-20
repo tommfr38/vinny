@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Once, OnceLock};
 
 use vinny::core::{EmojiFacts, Outgoing, Place, Question, StickerFacts, StickerGif, Verdict};
+use vinny::drive_queue::{self as dq, AtEnter, Held};
 
 use crate::sticker_file::Got;
 
@@ -137,10 +138,22 @@ struct Discord {
     /// Shows a plugin's question ([`crate::question::ask`]): `(question, where the message
     /// waits, window, cx) -> shown`.
     ask: unsafe fn(Question, Option<crate::question::Waiting>, u64, u64) -> bool,
+    /// FakeNitro's Drive files waiting for a message (`drive_upload.rs`).
+    drive: Drive,
     /// Research only (`VINNY_RESEARCH_STICKER_GIF_HOLD=1`): a message with a GIF
     /// is held, the GIF and the text wait in the box, and the next Enter sends
     /// them (Vencord before 2026-12-05).
     hold: bool,
+}
+
+/// The Drive files' queue, as the send sees it.
+#[derive(Clone, Copy)]
+struct Drive {
+    /// What waits for Enter in this channel (holding it as `Held` if it isn't done), and whether
+    /// the links are in the text already (Vinny's own resend put them in an empty box).
+    at_enter: fn(u64, Held) -> (AtEnter, bool),
+    /// The message carrying the channel's links went on to Discord's send.
+    sent: fn(u64),
 }
 
 #[derive(Clone, Copy)]
@@ -418,7 +431,64 @@ unsafe fn with_gif(discord: &Discord, pane: u64, channel: u64, message: *mut u8,
     true
 }
 
+/// Before the plugins: a message in a channel whose Drive files still upload waits. Nothing is
+/// sent, and the box keeps its text, its reply and its files (as for a plugin's Drop); Vinny
+/// sends it again when the uploads are done. `true`: go on.
+///
+/// # Safety
+/// As [`go_on`].
+unsafe fn drive_before(discord: &Discord, channel: u64, message: *mut u8) -> bool {
+    let Some((text, _)) = (unsafe { find_text(message) }) else { return true };
+    let how = match catch_unwind(|| unsafe { copy(text) }).ok().flatten() {
+        Some(t) if !dq::blank(&t) => Held::Message,
+        _ => Held::LinksAlone,
+    };
+    let (at, _) = (discord.drive.at_enter)(channel, how);
+    if at != AtEnter::Hold { return true; }
+    unsafe { (discord.drop_message)(message) };
+    say(|| "FakeNitro's Drive upload for this channel isn't done: the message waits (nothing sent yet, the box keeps it) and goes once it is".into());
+    false
+}
+
+/// After the plugins: the links of the channel's finished Drive files go at the end of the text,
+/// each on its own line (the links alone with no text). Discord's own length check first; too
+/// long sends nothing (Discord says so) and the links keep waiting. `true`: go on.
+///
+/// # Safety
+/// As [`go_on`], after it said to go on.
+unsafe fn drive_after(discord: &Discord, pane: u64, channel: u64, message: *mut u8, cx: u64) -> bool {
+    let Some((text, _)) = (unsafe { find_text(message) }) else { return true };
+    let (AtEnter::Send(links), in_text) = (discord.drive.at_enter)(channel, Held::Message) else { return true };
+    let Some(typed) = catch_unwind(|| unsafe { copy(text) }).ok().flatten() else {
+        say(|| "the text isn't where Vinny expects it; FakeNitro's Drive links keep waiting".into());
+        return true;
+    };
+    if in_text || dq::has_links(&typed, &links) {
+        (discord.drive.sent)(channel);
+        say(|| format!("sent FakeNitro's Drive link{} alone", if links.len() == 1 { "" } else { "s" }));
+        return true;
+    }
+    let new = dq::with_links(&typed, &links);
+    if unsafe { (discord.too_long)(pane, new.as_ptr(), new.len(), cx) } != 0 {
+        unsafe { (discord.drop_message)(message) };
+        say(|| format!("the Drive link{} made the text too long ({} characters); Discord says so, nothing was sent and the links keep waiting", if links.len() == 1 { "" } else { "s" }, length(&new)));
+        return false;
+    }
+    if !unsafe { put(discord, text, &new) } {
+        say(|| "no memory for the Drive links; the message went out without them and they keep waiting".into());
+        return true;
+    }
+    (discord.drive.sent)(channel);
+    say(|| format!("added {} FakeNitro Drive link{} ({} to {} characters)", links.len(), if links.len() == 1 { "" } else { "s" }, length(&typed), length(&new)));
+    true
+}
+
 unsafe extern "C-unwind" fn send(pane: u64, channel: u64, typed: *const u8, typed_len: usize, message: *mut u8, window: u64, cx: u64) {
+    // FakeNitro's Drive files waiting for a message: their own switch, on only while some wait
+    // (they don't need a plugin that changes text to be on).
+    let drive = crate::drive_upload::active();
+    if drive { crate::drive_upload::reached(channel); }
+    if drive && let Some(discord) = DISCORD.get() && !unsafe { drive_before(discord, channel, message) } { return; }
     // With no such plugin on this is one atomic load, and nothing is looked at.
     if crate::native::sends_watched()
         && let Some(discord) = DISCORD.get()
@@ -426,6 +496,7 @@ unsafe extern "C-unwind" fn send(pane: u64, channel: u64, typed: *const u8, type
     {
         return;
     }
+    if drive && let Some(discord) = DISCORD.get() && !unsafe { drive_after(discord, pane, channel, message, cx) } { return; }
     let original: Send = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Relaxed) as usize) };
     unsafe { original(pane, channel, typed, typed_len, message, window, cx) }
 }
@@ -458,6 +529,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
             add_file: crate::sticker_file::add,
             drop_strings: known(DROP_STRINGS).then(|| std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut [u64; 3])>(at(DROP_STRINGS))),
             ask: crate::question::ask,
+            drive: Drive { at_enter: crate::drive_upload::at_enter, sent: crate::drive_upload::sent },
             hold: std::env::var("VINNY_RESEARCH_STICKER_GIF_HOLD").is_ok_and(|v| v == "1"),
         }
     };
@@ -587,7 +659,98 @@ mod tests {
         Discord {
             drop_message, too_long, alloc, free, server: Some(ServerOf { store, server_of: server }), emoji, staged, sticker, unstage,
             gif, add_file, drop_strings: Some(drop_strings), hold: false, ask,
+            drive: Drive { at_enter: drive_at_enter, sent: drive_sent },
         }
+    }
+
+    thread_local! {
+        /// The Drive queue as the tests set it: what Enter finds, the holds asked, the sends told.
+        static DRIVE: RefCell<(AtEnter, bool, Vec<(u64, Held)>, Vec<u64>)> = const { RefCell::new((AtEnter::Nothing, false, Vec::new(), Vec::new())) };
+    }
+    fn drive_at_enter(channel: u64, how: Held) -> (AtEnter, bool) {
+        DRIVE.with_borrow_mut(|d| { if d.0 == AtEnter::Hold { d.2.push((channel, how)); } (d.0.clone(), d.1) })
+    }
+    fn drive_sent(channel: u64) { DRIVE.with_borrow_mut(|d| d.3.push(channel)); }
+    fn set_drive(at: AtEnter, in_text: bool) { DRIVE.with_borrow_mut(|d| *d = (at, in_text, vec![], vec![])); }
+    fn drive_seen() -> (Vec<(u64, Held)>, Vec<u64>) { DRIVE.with_borrow_mut(|d| (std::mem::take(&mut d.2), std::mem::take(&mut d.3))) }
+    /// The send as the hook runs it with Drive files waiting: before, the plugins, after.
+    fn run_drive(m: &mut [u64; 9], ask: impl FnOnce(&str) -> Verdict) -> bool {
+        let d = discord();
+        let p = m.as_mut_ptr() as *mut u8;
+        unsafe { drive_before(&d, CHANNEL, p) && go_on(&d, |t, _, _, _| ask(t), PANE, CHANNEL, p, WINDOW, 0xc0) && drive_after(&d, PANE, CHANNEL, p, 0xc0) }
+    }
+
+    #[test]
+    fn a_message_waits_while_its_drive_files_upload() {
+        set_drive(AtEnter::Hold, false);
+        seen(|s| s.dropped = 0);
+        let mut m = message(TEXT, "look");
+        assert!(!run_drive(&mut m, |_| panic!("the plugins see it when it is sent")));
+        assert_eq!(seen(|s| (s.dropped, s.live.len())), (1, 0), "Discord's message freed, the box keeps the text");
+        assert_eq!(drive_seen(), (vec![(CHANNEL, Held::Message)], vec![]));
+        // Files with no text: the links will go alone.
+        let mut m = message(TEXT_WITH_FILES, "");
+        assert!(!run_drive(&mut m, |_| Verdict::Keep));
+        assert_eq!(drive_seen().0, vec![(CHANNEL, Held::LinksAlone)]);
+    }
+
+    #[test]
+    fn the_links_go_after_what_the_plugins_made_of_the_text() {
+        let links = vec!["https://a".to_string(), "https://b".to_string()];
+        set_drive(AtEnter::Send(links.clone()), false);
+        let mut m = message(TEXT, "hi :)");
+        assert!(run_drive(&mut m, |t| Verdict::Replace(format!("{t}!"))));
+        assert_eq!(text(&m), "hi :)!\nhttps://a\nhttps://b");
+        assert_eq!(drive_seen(), (vec![], vec![CHANNEL]), "the entry is done");
+        assert_eq!(seen(|s| std::mem::take(&mut s.asked_length)).last().map(|a| a.1), Some(26), "Discord's length check on the whole");
+        finish(m);
+        // Files alone (no text): the links alone.
+        let mut m = message(TEXT_WITH_FILES, "");
+        assert!(run_drive(&mut m, |_| panic!("files alone aren't the plugins'")));
+        assert_eq!(text(&m), "https://a\nhttps://b");
+        finish(m);
+        // Vinny's resend put the links in an empty box itself: they aren't added twice.
+        set_drive(AtEnter::Send(links), true);
+        let mut m = message(TEXT, "https://a\nhttps://b");
+        let before = m;
+        assert!(run_drive(&mut m, |_| Verdict::Keep));
+        assert_eq!((m, drive_seen().1), (before, vec![CHANNEL]));
+        finish(m);
+    }
+
+    #[test]
+    fn drive_links_that_dont_fit_keep_waiting() {
+        set_drive(AtEnter::Send(vec!["https://a".into()]), false);
+        seen(|s| { s.limit = 10; s.dropped = 0; });
+        let mut m = message(TEXT, "hello");
+        assert!(!run_drive(&mut m, |_| Verdict::Keep), "too long: nothing is sent");
+        assert_eq!(seen(|s| (s.dropped, s.live.len())), (1, 0));
+        assert_eq!(drive_seen().1, Vec::<u64>::new(), "the links still wait");
+        seen(|s| s.limit = 2000);
+        // No memory: the text goes as written, and the links wait for the next one.
+        let mut m = message(TEXT, "hello");
+        seen(|s| s.no_memory = true);
+        assert!(run_drive(&mut m, |_| Verdict::Keep));
+        assert_eq!((text(&m).as_str(), drive_seen().1), ("hello", vec![]));
+        seen(|s| s.no_memory = false);
+        finish(m);
+        // A plugin stopped the message: the links wait too.
+        let mut m = message(TEXT, "hello");
+        assert!(!run_drive(&mut m, |_| Verdict::Drop));
+        assert_eq!(drive_seen().1, Vec::<u64>::new());
+        // Nothing waits: Discord's message as the plugins left it.
+        set_drive(AtEnter::Nothing, false);
+        let mut m = message(TEXT, "hello");
+        let before = m;
+        assert!(run_drive(&mut m, |_| Verdict::Keep));
+        assert_eq!(m, before);
+        finish(m);
+        // Not a message with text (a slash command): never held.
+        set_drive(AtEnter::Hold, false);
+        let mut m = [0x2222_2222_2222_2222u64; 9];
+        m[0] = 7;
+        assert!(run_drive(&mut m, |_| panic!("no plugin is asked")));
+        assert_eq!(drive_seen().0, vec![]);
     }
 
     /// A message as Discord lays it out, with spare room in its string.

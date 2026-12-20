@@ -13,4 +13,5 @@ crate-type = ["rlib"]
 serde_json = { version = "1", default-features = false, features = ["alloc"] }
 regex-lite = "0.1"
 png = "0.18"
+sha2 = "0.10"
 

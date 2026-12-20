@@ -47,8 +47,19 @@ fn cargo() -> Command {
     }
     // Don't let xtask's own (host) cargo settings leak into the wasm build.
     cmd.env_remove("RUSTC").env_remove("RUSTUP_TOOLCHAIN").env_remove("CARGO");
+    // The loader's build.rs can't watch a file that isn't there without rebuilding every
+    // time, so this tells it when the Google client file appeared (see crates/loader/build.rs).
+    // Set only while the file exists, so a plain `cargo build` sees the same as xtask otherwise.
+    if let Some(stamp) = google_client_stamp() { cmd.env("VINNY_GOOGLE_CLIENT_STAMP", stamp); }
     cmd.current_dir(root());
     cmd
+}
+
+/// The Google client file's size and change time, if it is there.
+fn google_client_stamp() -> Option<String> {
+    let meta = fs::metadata(root().join("vinny-google-client.json")).ok()?;
+    let changed = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+    Some(format!("{}-{changed}", meta.len()))
 }
 
 fn run(mut cmd: Command) -> Result<(), String> {

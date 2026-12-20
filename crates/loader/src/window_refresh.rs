@@ -114,6 +114,23 @@ fn live(slots: &[(u64, u32)]) -> Vec<u64> {
     slots.iter().skip(1).filter(|(w, version)| version % 2 == 1 && *w != 0).map(|s| s.0).collect()
 }
 
+/// Whether `window` is one of `app`'s live windows, in its slot (no window is taken out for an
+/// update), and idle: its invalidator unborrowed and not drawing. From the main thread outside
+/// any update (a block on the main queue).
+pub fn is_idle(app: u64, window: u64) -> bool {
+    // The window layout is only known where this build's guards matched.
+    if app == 0 || window == 0 || FUNC.load(Ordering::Relaxed) == 0 { return false; }
+    let (Some(array), Some(len)) = (word(app + APP_WINDOWS), word(app + APP_WINDOWS + 8)) else { return false };
+    if len == 0 || len > MAX_WINDOWS { return false; }
+    let Some(bytes) = safe_read(array, (len * SLOT) as usize) else { return false };
+    let slots: Vec<(u64, u32)> = bytes.chunks_exact(SLOT as usize)
+        .map(|s| (u64::from_le_bytes(s[..8].try_into().unwrap()), u32::from_le_bytes(s[8..12].try_into().unwrap())))
+        .collect();
+    if slots.iter().skip(1).any(|(w, v)| v % 2 == 1 && *w == 0) || !live(&slots).contains(&window) { return false; }
+    let inv = word(window + INVALIDATOR).filter(|&i| i != 0);
+    window_state(inv.and_then(|i| word(i + BORROW)), inv.and_then(|i| safe_read(i + PHASE, 1)).map(|b| b[0])) == Window::Ready
+}
+
 /// On the main queue: refreshes every window, or tries again if one is busy.
 extern "C" fn pass(_: *mut u8) {
     let again = std::panic::catch_unwind(|| unsafe { refresh_all() }).unwrap_or(false);

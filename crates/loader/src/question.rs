@@ -188,6 +188,43 @@ fn root_of(window: u64, app: u64) -> Option<u64> {
     ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.0 == window && r.1 == app).map(|r| r.2)
 }
 
+/// The window whose root view is the entity `root` (a window's root is Discord's Workspace).
+/// With no match and exactly one window of `app` drawn so far, that one, and `false`.
+pub(crate) fn window_of_root(app: u64, root: u64) -> Option<(u64, bool)> {
+    let roots = ROOTS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(r) = roots.iter().find(|r| r.1 == app && r.2 == root) { return Some((r.0, true)); }
+    let mut of_app = roots.iter().filter(|r| r.1 == app);
+    match (of_app.next(), of_app.next()) {
+        (Some(only), None) => Some((only.0, false)),
+        _ => None,
+    }
+}
+
+/// Whether a plugin's question is open (or going) in `window`.
+pub(crate) fn is_open_in(window: u64) -> bool { open().as_ref().is_some_and(|o| o.window == window) }
+
+/// Draws `window` again: gpui's notify of its root. Outside a draw, on Discord's UI thread
+/// (a press, a hook, or a block on the main queue).
+///
+/// # Safety
+/// On Discord's UI thread, with Discord's App.
+pub(crate) unsafe fn redraw(window: u64, app: u64) {
+    if let Some(root) = root_of(window, app) { unsafe { notify(app, root) }; }
+}
+
+/// gpui's entity read: the entity's data and its `dyn Any` vtable, if it is there and not
+/// taken out for an update.
+///
+/// # Safety
+/// On Discord's UI thread, with Discord's App.
+pub(crate) unsafe fn entity(app: u64, id: u64) -> Option<(u64, u64)> {
+    let read = at(1);
+    if read == 0 || id == 0 { return None; }
+    let read: Read = unsafe { std::mem::transmute(read as usize) };
+    let [data, vtable] = unsafe { read(app + ENTITIES, id as u32, (id >> 32) as u32) };
+    (data != 0 && vtable != 0).then_some((data, vtable))
+}
+
 /// Tells gpui the root changed: its window draws again. Outside a draw.
 ///
 /// # Safety
@@ -216,7 +253,7 @@ const VANISH: f32 = 120.0;
 
 /// How visible the dialog is, from 0 to 1, `ms` after it started appearing or going; and whether
 /// it has finished moving.
-fn fade_at(ms: f32, going: bool) -> (f32, bool) {
+pub(crate) fn fade_at(ms: f32, going: bool) -> (f32, bool) {
     let t = (ms / if going { VANISH } else { APPEAR }).clamp(0.0, 1.0);
     let eased = 1.0 - (1.0 - t).powi(3);
     (if going { 1.0 - eased } else { eased }, t >= 1.0)
@@ -271,14 +308,22 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     };
     let element = unsafe { original(state, cx, window) };
     drop(drawing);
-    let Some(Some((question, shown, still, app))) = shown else { return element };
-    // The root is the view being drawn here.
-    if !still { unsafe { next_frame(window, app) }; }
+    let question = match shown { Some(Some(q)) => Some(q), _ => None };
+    // FakeNitro's Drive popup and the chip of files waiting for a message (`drive_upload.rs`).
+    let drive = ids.filter(|_| crate::drive_upload::draws_in(window)).map(|(app, _)| app);
+    if question.is_none() && drive.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();
         ui::style(&mut screen).cover().flex_column();
         ui::add_element(&mut screen, element);
-        ui::add_div(&mut screen, dialog(&question, shown));
+        let mut frames = false;
+        if let Some(app) = drive { frames |= crate::drive_upload::draw(&mut screen, window, app); }
+        if let Some((question, shown, still, _)) = question {
+            ui::add_div(&mut screen, dialog(&question, shown));
+            frames |= !still;
+        }
+        // The root is the view being drawn here.
+        if frames && let Some(app) = question.map(|q| q.3).or(drive) { next_frame(window, app); }
         ui::finish(screen)
     }
 }
@@ -301,20 +346,20 @@ pub fn owns(action: u64) -> bool { action & 0xffff_ffff_0000_0000 == TAG }
 /// The dim area behind, and the card's look. Measured on Discord's own "Delete Message" dialog
 /// (stable 2.0.101652, gpui pixels): 480 wide, 24 in from its edges, a 20 px title, a 16 px line
 /// under it, a cross 18 px across, and two 40 px buttons side by side, 8 apart.
-const SHADE: ui::Color = ui::Color(0.0, 0.0, 0.0, 0.7);
-const PANEL: ui::Color = ui::Color(0.0, 0.0, 0.0, 1.0);
-const OUTLINE: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.12);
-const TEXT: ui::Color = ui::Color(0.0, 0.0, 0.88, 1.0);
-const BRAND: ui::Color = ui::Color(0.653, 0.835, 0.649, 1.0);
-const WIDTH: f32 = 480.0;
-const PADDING: f32 = 24.0;
+pub(crate) const SHADE: ui::Color = ui::Color(0.0, 0.0, 0.0, 0.7);
+pub(crate) const PANEL: ui::Color = ui::Color(0.0, 0.0, 0.0, 1.0);
+pub(crate) const OUTLINE: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.12);
+pub(crate) const TEXT: ui::Color = ui::Color(0.0, 0.0, 0.88, 1.0);
+pub(crate) const BRAND: ui::Color = ui::Color(0.653, 0.835, 0.649, 1.0);
+pub(crate) const WIDTH: f32 = 480.0;
+pub(crate) const PADDING: f32 = 24.0;
 /// Each button's width: half of what is inside the card's border and padding, less the gap.
-const HALF: f32 = (WIDTH - 2.0 - 2.0 * PADDING - 8.0) / 2.0;
+pub(crate) const HALF: f32 = (WIDTH - 2.0 - 2.0 * PADDING - 8.0) / 2.0;
 /// How far the card rises while it appears.
-const RISE: f32 = 24.0;
+pub(crate) const RISE: f32 = 24.0;
 
 /// Text in a box of its own, styled by `set`.
-unsafe fn line(parent: &mut ui::Div, text: &'static str, set: impl FnOnce(&ui::Style)) {
+pub(crate) unsafe fn line(parent: &mut ui::Div, text: &'static str, set: impl FnOnce(&ui::Style)) {
     let mut line = ui::div();
     set(&ui::style(&mut line));
     ui::add_text(&mut line, text);
@@ -519,6 +564,51 @@ unsafe fn run(action: Action, by: Option<&'static str>, w: Waiting, window: u64,
         Action::Again => format!("question: confirmed; Discord's own {} ran again{}", match w.kind { Outgoing::Send => "send", Outgoing::Edit => "save" }, if env.ran { "" } else { " (no, the pane wasn't there)" }),
         Action::TakeBack => format!("question: the sticker sent at once was taken off the box again, as in Vencord{}", if env.ran { "" } else { " (no, none was there)" }),
     });
+}
+
+/// What gpui's update hands [`with_pane`]'s closure.
+#[repr(C)]
+struct WithPane<'a> { pane: u64, entity: [u64; 4], f: &'a mut dyn FnMut(u64, &[u64; 5]), ran: bool }
+
+unsafe extern "C" fn nothing_to_drop_with(_: *mut WithPane) {}
+
+/// The closure's `call_mut`: runs `f` with the pane leased and its Context.
+unsafe extern "C-unwind" fn run_with_pane(env: *mut WithPane, data: u64, _vtable: u64, app: u64) {
+    let env = unsafe { &mut *env };
+    if data != env.pane { return; }
+    let cx: [u64; 5] = [app, env.entity[0], env.entity[1], env.entity[2], env.entity[3]];
+    (env.f)(data, &cx);
+    env.ran = true;
+}
+
+static WITH_PANE: VTable = VTable([
+    nothing_to_drop_with as *const (), std::mem::size_of::<WithPane>() as *const (), 8 as *const (),
+    run_with_pane as *const (), run_with_pane as *const (),
+]);
+
+/// Runs `f(pane, &cx)` inside an update of the chat pane `w` names, as Discord's own pane-action
+/// runner does (the same read, then the same update as "Send Anyway"). Refused, and `f` not run,
+/// if the pane is gone or shows another channel than `w.channel`.
+///
+/// # Safety
+/// On Discord's UI thread, outside any update of that pane (a press, a hook of another view,
+/// or a block on the main queue), with Discord's App. `f` must not unwind.
+pub(crate) unsafe fn with_pane(app: u64, w: &Waiting, f: &mut dyn FnMut(u64, &[u64; 5])) -> Result<(), &'static str> {
+    let update = at(2);
+    if update == 0 { return Err("Vinny can't reach Discord's chat here"); }
+    let Some((data, _)) = (unsafe { entity(app, w.entity[0]) }) else { return Err("the chat it was for is gone") };
+    if data != w.pane { return Err("the chat it was for is gone"); }
+    let channel = vinny_hook::inline::safe_read(w.pane + PANE_CHANNEL, 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes);
+    if channel != Some(w.channel) { return Err("the chat shows another channel now"); }
+    let mut env = WithPane { pane: w.pane, entity: w.entity, f, ran: false };
+    let update: Update = unsafe { std::mem::transmute(update as usize) };
+    unsafe { update(app, &w.entity, PANE_TYPE.as_ptr(), PANE_TYPE.len(), (&mut env as *mut WithPane).cast(), &WITH_PANE) };
+    if env.ran { Ok(()) } else { Err("the chat it was for is gone") }
+}
+
+/// The channel a chat pane shows now.
+pub(crate) fn pane_channel(pane: u64) -> Option<u64> {
+    vinny_hook::inline::safe_read(pane + PANE_CHANNEL, 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes)
 }
 
 // ------------------------------------------------------------------ install

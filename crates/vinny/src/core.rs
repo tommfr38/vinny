@@ -563,6 +563,9 @@ pub enum OptKind {
     Rules,
     Number(f64),
     Select { options: &'static [(&'static str, &'static str)], default: &'static str },
+    /// A button, with nothing saved: the loader does what it does and labels it from the
+    /// state it keeps (FakeNitro's "Connect my Drive" / "Disconnect").
+    Action,
 }
 
 /// A plugin setting, shown in the Vinny menu.
@@ -577,6 +580,7 @@ impl Opt {
             OptKind::Rules => Value::String(String::new()),
             OptKind::Number(n) => serde_json::Number::from_f64(*n).map(Value::Number).unwrap_or(Value::Null),
             OptKind::Select { default, .. } => Value::String((*default).into()),
+            OptKind::Action => Value::Null,
         }
     }
 }

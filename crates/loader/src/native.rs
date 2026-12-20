@@ -260,6 +260,9 @@ pub enum Kind {
     Choice(&'static [(&'static str, &'static str)]),
     /// Numbers and anything else: not changeable on the page yet.
     Other,
+    /// A button that saves nothing (FakeNitro's "Connect my Drive"): the settings page draws
+    /// and runs it.
+    Action,
 }
 
 impl Kind {
@@ -298,6 +301,8 @@ pub fn reset_settings(index: usize) -> Option<&'static str> {
                     TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((name, s.key), value.as_str().unwrap_or_default().to_string());
                 }
                 Kind::Other => {}
+                // Nothing saved, nothing to put back.
+                Kind::Action => continue,
             }
             values.push((s.key, value));
         }
@@ -458,6 +463,7 @@ fn describe(rt: &Runtime) -> Vec<PluginRow> {
                 vinny::core::OptKind::Select { options, .. } => Kind::Choice(options),
                 vinny::core::OptKind::Rules => Kind::Rules,
                 vinny::core::OptKind::Number(_) => Kind::Other,
+                vinny::core::OptKind::Action => Kind::Action,
             };
             DEFAULTS.lock().unwrap_or_else(|e| e.into_inner()).insert((p.name, o.key), o.default_value());
             if kind.holds_text() {
@@ -1000,6 +1006,7 @@ impl Vinny {
         let undone = self.rt.take_undone();
         if !undone.is_empty() { self.apply(undone); }
         crate::rpc::streaming(self.rt.is_running("CustomRPC"));
+        crate::drive_upload::follow(self.rt.is_running("FakeNitro"));
         crate::message_row::follow(self.rt.is_running("MessageLogger"));
         // A plugin started or stopped (or restarted, which resets what it
         // knows): the hover toolbar's buttons are asked again.
