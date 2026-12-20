@@ -81,7 +81,7 @@
   - [x] FakeNitro: `transformStickers`: sticker links drawn as stickers (2026-12-19, [[Log/2026-12-19]])
   - [x] FakeNitro: someone else's GIF sticker of a sticker the store knows is drawn as the sticker (seen 2026-12-19); your own stay GIFs on purpose
   - [~] FakeNitro: GIF stickers stay GIFs until the sticker picker has opened once in a run (Phoenix's lazy sticker store); pasted links to a GIF sticker are unit-tested only ([[Research/FakeNitro Transform]]) (owner 2026-12-20: not worth fixing)
-  - [ ] FakeNitro: stream quality
+  - [~] FakeNitro: stream quality, not ported (owner 2026-12-20; Anthropic's safeguards stopped the work); Nitro client themes dropped too (Vinny's own themes)
   - [ ] Move Vinny to Discord 2.0.101989 (2026-12-19: every hook is off on it; Vinny runs on the kept 2.0.101652 build, which expires about 2026-12-26)
   - [ ] Questions: Escape and Enter in the "Hold on!" dialog, and its colours from the theme
   - [x] GameActivityToggle read and wrote the other signed-in account's "Share my activity" (two stores); now only the store read in the window's draw, and matching Discord writes nothing back (2026-12-18; [[Log/2026-12-18]])
