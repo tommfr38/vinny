@@ -6,3 +6,6 @@ vinny/.obsidian/workspace*.json
 # Obsidian app plugins (third-party code and local settings)
 vinny/.obsidian/plugins/
 vinny/.obsidian/community-plugins.json
+
+# Real names behind the placeholders in the notes (the repo is public)
+vinny/Private.md

@@ -61,7 +61,7 @@ When the owner says "work solo" or "work alone":
 - **D15:** never log message text, usernames or personal data. Element ids can contain usernames (`row-mute--<name>`), so log counts and offsets only ([[Decisions]] D23). Every line goes through `scrub.rs`, and each offset must be its own `+0x…` word or it gets scrubbed.
 - Never enter passwords or the owner's credentials.
 - **Never leave Discord in a crash loop.** A hook that can't verify its target stays off and says so in the log.
-- Test only in **#test-channel** (test server), **the alt DM** (<alt>) and **the test group** (a group DM with only the owner). Never post test messages in real chats.
+- Test only in **#test-channel** (test server), **the alt DM** (<alt>) and **the test group** (a group DM with only the owner). Never post test messages in real chats. The real names, the owner's client's bundle id and the repo path are in `vinny/Private.md` (kept out of git; the repo is public).
 - **Don't commit unless asked.** End on a **plain launch** with no research `VINNY_*` variables.
 
 ### Finish properly
@@ -108,7 +108,7 @@ Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vinny/R
   - Shift-click on Delete Message skips the confirm.
   - Rows shift after an edit, so take a new screenshot before right-clicking.
   - `hold_key` blocks the batch: to see the screen while Shift is held, run `screencapture -x` from the shell on a timer during the hold.
-  - **2026-12-19: the owner's own client is the owner's own client, now Phoenix. Don't launch it if it isn't running: launching it ran its updater (Phoenix 2.0.101989) and every hook went off. Check which account it shows (main at 11:33, the alt at 17:36, main at 17:55). At 17:55 it was Electron Discord with Vencord: the reference to compare against.** What follows is older:
+  - **2026-12-19: the owner's own client is now Phoenix. Don't launch it if it isn't running: launching it ran its updater (Phoenix 2.0.101989) and every hook went off. Check which account it shows (main at 11:33, the alt at 17:36, main at 17:55). At 17:55 it was Electron Discord with Vencord: the reference to compare against.** What follows is older:
   - The owner's other window (the owner's own client) is the regular Electron Discord. Since 2026-12-17 it is signed in to the **alt** (<alt>): use it as the receiving side and to delete or edit someone else's messages. Check the account in its bottom left corner first. (Before that it was Discord with Vencord on the main account.)
 - **lldb:** `vinny/Research/lldb_watch.py` (standalone watcher: breakpoints on offsets, raw registers, chosen memory words, return values, offset backtraces; detaches on its own). Agents can't run it (no process); the integrator does.
 
