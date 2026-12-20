@@ -12,6 +12,7 @@ pub mod copy_user_urls;
 pub mod custom_rpc;
 pub mod dearrow;
 pub mod fake_nitro;
+pub mod link_transform;
 pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod game_activity_toggle;

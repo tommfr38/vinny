@@ -6,9 +6,14 @@
 //! the message carries a link to the sticker's picture in its place (new messages only, as in
 //! Vencord, which looks at the first sticker only).
 //!
-//! Not ported, and why: the stream quality (Discord's stream settings, which no hook gives), and
-//! "transform emojis/stickers" (drawing a link as an emoji or sticker when others read it: a
-//! rendering patch). Vencord's two "Hold on!" popups are asked as [`Verdict::Ask`]: before a
+//! "Transform emojis/stickers" (a link to an emoji's or sticker's picture drawn as that emoji or
+//! sticker) is [`crate::plugins::link_transform`]: Vencord's rules here, Discord's side in the
+//! loader (`link_transform.rs` for the text and pictures, `link_stickers.rs` adds the stickers
+//! to Discord's cached message, once; `vinny/Research/FakeNitro Transform.md`).
+//! Someone else's GIF sticker attachment (`getGifSticker`, `filterAttachments`) is drawn as its
+//! sticker when Discord's sticker store knows it; one of yours stays a GIF (see `link_stickers.rs`).
+//! Not ported: the stream quality (Discord's
+//! stream settings, which no hook gives). Vencord's two "Hold on!" popups are asked as [`Verdict::Ask`]: before a
 //! link you can't embed ([`EMBED_QUESTION`], unless "Disable embed permission check" is on), and
 //! for an animated sticker you can't attach as a file ([`ATTACH_QUESTION`]).
 //!
@@ -20,6 +25,7 @@
 use serde_json::Value;
 
 use crate::core::{Category, Clock, Config, Ctx, EmojiFact, EmojiFacts, Level, Opt, OptKind, Plugin, Question, StickerFact, StickerFacts, StickerGif, Verdict};
+use crate::plugins::link_transform::Transforms;
 use crate::plugins::unindent::is_js_space;
 
 const DEFAULT_EMOJI_SIZE: u64 = 48;
@@ -346,8 +352,11 @@ impl Plugin for FakeNitro {
         vec![
             Opt { key: "enableEmojiBypass", title: "Enable emoji bypass", description: "Allows sending fake emojis (also bypasses missing permission to use custom emojis)", kind: OptKind::Bool(true) },
             Opt { key: "emojiSize", title: "Emoji size", description: "Size of the emojis when sending", kind: OptKind::Select { options: SIZES, default: "48" } },
+            Opt { key: "transformEmojis", title: "Transform emojis", description: "Whether to transform fake emojis into real ones", kind: OptKind::Bool(true) },
             Opt { key: "enableStickerBypass", title: "Enable sticker bypass", description: "Allows sending fake stickers (also bypasses missing permission to use stickers)", kind: OptKind::Bool(true) },
             Opt { key: "stickerSize", title: "Sticker size", description: "Size of the stickers when sending", kind: OptKind::Select { options: SIZES, default: "160" } },
+            Opt { key: "transformStickers", title: "Transform stickers", description: "Whether to transform fake stickers into real ones", kind: OptKind::Bool(true) },
+            Opt { key: "transformCompoundSentence", title: "Transform compound sentence", description: "Whether to transform fake stickers and emojis in compound sentences (sentences with more content than just the fake emoji or sticker link)", kind: OptKind::Bool(false) },
             Opt { key: "useHyperLinks", title: "Use hyperlinks", description: "Whether to use hyperlinks when sending fake emojis and stickers", kind: OptKind::Bool(true) },
             Opt { key: "hyperLinkText", title: "Hyperlink text", description: "What text the hyperlink should use. {{NAME}} will be replaced with the emoji/sticker name.", kind: OptKind::Text("{{NAME}}") },
             Opt { key: "disableEmbedPermissionCheck", title: "Disable embed permission check", description: "Whether to disable the embed permission check when sending fake emojis and stickers", kind: OptKind::Bool(false) },
@@ -365,6 +374,9 @@ impl Plugin for FakeNitro {
             ctx.log(Level::Warn, &format!("stickers go as Discord sends them: {e}"));
             sticker = false;
         }
+        // Vencord's drawing patches: whatever the bypasses say.
+        let t = Transforms { emojis: ctx.config.bool("transformEmojis"), stickers: ctx.config.bool("transformStickers"), compound: ctx.config.bool("transformCompoundSentence") };
+        if t.any() && let Err(e) = ctx.transform_links(t) { ctx.log(Level::Warn, &format!("emoji and sticker links are drawn as links: {e}")); }
         // Vencord: with both bypasses off, no listener at all.
         if !emoji && !sticker { return Ok(()); }
         if emoji { ctx.emoji_facts()?; }
@@ -688,6 +700,6 @@ mod tests {
     #[test]
     fn the_sticker_settings_follow_vencords_order() {
         let keys: Vec<&str> = FakeNitro.options().iter().map(|o| o.key).collect();
-        assert_eq!(keys, ["enableEmojiBypass", "emojiSize", "enableStickerBypass", "stickerSize", "useHyperLinks", "hyperLinkText", "disableEmbedPermissionCheck"]);
+        assert_eq!(keys, ["enableEmojiBypass", "emojiSize", "transformEmojis", "enableStickerBypass", "stickerSize", "transformStickers", "transformCompoundSentence", "useHyperLinks", "hyperLinkText", "disableEmbedPermissionCheck"]);
     }
 }

@@ -200,6 +200,22 @@ pub unsafe fn picked(cache: u64, channel: u64, id: u64) -> Option<Picked> {
     Some(Picked { answer, format: researched(kind[1], standard), standard, attach })
 }
 
+/// Sticker `id`'s name and `format_type` as Discord's sticker store has them, or `None` if it
+/// doesn't have the sticker (or Vinny doesn't know its functions). For FakeNitro's
+/// "transform stickers" (Vencord: `StickersStore.getStickerById(id)?.name`).
+///
+/// # Safety
+/// `cache` must be the client's cache as its lock holder sees it ([`Locked::cache`]), and
+/// this thread must hold that lock now (Discord's chat preparer does): nothing is locked here.
+pub unsafe fn known_while_locked(cache: u64, id: u64) -> Option<(String, u8)> {
+    let discord = DISCORD.get()?;
+    if cache < 0x1000 || id == 0 || !careful(|| Ok(map_looks_right(cache + STICKERS))).unwrap_or(false) { return None; }
+    let record = unsafe { (discord.sticker)(cache + STICKERS, id) };
+    if record == 0 { return None; }
+    let sticker = careful(|| fact(&safe_read(record, RECORD).ok_or("a sticker's record isn't readable")?, id)).ok()?;
+    Some((sticker.name, sticker.format))
+}
+
 fn check(m: &vinny_hook::macho::MachO) -> Result<(), String> {
     match [LOCK, UNLOCK, CHANNEL, PERMISSIONS, STICKER].into_iter().chain(READ_ALIKE).find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
         Some(range) => Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0)),

@@ -20,7 +20,7 @@
 //! calling. The weak count sits at +8 of the Arc's block, the strong at +0.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex, OnceLock};
 
 use vinny_hook::inline::safe_read;
@@ -70,7 +70,7 @@ pub fn seen(client: u64) {
         clients.push(inner);
         return;
     }
-    if FNS.get().is_none() || !looks_alive(inner) { return; }
+    if (FNS.get().is_none() && !TRACK.load(Ordering::Relaxed)) || !looks_alive(inner) { return; }
     // A weak reference, as Arc::downgrade takes it (usize::MAX is its lock).
     let weak = count(inner + 8);
     loop {
@@ -81,6 +81,25 @@ pub fn seen(client: u64) {
     }
     clients.push(inner);
     crate::log(&format!("forget: found Discord's client ({} so far)", clients.len()));
+}
+
+/// Clients are kept for another part of Vinny too (`inject.rs`), even if this
+/// build refuses the remove: the list doesn't depend on its hashes.
+static TRACK: AtomicBool = AtomicBool::new(false);
+
+/// Keeps a weak reference to every client from now on, whatever `install` found.
+pub fn track() { TRACK.store(true, Ordering::Relaxed); }
+
+/// Runs `f` with a `&Client` (a pointer to the word holding the client's
+/// `Arc`) for `account`'s client (0: not known), else the one that last saw
+/// `channel`, holding a strong reference while it runs. None: no client alive.
+/// No lock of Vinny's is held while `f` runs.
+pub fn with_client<R>(account: u64, channel: u64, f: impl FnOnce(*const u64) -> R) -> Option<R> {
+    let inner = client_for(account, channel).filter(|&c| upgrade(c))?;
+    let cell: u64 = inner;
+    let r = f(&cell);
+    release(inner);
+    Some(r)
 }
 
 /// A message event in `channel` went through the batch this thread is parsing.

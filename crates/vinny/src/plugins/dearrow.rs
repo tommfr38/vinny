@@ -79,7 +79,7 @@ impl Plugin for Dearrow {
         ctx.rewrite(1, "MESSAGE_UPDATE")
     }
     fn stop(&mut self) { self.done.borrow_mut().clear(); }
-    fn on_rewrite(&self, _: u16, _: &str, d: &Value, _: Option<u64>, cfg: &Config) -> Rewrite {
+    fn on_rewrite(&self, _: u16, _: &str, d: &Value, me: Option<u64>, cfg: &Config) -> Rewrite {
         let (Some(id), Some(channel)) = (d.get("id").and_then(Value::as_str), d.get("channel_id").and_then(Value::as_str)) else { return Rewrite::keep() };
         let Some(embeds) = d.get("embeds").and_then(Value::as_array) else { return Rewrite::keep() };
         let Some((index, video)) = embeds.iter().enumerate().find_map(|(i, e)| Some((i, video_id(e.get("url")?.as_str()?)?))) else { return Rewrite::keep() };
@@ -92,7 +92,7 @@ impl Plugin for Dearrow {
             if status != 200 { return vec![]; }
             let (title, thumb) = branding(&video, body);
             let Some(new) = apply(&embeds, index, title.filter(|_| titles), thumb.filter(|_| thumbs)) else { return vec![] };
-            vec![Effect::Enqueue { event: "MESSAGE_UPDATE".into(), data: serde_json::json!({ "id": id, "channel_id": channel, "embeds": new }) }]
+            vec![Effect::Enqueue { account: me, event: "MESSAGE_UPDATE".into(), data: serde_json::json!({ "id": id, "channel_id": channel, "embeds": new }) }]
         });
         Rewrite { later: vec![Effect::Fetch { url, then }], ..Rewrite::default() }
     }
@@ -133,7 +133,7 @@ mod tests {
         let [Effect::Fetch { url, then }] = &r.later[..] else { panic!("{r:?}") };
         assert_eq!(url, "https://sponsor.ajay.app/api/branding?videoID=dQw4w9WgXcQ");
         let fx = (then.0)(200, r#"{"titles":[{"title":"Honest title","original":false,"votes":0}],"thumbnails":[]}"#);
-        assert_eq!(fx, vec![Effect::Enqueue { event: "MESSAGE_UPDATE".into(), data: json!({"id": "1", "channel_id": "2", "embeds": [{"url": "https://youtu.be/dQw4w9WgXcQ", "title": "Honest title"}]}) }]);
+        assert_eq!(fx, vec![Effect::Enqueue { account: None, event: "MESSAGE_UPDATE".into(), data: json!({"id": "1", "channel_id": "2", "embeds": [{"url": "https://youtu.be/dQw4w9WgXcQ", "title": "Honest title"}]}) }]);
         assert!(p.on_rewrite(0, "MESSAGE_UPDATE", &msg, None, &cfg).later.is_empty(), "not again");
         assert!(p.on_rewrite(0, "MESSAGE_CREATE", &json!({"id": "3", "channel_id": "2", "embeds": [{"url": "https://e.com"}]}), None, &cfg).later.is_empty());
     }

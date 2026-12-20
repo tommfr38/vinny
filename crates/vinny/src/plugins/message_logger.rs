@@ -33,6 +33,10 @@ struct Logged {
     json: Value,
     /// Earlier versions of the content, oldest first.
     history: Vec<String>,
+    /// Ids of its attachments marked deleted: ones an edit took away and the
+    /// logger kept (Vencord's `attachment.deleted`, `logDeletedAttachments`).
+    /// Their data stays in `json["attachments"]`, where Discord has it too.
+    gone: Vec<u64>,
 }
 
 const MESSAGE_STYLE: MenuStyle = MenuStyle { danger: true, icon: Some(MenuIcon::Clock) };
@@ -74,7 +78,9 @@ impl Scope {
 /// For a kept delete: the earlier versions it is drawn with, and whether
 /// "Toggle Deleted Highlight" turned its red off (it stays deleted either way).
 #[derive(Clone)]
-struct Altered { channel: u64, guild: Option<u64>, deleted: bool, edits: Vec<String>, plain: bool }
+/// `gone`: its attachments marked deleted (all of them for a kept delete).
+/// `gone_at`: where they are in its attachment list.
+struct Altered { channel: u64, guild: Option<u64>, deleted: bool, edits: Vec<String>, plain: bool, gone: Vec<u64>, gone_at: Vec<u32> }
 
 #[derive(Default)]
 struct Log {
@@ -95,13 +101,14 @@ impl Log {
         while self.order.len() > KEEP {
             if let Some(old) = self.order.pop_front() { self.messages.remove(&old); }
         }
-        self.messages.insert(id, Logged { json, history: vec![] });
+        self.messages.insert(id, Logged { json, history: vec![], gone: vec![] });
     }
 
-    fn alter(&mut self, id: u64, json: &Value, deleted: bool, edits: Vec<String>) {
+    fn alter(&mut self, id: u64, json: &Value, deleted: bool, edits: Vec<String>, gone: Vec<u64>) {
         let Some(channel) = s(json, "channel_id").and_then(|c| c.parse().ok()) else { return };
         let guild = s(json, "guild_id").and_then(|g| g.parse().ok());
-        if self.altered.insert(id, Altered { channel, guild, deleted, edits, plain: false }).is_none() {
+        let gone_at = places(json, &gone);
+        if self.altered.insert(id, Altered { channel, guild, deleted, edits, plain: false, gone, gone_at }).is_none() {
             self.altered_order.push_back(id);
             while self.altered_order.len() > KEEP {
                 if let Some(old) = self.altered_order.pop_front() { self.altered.remove(&old); }
@@ -111,7 +118,9 @@ impl Log {
 
     /// Forgets the altered messages `pick` selects and returns what resets them
     /// for `account` (whose log this is): kept deletes are dropped from
-    /// Discord, edited ones lose their history.
+    /// Discord, edited ones lose their history and (Vencord's
+    /// `attachments.filter(a => !a.deleted)`) the attachments kept as deleted:
+    /// Discord is handed the message again without them.
     fn clear(&mut self, account: Option<u64>, scope: Scope) -> Vec<Effect> {
         let mut ids: Vec<u64> = self.altered.iter().filter(|(id, a)| scope.has(**id, a)).map(|(id, _)| *id).collect();
         ids.sort_unstable();
@@ -120,14 +129,53 @@ impl Log {
             let Some(a) = self.altered.remove(&id) else { continue };
             self.altered_order.retain(|x| *x != id);
             if a.deleted { fx.push(Effect::DropMessage { account, channel_id: a.channel, message_id: id }); }
-            else if let Some(l) = self.messages.get_mut(&id.to_string()) { l.history.clear(); }
-            fx.push(Effect::MessageLook { account, id, deleted: false, plain: false, edits: vec![] });
+            else if let Some(l) = self.messages.get_mut(&id.to_string()) {
+                l.history.clear();
+                if !a.gone.is_empty() {
+                    let kept: Vec<Value> = attachments(&l.json).into_iter().filter(|x| !attachment_id(x).is_some_and(|i| a.gone.contains(&i))).collect();
+                    l.json["attachments"] = Value::Array(kept);
+                    l.gone.clear();
+                    fx.push(Effect::Enqueue { account, event: "MESSAGE_UPDATE".into(), data: l.json.clone() });
+                }
+            }
+            fx.push(Effect::MessageLook { account, id, deleted: false, plain: false, edits: vec![], gone: vec![], gone_at: vec![] });
         }
         fx
     }
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> { v.get(k).and_then(Value::as_str) }
+
+/// Where the attachments `gone` are in a message's list (the list Discord is given).
+fn places(m: &Value, gone: &[u64]) -> Vec<u32> {
+    attachments(m).iter().enumerate().filter(|(_, a)| attachment_id(a).is_some_and(|i| gone.contains(&i))).map(|(n, _)| n as u32).collect()
+}
+
+/// A message's attachments (none if it has no list).
+fn attachments(m: &Value) -> Vec<Value> { m.get("attachments").and_then(Value::as_array).cloned().unwrap_or_default() }
+
+/// An attachment's id (Discord sends ids as strings).
+fn attachment_id(a: &Value) -> Option<u64> { s(a, "id").and_then(|i| i.parse().ok()) }
+
+/// Vencord's `handleUpdateAttachments`: `old` is the message as logged, `new`
+/// what the update says. The old attachments in their order, each replaced by
+/// the new one with the same id or, if the update dropped it, kept (marked
+/// deleted), then the new ones the message didn't have. An update with no
+/// attachments keeps every old one, deleted. Returns the list and the ids of
+/// the kept ones.
+fn keep_removed(old: &[Value], new: &[Value]) -> (Vec<Value>, Vec<u64>) {
+    let same = |a: &Value, b: &Value| s(a, "id") == s(b, "id");
+    let mut list = Vec::new();
+    let mut gone = Vec::new();
+    for o in old {
+        match new.iter().find(|n| same(n, o)) {
+            Some(n) => list.push(n.clone()),
+            None => { list.push(o.clone()); gone.extend(attachment_id(o)); }
+        }
+    }
+    list.extend(new.iter().filter(|n| !old.iter().any(|o| same(o, n))).cloned());
+    (list, gone)
+}
 
 /// The IDs in a comma-separated setting (spaces and new lines are allowed too).
 fn listed(list: &str, id: Option<&str>) -> bool {
@@ -198,12 +246,15 @@ impl MessageLogger {
         // A deleted message can't come back; drop it from the log either way.
         let logged = log.messages.remove(id)?;
         if ignored(&logged.json, false, me, cfg) { return None; }
-        let mut json = logged.json;
+        let json = logged.json;
         let n: u64 = id.parse().ok()?;
         let edits = if cfg.bool("inlineEdits") { logged.history } else { vec![] };
-        log.alter(n, &json, true, edits.clone());
-        if !cfg.bool("logDeletedAttachments") { json["attachments"] = Value::Array(vec![]); }
-        let look = Effect::MessageLook { account: me, id: n, deleted: true, plain: false, edits };
+        // Vencord's MESSAGE_DELETE handler marks every attachment deleted,
+        // whatever `logDeletedAttachments` says (that setting is for edits).
+        let gone: Vec<u64> = attachments(&json).iter().filter_map(attachment_id).collect();
+        log.alter(n, &json, true, edits.clone(), gone.clone());
+        let gone_at = places(&json, &gone);
+        let look = Effect::MessageLook { account: me, id: n, deleted: true, plain: false, edits, gone, gone_at };
         Some((("MESSAGE_UPDATE".into(), json), look))
     }
 }
@@ -258,7 +309,7 @@ impl Plugin for MessageLogger {
             let mut log = self.log(t.me);
             let Some(a) = log.altered.get_mut(&id) else { return Vec::new() };
             a.plain = !a.plain;
-            return vec![Effect::MessageLook { account: t.me, id, deleted: true, plain: a.plain, edits: a.edits.clone() }];
+            return vec![Effect::MessageLook { account: t.me, id, deleted: true, plain: a.plain, edits: a.edits.clone(), gone: a.gone.clone(), gone_at: a.gone_at.clone() }];
         }
         Scope::of(tag, t).map_or_else(Vec::new, |sc| self.log(t.me).clear(t.me, sc))
     }
@@ -298,17 +349,42 @@ impl Plugin for MessageLogger {
                 let Some(logged) = log.messages.get_mut(id) else { return Rewrite::keep() };
                 let mut merged = logged.json.clone();
                 if let (Some(m), Some(u)) = (merged.as_object_mut(), d.as_object()) { for (k, v) in u { m.insert(k.clone(), v.clone()); } }
+                // Vencord's `handleUpdateAttachments` (only with Log Deleted Attachments, and
+                // not for ignored messages): attachments the update took away stay, marked
+                // deleted. Only an update that carries an `attachments` list says what the
+                // message has: Discord's gateway leaves out what didn't change (an embed
+                // loading sends no list), and reading that as "no attachments" would gray
+                // out every image the moment a link unfurls. Vencord's patch sits where
+                // Discord builds the record from a full message, so a list that is present
+                // but empty (an edit removing the only attachment) is its "all deleted".
+                let mut replaced = None;
+                let mut touched = false;
+                if let Some(list) = d.get("attachments") {
+                    if cfg.bool("logDeletedAttachments") && !ignored(&merged, true, me, cfg) {
+                        let new = list.as_array().cloned().unwrap_or_default();
+                        let (kept, gone) = keep_removed(&attachments(&logged.json), &new);
+                        if kept != new { let mut nd = d.clone(); nd["attachments"] = Value::Array(kept.clone()); replaced = Some(nd); }
+                        merged["attachments"] = Value::Array(kept);
+                        logged.gone = gone;
+                        touched = true;
+                    }
+                }
                 // Updates without content are embed loads etc.: merge, don't log.
-                let Some(new) = s(d, "content").map(str::to_string) else { logged.json = merged; return Rewrite::keep() };
-                let old = s(&logged.json, "content").unwrap_or("").to_string();
-                if new != old && !old.is_empty() && !ignored(&merged, true, me, cfg) { logged.history.push(old); }
+                if let Some(new) = s(d, "content").map(str::to_string) {
+                    touched = true;
+                    let old = s(&logged.json, "content").unwrap_or("").to_string();
+                    if new != old && !old.is_empty() && !ignored(&merged, true, me, cfg) { logged.history.push(old); }
+                }
                 logged.json = merged;
-                if logged.history.is_empty() { return Rewrite::keep(); }
-                let Ok(id) = id.parse() else { return Rewrite::keep() };
-                let (history, json) = (logged.history.clone(), logged.json.clone());
-                log.alter(id, &json, false, vec![]);
-                if !cfg.bool("inlineEdits") { return Rewrite::keep(); }
-                Rewrite { later: vec![Effect::MessageLook { account: me, id, deleted: false, plain: false, edits: history }], ..Rewrite::default() }
+                let verdict = replaced.map_or(RewriteVerdict::Keep, RewriteVerdict::Replace);
+                if !touched || (logged.history.is_empty() && logged.gone.is_empty()) { return Rewrite { verdict, ..Rewrite::default() }; }
+                let Ok(id) = id.parse() else { return Rewrite { verdict, ..Rewrite::default() } };
+                let (history, gone, json) = (logged.history.clone(), logged.gone.clone(), logged.json.clone());
+                log.alter(id, &json, false, vec![], gone.clone());
+                let edits = if cfg.bool("inlineEdits") { history } else { vec![] };
+                if edits.is_empty() && gone.is_empty() { return Rewrite { verdict, ..Rewrite::default() }; }
+                let gone_at = places(&json, &gone);
+                Rewrite { verdict, later: vec![Effect::MessageLook { account: me, id, deleted: false, plain: false, edits, gone, gone_at }], ..Rewrite::default() }
             }
             "MESSAGE_DELETE" => match s(d, "id").and_then(|id| self.deleted(id, me, cfg)) {
                 Some((update, look)) => Rewrite { verdict: RewriteVerdict::Drop, enqueue: vec![update], later: vec![look] },
@@ -361,7 +437,7 @@ mod tests {
         assert_eq!(r.verdict, RewriteVerdict::Drop);
         assert_eq!(r.enqueue[0].0, "MESSAGE_UPDATE");
         assert_eq!(r.enqueue[0].1["content"], "hi", "the text Discord keeps is unchanged");
-        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec![] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec![], gone: vec![], gone_at: vec![] }]);
         assert_eq!(delete(&p, "1", &cfg()), Rewrite::keep(), "only once");
         assert_eq!(delete(&p, "404", &cfg()), Rewrite::keep(), "never seen");
     }
@@ -394,7 +470,7 @@ mod tests {
                 if me == 5 { assert_eq!(r, Rewrite::keep(), "yours goes ({first} first)"); }
                 else {
                     assert_eq!(r.verdict, RewriteVerdict::Drop, "the other account keeps it ({first} first)");
-                    assert_eq!(r.later, vec![Effect::MessageLook { account: Some(6), id: 1, deleted: true, plain: false, edits: vec!["a".into(), "ab".into()] }]);
+                    assert_eq!(r.later, vec![Effect::MessageLook { account: Some(6), id: 1, deleted: true, plain: false, edits: vec!["a".into(), "ab".into()], gone: vec![], gone_at: vec![] }]);
                 }
             }
             // The menus are each account's own: 5 sees nothing to clear, 6 clears its kept delete.
@@ -404,7 +480,7 @@ mod tests {
             assert_eq!(p.on_menu_item(TAG_MESSAGE, &t(5), &on), vec![]);
             assert_eq!(p.on_menu_item(TAG_MESSAGE, &t(6), &on), vec![
                 Effect::DropMessage { account: Some(6), channel_id: 2, message_id: 1 },
-                Effect::MessageLook { account: Some(6), id: 1, deleted: false, plain: false, edits: vec![] },
+                Effect::MessageLook { account: Some(6), id: 1, deleted: false, plain: false, edits: vec![], gone: vec![], gone_at: vec![] },
             ]);
         }
         // Switched off: every account's looks reset, each in its own client.
@@ -443,15 +519,174 @@ mod tests {
         assert_eq!(delete(&p, "5", &with("logDeletes", false.into())), Rewrite::keep(), "Log Deletes off");
     }
 
+    fn att(id: &str) -> Value { json!({"id": id, "filename": format!("{id}.png")}) }
+    /// A message with attachments `ids`, created for account 9.
+    fn with_atts(p: &MessageLogger, id: &str, ids: &[&str]) {
+        let mut m = msg(id, "5", "x");
+        m["attachments"] = Value::Array(ids.iter().map(|i| att(i)).collect());
+        create(p, m);
+    }
+    fn upd(p: &MessageLogger, d: Value, c: &Config) -> Rewrite { p.on_rewrite(0, "MESSAGE_UPDATE", &d, Some(9), c) }
+    fn look(id: u64, deleted: bool, edits: &[&str], gone: &[u64]) -> Effect {
+        Effect::MessageLook { account: Some(9), id, deleted, plain: false, edits: edits.iter().map(|e| e.to_string()).collect(), gone: gone.to_vec(), gone_at: (0..gone.len() as u32).collect() }
+    }
+    fn ids_of(v: &Value) -> Vec<String> { v["attachments"].as_array().unwrap().iter().map(|a| a["id"].as_str().unwrap().to_string()).collect() }
+
     #[test]
-    fn deleted_attachments_follow_the_setting() {
+    fn a_kept_delete_marks_every_attachment_whatever_the_setting() {
+        for setting in [true, false] {
+            let p = MessageLogger::default();
+            with_atts(&p, "1", &["8", "9"]);
+            let r = delete(&p, "1", &with("logDeletedAttachments", setting.into()));
+            assert_eq!(ids_of(&r.enqueue[0].1), ["8", "9"], "Discord keeps them (setting {setting})");
+            assert_eq!(r.later, vec![look(1, true, &[], &[8, 9])], "all gone (setting {setting})");
+            assert_eq!(p.altered(Some(9), 1).unwrap().gone, vec![8, 9]);
+        }
+        // No attachments: nothing gone. A message that already lost one: all of them, that one too.
         let p = MessageLogger::default();
-        let mut m = msg("1", "5", "");
-        m["attachments"] = json!([{"id": "8", "filename": "a.png"}]);
-        create(&p, m.clone());
-        assert_eq!(delete(&p, "1", &cfg()).enqueue[0].1["attachments"][0]["id"], "8");
-        create(&p, m);
-        assert_eq!(delete(&p, "1", &with("logDeletedAttachments", false.into())).enqueue[0].1["attachments"], json!([]));
+        create(&p, msg("1", "5", "hi"));
+        assert_eq!(delete(&p, "1", &cfg()).later, vec![look(1, true, &[], &[])]);
+        with_atts(&p, "2", &["8", "9"]);
+        upd(&p, json!({"id": "2", "attachments": [att("9")]}), &cfg());
+        assert_eq!(delete(&p, "2", &cfg()).later, vec![look(2, true, &[], &[8, 9])]);
+        // Bulk deletes too.
+        with_atts(&p, "3", &["7"]);
+        let r = p.on_rewrite(0, "MESSAGE_DELETE_BULK", &json!({"ids": ["3"], "channel_id": "2"}), Some(9), &cfg());
+        assert_eq!(r.later, vec![look(3, true, &[], &[7])]);
+    }
+
+    #[test]
+    fn an_update_that_removes_one_keeps_it_in_place_and_marked() {
+        let p = MessageLogger::default();
+        with_atts(&p, "1", &["8", "9", "10"]);
+        let new9 = json!({"id": "9", "filename": "renamed.png"});
+        let r = upd(&p, json!({"id": "1", "attachments": [new9, att("10")]}), &cfg());
+        // Old order; the new version of one that stays; the removed one kept.
+        let RewriteVerdict::Replace(d) = &r.verdict else { panic!("{r:?}") };
+        assert_eq!(ids_of(d), ["8", "9", "10"]);
+        assert_eq!(d["attachments"][1]["filename"], "renamed.png");
+        assert_eq!(d["attachments"][0], att("8"), "the old one, unchanged");
+        assert_eq!(r.later, vec![look(1, false, &[], &[8])]);
+        assert_eq!(p.altered(Some(9), 1).unwrap().gone, vec![8], "has history now");
+        // The next update, still without it, keeps it gone; an edit's look carries it too.
+        let r = upd(&p, json!({"id": "1", "content": "y", "attachments": [att("9"), att("10")]}), &cfg());
+        assert_eq!(r.later, vec![look(1, false, &["x"], &[8])]);
+        // Deleting after that: all three.
+        assert_eq!(delete(&p, "1", &cfg()).later, vec![look(1, true, &["x"], &[8, 9, 10])]);
+    }
+
+    #[test]
+    fn an_update_that_adds_one_appends_it() {
+        let p = MessageLogger::default();
+        with_atts(&p, "1", &["8"]);
+        let r = upd(&p, json!({"id": "1", "attachments": [att("11"), att("8")]}), &cfg());
+        assert_eq!(r.verdict, RewriteVerdict::Replace(json!({"id": "1", "attachments": [att("8"), att("11")]})), "old first, then the new one");
+        assert!(r.later.is_empty(), "nothing deleted, nothing edited");
+        assert!(p.altered(Some(9), 1).is_none());
+        // The same list again: Discord's update is left alone.
+        assert_eq!(upd(&p, json!({"id": "1", "attachments": [att("8"), att("11")]}), &cfg()), Rewrite::keep());
+        // From a message with none.
+        create(&p, msg("2", "5", "x"));
+        assert_eq!(upd(&p, json!({"id": "2", "attachments": [att("5")]}), &cfg()), Rewrite::keep());
+    }
+
+    #[test]
+    fn an_empty_list_deletes_all_a_missing_one_changes_nothing() {
+        let p = MessageLogger::default();
+        with_atts(&p, "1", &["8", "9"]);
+        // Embed-only update (no `attachments` key): Discord's gateway means "unchanged".
+        assert_eq!(upd(&p, json!({"id": "1", "embeds": [{"type": "link"}]}), &cfg()), Rewrite::keep());
+        assert!(p.altered(Some(9), 1).is_none());
+        // An edit that removes every attachment (list present, empty): all kept, all gone.
+        let r = upd(&p, json!({"id": "1", "attachments": []}), &cfg());
+        let RewriteVerdict::Replace(d) = &r.verdict else { panic!("{r:?}") };
+        assert_eq!(ids_of(d), ["8", "9"]);
+        assert_eq!(r.later, vec![look(1, false, &[], &[8, 9])]);
+        // A later embed-only update leaves them gone and sends nothing new.
+        assert_eq!(upd(&p, json!({"id": "1", "embeds": []}), &cfg()), Rewrite::keep());
+        assert_eq!(p.log(Some(9)).messages["1"].gone, vec![8, 9]);
+    }
+
+    #[test]
+    fn log_deleted_attachments_off_leaves_discords_update_alone() {
+        let p = MessageLogger::default();
+        with_atts(&p, "1", &["8", "9"]);
+        let off = with("logDeletedAttachments", false.into());
+        assert_eq!(upd(&p, json!({"id": "1", "attachments": [att("9")]}), &off), Rewrite::keep());
+        assert!(p.altered(Some(9), 1).is_none());
+        // The log follows what Discord has: a later delete marks what is left.
+        assert_eq!(delete(&p, "1", &off).later, vec![look(1, true, &[], &[9])]);
+    }
+
+    #[test]
+    fn attachment_updates_follow_the_ignore_rules() {
+        for (key, v) in [("ignoreUsers", "5"), ("ignoreChannels", "2"), ("ignoreGuilds", "3"), ("logEdits", "")] {
+            let p = MessageLogger::default();
+            with_atts(&p, "1", &["8", "9"]);
+            let c = if key == "logEdits" { with(key, false.into()) } else { with(key, v.into()) };
+            assert_eq!(upd(&p, json!({"id": "1", "attachments": [att("9")]}), &c), Rewrite::keep(), "{key}");
+            assert!(p.altered(Some(9), 1).is_none(), "{key}");
+        }
+        let p = MessageLogger::default();
+        create(&p, json!({"id": "1", "channel_id": "2", "author": {"id": "5", "bot": true}, "attachments": [att("8")]}));
+        assert_eq!(upd(&p, json!({"id": "1", "attachments": []}), &cfg()), Rewrite::keep(), "bots");
+        create(&p, json!({"id": "2", "channel_id": "2", "author": {"id": "5"}, "flags": 64, "attachments": [att("8")]}));
+        assert_eq!(upd(&p, json!({"id": "2", "attachments": []}), &cfg()), Rewrite::keep(), "ephemeral is never logged");
+        create(&p, json!({"id": "3", "channel_id": "2", "author": {"id": "9"}, "attachments": [att("8")]}));
+        assert_eq!(upd(&p, json!({"id": "3", "attachments": []}), &with("ignoreSelf", true.into())), Rewrite::keep(), "self");
+        // Never logged messages are left alone.
+        assert_eq!(upd(&p, json!({"id": "404", "attachments": []}), &cfg()), Rewrite::keep());
+    }
+
+    #[test]
+    fn clearing_drops_the_gone_attachments_of_an_edited_message() {
+        let p = MessageLogger::default();
+        let c = cfg();
+        with_atts(&p, "1", &["8", "9"]);
+        upd(&p, json!({"id": "1", "content": "y", "attachments": [att("9")]}), &c);
+        let t = target(MenuKind::Message, Some(1), Some(2), Some(3));
+        assert!(p.menu_item_visible(TAG_MESSAGE, &t, &c) && p.hover_button_visible(TAG_HOVER_CLEAR, &t, &c));
+        let fx = p.on_menu_item(TAG_MESSAGE, &t, &c);
+        let [Effect::Enqueue { account, event, data }, last] = fx.as_slice() else { panic!("{fx:?}") };
+        assert_eq!(event, "MESSAGE_UPDATE");
+        assert_eq!(*account, Some(9), "in the log's account's client");
+        assert_eq!(ids_of(data), ["9"], "re-sent without the gone one");
+        assert_eq!(data["content"], "y", "the message as it is");
+        assert_eq!(last, &reset(1), "look back to plain, nothing gone");
+        assert!(p.log(Some(9)).messages["1"].gone.is_empty() && p.log(Some(9)).messages["1"].history.is_empty());
+        assert!(!p.menu_item_visible(TAG_MESSAGE, &t, &c));
+        // Discord's re-sent update changes nothing more.
+        assert_eq!(p.on_rewrite(0, "MESSAGE_UPDATE", data, Some(9), &c), Rewrite::keep());
+        // A message with only gone attachments (no edits) counts as altered, and the hover button clears it.
+        with_atts(&p, "2", &["5", "6"]);
+        upd(&p, json!({"id": "2", "attachments": [att("6")]}), &c);
+        let t2 = target(MenuKind::Message, Some(2), Some(2), Some(3));
+        assert!(p.menu_item_visible(TAG_MESSAGE, &t2, &c) && p.hover_button_visible(TAG_HOVER_CLEAR, &t2, &c));
+        assert!(p.menu_item_visible(TAG_CHANNEL, &target(MenuKind::Channel, None, Some(2), None), &c));
+        assert!(!p.menu_hidden(&t2, &c).contains(&"edit"), "not deleted: Discord's items stay");
+        let fx = p.on_hover_button(TAG_HOVER_CLEAR, &t2, &c);
+        assert!(matches!(&fx[..], [Effect::Enqueue { data, .. }, l] if ids_of(data) == ["6"] && *l == reset(2)), "{fx:?}");
+        // A deleted message is still just dropped.
+        with_atts(&p, "3", &["5"]);
+        delete(&p, "3", &c);
+        assert_eq!(p.on_menu_item(TAG_MESSAGE, &target(MenuKind::Message, Some(3), Some(2), Some(3)), &c), vec![drop_in(2, 3), reset(3)]);
+        // Switching off resets it the same way.
+        with_atts(&p, "4", &["5", "6"]);
+        upd(&p, json!({"id": "4", "attachments": [att("6")]}), &c);
+        let fx = p.undo();
+        assert!(matches!(&fx[..], [Effect::Enqueue { data, .. }, l] if ids_of(data) == ["6"] && *l == reset(4)), "{fx:?}");
+    }
+
+    #[test]
+    fn the_toggle_keeps_the_gone_attachments() {
+        let p = MessageLogger::default();
+        let c = cfg();
+        with_atts(&p, "1", &["8", "9"]);
+        delete(&p, "1", &c);
+        let t = target(MenuKind::Message, Some(1), Some(2), Some(3));
+        let want = |plain| vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain, edits: vec![], gone: vec![8, 9], gone_at: vec![0, 1] }];
+        assert_eq!(p.on_menu_item(TAG_TOGGLE, &t, &c), want(true));
+        assert_eq!(p.on_menu_item(TAG_TOGGLE, &t, &c), want(false));
     }
 
     #[test]
@@ -462,7 +697,7 @@ mod tests {
         create(&p, msg("1", "5", "helo"));
         let r = delete(&p, "1", &cfg());
         assert_eq!(r.enqueue[0].1["content"], "hello", "the latest text, not the replayed one");
-        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec!["helo".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec!["helo".into()], gone: vec![], gone_at: vec![] }]);
     }
 
     #[test]
@@ -473,13 +708,13 @@ mod tests {
         assert_eq!(upd(json!({"id": "1", "embeds": []}), &cfg()), Rewrite::keep(), "embed-only update");
         let r = upd(json!({"id": "1", "content": "hello"}), &cfg());
         assert_eq!(r.verdict, RewriteVerdict::Keep, "Discord gets the edit as it is");
-        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: false, plain: false, edits: vec!["helo".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: false, plain: false, edits: vec!["helo".into()], gone: vec![], gone_at: vec![] }]);
         let r = upd(json!({"id": "1", "content": "hello!"}), &cfg());
-        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: false, plain: false, edits: vec!["helo".into(), "hello".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: false, plain: false, edits: vec!["helo".into(), "hello".into()], gone: vec![], gone_at: vec![] }]);
         assert_eq!(upd(json!({"id": "1", "content": "hello?"}), &with("inlineEdits", false.into())), Rewrite::keep(), "Inline Edits off");
         let r = delete(&p, "1", &cfg());
         assert_eq!(r.enqueue[0].1["content"], "hello?");
-        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec!["helo".into(), "hello".into(), "hello!".into()] }]);
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec!["helo".into(), "hello".into(), "hello!".into()], gone: vec![], gone_at: vec![] }]);
         assert_eq!(r.enqueue[0].1["embeds"], json!([]), "merged updates are kept");
     }
 
@@ -489,7 +724,7 @@ mod tests {
         create(&p, msg("1", "5", "a"));
         let off = with("logEdits", false.into());
         assert_eq!(p.on_rewrite(0, "MESSAGE_UPDATE", &json!({"id": "1", "content": "b"}), Some(9), &off), Rewrite::keep());
-        assert_eq!(delete(&p, "1", &cfg()).later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec![] }]);
+        assert_eq!(delete(&p, "1", &cfg()).later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec![], gone: vec![], gone_at: vec![] }]);
     }
 
     #[test]
@@ -507,7 +742,7 @@ mod tests {
     fn target(kind: MenuKind, message: Option<u64>, channel: Option<u64>, guild: Option<u64>) -> MenuSubject {
         MenuSubject { kind, message_id: message, channel_id: channel, guild_id: guild, user_id: None, me: Some(9) }
     }
-    fn reset(id: u64) -> Effect { Effect::MessageLook { account: Some(9), id, deleted: false, plain: false, edits: vec![] } }
+    fn reset(id: u64) -> Effect { Effect::MessageLook { account: Some(9), id, deleted: false, plain: false, edits: vec![], gone: vec![], gone_at: vec![] } }
     fn drop_in(channel_id: u64, message_id: u64) -> Effect { Effect::DropMessage { account: Some(9), channel_id, message_id } }
 
     /// Messages: 1 deleted and 2 edited in channel 2 (guild 3); 4 deleted in channel 6 (guild 3); 7 deleted in DM 8.
@@ -541,7 +776,7 @@ mod tests {
     #[test]
     fn index_is_bounded() {
         let mut log = Log::default();
-        for i in 0..(KEEP as u64 + 10) { log.alter(i, &msg("1", "5", "a"), true, vec![]); }
+        for i in 0..(KEEP as u64 + 10) { log.alter(i, &msg("1", "5", "a"), true, vec![], vec![]); }
         assert_eq!((log.altered.len(), log.altered_order.len()), (KEEP, KEEP));
         assert!(!log.altered.contains_key(&0) && log.altered.contains_key(&(KEEP as u64 + 9)));
     }
@@ -625,7 +860,7 @@ mod tests {
         }
         // The toggle redraws it plain, then red again, with its earlier version
         // both times; it stays a kept delete either way (Up arrow passes over it).
-        let look = |plain| vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain, edits: vec!["a".into()] }];
+        let look = |plain| vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain, edits: vec!["a".into()], gone: vec![], gone_at: vec![] }];
         assert_eq!(p.on_menu_item(TAG_TOGGLE, &t(1), &c), look(true));
         assert_eq!(p.menu_hidden(&t(1), &c), OFF_DELETED.to_vec(), "still deleted: still no edit, reply...");
         assert!(p.menu_item_visible(TAG_TOGGLE, &t(1), &c), "and it can be turned back on");

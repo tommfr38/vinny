@@ -39,6 +39,10 @@ pub struct Look {
     pub plain: bool,
     /// Earlier versions of the text, oldest first.
     pub edits: Vec<String>,
+    /// Ids of its attachments marked deleted (drawn gray until hovered).
+    pub gone: Vec<u64>,
+    /// Where they are in its attachment list (Discord's tiles are named by place).
+    pub gone_at: Vec<u32>,
 }
 
 impl Look {
@@ -68,6 +72,14 @@ pub fn drawn_deleted(id: u64) -> bool {
 /// each (Ignore Self). Account 0: drawn for any account (deleted messages of
 /// earlier runs, kept by id only, and looks set before any account was known).
 static LOOKS: Mutex<Option<HashMap<(u64, u64), Look>>> = Mutex::new(None);
+/// Whether any look is deleted, kept in step with `LOOKS` under its lock.
+static ANY_DELETED: AtomicBool = AtomicBool::new(false);
+
+/// Whether any message could be drawn deleted now: a first test, with no
+/// lock, for code that runs on every paint (`deleted_media`'s emoji).
+pub fn any_deleted() -> bool {
+    ANY_DELETED.load(Ordering::Relaxed) || FAKE.load(Ordering::Relaxed)
+}
 pub static HOOKED: AtomicBool = AtomicBool::new(false);
 
 /// `id`'s look for the account on screen, else for any account.
@@ -101,6 +113,7 @@ pub fn set(account: Option<u64>, id: u64, look: Look) {
         // run's "deleted" (kept by id only).
         looks.remove(&(0, id));
         if look == Look::default() { looks.remove(&(account, id)); } else { looks.insert((account, id), look); }
+        ANY_DELETED.store(looks.values().any(|l| l.deleted), Ordering::Relaxed);
     }
     if newly_deleted { save_deleted(id); }
     if changed {
@@ -127,8 +140,25 @@ fn remember_row(message: u64, cx: u64) {
     }
     let mut rows = ROWS.lock().unwrap_or_else(|e| e.into_inner());
     let rows = rows.get_or_insert_with(HashMap::new);
-    if rows.len() > 4096 { rows.clear(); }
-    rows.insert(message, (app, entity));
+    let mut by_entity = BY_ENTITY.lock().unwrap_or_else(|e| e.into_inner());
+    let by_entity = by_entity.get_or_insert_with(HashMap::new);
+    if rows.len() > 4096 { rows.clear(); by_entity.clear(); }
+    // The view this message had before, if it still shows this message, no longer does.
+    if let Some((_, old)) = rows.insert(message, (app, entity)) && old != entity && by_entity.get(&old) == Some(&message) {
+        by_entity.remove(&old);
+    }
+    by_entity.insert(entity, message);
+}
+
+/// The other way round: each row view's message (the view is reused for
+/// another message as the chat scrolls, so the last draw wins).
+static BY_ENTITY: Mutex<Option<HashMap<u64, u64>>> = Mutex::new(None);
+
+/// The message a row view (entity id) last drew, and its App.
+pub fn row_message(entity: u64) -> Option<(u64, u64)> {
+    let message = *BY_ENTITY.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&entity)?;
+    let (app, now) = *ROWS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&message)?;
+    (now == entity).then_some((message, app))
 }
 
 #[link(name = "System")]
@@ -204,12 +234,17 @@ fn load_deleted() {
     let mut looks = LOOKS.lock().unwrap_or_else(|e| e.into_inner());
     let looks = looks.get_or_insert_with(HashMap::new);
     for id in &ids { looks.entry((0, *id)).or_default().deleted = true; }
+    ANY_DELETED.store(looks.values().any(|l| l.deleted), Ordering::Relaxed);
     crate::log(&format!("MessageLogger: {} deleted messages remembered", ids.len()));
 }
 
 /// Forgets every look and redraws the rows that had one.
 pub fn forget_all() {
-    let gone = LOOKS.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let gone = {
+        let mut looks = LOOKS.lock().unwrap_or_else(|e| e.into_inner());
+        ANY_DELETED.store(false, Ordering::Relaxed);
+        looks.take()
+    };
     crate::native::hover_changed(None);
     let mut ids: Vec<u64> = gone.into_iter().flat_map(|l| l.into_keys()).map(|(_, id)| id).collect();
     ids.sort_unstable();
@@ -222,7 +257,7 @@ pub fn look(id: u64) -> Option<Look> {
     let real = real_look(id);
     if real.is_none() && FAKE.load(Ordering::Relaxed) {
         // Research (VINNY_ROW_FAKE_EDITS): every row has an earlier version, every third is deleted.
-        return Some(Look { deleted: fake_deleted(id), plain: false, edits: vec!["an earlier version".into()] });
+        return Some(Look { deleted: fake_deleted(id), plain: false, edits: vec!["an earlier version".into()], gone: vec![], gone_at: vec![] });
     }
     real
 }
@@ -649,7 +684,7 @@ mod tests {
 
     #[test]
     fn looks_are_kept_by_id() {
-        set(None, 7, Look { deleted: true, plain: false, edits: vec!["a".into()] });
+        set(None, 7, Look { deleted: true, plain: false, edits: vec!["a".into()], gone: vec![], gone_at: vec![] });
         assert_eq!(look(7).map(|l| l.deleted), Some(true));
         set(None, 7, Look::default());
         assert_eq!(look(7), None, "a plain look is forgotten");
@@ -657,20 +692,20 @@ mod tests {
 
     #[test]
     fn a_kept_delete_stays_one_with_its_highlight_off() {
-        set(None, 8, Look { deleted: true, plain: false, edits: vec![] });
+        set(None, 8, Look { deleted: true, plain: false, edits: vec![], gone: vec![], gone_at: vec![] });
         assert!(kept_delete(8) && drawn_deleted(8));
-        set(None, 8, Look { deleted: true, plain: true, edits: vec![] });
+        set(None, 8, Look { deleted: true, plain: true, edits: vec![], gone: vec![], gone_at: vec![] });
         assert!(kept_delete(8), "Up arrow still passes over it");
         assert!(!drawn_deleted(8), "the toolbar and the red come back");
         set(None, 8, Look::default());
         assert!(!kept_delete(8) && !drawn_deleted(8), "cleared: an ordinary message again");
-        set(None, 9, Look { deleted: false, plain: false, edits: vec!["old".into()] });
+        set(None, 9, Look { deleted: false, plain: false, edits: vec!["old".into()], gone: vec![], gone_at: vec![] });
         assert!(!kept_delete(9) && !drawn_deleted(9), "an edited message is neither");
     }
 
     #[test]
     fn each_account_has_its_own_look() {
-        let edited = Look { deleted: false, plain: false, edits: vec!["a".into()] };
+        let edited = Look { deleted: false, plain: false, edits: vec!["a".into()], gone: vec![], gone_at: vec![] };
         let old = Look { deleted: true, ..Look::default() };
         let looks = HashMap::from([((6, 1), edited.clone()), ((0, 2), old.clone()), ((6, 2), edited.clone())]);
         assert_eq!(pick_look(&looks, 6, 1), Some(edited.clone()), "the other account's history");

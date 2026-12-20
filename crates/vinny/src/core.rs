@@ -442,8 +442,9 @@ pub enum Effect {
     ShowCode { title: String, blocks: Vec<(String, String)> },
     /// Runs `then` after `ms` milliseconds (e.g. to redraw when something expires).
     Delay { ms: u32, then: Vec<Effect> },
-    /// Hands Discord a gateway event (e.g. a MESSAGE_UPDATE with new embeds).
-    Enqueue { event: String, data: Value },
+    /// Hands Discord a gateway event (e.g. a MESSAGE_UPDATE with new embeds), in
+    /// `account`'s client (the one on screen, if none).
+    Enqueue { account: Option<u64>, event: String, data: Value },
     /// Redraws decorations for one user, or for everyone.
     Redraw(Option<u64>),
     /// Calls Discord's API as the user, then applies `then(status, body)`.
@@ -455,7 +456,13 @@ pub enum Effect {
     /// oldest first. Not deleted with no earlier texts: drawn as Discord would.
     /// `account`: the signed-in account it is drawn for (the `me` its event or
     /// menu came with); none if not known, drawn for any.
-    MessageLook { account: Option<u64>, id: u64, deleted: bool, plain: bool, edits: Vec<String> },
+    /// `gone`: ids of its attachments marked deleted (Vencord's
+    /// `attachment.deleted`): every attachment of a kept delete, and those an
+    /// edit took away (`logDeletedAttachments`). They are drawn gray until
+    /// hovered, with or without the highlight.
+    /// `gone_at`: where those are in the message's attachment list as Discord has
+    /// it (Discord names an attachment's tile by its place, not its id).
+    MessageLook { account: Option<u64>, id: u64, deleted: bool, plain: bool, edits: Vec<String>, gone: Vec<u64>, gone_at: Vec<u32> },
     /// Makes Discord forget a message locally (a deleted one MessageLogger
     /// kept), in `account`'s client (any, if none).
     DropMessage { account: Option<u64>, channel_id: u64, message_id: u64 },
@@ -512,6 +519,10 @@ pub trait Host {
     /// ([`Verdict::WithStickerGif`]) of `gif_size` pixels, which Vinny starts making when the
     /// sticker is picked.
     fn sticker_bypass(&mut self, _tag: u32, _gif_size: u32) -> Result<Handle, String> { Err("can't change Discord's stickers here".into()) }
+    /// Vencord's FakeNitro "transform emojis/stickers": a message that is a link to an emoji's
+    /// or sticker's picture is drawn as that emoji or sticker
+    /// ([`crate::plugins::link_transform`]). Only the drawing changes, never the text.
+    fn transform_links(&mut self, _tag: u32, _t: crate::plugins::link_transform::Transforms) -> Result<Handle, String> { Err("can't change how messages are drawn here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -668,6 +679,11 @@ impl Ctx<'_> {
     /// ([`Host::sticker_bypass`]).
     pub fn sticker_bypass(&mut self, gif_size: u32) -> Result<(), String> {
         let r = self.host.sticker_bypass(self.tag(0), gif_size);
+        self.own(r)
+    }
+    /// Has links to emoji and sticker pictures drawn as those ([`Host::transform_links`]).
+    pub fn transform_links(&mut self, t: crate::plugins::link_transform::Transforms) -> Result<(), String> {
+        let r = self.host.transform_links(self.tag(0), t);
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -1273,6 +1289,7 @@ pub mod tests {
         fn emoji_facts(&mut self, tag: u32) -> Result<Handle, String> { self.grant(tag) }
         fn unlock_emoji(&mut self, tag: u32, _: bool) -> Result<Handle, String> { self.grant(tag) }
         fn sticker_bypass(&mut self, tag: u32, _: u32) -> Result<Handle, String> { self.grant(tag) }
+        fn transform_links(&mut self, tag: u32, _: crate::plugins::link_transform::Transforms) -> Result<Handle, String> { self.grant(tag) }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }

@@ -579,6 +579,8 @@ pub struct NativeHost {
     /// Handles of plugins whose sticker bypass is on.
     /// Handle → the GIF size it asked for.
     sticker_bypass: std::collections::HashMap<u32, u32>,
+    /// Handle → the link transforms it asked for (FakeNitro).
+    transforms: std::collections::HashMap<u32, vinny::plugins::link_transform::Transforms>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -653,6 +655,10 @@ impl NativeHost {
         if let Some(size) = self.sticker_bypass.values().max() { STICKER_GIF_SIZE.store(*size, std::sync::atomic::Ordering::Relaxed); }
         STICKER_UNLOCK.store(if on { STICKER_BYPASS } else { 0 }, std::sync::atomic::Ordering::Relaxed);
     }
+    fn publish_transforms(&self) {
+        if self.quiet { return; }
+        crate::link_transform::set(self.transforms.values().fold(0, |b, t| b | t.bits()));
+    }
     fn publish_server_names(&self) {
         if self.quiet { return; }
         let names = [crate::server_names::LOST, crate::server_names::NAMES].iter().any(|e| !self.tags_for(e).is_empty());
@@ -692,7 +698,10 @@ impl NativeHost {
 impl Host for NativeHost {
     fn remembered(&self, plugin: &str) -> Option<Value> { read_data(self.data.as_deref()?, plugin) }
     fn require_requests(&self) -> Result<(), String> { Err("Discord API requests unavailable".into()) }
-    fn require_events(&self) -> Result<(), String> { Err(NOT_YET.into()) }
+    fn require_events(&self) -> Result<(), String> {
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        crate::inject::ready()
+    }
     fn log(&self, level: Level, text: &str) {
         // Plugin messages can name people (friends, servers), which no pattern
         // can reliably spot: they go to stderr only, never the log file.
@@ -713,6 +722,7 @@ impl Host for NativeHost {
         if self.emoji_facts.remove(&handle.0) { self.publish_emoji_facts(); }
         if self.emoji_unlock.remove(&handle.0).is_some() { self.publish_emoji_unlock(); }
         if self.sticker_bypass.remove(&handle.0).is_some() { self.publish_sticker_bypass(); }
+        if self.transforms.remove(&handle.0).is_some() { self.publish_transforms(); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -748,6 +758,13 @@ impl Host for NativeHost {
         let h = self.grant();
         self.sticker_bypass.insert(h.0, gif_size);
         self.publish_sticker_bypass();
+        Ok(h)
+    }
+    fn transform_links(&mut self, _: u32, t: vinny::plugins::link_transform::Transforms) -> Result<Handle, String> {
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.transforms.insert(h.0, t);
+        self.publish_transforms();
         Ok(h)
     }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {
@@ -958,12 +975,18 @@ impl Vinny {
                     self.apply(next);
                 }
                 Effect::Delay { ms, then } => self.timers.push((Instant::now() + Duration::from_millis(ms as u64), then)),
-                Effect::MessageLook { account, id, deleted, plain, edits } => crate::message_row::set(account, id, crate::message_row::Look { deleted, plain, edits }),
+                Effect::MessageLook { account, id, deleted, plain, edits, gone, gone_at } => crate::message_row::set(account, id, crate::message_row::Look { deleted, plain, edits, gone, gone_at }),
                 Effect::DropMessage { account, channel_id, message_id } => crate::forget::request(account, channel_id, message_id),
                 Effect::Remember { plugin, value } => {
                     let Some(dir) = self.host.data.clone() else { continue };
                     // Whether it was saved, never what (it can name people, D15).
                     if let Err(e) = write_data(&dir, plugin, &value) { crate::log(&format!("plugin data: couldn't save {plugin}'s: {e}")); }
+                }
+                Effect::Enqueue { account, event, data } => {
+                    // No account given: the one on screen (a menu click is in its window).
+                    if let Err(e) = crate::inject::enqueue(account.or_else(crate::gateway::screen_account), &event, &data) {
+                        crate::log(&format!("a plugin's {event} wasn't handed to Discord: {e}"));
+                    }
                 }
                 other => crate::log(&format!("skipped effect ({NOT_YET}): {}", effect_name(&other))),
             }
@@ -1216,6 +1239,24 @@ mod tests {
         assert_eq!(v.host.emoji_unlock.len(), 1, "one ask, not one per restart");
         v.rt.set_enabled(&mut v.host, "FakeNitro", false);
         assert_eq!(unlock_flags(&v.host.emoji_unlock), 0, "off again: Discord's own answers");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn fake_nitro_transforms_only_while_on() {
+        let (mut v, dir) = vinny_with("link-transform", &[]);
+        assert!(v.host.transforms.is_empty(), "off: links are drawn as Discord draws them");
+        v.rt.set_enabled(&mut v.host, "FakeNitro", true);
+        let bits = |v: &Vinny| v.host.transforms.values().fold(0, |b, t| b | t.bits());
+        assert_eq!(bits(&v), 1 | 2, "Vencord's defaults: emojis and stickers, no compound sentences");
+        v.rt.set_option(&mut v.host, "FakeNitro", "transformCompoundSentence", true.into());
+        assert_eq!((bits(&v), v.host.transforms.len()), (1 | 2 | 4, 1), "one ask, with the change");
+        v.rt.set_option(&mut v.host, "FakeNitro", "transformEmojis", false.into());
+        v.rt.set_option(&mut v.host, "FakeNitro", "transformStickers", false.into());
+        assert!(v.host.transforms.is_empty(), "both off: nothing to ask for");
+        v.rt.set_option(&mut v.host, "FakeNitro", "transformEmojis", true.into());
+        v.rt.set_enabled(&mut v.host, "FakeNitro", false);
+        assert!(v.host.transforms.is_empty(), "switched off: Discord's drawing again");
         let _ = std::fs::remove_dir_all(dir);
     }
 

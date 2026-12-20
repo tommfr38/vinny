@@ -28,14 +28,14 @@ type Cache = Rc<RefCell<HashMap<String, Option<Value>>>>;
 
 /// Fetches `ids` one after another, then hands Discord the message with all
 /// found users added to its mentions.
-fn chain(cache: Cache, msg: (String, String), mut found: Vec<Value>, mut ids: Vec<String>) -> Vec<Effect> {
+fn chain(cache: Cache, me: Option<u64>, msg: (String, String), mut found: Vec<Value>, mut ids: Vec<String>) -> Vec<Effect> {
     let Some(next) = ids.pop() else {
         if found.is_empty() { return vec![]; }
-        return vec![Effect::Enqueue { event: "MESSAGE_UPDATE".into(), data: json!({ "id": msg.0, "channel_id": msg.1, "mentions": found }) }];
+        return vec![Effect::Enqueue { account: me, event: "MESSAGE_UPDATE".into(), data: json!({ "id": msg.0, "channel_id": msg.1, "mentions": found }) }];
     };
     if let Some(known) = cache.borrow().get(&next).cloned() {
         if let Some(u) = known { found.push(u); }
-        return chain(cache.clone(), msg, found, ids);
+        return chain(cache.clone(), me, msg, found, ids);
     }
     let path = format!("/users/{next}");
     vec![Effect::Request {
@@ -48,7 +48,7 @@ fn chain(cache: Cache, msg: (String, String), mut found: Vec<Value>, mut ids: Ve
             cache.borrow_mut().insert(next.clone(), user.clone());
             let mut found = found.clone();
             if let Some(u) = user { found.push(u); }
-            chain(cache.clone(), msg.clone(), found, ids.clone())
+            chain(cache.clone(), me, msg.clone(), found, ids.clone())
         }),
     }]
 }
@@ -68,7 +68,7 @@ impl Plugin for ValidUser {
         ctx.rewrite(1, "MESSAGE_UPDATE")
     }
     fn stop(&mut self) { self.cache.borrow_mut().clear(); self.done.borrow_mut().clear(); }
-    fn on_rewrite(&self, _: u16, _: &str, d: &Value, _: Option<u64>, _: &Config) -> Rewrite {
+    fn on_rewrite(&self, _: u16, _: &str, d: &Value, me: Option<u64>, _: &Config) -> Rewrite {
         let (Some(id), Some(channel), Some(content)) = (d.get("id").and_then(Value::as_str), d.get("channel_id").and_then(Value::as_str), d.get("content").and_then(Value::as_str)) else { return Rewrite::keep() };
         let mentions = d.get("mentions").and_then(Value::as_array);
         let known: HashSet<&str> = mentions.into_iter().flatten().filter_map(|u| u.get("id")?.as_str()).collect();
@@ -76,7 +76,7 @@ impl Plugin for ValidUser {
         if missing.is_empty() || !self.done.borrow_mut().insert(id.to_string()) { return Rewrite::keep() }
         missing.reverse(); // chain pops from the end
         let existing = mentions.cloned().unwrap_or_default();
-        Rewrite { later: chain(self.cache.clone(), (id.into(), channel.into()), existing, missing), ..Rewrite::default() }
+        Rewrite { later: chain(self.cache.clone(), me, (id.into(), channel.into()), existing, missing), ..Rewrite::default() }
     }
 }
 
@@ -101,7 +101,7 @@ mod tests {
         let [Effect::Request { path, then, .. }] = &r.later[..] else { panic!("{r:?}") };
         assert_eq!(path, &format!("/users/{a}"));
         let fx = (then.0)(200, &format!(r#"{{"id":"{a}","username":"ay"}}"#));
-        assert_eq!(fx, vec![Effect::Enqueue { event: "MESSAGE_UPDATE".into(), data: json!({"id": "1", "channel_id": "2", "mentions": [{"id": b, "username": "bee"}, {"id": a, "username": "ay"}]}) }]);
+        assert_eq!(fx, vec![Effect::Enqueue { account: None, event: "MESSAGE_UPDATE".into(), data: json!({"id": "1", "channel_id": "2", "mentions": [{"id": b, "username": "bee"}, {"id": a, "username": "ay"}]}) }]);
         assert!(p.on_rewrite(0, "MESSAGE_UPDATE", &msg, None, &Config::default()).later.is_empty(), "once per message");
         // A later message mentioning the same user uses the cache: no request.
         let msg2 = json!({"id": "3", "channel_id": "2", "content": format!("<@{a}>"), "mentions": []});

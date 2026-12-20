@@ -12,11 +12,16 @@ use std::sync::Mutex;
 pub mod builds;
 pub mod gateway;
 pub mod message_row;
+mod deleted_media;
+mod deleted_remove;
 mod account;
 mod ready;
 mod own_delete;
+mod attachment_requests;
 mod own_removal;
 mod auth_sessions;
+mod link_stickers;
+mod link_transform;
 mod edit_last;
 mod send_hook;
 mod edit_hook;
@@ -30,6 +35,7 @@ mod question;
 mod server_names;
 mod hover_bar;
 mod forget;
+mod inject;
 mod menus;
 mod typing;
 mod composer;
@@ -372,6 +378,14 @@ fn install_hooks() {
         Ok(()) => log("hooked message rows: MessageLogger can colour deleted messages"),
         Err(e) => log(&format!("message rows off: {e}")),
     }
+    match deleted_media::install(&m, slide) {
+        Ok(()) => log("hooked box ids: MessageLogger draws deleted attachments gray, in colour while hovered"),
+        Err(e) => log(&format!("MessageLogger: deleted attachments stay in colour: {e}")),
+    }
+    match deleted_remove::install(&m, slide) {
+        Ok(()) => log("hooked media hover buttons: no Remove on a deleted attachment"),
+        Err(e) => log(&format!("MessageLogger: Remove stays on deleted attachments: {e}")),
+    }
     match hover_bar::install(&m, slide) {
         Ok(()) => log("hooked the message hover toolbar: plugin buttons, and Discord's taken out on deleted messages"),
         Err(e) => log(&format!("hover toolbar: no plugin buttons, and deleted messages keep Discord's buttons: {e}")),
@@ -392,6 +406,16 @@ fn install_hooks() {
         Ok(()) => log("hooked Discord's remove-friend, leave-server and leave-group requests: your own removals aren't told back to you"),
         Err(e) => log(&format!("RelationshipNotifier: a friend you remove or a server you leave may be told back to you: {e}")),
     }
+    match link_transform::install(&m, slide) {
+        Ok(()) => {
+            log("hooked Discord's parse of the texts the chat draws: FakeNitro can draw a link to an emoji as the emoji");
+            match link_stickers::install(&m, slide) {
+                Ok(()) => log("hooked Discord's chat preparer: FakeNitro can draw a link to a sticker as the sticker"),
+                Err(e) => log(&format!("FakeNitro: sticker links are drawn as links: {e}")),
+            }
+        }
+        Err(e) => log(&format!("FakeNitro: emoji and sticker links are drawn as links: {e}")),
+    }
     match auth_sessions::install(&m, slide) {
         Ok(()) => log("hooked Discord's reading of your login list: BetterSessions sees each login when Discord fetches it"),
         Err(e) => log(&format!("BetterSessions: Vinny can't read your login list: {e}")),
@@ -399,6 +423,10 @@ fn install_hooks() {
     match own_delete::install(&m, slide) {
         Ok(()) => log("hooked Discord's own message drop: messages you delete can stay"),
         Err(e) => log(&format!("MessageLogger: messages you delete will vanish: {e}")),
+    }
+    match attachment_requests::install(&m, slide) {
+        Ok(()) => log("hooked Discord's attachment lists for requests: MessageLogger's deleted attachments are left out"),
+        Err(e) => log(&format!("MessageLogger: removing an attachment may fail while a deleted one is kept: {e}")),
     }
     match edit_last::install(&m, slide) {
         Ok(()) => log("hooked Discord's \"may you edit this message\": Up and s/// pass over kept deletes"),
@@ -444,6 +472,10 @@ fn install_hooks() {
     match sticker_unlock::install(&m, slide) {
         Ok(()) => log("hooked Discord's \"can you send this sticker\": FakeNitro can offer every sticker"),
         Err(e) => log(&format!("FakeNitro: the sticker picker shows what Discord allows, and the sticker bypass is off: {e}")),
+    }
+    match inject::install(&m, slide) {
+        Ok(()) => log("found Discord's own local apply: plugins can hand Discord a MESSAGE_UPDATE"),
+        Err(e) => log(&format!("plugins can't hand Discord events (MessageLogger's Clear Message History keeps removed attachments; DeArrow and ValidUser change nothing): {e}")),
     }
     match forget::install(&m, slide) {
         Ok(()) => log("found Discord's own message remove: MessageLogger can clear what it kept"),
