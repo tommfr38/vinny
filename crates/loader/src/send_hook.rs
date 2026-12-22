@@ -1,7 +1,7 @@
 //! Plugins change a message just before Discord sends it: Vencord's
 //! `addMessagePreSendListener`, for the chat box.
 //!
-//! Stable 2.0.101652 (`vinny/Research/Message Send.md`): Enter runs the chat
+//! Stable 2.0.101652 (`vault/Research/Message Send.md`): Enter runs the chat
 //! pane's submit (pane_submit.rs, `+0x52038dc`). It reads the box, does
 //! Discord's own checks (slash command, `s/old/new`, reaction, slowmode, too
 //! long, "this pings everyone?") and, when the message may go, hands it to

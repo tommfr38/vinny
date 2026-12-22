@@ -6,7 +6,7 @@
 > **Working solo:** when the owner says "work solo/alone", ask for full system control (full-screen computer use) right away, since they will be away and can't accept or decline prompts, then do the full testing yourself on screen.
 > **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
 
-Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.101652** since 2026-12-17) without Sunbird. Read [[Master Prompt]] first. Latest session: [[Log/2026-12-17]].
+Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.101652** since 2026-12-17) without Sunbird. Read [[Master Prompt]] first. Latest session: [[Log/2026-12-20]].
 
 > [!warning] Offsets below are from stable 687742 unless a line says otherwise
 > Discord updated itself on 2026-12-17 and that build is gone. The current offsets and guards: [[Research/Port 2.0.101652]] (how the port was done) with [[Research/Port Gateway]], [[Research/Port Rows]], [[Research/Port Menus]], [[Research/Port UI]]. What the hooks do, and why, still holds.

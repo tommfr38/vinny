@@ -670,7 +670,7 @@ Vencord grays embed images and iframes in **any** deleted message, so for embeds
 - Guards (all must match, and `+0xa0ac858` must be `hookable`): the fill, its caller, the div paint `+0xa004ba4`, `+0xa0a0220`, the Img constructor, `paint_image`, both loaders' makers and calls, `+0x8a4cc5c`, `+0x741c8e0`, `+0x74074f4`, the icon node `+0x8ed7380`, `+0x9286574`, `+0x9ba5254`, `+0x9b9d2b0`, `+0x90af208`, the small string reader `+0xa149884`, `paint_view` `+0xa118e98`. At install both vtables are read in memory: size and call must be as above. The `--ignored` test also decodes the two `adrp/add` pairs, the vtables in the file and the four closure loads.
 
 ### Decision replay (lldb, read-only)
-- Script: `vinny/Research/lldb_emoji_decide.py` (`/usr/bin/python3 lldb_emoji_decide.py /Applications/Xcode.app/Contents/SharedFrameworks/LLDB.framework/Resources/Python <pid> <seconds>`). Read-only. It replays the decision at `+0xa0ac858` and prints counts per paint: class (custom-emoji / emoji-path / the URL's first path segment with digits as `#`), the `[C+0x38]` check, the grayscale byte, the box size at `[C+0x50]`, the sprite size and grayscale at the next insert from `paint_image`, the top two stack slots, whether a row drawn during the capture is on the stack, and any `paint_emoji` call. No ids, no URLs.
+- Script: `vault/Research/lldb_emoji_decide.py` (`/usr/bin/python3 lldb_emoji_decide.py /Applications/Xcode.app/Contents/SharedFrameworks/LLDB.framework/Resources/Python <pid> <seconds>`). Read-only. It replays the decision at `+0xa0ac858` and prints counts per paint: class (custom-emoji / emoji-path / the URL's first path segment with digits as `#`), the `[C+0x38]` check, the grayscale byte, the box size at `[C+0x50]`, the sprite size and grayscale at the next insert from `paint_image`, the top two stack slots, whether a row drawn during the capture is on the stack, and any `paint_emoji` call. No ids, no URLs.
 - **Not run against a repaint**: from 20:45 on Vinny drew nothing (0 % CPU; four CPU-gated 4 s attaches between 20:59 and 21:03 saw no picture paint). `sample 42265 1` at ~21:05: the main thread waits in `NSApplication nextEvent` → `mach_msg` (idle, not stuck). So `[C+0x50]` as the box, the 22×22 picture's `emoji/…svg` path, and the whole decision are not seen live yet. To check (Vinny showing the deleted test message, mouse away): run the script for 5 s while the animated emoji animates, then move the mouse over the message once during a second run. Expect `custom-emoji-loader … C+0x38 ok … box (22, 22) … sprite (22, 22)` under slots `580, 1089`, and for the row's still pictures `url-loader:cdn-emoji` / `path:emoji-path` with `row drawn on stack`; avatars and badges must show another `url-loader:url:…` class.
 
 ### Not covered, or different from Vencord
@@ -952,10 +952,10 @@ None. Between the click and the answer, `+0x547d34c` calls `+0xb0875a8` (the cac
 - **D25:** with MessageLogger, DeArrow and ValidUser off, `REWRITTEN` has no MESSAGE_UPDATE and step 1 returns at once.
 
 ### 4. lldb recipes (lengths, counts and code offsets only; never the name or JSON text, D15)
-Use `vinny/Research/lldb_watch.py` on Vinny with only MessageLogger on, after READY. Own message with 3 attachments; Remove one, wait 3 s, Remove another.
+Use `vault/Research/lldb_watch.py` on Vinny with only MessageLogger on, after READY. Own message with 3 attachments; Remove one, wait 3 s, Remove another.
 1. **Arrival order (the main one).**
    ```
-   xcrun python3 vinny/Research/lldb_watch.py PID ad3f43c,ae8f334,547d950,d39e450 90 40 x2,lr "ad3f43c@x1+0x8,ad3f43c@x1+0x18,ae8f334@x1+0x20,ae8f334@x1+0x30,ae8f334@x1+0x40"
+   xcrun python3 vault/Research/lldb_watch.py PID ad3f43c,ae8f334,547d950,d39e450 90 40 x2,lr "ad3f43c@x1+0x8,ad3f43c@x1+0x18,ae8f334@x1+0x20,ae8f334@x1+0x30,ae8f334@x1+0x40"
    ```
    - `+0xad3f43c`: `[x1+0x8]` = name length, 14 for MESSAGE_UPDATE; `[x1+0x18]` = the JSON's length. The backtrace's second frame must be `+0xb087390` and the third `+0x547d954`: Remove's answer.
    - `+0xae8f334` with `x2 = 0`: a gateway event about to apply. `[x1+0x20]` = name length (14), `[x1+0x30]` low byte = JSON form (0 = own text), `[x1+0x40]` = JSON length. After Vinny's rewrite this is the rewritten size, e.g. 2999.
@@ -1094,7 +1094,7 @@ Use `vinny/Research/lldb_watch.py` on Vinny with only MessageLogger on, after RE
 
 **3. lldb check 1, corrected.** `+0xae8f334` fires twice for every gateway event of any kind, so the hit budget is gone before the click. Break on the **MESSAGE_UPDATE reducer entry `+0xd39bb40`** instead, and tell the source by the backtrace: gateway frames are `+0xb78dd40`/`+0xb0f9cc4`; local ones are `+0xad3f43c` → `+0xb087390` → `+0x547d954`; translate is `+0x4f93ed4`.
 ```
-xcrun python3 vinny/Research/lldb_watch.py PID d39bb40,ad3f43c,547d950,d39e450 90 40 x2,lr "ad3f43c@x1+0x8,ad3f43c@x1+0x18"
+xcrun python3 vault/Research/lldb_watch.py PID d39bb40,ad3f43c,547d950,d39e450 90 40 x2,lr "ad3f43c@x1+0x8,ad3f43c@x1+0x18"
 ```
 - Per removal, expected: `+0x547d950` once; `+0xd39bb40` twice (one gateway, one local); `+0xd39e450` twice. **The later of the two `+0xd39bb40` hits is what the screen shows.**
 - The local hit's `[x1+0x18]` at `+0xad3f43c` is the server answer's JSON length.

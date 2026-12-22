@@ -2,7 +2,7 @@
 //! dialogs. Vinny draws it over the whole window, with Discord's own buttons, and nothing is
 //! sent while it is open.
 //!
-//! Stable 2.0.101652 (research: `vinny/Research/FakeNitro Hold On.md`).
+//! Stable 2.0.101652 (research: `vault/Research/FakeNitro Hold On.md`).
 //!
 //! **Where it is drawn.** The window's root view draw (`+0x5bdcec0(state, cx, window) ->
 //! AnyElement` through x8; window_root.rs and frame_root.rs) is wrapped. While a question is open

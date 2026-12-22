@@ -3,7 +3,7 @@
 //! and `find: '"SENDABLE"'`, `x.available?` → `true?`). With them a sticker from another server
 //! is offered as if you could send it, and FakeNitro's sticker send turns it into a link or a GIF.
 //!
-//! Stable 2.0.101652 (`vinny/Research/FakeNitro Stickers Picker.md`). Discord asks one function
+//! Stable 2.0.101652 (`vault/Research/FakeNitro Stickers Picker.md`). Discord asks one function
 //! whether a sticker can be sent, "sendability" `+0xd56fd1c(&ctx, &sticker) -> u8`, a
 //! line-by-line port of the web client's `getStickerSendability`: 0 sendable, 1 with Nitro,
 //! 2 not sendable, 3 needs the server's boosts back. Its `ctx` carries "stickers everywhere"

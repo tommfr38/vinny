@@ -3,7 +3,7 @@
 //! channel, whether you have Nitro. For FakeNitro, which decides with it as
 //! Vencord's does ([`EmojiFacts`]).
 //!
-//! Stable 2.0.101652 (`vinny/Research/Message Send.md`, "FakeNitro's facts").
+//! Stable 2.0.101652 (`vault/Research/Message Send.md`, "FakeNitro's facts").
 //! Discord answers such questions from its cache: one big struct behind a
 //! read/write lock. It may be taken at both hook points: before a message is
 //! sent, `send_hook.rs` already asks for the channel's server there, which takes

@@ -2,8 +2,8 @@
 //! MessageLogger: a deleted message it kept is passed over, as Vencord's patch
 //! on Discord web's `getLastEditableMessage` does (`.find(m => !m.deleted && …)`).
 //!
-//! Stable 2.0.101652 (`vinny/Research/Port Rows.md`; how it was first found, on
-//! 687742: `vinny/Research/Edit Last Message.md`): Up runs the chat pane's
+//! Stable 2.0.101652 (`vault/Research/Port Rows.md`; how it was first found, on
+//! 687742: `vault/Research/Edit Last Message.md`): Up runs the chat pane's
 //! EditLastMessage handler (pane_edit.rs:420, `+0x5236790`). Under Discord's
 //! cache read lock it walks the channel's loaded messages, newest first
 //! (`+0xbaf082c`), and asks `+0xbaef620(message, you)` of each: "may you edit

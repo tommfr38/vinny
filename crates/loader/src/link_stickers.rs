@@ -2,7 +2,7 @@
 //! else's GIF attachments of known stickers, are drawn as stickers, as Vencord's
 //! `patchFakeNitroStickers` adds them wherever the message is drawn.
 //!
-//! Stable 2.0.101652 (`vinny/Research/FakeNitro Transform.md` § Stickers). Every view of a message
+//! Stable 2.0.101652 (`vault/Research/FakeNitro Transform.md` § Stickers). Every view of a message
 //! reads its stickers from the message itself: the main preparer `+0x6feae28` (places
 //! `+0x6fc171c`, media `+0xc6fb0e0`), the layout `+0x6fe9454` → `+0x9df396c`, the chat list's view
 //! `+0x9ee910c` (its sticker clone `+0x9ea3284`), message_row's sticker element and row_body

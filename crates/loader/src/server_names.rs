@@ -3,7 +3,7 @@
 //! which one it was. Discord knows: the name is in its cache until it applies
 //! the event.
 //!
-//! Stable 2.0.101652 (`vinny/Research/Server Names.md`). [`before`] runs at the
+//! Stable 2.0.101652 (`vault/Research/Server Names.md`). [`before`] runs at the
 //! gateway's "dispatch" closure, right before Discord looks at an event
 //! (`gateway::dispatch`). Discord's loop holds its cache lock there the whole
 //! time, in the form that lets others read but nobody write, and goes back to

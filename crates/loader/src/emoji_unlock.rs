@@ -3,7 +3,7 @@
 //! `find: ".getUserIsAdmin("`). With them an emoji you can't use in chat is offered as if
 //! you could, and FakeNitro's send hook turns it into a link.
 //!
-//! Stable 2.0.101652 (`vinny/Research/FakeNitro Picker.md`). Discord asks one function,
+//! Stable 2.0.101652 (`vault/Research/FakeNitro Picker.md`). Discord asks one function,
 //! "may use" `+0xbaeb1e8(&asking, emoji's server, your roles there, their number, &emoji)`,
 //! a line-by-line port of the web client's `getEmojiUnavailableReason`. It answers a byte:
 //! 0 external emoji not allowed here (or a role you lack), 1 unavailable, 2 needs Nitro,

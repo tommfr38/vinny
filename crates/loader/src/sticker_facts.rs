@@ -4,7 +4,7 @@
 //! links and attach files there. For FakeNitro's sticker bypass, which decides
 //! with it as Vencord's does ([`StickerFacts`]).
 //!
-//! Stable 2.0.101652 (`vinny/Research/FakeNitro Stickers Send.md`, Q5). Read
+//! Stable 2.0.101652 (`vault/Research/FakeNitro Stickers Send.md`, Q5). Read
 //! under Discord's cache lock, as `emoji_facts.rs` reads emoji, with Discord's
 //! own sticker lookup. Nothing is kept. Anything that isn't as expected means no
 //! facts, and no facts means FakeNitro leaves the sticker alone. Nothing is

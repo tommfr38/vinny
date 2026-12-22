@@ -2,8 +2,8 @@
 //!
 //! Everything the loader's `drive.rs` needs to talk to Google, as functions of their
 //! inputs (random bytes, the time and file sizes are passed in), so all of it is
-//! unit-tested here. The design is `vinny/Research/Drive Upload Google.md`; which link
-//! goes in the message is `vinny/Research/Drive Upload Embeds.md` § 4.
+//! unit-tested here. The design is `vault/Research/Drive Upload Google.md`; which link
+//! goes in the message is `vault/Research/Drive Upload Embeds.md` § 4.
 //!
 //! D15: nothing here logs. The types that hold a token or the client secret have no
 //! `Debug`, so they can't end up in a log line by accident.

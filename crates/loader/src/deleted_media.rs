@@ -3,7 +3,7 @@
 //! on `.messagelogger-deleted-attachment` and on a deleted message's
 //! `imageContainer`, `:hover` back to 0).
 //!
-//! Stable 2.0.101652 (`vinny/Research/MessageLogger Media.md`, "Build-time
+//! Stable 2.0.101652 (`vault/Research/MessageLogger Media.md`, "Build-time
 //! gray"):
 //! - Build: Discord names each attachment's box with the box id setter
 //!   `+0x85c4324` (x0 = box handle, x1 = `&mut String` id, freed inside; the

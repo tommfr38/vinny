@@ -3,7 +3,7 @@
 A client mod for **Discord Phoenix** (Discord's native Rust client), written **100% in Rust**. It gets into Phoenix with **its own launcher, loader and hook engine**; no Sunbird needed.
 
 - **Vinny Settings** in a standalone macOS window or the terminal with search, toggles, settings, and native support status. The in-client menu and themes still need Phoenix UI integration.
-- **57 plugins**, 56 of them ports of Vencord's: AccountAge, AlwaysExpandRoles, AnonymiseFileNames, BetterSessions, BiggerStreamPreview, BlurNSFW, CallTimer, ClearURLs, CopyEmojiMarkdown, CopyUserURLs, Dearrow, DisableCallIdle, FakeNitro, ForceOwnerCrown, FriendInvites, GameActivityToggle, GifPaste, GifProviderSwitcher, MemberCount, MessageClickActions, MessageLatency, MessageLogger, MoreQuickReactions, MutualGroupDMs, NewGuildSettings, NoBlockedMessages, NoF1, NoPendingCount, NoProfileThemes, NoReplyMention, NotificationVolume, PermissionsViewer, PlatformIndicators, QuickMention, ReadAllNotificationsButton, RelationshipNotifier, ReplaceGoogleSearch, ReverseImageSearch, SendTimestamps, ServerInfo, ServerListIndicators, ShikiCodeblocks, ShowConnections, ShowMeYourName, ShowTimeoutDuration, SilentMessageToggle, SilentTyping, SpotifyShareCommands, TextReplace, Translate, TypingIndicator, Unindent, UnsuppressEmbeds, UserMessagesPronouns, ValidUser, ViewIcons, ViewRaw. Progress on all 168 of Vencord's plugins is tracked in `vinny/Vencord Parity.md`.
+- **57 plugins**, 56 of them ports of Vencord's: AccountAge, AlwaysExpandRoles, AnonymiseFileNames, BetterSessions, BiggerStreamPreview, BlurNSFW, CallTimer, ClearURLs, CopyEmojiMarkdown, CopyUserURLs, Dearrow, DisableCallIdle, FakeNitro, ForceOwnerCrown, FriendInvites, GameActivityToggle, GifPaste, GifProviderSwitcher, MemberCount, MessageClickActions, MessageLatency, MessageLogger, MoreQuickReactions, MutualGroupDMs, NewGuildSettings, NoBlockedMessages, NoF1, NoPendingCount, NoProfileThemes, NoReplyMention, NotificationVolume, PermissionsViewer, PlatformIndicators, QuickMention, ReadAllNotificationsButton, RelationshipNotifier, ReplaceGoogleSearch, ReverseImageSearch, SendTimestamps, ServerInfo, ServerListIndicators, ShikiCodeblocks, ShowConnections, ShowMeYourName, ShowTimeoutDuration, SilentMessageToggle, SilentTyping, SpotifyShareCommands, TextReplace, Translate, TypingIndicator, Unindent, UnsuppressEmbeds, UserMessagesPronouns, ValidUser, ViewIcons, ViewRaw. Progress on all 168 of Vencord's plugins is tracked in `vault/Vencord Parity.md`.
 - **Your branding**: `icons/` are the sources; `cargo xtask icons` removes the black background and writes `icons/out/` plus the small copies embedded in the plugin.
 
 > Client mods break Discord's Terms of Service. Phoenix is staff-only and unreleased. Use at your own risk.
@@ -54,7 +54,7 @@ Search matches names, categories and descriptions. Use `settings NAME` to see ke
 
 Start command details: (`--rebuild` after a Discord update, `--probe` to count calls at Vinny's hook points). Logs: `~/Library/Application Support/Vinny/loader.log`.
 
-Vinny is **not** a Sunbird plugin: it gets into Phoenix with its own loader and hooks (`crates/launcher`, `crates/loader`, `crates/hook`). Its features are being moved onto those hooks one at a time; see `vinny/Roadmap.md`.
+Vinny is **not** a Sunbird plugin: it gets into Phoenix with its own loader and hooks (`crates/launcher`, `crates/loader`, `crates/hook`). Its features are being moved onto those hooks one at a time; see `vault/Roadmap.md`.
 
 ## Layout
 - `wit/sunbird.wit`: Sunbird's plugin interface (`sunbird:plugin@0.1.0`), recovered by merging the WIT embedded in all 70 of Sunbird's published plugins
@@ -64,7 +64,7 @@ Vinny is **not** a Sunbird plugin: it gets into Phoenix with its own loader and 
 - `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu and theme settings (pure, tested)
 - `crates/xtask/` runs tests, installs the launcher and loader, and processes icons
 - `crates/loader/src/check.rs` checks gateway delivery outside Discord
-- `vinny/`: Obsidian vault with design notes (start at `Home.md`)
+- `vault/`: design notes in Markdown (start at `Home.md`)
 
 ## Writing a plugin
 ```rust

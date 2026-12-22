@@ -1,14 +1,14 @@
 target/
 dist/
 .DS_Store
-vinny/.obsidian/workspace*.json
+vault/.obsidian/workspace*.json
 
 # Obsidian app plugins (third-party code and local settings)
-vinny/.obsidian/plugins/
-vinny/.obsidian/community-plugins.json
+vault/.obsidian/plugins/
+vault/.obsidian/community-plugins.json
 
 # Real names behind the placeholders in the notes (the repo is public)
-vinny/Private.md
+vault/Private.md
 
 # Vinny's Google OAuth client (FakeNitro's Drive upload), baked in at build time
 vinny-google-client.json

@@ -1,7 +1,7 @@
 //! MessageLogger: the requests Discord builds from a message's cached attachment list never carry
 //! the attachments MessageLogger marked deleted.
 //!
-//! Why (stable 2.0.101652, `vinny/Research/MessageLogger Media.md` § Requests that carry the
+//! Why (stable 2.0.101652, `vault/Research/MessageLogger Media.md` § Requests that carry the
 //! attachment list): with `logDeletedAttachments`, an attachment an edit removed stays in Discord's
 //! cached message (the gateway's MESSAGE_UPDATE is rewritten to keep it; Vinny draws it gray). Some
 //! of Discord's requests list the message's attachments as the cache has them, so the server was

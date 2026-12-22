@@ -9,7 +9,7 @@
 //! "Transform emojis/stickers" (a link to an emoji's or sticker's picture drawn as that emoji or
 //! sticker) is [`crate::plugins::link_transform`]: Vencord's rules here, Discord's side in the
 //! loader (`link_transform.rs` for the text and pictures, `link_stickers.rs` adds the stickers
-//! to Discord's cached message, once; `vinny/Research/FakeNitro Transform.md`).
+//! to Discord's cached message, once; `vault/Research/FakeNitro Transform.md`).
 //! Someone else's GIF sticker attachment (`getGifSticker`, `filterAttachments`) is drawn as its
 //! sticker when Discord's sticker store knows it; one of yours stays a GIF (see `link_stickers.rs`).
 //! Not ported: the stream quality (Discord's

@@ -4,7 +4,7 @@
 //! ValidUser send partial updates (only `id`, `channel_id` and the field they
 //! change).
 //!
-//! Discord's own way (stable 2.0.101652, `vinny/Research/MessageLogger
+//! Discord's own way (stable 2.0.101652, `vault/Research/MessageLogger
 //! Media.md` § "Applying an update Vinny builds"): `+0xad3f43c(&Client, &Args,
 //! &Location) -> x8 Out` takes an event's name and JSON text, takes the cache
 //! write lock itself, applies it through the same `+0xd265194` the gateway's
@@ -27,7 +27,7 @@
 //! plugin rewrites gets the same rewrite as the gateway's, as Vencord's patch
 //! of the store's handler sees every source. Not Vinny's own (`vinny-inject`)
 //! and not the optimistic edit (the gateway's echo carries the edit, as in
-//! Vencord; a refused one leaves nothing behind). `vinny/Research/MessageLogger
+//! Vencord; a refused one leaves nothing behind). `vault/Research/MessageLogger
 //! Media.md` § "Own edits' local apply (agent 12)".
 //!
 //! The lock's order check panics (a panic in Discord's code ends the app) if

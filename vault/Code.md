@@ -6,7 +6,7 @@
 > **Working solo:** when the owner says "work solo/alone", ask for full system control (full-screen computer use) right away, since they will be away and can't accept or decline prompts, then do the full testing yourself on screen.
 > **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
 
-All Rust. The repo is the root of `vinny-vencord/` (this vault is its `vinny/` folder). See `README.md`.
+All Rust. The repo is the root of `vinny-vencord/` (this vault is its `vault/` folder). See `README.md`.
 
 ## How it's built
 All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D14).

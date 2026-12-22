@@ -61,7 +61,7 @@ When the owner says "work solo" or "work alone":
 - **D15:** never log message text, usernames or personal data. Element ids can contain usernames (`row-mute--<name>`), so log counts and offsets only ([[Decisions]] D23). Every line goes through `scrub.rs`, and each offset must be its own `+0x…` word or it gets scrubbed.
 - Never enter passwords or the owner's credentials.
 - **Never leave Discord in a crash loop.** A hook that can't verify its target stays off and says so in the log.
-- Test only in **#test-channel** (test server), **the alt DM** (<alt>) and **the test group** (a group DM with only the owner). Never post test messages in real chats. The real names, the owner's client's bundle id and the repo path are in `vinny/Private.md` (kept out of git; the repo is public).
+- Test only in **#test-channel** (test server), **the alt DM** (<alt>) and **the test group** (a group DM with only the owner). Never post test messages in real chats. The real names, the owner's client's bundle id and the repo path are in `vault/Private.md` (kept out of git; the repo is public).
 - **Don't commit unless asked.** End on a **plain launch** with no research `VINNY_*` variables.
 
 ### Finish properly
@@ -89,15 +89,15 @@ Agents start cold, so give each one everything:
 ```
 Goal: <one feature or one question>
 Why: <what the owner wants and how the result will be used>
-Read first: vinny/Master Prompt.md, vinny/Handoff Plugins.md, vinny/Research/<topic>.md
-Binary: ~/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord (a frozen copy of stable 2.0.101652; offsets from vmaddr 0x100000000). Porting to a new build: vinny/Research/Port 2.0.101652.md
+Read first: vault/Master Prompt.md, vault/Handoff Plugins.md, vault/Research/<topic>.md
+Binary: ~/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord (a frozen copy of stable 2.0.101652; offsets from vmaddr 0x100000000). Porting to a new build: vault/Research/Port 2.0.101652.md
 Tools: target/release/vinny-locate (--fn, --refs, --hash), xcrun llvm-objdump, Vencord on GitHub
 Rules: DONT CUT CORNERS. Never log personal data (D15). Hash-guard every address. Don't launch Discord, don't use computer use, don't commit. Only edit: <files>.
-Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vinny/Research/<note>.md, plus a short summary back.
+Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vault/Research/<note>.md, plus a short summary back.
 ```
 
 ## 4. Practical facts
-- **Repo:** `~/Desktop/Code_Projects/vinny-vencord`. The vault is `vinny/`.
+- **Repo:** `~/Desktop/Code_Projects/vinny-vencord`. The vault is `vault/`.
 - **Install:** `PATH=/opt/homebrew/opt/rustup/bin:$PATH cargo xtask install`
 - **Launch:** `nohup "$HOME/Library/Application Support/Vinny/vinny" >/dev/null 2>&1 &`
 - **Log:** `~/Library/Application Support/Vinny/loader.log`
@@ -110,7 +110,7 @@ Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vinny/R
   - `hold_key` blocks the batch: to see the screen while Shift is held, run `screencapture -x` from the shell on a timer during the hold.
   - **2026-12-19: the owner's own client is now Phoenix. Don't launch it if it isn't running: launching it ran its updater (Phoenix 2.0.101989) and every hook went off. Check which account it shows (main at 11:33, the alt at 17:36, main at 17:55). At 17:55 it was Electron Discord with Vencord: the reference to compare against.** What follows is older:
   - The owner's other window (the owner's own client) is the regular Electron Discord. Since 2026-12-17 it is signed in to the **alt** (<alt>): use it as the receiving side and to delete or edit someone else's messages. Check the account in its bottom left corner first. (Before that it was Discord with Vencord on the main account.)
-- **lldb:** `vinny/Research/lldb_watch.py` (standalone watcher: breakpoints on offsets, raw registers, chosen memory words, return values, offset backtraces; detaches on its own). Agents can't run it (no process); the integrator does.
+- **lldb:** `vault/Research/lldb_watch.py` (standalone watcher: breakpoints on offsets, raw registers, chosen memory words, return values, offset backtraces; detaches on its own). Agents can't run it (no process); the integrator does.
 
 ## 5. Open items (2026-12-16)
 - Fixed 2026-12-16 (night): the hover toolbar on kept deletes (only "Clear history" now, as Vencord) and the Up arrow skipping kept deletes. Owner still to check: someone else's kept delete, Up when your only own message is a kept delete.

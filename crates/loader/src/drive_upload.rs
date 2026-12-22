@@ -3,7 +3,7 @@
 //! message in that channel carries its link. Google's side is `drive.rs`; the pure half (queue,
 //! texts, which file goes where) is `vinny::drive_queue`, unit-tested there.
 //!
-//! Stable 2.0.101652 (`vinny/Research/Drive Upload Phoenix.md`). Discord refuses a big file at
+//! Stable 2.0.101652 (`vault/Research/Drive Upload Phoenix.md`). Discord refuses a big file at
 //! one of two places, by the account's tier (`+0xafe2a38`: any paid tier skips the add's check):
 //!
 //! - **At the add (free accounts).** Every way of adding a file (the + button's picker, drag and

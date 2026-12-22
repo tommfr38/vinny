@@ -11,7 +11,7 @@
 //! frame (`set_dirty` calls the platform waker). Discord calls it itself at the
 //! start of a draw, in `dispatch_event` and on hover changes.
 //!
-//! `vinny/Research/MessageLogger Media.md` § "Window refresh (agent 11)":
+//! `vault/Research/MessageLogger Media.md` § "Window refresh (agent 11)":
 //! - every live window comes from the App's window slots (`App+0x108` array,
 //!   `+0x110` length; 16-byte slots: `Box<Window>` (0 while taken out for an
 //!   update), then a u32 version, odd = occupied; slot 0 unused), as gpui's

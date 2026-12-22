@@ -4,7 +4,7 @@
 //! The Modify (pencil) and Download buttons stay as Discord shows them: Vencord
 //! touches only `canRemoveItem`.
 //!
-//! Stable 2.0.101652 (`vinny/Research/MessageLogger Media.md`, "Hiding Remove on
+//! Stable 2.0.101652 (`vault/Research/MessageLogger Media.md`, "Hiding Remove on
 //! a deleted attachment (agent 6)"):
 //! - Discord's chat makes a media tile's hover-button props in `+0x51f4340`
 //!   (a method of the chat's 0x120-byte host, vtable `0x18a35b20` slot `+0x3b8`,

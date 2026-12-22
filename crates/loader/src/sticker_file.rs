@@ -10,7 +10,7 @@
 //! (`media.discordapp.net`), and made into a GIF by D's port of Vencord's
 //! converter (`vinny::plugins::sticker_gif`), byte for byte as `gifenc` writes it.
 //!
-//! Stable 2.0.101652 (`vinny/Research/FakeNitro Stickers Upload.md`): the GIF
+//! Stable 2.0.101652 (`vault/Research/FakeNitro Stickers Upload.md`): the GIF
 //! goes in through `+0x521b81c(pane, &name, &bytes, cx)`, Discord's own "pasted
 //! image", which adds it to the waiting files under the box (with Discord's own
 //! size and count checks, and their notices) before it returns, on the UI

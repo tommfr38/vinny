@@ -3,7 +3,7 @@
 //! rules). Only the drawing changes: the message, its cache and what you copy or edit keep
 //! the text that was sent.
 //!
-//! Stable 2.0.101652 (`vinny/Research/FakeNitro Transform.md`). Discord's caching parser
+//! Stable 2.0.101652 (`vault/Research/FakeNitro Transform.md`). Discord's caching parser
 //! `+0xcae02e8 (out, cache, key, &text, flag)` parses every message text the chat shows: a
 //! cached result is used only while its text equals the text given, so a different text is
 //! parsed afresh (measured: the parse core `+0xcb61c08` saw a new message's 13 bytes,

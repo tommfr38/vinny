@@ -1,6 +1,6 @@
-# FakeNitro: Drive upload (plan, not started)
+# FakeNitro: Drive upload (the original plan; built 2026-12-20)
 
-Owner's design, 2026-12-20. **Don't build yet**: noted for later. Vinny-only (Vencord has nothing like it). Vinny is a consumer product, so this is built for every user, not for the owner's account.
+Owner's design, 2026-12-20. **Built and tested on screen the same day**, on a paid and a free account ([[Log/2026-12-20]], [[Roadmap]]). How it was built: [[Research/Drive Upload Google]], [[Research/Drive Upload Phoenix]], [[Research/Drive Upload Embeds]]. The plan below is kept as written. Vinny-only (Vencord has nothing like it). Vinny is a consumer product, so this is built for every user, not for the owner's account.
 
 ## What the user sees
 

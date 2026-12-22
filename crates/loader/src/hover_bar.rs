@@ -1,9 +1,9 @@
 //! The message hover toolbar (Vencord's message popover): plugins' buttons in
 //! it, and none of Discord's own on a message MessageLogger draws as deleted.
 //!
-//! Research and hook recipe: `vinny/Research/Hover Toolbar.md`.
+//! Research and hook recipe: `vault/Research/Hover Toolbar.md`.
 //!
-//! Stable 2.0.101652 (`vinny/Research/Port Rows.md`, section 3; first measured on
+//! Stable 2.0.101652 (`vault/Research/Port Rows.md`, section 3; first measured on
 //! 687742, where [L] was seen live; everything below was read again in the new code):
 //! - Discord builds the bar in `+0x6ac6928 (&props, theme, scale byte)`,
 //!   reached only from the desktop row renderer `+0x51a9ee4` (through

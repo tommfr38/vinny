@@ -1,6 +1,6 @@
 //! FakeNitro's Drive upload, Google's side: signing in, the Keychain and uploading.
 //!
-//! The design is `vinny/Research/Drive Upload Google.md`; the pure half (URLs, forms,
+//! The design is `vault/Research/Drive Upload Google.md`; the pure half (URLs, forms,
 //! parsing, the upload state machine, which link to send) is `vinny::drive`, unit-tested
 //! there. This is its I/O, shaped like `backup.rs`: jobs on their own threads with `ureq`
 //! (no async runtime) and a state the settings page draws (and redraws while a job runs).

@@ -32,7 +32,7 @@ Tools (repo root, `target/release/vinny-locate <binary> …`):
 - **Edit only the files in your brief.** Several agents work at once, so never build in the repo. First thing: `cp -cR <repo> <your scratchpad folder>/ws` (`target` included: an APFS clone, free, and it saves recompiling every dependency). Build and test there with `PATH=/opt/homebrew/opt/rustup/bin:$PATH nice cargo test --release --workspace -j 2`. Copy only your own files back, once they compile and pass there.
 - The Mac has 10 cores and 24 GB for everyone: one heavy command at a time per agent, no whole-binary disassembly.
 - Leave other modules' guards alone. Don't change `lib.rs`, `native.rs` or `core.rs`: ask for what you need in your report.
-- Write findings into your note in `vinny/Research/` **as you go**, not at the end.
+- Write findings into your note in `vault/Research/` **as you go**, not at the end.
 
 ## What to hand back
 - The module(s), compiling, tests passing in your copy, no warnings.

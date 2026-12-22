@@ -1,6 +1,6 @@
 //! FakeNitro's "Upload and Send from Drive": the pure half of what happens in Discord.
 //! The hooks are `crates/loader/src/drive_upload.rs`; the design is
-//! `vinny/Research/FakeNitro Drive Upload.md` and `vinny/Research/Drive Upload Phoenix.md`.
+//! `vault/Research/FakeNitro Drive Upload.md` and `vault/Research/Drive Upload Phoenix.md`.
 //!
 //! - [`take_over`]: whether Vinny shows its own "too big" popup in place of Discord's.
 //! - [`split`]: which refused files go to Drive and which go back to Discord's tray.

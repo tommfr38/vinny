@@ -1,7 +1,7 @@
 //! The text of an edit, just before Discord saves it: plugins can change it, as
 //! Vencord's `addMessagePreEditListener` (ClearURLs, Unindent, FakeNitro).
 //!
-//! Stable 2.0.101652 (research: `vinny/Research/Message Edit Save.md`). Enter in
+//! Stable 2.0.101652 (research: `vault/Research/Message Edit Save.md`). Enter in
 //! the edit box runs the chat pane's "save the edit" (pane_edit.rs:320-346,
 //! `+0x5236a48`). It copies the box's text and asks the client what to do with
 //! it: `+0xb1c1f30(client, channel, message, text, length) -> Outcome`

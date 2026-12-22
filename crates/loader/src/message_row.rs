@@ -1,7 +1,7 @@
 //! How a message row looks, for MessageLogger: a deleted message is drawn in
 //! Discord's danger colour, like Vencord's "Red text" delete style.
 //!
-//! Stable 2.0.101652 (`vinny/Research/Port Rows.md`; first measured on 687742):
+//! Stable 2.0.101652 (`vault/Research/Port Rows.md`; first measured on 687742):
 //! each message is its own row view, drawn by `+0x54f94ec` (`x0` = the row, its
 //! message id at `+0x88`). A row is drawn again when its message changes or the
 //! mouse moves over it. Vinny runs code

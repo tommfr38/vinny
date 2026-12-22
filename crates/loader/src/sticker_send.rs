@@ -2,7 +2,7 @@
 //! above the box when picked, and the message sent with it asks the plugins
 //! first (`send_hook.rs`), so FakeNitro can send a link in its place.
 //!
-//! Stable 2.0.101652 (`vinny/Research/FakeNitro Stickers Send.md`). Every
+//! Stable 2.0.101652 (`vault/Research/FakeNitro Stickers Send.md`). Every
 //! sticker picked in the chat box goes through one dispatch, `+0x5218060(pane,
 //! &item, source, stage, has nonce, nonce, cx)`. With `stage` set it waits above
 //! the box ("staged"); else it is sent at once, from Discord's own task, where
