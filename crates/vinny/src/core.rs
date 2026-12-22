@@ -613,6 +613,9 @@ pub trait Host {
     /// or sticker's picture is drawn as that emoji or sticker
     /// ([`crate::plugins::link_transform`]). Only the drawing changes, never the text.
     fn transform_links(&mut self, _tag: u32, _t: crate::plugins::link_transform::Transforms) -> Result<Handle, String> { Err("can't change how messages are drawn here".into()) }
+    /// Folders in the server list show a plain folder icon in place of the small server icons
+    /// while the handle is held (Vencord's PlainFolderIcon).
+    fn plain_folders(&mut self, _tag: u32) -> Result<Handle, String> { Err("can't change Discord's server folders here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -791,6 +794,11 @@ impl Ctx<'_> {
     /// Has links to emoji and sticker pictures drawn as those ([`Host::transform_links`]).
     pub fn transform_links(&mut self, t: crate::plugins::link_transform::Transforms) -> Result<(), String> {
         let r = self.host.transform_links(self.tag(0), t);
+        self.own(r)
+    }
+    /// Has folders in the server list drawn with a plain folder icon ([`Host::plain_folders`]).
+    pub fn plain_folders(&mut self) -> Result<(), String> {
+        let r = self.host.plain_folders(self.tag(0));
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -1385,6 +1393,8 @@ pub mod tests {
         pub live: HashSet<Handle>,
         pub tags: Vec<u32>,
         pub tweaks: Vec<String>,
+        /// Handles that have folders drawn plain ([`Host::plain_folders`]).
+        pub plain_folders: HashSet<Handle>,
         pub refuse: bool,
         /// What a plugin saved last time ([`Host::remembered`]).
         pub remembered: Option<Value>,
@@ -1414,6 +1424,11 @@ pub mod tests {
         fn unlock_emoji(&mut self, tag: u32, _: bool) -> Result<Handle, String> { self.grant(tag) }
         fn sticker_bypass(&mut self, tag: u32, _: u32) -> Result<Handle, String> { self.grant(tag) }
         fn transform_links(&mut self, tag: u32, _: crate::plugins::link_transform::Transforms) -> Result<Handle, String> { self.grant(tag) }
+        fn plain_folders(&mut self, tag: u32) -> Result<Handle, String> {
+            let h = self.grant(tag)?;
+            self.plain_folders.insert(h);
+            Ok(h)
+        }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
@@ -1426,7 +1441,10 @@ pub mod tests {
         fn double_tap(&mut self, tag: u32, _: Option<Modifier>) -> Result<Handle, String> { self.grant(tag) }
         fn subscribe(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
         fn rewrite(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
-        fn release(&mut self, h: Handle) { assert!(self.live.remove(&h), "released twice"); }
+        fn release(&mut self, h: Handle) {
+            assert!(self.live.remove(&h), "released twice");
+            self.plain_folders.remove(&h);
+        }
     }
 
     struct Probe { fail: bool, stops: Rc<Cell<u32>> }

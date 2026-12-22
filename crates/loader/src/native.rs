@@ -472,9 +472,11 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 }
 
 /// Plugins whose hooks follow their switches and settings at once (the rest
-/// wait for a restart). The last three are asked about every message anyway, and
-/// in Vencord they need no restart either (Unindent and FakeNitro do).
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate"];
+/// wait for a restart). TextReplace, SendTimestamps and Translate are asked about
+/// every message anyway, and in Vencord they need no restart either (Unindent and
+/// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
+/// each time a folder is drawn.
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -684,6 +686,8 @@ pub struct NativeHost {
     sticker_bypass: std::collections::HashMap<u32, u32>,
     /// Handle → the link transforms it asked for (FakeNitro).
     transforms: std::collections::HashMap<u32, vinny::plugins::link_transform::Transforms>,
+    /// Handles of plugins that have folders drawn with a plain icon (PlainFolderIcon).
+    plain_folders: BTreeSet<u32>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -769,6 +773,9 @@ impl NativeHost {
         if self.quiet { return; }
         crate::link_transform::set(self.transforms.values().fold(0, |b, t| b | t.bits()));
     }
+    fn publish_plain_folders(&self) {
+        if !self.quiet { crate::folder_icon::set(!self.plain_folders.is_empty()); }
+    }
     fn publish_server_names(&self) {
         if self.quiet { return; }
         let names = [crate::server_names::LOST, crate::server_names::NAMES].iter().any(|e| !self.tags_for(e).is_empty());
@@ -835,6 +842,7 @@ impl Host for NativeHost {
         self.translations.remove(&handle.0);
         if self.message_text.remove(&handle.0) { self.publish_message_text(); }
         if self.transforms.remove(&handle.0).is_some() { self.publish_transforms(); }
+        if self.plain_folders.remove(&handle.0) { self.publish_plain_folders(); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -890,6 +898,14 @@ impl Host for NativeHost {
         let h = self.grant();
         self.transforms.insert(h.0, t);
         self.publish_transforms();
+        Ok(h)
+    }
+    fn plain_folders(&mut self, _: u32) -> Result<Handle, String> {
+        // The hook goes in after the plugins start; where it's refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.plain_folders.insert(h.0);
+        self.publish_plain_folders();
         Ok(h)
     }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {
@@ -1945,7 +1961,7 @@ mod tests {
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
         assert_eq!(works, ["BetterSessions", "ClearURLs", "CustomRPC", "FakeNitro", "GameActivityToggle", "MessageLogger",
-            "RelationshipNotifier", "SendTimestamps", "SilentTyping", "TextReplace", "Translate", "Unindent"]);
+            "PlainFolderIcon", "RelationshipNotifier", "SendTimestamps", "SilentTyping", "TextReplace", "Translate", "Unindent"]);
     }
 
     #[test]

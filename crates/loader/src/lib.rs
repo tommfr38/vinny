@@ -25,6 +25,7 @@ mod auth_sessions;
 mod link_stickers;
 mod link_transform;
 mod edit_last;
+mod folder_icon;
 mod send_hook;
 mod thread_send;
 mod edit_hook;
@@ -537,6 +538,11 @@ fn install_hooks() {
     match send_wait::install(&m, slide) {
         Ok(()) => log("a message can wait for a plugin's web answer and then go (Translate's Auto Translate)"),
         Err(e) => log(&format!("Translate: a message to translate first isn't sent (Vinny can't wait with it here): {e}")),
+    }
+    // PlainFolderIcon: needs Discord's UI pieces, chosen above.
+    match folder_icon::install(&m, slide) {
+        Ok(()) => log("hooked a server folder's face: PlainFolderIcon can draw a plain folder icon"),
+        Err(e) => log(&format!("PlainFolderIcon: folders keep their small server icons: {e}")),
     }
     // SendTimestamps' picker: calls Discord's functions, hooks none.
     match timestamp_picker::install(&m, slide) {
