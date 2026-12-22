@@ -556,6 +556,14 @@ fn install_hooks() {
         Ok(()) => log("hooked reactions: WhoReacted can show who reacted"),
         Err(e) => log(&format!("WhoReacted: reactions stay as they are: {e}")),
     }
+    match who_reacted::install_cards(&m, slide) {
+        Ok(()) => log("hooked the cards of forum posts: WhoReacted can show who reacted there too"),
+        Err(e) => log(&format!("WhoReacted: nothing on the cards of forum posts: {e}")),
+    }
+    match who_reacted::install_list(&m, slide) {
+        Ok(()) => log("hooked the cards of forums shown as a list, for WhoReacted"),
+        Err(e) => log(&format!("WhoReacted: nothing on the cards of forums shown as a list: {e}")),
+    }
     // SendTimestamps' picker: calls Discord's functions, hooks none.
     match timestamp_picker::install(&m, slide) {
         Ok(()) => log("timestamp picker: found Discord's timestamp text and the chat box's insert"),

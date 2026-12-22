@@ -10,6 +10,15 @@
 //! Discord's runs, then the pictures go in, drawn by Discord's own pile of
 //! avatars (`+0x9813c54`). Drawing only looks at what Vinny has ready.
 //!
+//! **A forum post's bar** draws the same row, on one line, and shows as many
+//! reactions as fit by a rule of its own ([`FITS`]) that knows nothing of
+//! pictures. So Vinny keeps to the room that rule leaves: [`allot`].
+//!
+//! **A card in a forum's list** draws its one reaction with other code: [`CARD`]
+//! makes it, [`MADE`] gives it an id, and later [`PILL`] draws what has that id.
+//! Vinny remembers which reaction each id is, and adds the pictures where the
+//! count is added ([`COUNT`]), with gpui's own boxes (`ui.rs`).
+//!
 //! **Looking.** After a draw, on the main thread, [`look`] asks Discord's own list
 //! of who reacted (the one behind its tooltip, which follows people adding and
 //! removing reactions), who of them it knows, and their pictures' addresses.
@@ -35,6 +44,10 @@ use crate::translation_row::{string, STRING, STYLE};
 
 const ROW: Range = (0x23433e0, 0x2348158, 0xf4111bb9e69ef267);
 const ONE: Range = (0x676e99c, 0x676ecd4, 0xcd38959b3ba42a99);
+/// A forum post's bar: (its reactions, 0x80 bytes each, how many, how many fit). The row comes right after, with the same list.
+const FITS: Range = (0xc655844, 0xc655910, 0x8a9350ae7bd42e26);
+/// (name, its length, &the row, ..) -> the box the bar has its row in. Its one caller is the bar.
+const BAR_BOX: Range = (0x213c12c, 0x213c214, 0x03076dc5f787c351);
 const FILL: Range = (0x66a2194, 0x66a22d0, 0x0ed81b87188eb882);
 /// (get, channel, message, emoji, its length, super, how many people, ..).
 const GET_PEOPLE: Range = (0xcfe500c, 0xcfe5054, 0x56eee62bc5592f13);
@@ -65,8 +78,61 @@ const ASK: Range = (0x235019c, 0x2350580, 0x2c53a15e277b5e99);
 /// (name, name, app, &who) -> whether it opens: a person's profile at the mouse.
 const PROFILE: Range = (0x2855298, 0x28552f4, 0x633073bd52bfc412);
 
+/// A card's reaction: (card, &reaction, context, window, app) -> boxes. The reaction is an entry of a bar's list.
+const CARD: Range = (0x2188ac8, 0x21890d4, 0x8e0a2bc513815ef6);
+/// (&id, name, its length, count) -> what [`PILL`] draws, inside [`CARD`].
+const MADE: Range = (0x20fd3ec, 0x20fd598, 0x6e87d963481c8b4f);
+/// (what [`MADE`] made, window, app) -> its box.
+const PILL: Range = (0x82960f8, 0x8297ca4, 0x7c40d4c4756e5142);
+/// (box, &what is needed for the count) -> box. Its one caller is [`PILL`].
+const COUNT: Range = (0x8004578, 0x8004624, 0x2bb500d56128b008);
+/// (window, app) -> the window's session. [`CARD`] calls it too.
+const IN_WINDOW: Range = (0x95a0d48, 0x95a0e18, 0x610933eab56a599f);
+/// (session + 0x20) -> the second half of its name.
+const NAME_END: Range = (0xbd1d5f0, 0xbd1d5fc, 0xf018ae9b7c0392d0);
+const CARD_RELIED: [Range; 2] = [
+    (0x2160a00, 0x2160e94, 0xf8aacf1dfaf6808a), // calls `MADE`
+    (0x218c35c, 0x218c710, 0xbcd534081ae9f693), // the view, for its tooltip
+];
+const CARD_HOOKED: [Range; 4] = [CARD, MADE, PILL, COUNT];
+const CARD_USED: [Range; 2] = [IN_WINDOW, NAME_END];
+/// A forum shown as a list draws its cards with the chat's boxes, in other functions.
+/// One row: (forum, which, window, context) -> boxes. In the context: the app, then the view.
+const LIST_ROW: Range = (0x20d2a58, 0x20d35e4, 0xa32c7e668a809f74);
+/// (post, &reaction, view's two words, app) -> box. Reached only from [`LIST_ROW`].
+const LIST_ONE: Range = (0x212ef30, 0x212f938, 0x6c7252ce33ead109);
+/// (window, app, &handler, &Rc<dyn Any> message): all that is pressed in there comes through it.
+const LIST_DELIVER: Range = (0x207bc20, 0x207bcbc, 0xd403f6b0ceed3f7a);
+/// (box, &message moved in) -> box: [`ON_CLICK`] with the forum's messages (0x60 bytes).
+const LIST_ON_CLICK: Range = (0x216e79c, 0x216e900, 0x934fede8f82b31a3);
+const LIST_HOOKED: [Range; 3] = [LIST_ROW, LIST_ONE, LIST_DELIVER];
+const LIST_RELIED: [Range; 9] = [
+    LIST_ON_CLICK, SESSION,
+    (0x2102a6c, 0x2102afc, 0x277bb17629c96b17), // the only test for the message's type; only LIST_DELIVER leads to it
+    (0x211e608, 0x211e61c, 0xaa9436be5079ccae), // drops a message: nothing for a first word above 1
+    (0x212fc14, 0x2130950, 0xff67af27f5b36244), // the card, then its reactions
+    (0x212e720, 0x212ef30, 0xb33cd612eb904c21),
+    (0x20f9c14, 0x20f9d24, 0xbafcd8ccd2d6ad97),
+    (0x2149920, 0x2149a2c, 0x7cfa94bf26332701), // the count, +0x88, none if +0x8d
+    (0x21494c4, 0x21496f4, 0x3e90c34f6f401b15), // the emoji (as in a bar's entry) and +0x8e, super
+];
+/// The first word of Vinny's message in there; Discord's are small. The second is the person's token.
+const LIST_CLICK: u64 = 0x5649_4e4e_5946_4143;
+
+/// In a card: its post, whose first message has the same id. In the context: the view.
+const CARD_POST: u64 = 0x318;
+const CARD_VIEW: u64 = 0x38;
+/// In a session: the first half of its name (the account) and what [`NAME_END`] takes.
+const SESSION_ACCOUNT: u64 = 0x30;
+const SESSION_CLIENT: u64 = 0x20;
+/// In what [`MADE`] makes: its id, 5 and then a number.
+const PILL_ID: u64 = 0xa8;
+const ID_NUMBER: u64 = 5;
+
 /// Not called: their layouts, which Vinny reads or fills in, come from these.
-const RELIED: [Range; 10] = [
+const RELIED: [Range; 12] = [
+    (0x218ec64, 0x21901b8, 0x1641ffe934cbc731), // the bar: gives that box an 18-letter name
+    (0xc655ad8, 0xc655b08, 0xabff59ac204f39af), // how many fit in a bar: (width - 280) / 58, 3 before it was measured
     (0x6724d5c, 0x672552c, 0xe08b52e5b619c60a), // the reaction's props
     (0x676ecd4, 0x676ee44, 0x0a228da5b8927ffb), // its box and its own click
     (0x39ccba8, 0x39ccbb4, 0xd25bb034c6bbd926), // the row's surroundings
@@ -80,17 +146,19 @@ const RELIED: [Range; 10] = [
 ];
 
 /// Hooked, then called.
-const HOOKED: [Range; 5] = [ROW, ONE, FILL, GET_PEOPLE, STORED];
-const USED: [Range; 23] = [ROW, ONE, FILL, GET_PEOPLE, STORED, PILE, ON_CLICK, NAMED, SESSION, CLIENT_REF, PEOPLE, LOCK_SLOW, UNLOCK_SLOW, USER, PICTURE,
+const HOOKED: [Range; 7] = [ROW, FITS, BAR_BOX, ONE, FILL, GET_PEOPLE, STORED];
+const USED: [Range; 25] = [ROW, FITS, BAR_BOX, ONE, FILL, GET_PEOPLE, STORED, PILE, ON_CLICK, NAMED, SESSION, CLIENT_REF, PEOPLE, LOCK_SLOW, UNLOCK_SLOW, USER, PICTURE,
     ASK, PROFILE, STRING, STYLE, facts::LOCK, facts::UNLOCK, facts::CHANNEL, facts::PERMISSIONS];
 
 /// In a message: its id, and how many different reactions it has.
 const MESSAGE_ID: usize = 0x1e8;
 const KINDS: usize = 0xe0;
+const LIST_OF_KINDS: u64 = 0xd8;
 /// On the row's context: the view that draws it (its id and version), by which
-/// Discord finds the session; and the row's surroundings. In those, the
+/// Discord finds the session, in a chat and in a forum post's bar (in a chat
+/// +0x30 is one too); and the row's surroundings. In those, the
 /// session's name and the channel.
-const VIEW: u64 = 0x30;
+const VIEW: u64 = 0x68;
 const AROUND: u64 = 0x58;
 const AROUND_NAME: u64 = 0x10 + 0x108;
 const AROUND_CHANNEL: u64 = 0x10 + 0x118;
@@ -107,7 +175,9 @@ const CLIENT_CACHE: u64 = 0x7d8;
 const USERS: u64 = 0x3a90;
 
 /// At most this many pictures, then "+5".
-const MOST: usize = 4;
+const MOST: usize = 3;
+/// How many people Discord is asked for: one spare, for when one of them is blocked or takes the reaction back.
+const ASKED: usize = MOST + 1;
 /// Discord asks for three people. This is what `GET_PEOPLE` sends instead.
 static PEOPLE_ASKED: AtomicU64 = AtomicU64::new(3);
 
@@ -117,9 +187,28 @@ const GAP: f32 = 4.0;
 /// How far each of Discord's pictures of that size lies on the next.
 const PILE_OVERLAP: f32 = 3.0;
 
+/// In a forum post's bar, in points: what Discord's rule takes for a reaction and for
+/// everything else, and what everything else really needs (Follow, the link, "+2", margins).
+const BAR_REACTION: f32 = 58.0;
+const BAR_REST: f32 = 280.0;
+const BAR_REST_TRUE: f32 = 210.0;
+/// A reaction without pictures there and the gap after it: with one digit, and each further one.
+const BAR_PLAIN: f32 = 52.0;
+const BAR_DIGIT: f32 = 11.0;
+/// A character of "+208".
+const MORE_CHAR: f32 = 7.5;
+
 const APART: Duration = Duration::from_millis(250);
 const TOO_LONG: Duration = Duration::from_secs(10);
 const MANY: usize = 4000;
+
+/// Names for the bar's box, as long as Discord's "post-reactions-bar". Under its own name
+/// Discord keeps where each reaction stood, also when one got wider.
+const BAR_NAMES: [&str; 4] = ["vinny-reactions-1x", "vinny-reactions-2x", "vinny-reactions-3x", "vinny-reactions-4x"];
+/// The one in use; 0: Discord's own.
+static BAR_NAME: AtomicU64 = AtomicU64::new(0);
+/// A post's bar was drawn since Vinny started.
+static BAR_DRAWN: AtomicBool = AtomicBool::new(false);
 
 const SEND: u64 = 1 << 11;
 const SEND_IN_THREADS: u64 = 1 << 38;
@@ -138,12 +227,20 @@ impl Reaction {
     }
 }
 
+/// A reaction in a forum post's bar: its custom emoji's id or its character, whether it's a super reaction.
+type Kind = (Option<u64>, String, bool);
+
+/// How much a reaction in a forum post's bar has room for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Room { pictures: usize, more: bool }
+const FREE: Room = Room { pictures: MOST, more: true };
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Face { user: u64, picture: String }
 
 /// What Vinny knows about a reaction.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Known { place: Place, count: u32, faces: Vec<Face>, server: Option<u64>, writable: bool, /** Looked at a second time for this count. */ again: bool }
+struct Known { place: Place, count: u32, faces: Vec<Face>, server: Option<u64>, writable: bool, /** Listed, but blocked: neither shown nor counted. */ hidden: u32, /** Looked at a second time for this count. */ again: bool }
 
 /// Whom a click on a picture is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -167,14 +264,33 @@ struct Store {
 static WANTED: Mutex<Option<ReactionFaces>> = Mutex::new(None);
 static ONE_BEFORE: AtomicU64 = AtomicU64::new(0);
 static FILL_BEFORE: AtomicU64 = AtomicU64::new(0);
+static LIST_ONE_BEFORE: AtomicU64 = AtomicU64::new(0);
+static LIST_DELIVER_BEFORE: AtomicU64 = AtomicU64::new(0);
+static BAR_BOX_BEFORE: AtomicU64 = AtomicU64::new(0);
 static GET_BEFORE: AtomicU64 = AtomicU64::new(0);
 static STORED_BEFORE: AtomicU64 = AtomicU64::new(0);
+static CARD_BEFORE: AtomicU64 = AtomicU64::new(0);
+static PILL_BEFORE: AtomicU64 = AtomicU64::new(0);
+static COUNT_BEFORE: AtomicU64 = AtomicU64::new(0);
 static APP: AtomicU64 = AtomicU64::new(0);
+/// NoBlockedMessages is on.
+static WITHOUT_BLOCKED: AtomicBool = AtomicBool::new(false);
 static LOOKING: AtomicBool = AtomicBool::new(false);
 static HERE: Location = Location::of(b"vinny/who_reacted.rs\0");
 
+/// A card's reaction, how many chose it, and where.
+type Shown = (Reaction, u32, Place);
+
 thread_local! {
+    /// The bar being drawn: its list, and each reaction's room.
+    static BAR: RefCell<Option<(u64, HashMap<Kind, Room>)>> = const { RefCell::new(None) };
+    /// The messages drawn in a bar.
+    static ROOMS: RefCell<HashMap<u64, HashMap<Kind, Room>>> = RefCell::new(HashMap::new());
     static MESSAGES: RefCell<HashMap<u64, Place>> = RefCell::new(HashMap::new());
+    /// The card whose reaction is being made; the reactions made, by their id's number; and the one being drawn.
+    static IN_CARD: RefCell<Option<Shown>> = const { RefCell::new(None) };
+    static CARDS: RefCell<HashMap<u64, Shown>> = RefCell::new(HashMap::new());
+    static IN_PILL: RefCell<Option<Shown>> = const { RefCell::new(None) };
     static STORE: RefCell<Store> = RefCell::new(Store::default());
     /// The message whose reaction is being built.
     static NOW: Cell<u64> = const { Cell::new(0) };
@@ -188,10 +304,43 @@ pub fn set(faces: Option<ReactionFaces>) {
     if *now == faces { return; }
     *now = faces;
     drop(now);
-    PEOPLE_ASKED.store(if faces.is_some() { MOST as u64 } else { 3 }, Ordering::Relaxed);
+    PEOPLE_ASKED.store(if faces.is_some() { ASKED as u64 } else { 3 }, Ordering::Relaxed);
     let app = APP.load(Ordering::Relaxed);
     // Nothing was drawn yet: there is nothing to draw again.
-    if app != 0 { crate::window_refresh::soon(app); }
+    if app != 0 { redraw(app); }
+}
+
+/// Whether people you've blocked stay out, as in Vencord with NoBlockedMessages on.
+pub fn leave_out_blocked(on: bool) {
+    if WITHOUT_BLOCKED.swap(on, Ordering::Relaxed) != on { look_again(); }
+}
+
+/// Someone was blocked or unblocked.
+pub fn blocked_changed() { if WITHOUT_BLOCKED.load(Ordering::Relaxed) { look_again(); } }
+
+/// Looks at everything known again.
+fn look_again() {
+    if wanted().is_none() || APP.load(Ordering::Relaxed) == 0 { return; }
+    on_main(Box::new(|| {
+        STORE.with_borrow_mut(|s| s.look = s.known.keys().cloned().collect());
+        look();
+    }));
+}
+
+/// Draws all again after Vinny's pictures changed, and has bars place their reactions afresh.
+/// That takes a second draw: in the first, Discord still places them by the widths before.
+fn redraw(app: u64) {
+    static AGAIN: AtomicBool = AtomicBool::new(false);
+    fn draw(app: u64) {
+        static TURN: AtomicU64 = AtomicU64::new(0);
+        let turn = TURN.fetch_add(1, Ordering::Relaxed) as usize % BAR_NAMES.len();
+        BAR_NAME.store(BAR_NAMES[turn].as_ptr() as u64, Ordering::Relaxed);
+        crate::window_refresh::soon(app);
+    }
+    draw(app);
+    if BAR_DRAWN.load(Ordering::Relaxed) && !AGAIN.swap(true, Ordering::Relaxed) {
+        on_main_after(APART, Box::new(move || { AGAIN.store(false, Ordering::Relaxed); draw(app); }));
+    }
 }
 
 /// A panic of Vinny's must not go on into Discord's code.
@@ -218,6 +367,33 @@ fn beyond(count: u32, pictures: usize) -> Option<String> {
     (pictures > 0 && more > 0).then(|| format!("+{more}"))
 }
 
+/// How many of the people who reacted there are to show and to count, without `hidden` ones.
+fn counted(known: &Known) -> u32 { known.count.saturating_sub(known.hidden) }
+
+/// Who of the people who reacted stays, and how many don't.
+fn without(ids: &[u64], blocked: &HashSet<u64>) -> (Vec<u64>, u32) {
+    let kept: Vec<u64> = ids.iter().copied().filter(|id| !blocked.contains(id)).collect();
+    let hidden = (ids.len() - kept.len()) as u32;
+    (kept, hidden)
+}
+
+/// Shares the free room of a bar in which `fits` reactions fit among those with these counts:
+/// pictures first, from the first reaction on, then "+5". The bar may be a little wider than
+/// this goes by: Discord draws it again only when another number of reactions fits.
+fn allot(counts: &[u32], fits: i64, zoom: f32) -> Vec<Room> {
+    let plain = |count: u32| (BAR_PLAIN + BAR_DIGIT * (count.max(1).ilog10() as f32)) * zoom;
+    let mut left = BAR_REST + BAR_REACTION * fits.max(0) as f32 - BAR_REST_TRUE - counts.iter().map(|&c| plain(c)).sum::<f32>();
+    let mut take = |width: f32| { let fits = width * zoom <= left; if fits { left -= width * zoom; } fits };
+    let mut rooms: Vec<Room> = counts.iter().map(|&count| Room {
+        pictures: (1..=MOST.min(count as usize)).rev().find(|&n| take(GAP + PICTURE_SIZE + (n - 1) as f32 * (PICTURE_SIZE - PILE_OVERLAP))).unwrap_or(0),
+        more: false,
+    }).collect();
+    for (room, &count) in rooms.iter_mut().zip(counts) {
+        room.more = beyond(count, room.pictures).is_some_and(|text| take(GAP + MORE_CHAR * text.len() as f32));
+    }
+    rooms
+}
+
 /// How long to wait before asking again.
 fn wait(last: Option<Instant>, now: Instant) -> Duration {
     last.map_or(Duration::ZERO, |l| APART.saturating_sub(now.saturating_duration_since(l)))
@@ -226,6 +402,42 @@ fn wait(last: Option<Instant>, now: Instant) -> Duration {
 // ------------------------------------------------------------------ drawing
 
 fn word_at(at: u64) -> Option<u64> { safe_read(at, 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes) }
+
+/// The reactions of a bar's list as they are drawn, normal ones before super ones, with their counts.
+unsafe fn listed(list: u64, many: usize) -> Option<Vec<(Kind, u32)>> {
+    let mut all = vec![];
+    for i in 0..many as u64 {
+        let entry = safe_read(list + i * 0x80, 0x80)?;
+        let word = |at: usize| u64::from_le_bytes(entry[at..at + 8].try_into().unwrap());
+        let half = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().unwrap());
+        let custom = (word(0) & 1 == 1).then(|| word(8));
+        let name = match custom {
+            Some(_) => String::new(),
+            None => String::from_utf8(safe_read(word(0x38) + 0x10, (word(0x40) as usize).min(200))?).ok()?,
+        };
+        let split = half(0x70) | half(0x74) | half(0x78) != 0;
+        let normal = if split { half(0x70) } else { half(0x68).saturating_sub(half(0x6c)) };
+        for (count, burst) in [(normal, false), (half(0x74).max(half(0x6c)), true)] {
+            if count > 0 { all.push(((custom, name.clone(), burst), count)); }
+        }
+    }
+    Some(all)
+}
+
+extern "C" fn bar(_: u64, regs: *const [u64; 9]) {
+    BAR_DRAWN.store(true, Ordering::Relaxed);
+    if wanted().is_none() { return; }
+    unsafe {
+        let [list, many, fits, ..] = *regs;
+        safely(|| {
+            let (zoom, _) = row::scales()?;
+            let (kinds, counts): (Vec<Kind>, Vec<u32>) = listed(list, (many as i64).min(fits as i64).clamp(0, 100) as usize)?.into_iter().unzip();
+            let rooms = kinds.into_iter().zip(allot(&counts, fits as i64, zoom)).collect();
+            BAR.replace(Some((list, rooms)));
+            Some(())
+        });
+    }
+}
 
 extern "C" fn row(_: u64, regs: *const [u64; 9]) {
     unsafe {
@@ -244,6 +456,14 @@ extern "C" fn row(_: u64, regs: *const [u64; 9]) {
                 channel: word_at(around + AROUND_CHANNEL)?,
             };
             let id = word_at(message + MESSAGE_ID as u64)?;
+            let list = word_at(message + LIST_OF_KINDS)?;
+            ROOMS.with_borrow_mut(|r| match BAR.take() {
+                Some((of, rooms)) if of == list => {
+                    if r.len() > MANY { r.clear(); }
+                    r.insert(id, rooms);
+                }
+                _ => { r.remove(&id); }
+            });
             let before = MESSAGES.with_borrow_mut(|m| {
                 if m.len() > MANY { m.clear(); }
                 m.insert(id, place)
@@ -282,7 +502,8 @@ fn ready(reaction: Reaction, count: u32, place: Place) -> Known {
         if s.known.len() > MANY { s.known.clear(); s.people.clear(); }
         let new = !s.known.contains_key(&reaction);
         let known = s.known.entry(reaction.clone()).or_insert_with(|| Known { writable: true, ..Known::default() });
-        let look = new || known.count != count || known.place != place;
+        // A forum post is drawn in its card and in its bar, by two views.
+        let look = new || known.count != count || Place { view: place.view, ..known.place } != place;
         if known.count != count { known.again = false; }
         (known.place, known.count) = (place, count);
         let known = known.clone();
@@ -312,10 +533,21 @@ unsafe fn styled(mut node: Node, set: impl FnOnce(crate::ui::Style)) -> Node {
     node
 }
 
-unsafe fn faces(pill: u64, reaction: &Reaction, known: &Known, clickable: bool) -> Option<u64> {
+/// A box over a picture that sends what the place it is in knows as Vinny's click.
+type Over = unsafe fn(u64) -> u64;
+unsafe fn over_in_chat(token: u64) -> u64 { f::<unsafe extern "C-unwind" fn(u64, *const [u64; 17]) -> u64>(ON_CLICK)(Node::new().0, &click(token)) }
+unsafe fn over_in_list(token: u64) -> u64 { f::<unsafe extern "C-unwind" fn(u64, *const [u64; 12]) -> u64>(LIST_ON_CLICK)(Node::new().0, &list_click(token)) }
+
+fn list_click(token: u64) -> [u64; 12] {
+    let mut m = [0; 12];
+    (m[0], m[1]) = (LIST_CLICK, token);
+    m
+}
+
+unsafe fn faces(pill: u64, reaction: &Reaction, known: &Known, over: Option<Over>, room: Room) -> Option<u64> {
     let (zoom, scale) = row::scales()?;
     let colours = crate::theme::colours()?;
-    let pictures = &known.faces[..known.faces.len().min(MOST)];
+    let pictures = &known.faces[..known.faces.len().min(room.pictures)];
     if pictures.is_empty() { return None; }
 
     let mut items = Vec::with_capacity(pictures.len());
@@ -329,7 +561,7 @@ unsafe fn faces(pill: u64, reaction: &Reaction, known: &Known, clickable: bool) 
     };
     let pile = Node(f::<unsafe extern "C-unwind" fn(*const Pile, u64) -> u64>(PILE)(&pile, colours));
     let mut whole = Node::new().with(KIT.flex).with(KIT.flex_none).px(KIT.margin_left, GAP * zoom).child(pile);
-    if clickable && crate::hover_bar::HOOKED.load(Ordering::Relaxed) {
+    if let Some(over) = over {
         for (i, p) in pictures.iter().enumerate() {
             let person = Person { name: known.place.name, server: known.server, user: p.user };
             let token = token(&person);
@@ -337,12 +569,12 @@ unsafe fn faces(pill: u64, reaction: &Reaction, known: &Known, clickable: bool) 
             let left = i as f32 * (PICTURE_SIZE - PILE_OVERLAP);
             // The last one is seen whole; of the others, what the next leaves of it.
             let width = if i + 1 == pictures.len() { PICTURE_SIZE } else { PICTURE_SIZE - PILE_OVERLAP };
-            let over = Node(f::<unsafe extern "C-unwind" fn(u64, *const [u64; 17]) -> u64>(ON_CLICK)(Node::new().0, &click(token)));
+            let over = Node(over(token));
             whole = whole.child(styled(over, |s| { s.absolute().top(0.0).bottom(0.0).left(left * zoom).width(width * zoom); }));
         }
     }
     let mut pill = Node(pill).child(whole);
-    if let Some(more) = beyond(known.count, pictures.len()) {
+    if let Some(more) = beyond(counted(known), pictures.len()).filter(|_| room.more) {
         let more = Node::new().with(KIT.flex_none).px(KIT.margin_left, GAP * zoom).px(KIT.text_size, 12.0 * scale).px(KIT.weight, 600.0).text(string(&more));
         pill = pill.child(more);
     }
@@ -373,10 +605,212 @@ unsafe extern "C-unwind" fn fill(pill: u64, content: *const u8) -> u64 {
         shown(&wanted, place.kinds, count, known.writable).then_some((reaction, known))
     }).flatten();
     match found {
-        Some((reaction, known)) => faces(pill, &reaction, &known, wanted.clickable).unwrap_or(pill),
+        Some((reaction, known)) => {
+            let kind = (reaction.custom, if reaction.custom.is_some() { String::new() } else { reaction.emoji.clone() }, reaction.burst);
+            let room = ROOMS.with_borrow(|r| match r.get(&reaction.message) {
+                Some(bar) => bar.get(&kind).copied().unwrap_or(Room { pictures: 0, more: false }),
+                None => FREE,
+            });
+            let over = (wanted.clickable && crate::hover_bar::HOOKED.load(Ordering::Relaxed)).then_some(over_in_chat as Over);
+            faces(pill, &reaction, &known, over, room).unwrap_or(pill)
+        }
         None => pill,
     }
 }
+
+/// The reaction of a card's entry as its tooltip names it, and its count.
+unsafe fn card_reaction(entry: u64, post: u64, account: u64) -> Option<(Reaction, u32)> {
+    let bytes = safe_read(entry, 0x80)?;
+    let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    let half = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    // 2: the card has none.
+    if word(0) > 1 || word(0x38) == 0 { return None; }
+    let name = String::from_utf8(safe_read(word(0x38) + 0x10, (word(0x40) as usize).min(200))?).ok()?;
+    let custom = (word(0) == 1).then(|| word(8));
+    let burst = half(0x74).max(half(0x6c));
+    let split = half(0x70) | half(0x74) | half(0x78) != 0;
+    let normal = if split { half(0x70) } else { half(0x68).saturating_sub(half(0x6c)) };
+    let emoji = if custom.is_some() { name.trim_matches(':').to_string() } else { name };
+    (!emoji.is_empty()).then_some((Reaction { account, message: post, custom, emoji, burst: burst > 0 }, normal + burst))
+}
+
+/// What Discord returns through x8.
+#[repr(C)]
+struct Words<const N: usize>([u64; N]);
+
+type Card = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64) -> Words<3>;
+unsafe extern "C-unwind" fn card(card: u64, entry: u64, context: u64, window: u64, app: u64) -> Words<3> {
+    let original: Card = std::mem::transmute(CARD_BEFORE.load(Ordering::Relaxed));
+    let shown = wanted().and_then(|_| safely(|| {
+        let post = word_at(card + CARD_POST)?;
+        // Discord calls it here too, and has to have one.
+        if word_at(entry)? > 1 { return None; }
+        let session = f::<unsafe extern "C-unwind" fn(u64, u64) -> u64>(IN_WINDOW)(window, app);
+        if session == 0 { return None; }
+        let name = [word_at(session + SESSION_ACCOUNT)?, f::<unsafe extern "C-unwind" fn(u64) -> u64>(NAME_END)(session + SESSION_CLIENT)];
+        let (reaction, count) = card_reaction(entry, post, name[0])?;
+        // The card has only this one; how many there are is known once the post was open.
+        let kinds = MESSAGES.with_borrow(|m| m.get(&post).map_or(1, |p| p.kinds));
+        APP.store(app, Ordering::Relaxed);
+        Some((reaction, count, Place { kinds, app, view: word_at(context + CARD_VIEW)?, name, channel: post }))
+    })).flatten();
+    let before = IN_CARD.replace(shown);
+    let made = original(card, entry, context, window, app);
+    IN_CARD.replace(before);
+    made
+}
+
+extern "C" fn made(_: u64, regs: *const [u64; 9]) {
+    unsafe {
+        let [id, _, _, count, ..] = *regs;
+        // A card without reactions has a default one that counts none.
+        if count as u32 == 0 { return; }
+        safely(|| {
+            let shown = IN_CARD.with_borrow(|c| c.clone())?;
+            if word_at(id)? as u8 as u64 != ID_NUMBER { return None; }
+            let number = word_at(id + 8)?;
+            CARDS.with_borrow_mut(|c| {
+                if c.len() > MANY { c.clear(); }
+                c.insert(number, shown);
+            });
+            Some(())
+        });
+    }
+}
+
+type Pill = unsafe extern "C-unwind" fn(u64, u64, u64) -> Words<4>;
+unsafe extern "C-unwind" fn pill(what: u64, window: u64, app: u64) -> Words<4> {
+    let original: Pill = std::mem::transmute(PILL_BEFORE.load(Ordering::Relaxed));
+    let shown = wanted().and_then(|_| safely(|| {
+        if word_at(what + PILL_ID)? as u8 as u64 != ID_NUMBER { return None; }
+        CARDS.with_borrow(|c| c.get(&word_at(what + PILL_ID + 8)?).cloned())
+    })).flatten();
+    let before = IN_PILL.replace(shown);
+    let drawn = original(what, window, app);
+    IN_PILL.replace(before);
+    drawn
+}
+
+type Count = unsafe extern "C-unwind" fn(u64, u64) -> crate::ui::Div;
+unsafe extern "C-unwind" fn count(into: u64, needs: u64) -> crate::ui::Div {
+    let original: Count = std::mem::transmute(COUNT_BEFORE.load(Ordering::Relaxed));
+    let mut whole = original(into, needs);
+    let Some(wanted) = wanted() else { return whole };
+    safely(|| {
+        let (reaction, count, place) = IN_PILL.take()?;
+        if !shown(&wanted, place.kinds, count, true) { return None; }
+        let known = ready(reaction, count, place);
+        if shown(&wanted, place.kinds, count, known.writable) { card_faces(&mut whole, &known, wanted.clickable)?; }
+        Some(())
+    });
+    whole
+}
+
+/// [`faces`] with gpui's boxes.
+unsafe fn card_faces(whole: &mut crate::ui::Div, known: &Known, clickable: bool) -> Option<()> {
+    use crate::ui;
+    let (zoom, _) = row::scales()?;
+    let pictures = &known.faces[..known.faces.len().min(MOST)];
+    if pictures.is_empty() { return None; }
+    // The pill puts 6 points between its parts itself.
+    let left = |i: usize| i as f32 * (PICTURE_SIZE - PILE_OVERLAP) * zoom;
+    let size = PICTURE_SIZE * zoom;
+    let mut pile = ui::div();
+    ui::style(&mut pile).width_kept(left(pictures.len() - 1) + size).height(size);
+    for (i, p) in pictures.iter().enumerate() { ui::add_round_picture(&mut pile, string(&p.picture), size, left(i), known.place.app); }
+    if clickable {
+        for (i, p) in pictures.iter().enumerate() {
+            let person = Person { name: known.place.name, server: known.server, user: p.user };
+            let token = token(&person);
+            STORE.with_borrow_mut(|s| s.people.insert(token, person));
+            let width = if i + 1 == pictures.len() { size } else { left(1) - left(0) };
+            let mut over = ui::div();
+            ui::style(&mut over).absolute().top(0.0).left(left(i)).size(width, size);
+            // Else the press also reacts, or opens the post.
+            ui::block_presses(&mut over);
+            ui::on_press(&mut over, token);
+            ui::add_div(&mut pile, over);
+        }
+    }
+    ui::add_div(whole, pile);
+    if let Some(more) = beyond(counted(known), pictures.len()) {
+        let mut text = ui::div();
+        ui::style(&mut text).text_size(12.0 * zoom).bold();
+        ui::add_string(&mut text, string(&more));
+        ui::add_div(whole, text);
+    }
+    Some(())
+}
+
+thread_local! {
+    /// The session's name, the view and the app of the list being drawn.
+    static IN_LIST: Cell<Option<([u64; 2], u64, u64)>> = const { Cell::new(None) };
+}
+
+extern "C" fn list_row(_: u64, regs: *const [u64; 9]) {
+    IN_LIST.set(None);
+    if wanted().is_none() { return; }
+    unsafe {
+        let context = (*regs)[3];
+        safely(|| {
+            let (app, view) = (word_at(context)?, word_at(context + 8)?);
+            let session = f::<unsafe extern "C-unwind" fn(u32, u32, u64) -> u64>(SESSION)(view as u32, (view >> 32) as u32, app);
+            if session == 0 { return None; }
+            APP.store(app, Ordering::Relaxed);
+            IN_LIST.set(Some(([word_at(session + SESSION_ACCOUNT)?, f::<unsafe extern "C-unwind" fn(u64) -> u64>(NAME_END)(session + SESSION_CLIENT)], view, app)));
+            Some(())
+        });
+    }
+}
+
+/// A reaction of a list's card, 0x98 bytes: starts as a bar's entry, with other counts.
+unsafe fn list_reaction(entry: u64, post: u64, account: u64) -> Option<(Reaction, u32)> {
+    let bytes = safe_read(entry, 0x98)?;
+    let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    let count = u32::from_le_bytes(bytes[0x88..0x8c].try_into().unwrap());
+    // +0x8d: the forum's default one, which nobody used.
+    if word(0) > 1 || word(0x38) == 0 || bytes[0x8d] != 0 || count == 0 { return None; }
+    let name = String::from_utf8(safe_read(word(0x38) + 0x10, (word(0x40) as usize).min(200))?).ok()?;
+    let custom = (word(0) == 1).then(|| word(8));
+    let emoji = if custom.is_some() { name.trim_matches(':').to_string() } else { name };
+    (!emoji.is_empty()).then_some((Reaction { account, message: post, custom, emoji, burst: bytes[0x8e] != 0 }, count))
+}
+
+type ListOne = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64) -> u64;
+unsafe extern "C-unwind" fn list_one(post: u64, entry: u64, a: u64, b: u64, app: u64) -> u64 {
+    let original: ListOne = std::mem::transmute(LIST_ONE_BEFORE.load(Ordering::Relaxed));
+    let pill = original(post, entry, a, b, app);
+    let Some(wanted) = wanted() else { return pill };
+    safely(|| {
+        let (name, view, app) = IN_LIST.get()?;
+        let (reaction, count) = list_reaction(entry, post, name[0])?;
+        let kinds = MESSAGES.with_borrow(|m| m.get(&post).map_or(1, |p| p.kinds));
+        if !shown(&wanted, kinds, count, true) { return None; }
+        let known = ready(reaction.clone(), count, Place { kinds, app, view, name, channel: post });
+        if !shown(&wanted, kinds, count, known.writable) { return None; }
+        faces(pill, &reaction, &known, wanted.clickable.then_some(over_in_list as Over), FREE)
+    }).flatten().unwrap_or(pill)
+}
+
+/// The token of Vinny's click, if this message is one. `message`: an `Rc<dyn Any>`.
+unsafe fn list_clicked(message: *const u64) -> Option<u64> {
+    let data = safe_read(message.read(), 0x20)?;
+    let word = |at: usize| u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
+    (word(0x10) == LIST_CLICK).then(|| word(0x18))
+}
+
+type Deliver = unsafe extern "C-unwind" fn(u64, u64, u64, *const u64);
+unsafe extern "C-unwind" fn list_deliver(window: u64, app: u64, handler: u64, message: *const u64) {
+    if let Some(token) = list_clicked(message) {
+        safely(|| clicked(token, app));
+        return;
+    }
+    let original: Deliver = std::mem::transmute(LIST_DELIVER_BEFORE.load(Ordering::Relaxed));
+    original(window, app, handler, message)
+}
+
+/// Whether a press is on a picture in a card.
+pub fn owns(token: u64) -> bool { STORE.with_borrow(|s| s.people.contains_key(&token)) }
 
 /// A picture was clicked.
 pub fn clicked(token: u64, app: u64) {
@@ -438,7 +872,7 @@ unsafe fn cached(client: u64, channel: u64, ids: &[u64]) -> Option<(Option<u64>,
         Err(_) => (None, true),
     };
     let user = f::<unsafe extern "C-unwind" fn(u64, *const u64) -> u64>(USER);
-    let known = ids.iter().copied().filter(|id| user(cache + USERS, id) != 0).take(MOST).collect();
+    let known = ids.iter().copied().filter(|id| user(cache + USERS, id) != 0).take(ASKED).collect();
     Some((server, writable, known))
 }
 
@@ -472,20 +906,22 @@ fn look() {
         let Some(known) = STORE.with_borrow(|s| s.known.get(&reaction).cloned()) else { continue };
         let Some((_, client)) = (unsafe { client(&known.place) }) else { continue };
         let ids = unsafe { people(client, &reaction) };
-        let Some((server, writable, there)) = (unsafe { cached(client, known.place.channel, ids.as_deref().unwrap_or(&[])) }) else { continue };
+        let blocked = if WITHOUT_BLOCKED.load(Ordering::Relaxed) { crate::friends::blocked(reaction.account) } else { HashSet::new() };
+        let (kept, hidden) = without(ids.as_deref().unwrap_or(&[]), &blocked);
+        let Some((server, writable, there)) = (unsafe { cached(client, known.place.channel, &kept) }) else { continue };
         let faces: Vec<Face> = there.iter().filter_map(|&user| Some(Face { user, picture: unsafe { picture(client, server, user) }? })).collect();
         if ids.is_none() && shown(&wanted, known.place.kinds, known.count, writable) { ask(&reaction); }
         STORE.with_borrow_mut(|s| if let Some(k) = s.known.get_mut(&reaction) {
-            if (&k.faces, k.writable, k.server) != (&faces, writable, server) { changed += 1; }
+            if (&k.faces, k.writable, k.server, k.hidden) != (&faces, writable, server, hidden) { changed += 1; }
             // Discord may count a reaction a moment before it lists the person.
-            if ids.is_some() && faces.len() < MOST.min(k.count as usize) && !std::mem::replace(&mut k.again, true) { later.push(reaction.clone()); }
-            (k.faces, k.writable, k.server) = (faces, writable, server);
+            if ids.is_some() && faces.len() + (hidden as usize) < MOST.min(k.count as usize) && !std::mem::replace(&mut k.again, true) { later.push(reaction.clone()); }
+            (k.faces, k.writable, k.server, k.hidden) = (faces, writable, server, hidden);
         });
     }
     if !later.is_empty() {
         on_main_after(APART, Box::new(move || { STORE.with_borrow_mut(|s| s.look.extend(later)); look(); }));
     }
-    if changed > 0 { crate::window_refresh::soon(APP.load(Ordering::Relaxed)); }
+    if changed > 0 { redraw(APP.load(Ordering::Relaxed)); }
 }
 
 // ------------------------------------------------------------------ asking
@@ -583,6 +1019,27 @@ unsafe extern "C-unwind" fn store(answer: *const Key) {
     if wanted().is_some() { on_main(Box::new(move || stored(message))); }
 }
 
+/// In place of [`BAR_BOX`]: the same under [`BAR_NAME`], once there is one.
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C-unwind" fn bar_box() {
+    std::arch::naked_asm!(
+        "adrp x16, {name}@PAGE",
+        "ldr x16, [x16, {name}@PAGEOFF]",
+        "cbz x16, 2f",
+        "cmp x1, #18",
+        "csel x0, x16, x0, eq",
+        "2:",
+        "adrp x16, {original}@PAGE",
+        "ldr x16, [x16, {original}@PAGEOFF]",
+        "br x16",
+        name = sym BAR_NAME,
+        original = sym BAR_BOX_BEFORE,
+    )
+}
+#[cfg(not(target_arch = "aarch64"))]
+unsafe extern "C-unwind" fn bar_box() {}
+
 /// In place of [`GET_PEOPLE`]: three people become [`PEOPLE_ASKED`]; the list of everyone (100) stays.
 #[cfg(target_arch = "aarch64")]
 #[unsafe(naked)]
@@ -606,16 +1063,53 @@ unsafe extern "C-unwind" fn get_people() {}
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     row::prepare(m, slide, &[&USED[..], &RELIED[..]].concat())?;
     let hooks = [(ONE, one as *const () as usize, &ONE_BEFORE), (FILL, fill as *const () as usize, &FILL_BEFORE),
-        (GET_PEOPLE, get_people as *const () as usize, &GET_BEFORE), (STORED, store as *const () as usize, &STORED_BEFORE)];
+        (BAR_BOX, bar_box as *const () as usize, &BAR_BOX_BEFORE), (GET_PEOPLE, get_people as *const () as usize, &GET_BEFORE), (STORED, store as *const () as usize, &STORED_BEFORE)];
     for range in HOOKED { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
     let at = |r: Range| (m.text_base + slide + r.0) as usize;
     unsafe {
         std::mem::forget(vinny_hook::inline::probe(at(ROW), 0, row)?);
+        std::mem::forget(vinny_hook::inline::probe(at(FITS), 0, bar)?);
         for (range, ours, before) in hooks {
             let hook = vinny_hook::inline::install(at(range), ours)?;
             before.store(hook.original as u64, Ordering::Relaxed);
             std::mem::forget(hook);
         }
+    }
+    Ok(())
+}
+
+/// The cards in a forum's list. Apart from [`install`]: without this the messages still have pictures.
+pub fn install_cards(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    if !crate::ui::prepare(m, slide) { return Err("Discord's UI builders differ on this build".into()); }
+    row::prepare(m, slide, &[&CARD_HOOKED[..], &CARD_USED[..], &CARD_RELIED[..]].concat())?;
+    for range in CARD_HOOKED { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
+    let at = |r: Range| (m.text_base + slide + r.0) as usize;
+    let hooks = [(COUNT, count as *const () as usize, &COUNT_BEFORE), (PILL, pill as *const () as usize, &PILL_BEFORE), (CARD, card as *const () as usize, &CARD_BEFORE)];
+    unsafe {
+        std::mem::forget(vinny_hook::inline::probe(at(MADE), 0, made)?);
+        for (range, ours, before) in hooks {
+            let hook = vinny_hook::inline::install(at(range), ours)?;
+            before.store(hook.original as u64, Ordering::Relaxed);
+            std::mem::forget(hook);
+        }
+    }
+    Ok(())
+}
+
+/// The cards of forums shown as a list.
+pub fn install_list(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    row::prepare(m, slide, &[&LIST_HOOKED[..], &LIST_RELIED[..], &[NAME_END]].concat())?;
+    for range in LIST_HOOKED { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
+    let at = |r: Range| (m.text_base + slide + r.0) as usize;
+    // Catches the clicks before there can be any.
+    let hooks = [(LIST_DELIVER, list_deliver as *const () as usize, &LIST_DELIVER_BEFORE), (LIST_ONE, list_one as *const () as usize, &LIST_ONE_BEFORE)];
+    unsafe {
+        for (range, ours, before) in hooks {
+            let hook = vinny_hook::inline::install(at(range), ours)?;
+            before.store(hook.original as u64, Ordering::Relaxed);
+            std::mem::forget(hook);
+        }
+        std::mem::forget(vinny_hook::inline::probe(at(LIST_ROW), 0, list_row)?);
     }
     Ok(())
 }
@@ -655,6 +1149,63 @@ mod tests {
     }
 
     #[test]
+    fn a_forum_posts_bar_keeps_its_one_line() {
+        let room = |pictures, more| Room { pictures, more };
+        // Four fit: 302 points without the rest, 230 of them taken by the reactions.
+        assert_eq!(allot(&[211, 2, 1, 1], 4, 1.0), [room(3, false), room(1, false), room(0, false), room(0, false)]);
+        assert_eq!(allot(&[211, 2, 1, 1], 12, 1.0), [room(3, true), room(2, false), room(1, false), room(1, false)], "a wide one has room for all");
+        assert_eq!(allot(&[3, 1], 2, 1.0), [room(3, false), room(1, false)], "a smaller one still gets what is left");
+        assert_eq!(allot(&[5, 5, 5], -2, 1.0), [room(0, false); 3], "no room at all");
+        assert_eq!(allot(&[], 3, 1.0), []);
+        // Whatever the counts, the width and the zoom, it never takes more than there is.
+        for fits in 0..20 { for count in [1, 9, 10, 212, 2122, 99999] { for zoom in [0.5, 1.0, 1.5, 2.0] {
+            let counts = vec![count; fits as usize];
+            let used: f32 = allot(&counts, fits, zoom).iter().map(|r| {
+                let pictures = if r.pictures == 0 { 0.0 } else { GAP + PICTURE_SIZE + (r.pictures - 1) as f32 * (PICTURE_SIZE - PILE_OVERLAP) };
+                (pictures + if r.more { GAP + MORE_CHAR * beyond(count, r.pictures).unwrap().len() as f32 } else { 0.0 }) * zoom
+            }).sum();
+            let plain = (BAR_PLAIN + BAR_DIGIT * count.ilog10() as f32) * zoom * fits as f32;
+            assert!(used <= (BAR_REST - BAR_REST_TRUE + BAR_REACTION * fits as f32 - plain).max(0.0) + 0.01, "{fits} {count} {zoom}");
+        } } }
+    }
+
+    #[test]
+    fn a_bars_list_is_read_as_it_is_drawn() {
+        let mut thumb = [0u64; 4];
+        thumb[2] = u64::from_le_bytes(*b"\xf0\x9f\x91\x8d\0\0\0\0");
+        let mut list = [[0u64; 16]; 3];
+        // A character with 7 normal ones and 2 super ones; a custom one with only the total; a super one only.
+        (list[0][7], list[0][8], list[0][13], list[0][14]) = (thumb.as_ptr() as u64, 4, 2 << 32 | 9, 2 << 32 | 7);
+        (list[1][0], list[1][1], list[1][13]) = (1, 42, 3);
+        (list[2][0], list[2][1], list[2][13], list[2][14]) = (1, 43, 1 << 32 | 1, 1 << 32);
+        let got = unsafe { listed(list.as_ptr() as u64, 3) }.unwrap();
+        assert_eq!(got, [((None, "👍".into(), false), 7), ((None, "👍".into(), true), 2), ((Some(42), "".into(), false), 3), ((Some(43), "".into(), true), 1)]);
+    }
+
+    #[test]
+    fn a_cards_reaction_is_read_from_its_entry() {
+        let mut name = [0u64; 3];
+        name[2] = u64::from_le_bytes(*b"blob\0\0\0\0");
+        let mut entry = [0u64; 16];
+        (entry[0], entry[1], entry[7], entry[8], entry[13]) = (1, 42, name.as_ptr() as u64, 4, 92);
+        let of = |e: &[u64; 16]| unsafe { card_reaction(e.as_ptr() as u64, 2, 1) };
+        assert_eq!(of(&entry), Some((reaction(Some(42), "blob"), 92)));
+        (entry[13], entry[14]) = (2 << 32 | 9, 2 << 32 | 7);
+        assert_eq!(of(&entry), Some((Reaction { burst: true, ..reaction(Some(42), "blob") }, 9)), "with super ones it is a super one, and counts both");
+        entry[0] = 2;
+        assert_eq!(of(&entry), None, "a card without a reaction");
+    }
+
+    #[test]
+    fn blocked_people_are_neither_shown_nor_counted() {
+        assert_eq!(without(&[1, 2, 3], &HashSet::from([2, 9])), (vec![1, 3], 1));
+        assert_eq!(without(&[1, 2], &HashSet::new()), (vec![1, 2], 0));
+        let known = Known { count: 3, hidden: 1, ..Known::default() };
+        assert_eq!(beyond(counted(&known), 2), None, "two pictures, and nothing that tells of the third");
+        assert_eq!(beyond(counted(&Known { count: 9, ..known }), 3).as_deref(), Some("+5"));
+    }
+
+    #[test]
     fn the_settings_decide_where_pictures_stand() {
         let w = ReactionFaces { clickable: true, reactions: 8, reactors: 0, writable_only: false };
         assert!(shown(&w, 8, 5000, false));
@@ -664,6 +1215,41 @@ mod tests {
         assert!(shown(&few, 1, 5, true) && !shown(&few, 1, 6, true));
         let writable = ReactionFaces { writable_only: true, ..w };
         assert!(shown(&writable, 1, 1, true) && !shown(&writable, 1, 1, false));
+    }
+
+    #[test]
+    fn a_lists_reaction_is_read() {
+        let name = [[1u64, 1], [u64::from_le_bytes(*b":blob:\0\0"), 0]].concat();
+        let mut entry = [0u64; 0x98 / 8];
+        (entry[0], entry[1], entry[7], entry[8], entry[0x11]) = (1, 42, name.as_ptr() as u64, 6, 92);
+        let read = |e: &[u64; 0x98 / 8]| unsafe { list_reaction(e.as_ptr() as u64, 2, 1) };
+        assert_eq!(read(&entry), Some((reaction(Some(42), "blob"), 92)));
+        entry[0x11] = 92 | 1 << 48;
+        assert!(read(&entry).unwrap().0.burst);
+        entry[0x11] = 92 | 1 << 40;
+        assert_eq!(read(&entry), None, "the default one, not used yet");
+        entry[0x11] = 0;
+        assert_eq!(read(&entry), None);
+        (entry[0], entry[0x11]) = (2, 92);
+        assert_eq!(read(&entry), None, "no emoji");
+    }
+
+    #[test]
+    fn only_vinnys_click_is_caught_in_a_list() {
+        let mut rc = [1u64, 1, LIST_CLICK, 7, 0];
+        let fat = |rc: &[u64; 5]| [rc.as_ptr() as u64, 0];
+        assert_eq!(unsafe { list_clicked(fat(&rc).as_ptr()) }, Some(7));
+        for discords in [0, 1, 2, 9] {
+            rc[2] = discords;
+            assert_eq!(unsafe { list_clicked(fat(&rc).as_ptr()) }, None);
+        }
+        assert_eq!(list_click(7)[..3], [LIST_CLICK, 7, 0]);
+    }
+
+    #[test]
+    fn the_bars_names_are_as_long_as_discords() {
+        for name in BAR_NAMES { assert_eq!(name.len(), "post-reactions-bar".len()); }
+        assert_eq!("post-reactions-bar".len(), 18);
     }
 
     #[test]
@@ -698,7 +1284,7 @@ mod tests {
         let home = std::env::var("HOME").unwrap();
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
-        for range in USED.into_iter().chain(RELIED) { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
-        for range in HOOKED { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap(); }
+        for range in USED.into_iter().chain(RELIED).chain(CARD_HOOKED).chain(CARD_USED).chain(CARD_RELIED).chain(LIST_HOOKED).chain(LIST_RELIED) { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
+        for range in HOOKED.into_iter().chain(CARD_HOOKED).chain(LIST_HOOKED) { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
     }
 }

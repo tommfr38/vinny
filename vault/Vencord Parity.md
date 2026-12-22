@@ -226,5 +226,5 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | webPWA | ⛔ N/A | Imagine a place... | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | webScreenShare | ⛔ N/A | Content Hint | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | webScreenShareFixes | ⛔ N/A | MAY CAUSE ISSUES! Enable the AV1 codec, preferred over H264 when your device can encode it | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| whoReacted | ✅ Vinny | Renders the avatars of users who reacted to a message | seen on screen 2026-12-22; at most 4 pictures (owner) ([[Research/Who Reacted]]) |
+| whoReacted | ✅ Vinny | Renders the avatars of users who reacted to a message | seen on screen 2026-12-22; at most 3 pictures (owner) ([[Research/Who Reacted]]) |
 | xsOverlay | 🔒 Blocked | Websocket port | needs a hook Phoenix/Sunbird doesn't expose yet |

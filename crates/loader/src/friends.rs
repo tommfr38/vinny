@@ -5,7 +5,8 @@
 //! Discord has no function that answers this outside its Friends page, so it comes
 //! from the events Discord itself goes by, which Vinny's thread gets anyway. They
 //! are followed with the plugin off too, or a friend who came or went meanwhile
-//! would be counted wrongly when it is switched on. Kept in memory, ids only.
+//! would be counted wrongly when it is switched on. Kept in memory, ids only. So are
+//! the people you've blocked, for WhoReacted's pictures with NoBlockedMessages on.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -15,6 +16,7 @@ use serde_json::Value;
 #[derive(Default)]
 struct Account {
     friends: HashSet<u64>,
+    blocked: HashSet<u64>,
     /// Who isn't offline, friends or not: a new friend's status can come before the friendship.
     online: HashSet<u64>,
     /// READY_SUPPLEMENTAL has said who is online; before that a count would be wrong.
@@ -39,8 +41,9 @@ impl Account {
         match event {
             "READY" => {
                 *self = Account::default();
-                self.friends = d["relationships"].as_array().into_iter().flatten().filter(|r| r["type"] == 1)
+                let of = |kind: u64| d["relationships"].as_array().into_iter().flatten().filter(|r| r["type"] == kind)
                     .filter_map(|r| id(&r["id"]).or_else(|| id(&r["user_id"]))).collect();
+                (self.friends, self.blocked) = (of(1), of(2));
             }
             "READY_SUPPLEMENTAL" => {
                 for p in d["merged_presences"]["friends"].as_array().into_iter().flatten() { self.presence(p); }
@@ -51,8 +54,9 @@ impl Account {
             "RELATIONSHIP_ADD" => if let Some(who) = id(&d["id"]) {
                 // Someone you block stops being a friend this way too.
                 if d["type"] == 1 { self.friends.insert(who); } else { self.friends.remove(&who); }
+                if d["type"] == 2 { self.blocked.insert(who); } else { self.blocked.remove(&who); }
             },
-            "RELATIONSHIP_REMOVE" => if let Some(who) = id(&d["id"]) { self.friends.remove(&who); },
+            "RELATIONSHIP_REMOVE" => if let Some(who) = id(&d["id"]) { self.friends.remove(&who); self.blocked.remove(&who); },
             _ => {}
         }
     }
@@ -80,9 +84,27 @@ pub fn online(account: u64) -> Option<usize> {
     ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&account)?.count()
 }
 
+/// The people `account` has blocked.
+pub fn blocked(account: u64) -> HashSet<u64> {
+    ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|a| a.get(&account)).map(|a| a.blocked.clone()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn blocked_people_are_known_for_each_account() {
+        let (a, b) = (9_100_003, 9_100_004);
+        seen("READY", &format!(r#"{{"user":{{"id":"{a}"}},"relationships":[{{"id":"1","type":1}},{{"id":"2","type":2}}]}}"#), None);
+        assert_eq!(blocked(a), HashSet::from([2]));
+        assert!(blocked(b).is_empty());
+        seen("RELATIONSHIP_ADD", r#"{"id":"1","type":2}"#, Some(a));
+        seen("RELATIONSHIP_REMOVE", r#"{"id":"2","type":2}"#, Some(a));
+        assert_eq!(blocked(a), HashSet::from([1]));
+        seen("RELATIONSHIP_ADD", r#"{"id":"1","type":1}"#, Some(a));
+        assert!(blocked(a).is_empty(), "a friend again");
+    }
 
     #[test]
     fn friends_who_are_not_offline_are_counted_for_each_account() {

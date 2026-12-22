@@ -644,6 +644,9 @@ pub trait Host {
     /// The pictures of the people who reacted, in each reaction, while the handle is held. The
     /// host asks Discord who they are.
     fn reaction_faces(&mut self, _tag: u32, _faces: ReactionFaces) -> Result<Handle, String> { Err("can't add to Discord's reactions here".into()) }
+    /// Blocked people are left out of pictures of people Vinny itself adds (WhoReacted's), if
+    /// there are any, while the handle is held.
+    fn leave_out_blocked(&mut self, _tag: u32) -> Result<Handle, String> { Err("Vinny adds no pictures of people here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -837,6 +840,11 @@ impl Ctx<'_> {
     /// Puts the pictures of who reacted into reactions ([`Host::reaction_faces`]).
     pub fn reaction_faces(&mut self, faces: ReactionFaces) -> Result<(), String> {
         let r = self.host.reaction_faces(self.tag(0), faces);
+        self.own(r)
+    }
+    /// Leaves blocked people out of pictures Vinny adds ([`Host::leave_out_blocked`]).
+    pub fn leave_out_blocked(&mut self) -> Result<(), String> {
+        let r = self.host.leave_out_blocked(self.tag(0));
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -1437,6 +1445,8 @@ pub mod tests {
         pub server_list: HashMap<Handle, ServerListItem>,
         /// Whose pictures stand in reactions ([`Host::reaction_faces`]).
         pub reaction_faces: HashMap<Handle, ReactionFaces>,
+        /// Handles that leave blocked people out ([`Host::leave_out_blocked`]).
+        pub leave_out_blocked: HashSet<Handle>,
         pub refuse: bool,
         /// What a plugin saved last time ([`Host::remembered`]).
         pub remembered: Option<Value>,
@@ -1481,6 +1491,11 @@ pub mod tests {
             self.reaction_faces.insert(h, faces);
             Ok(h)
         }
+        fn leave_out_blocked(&mut self, tag: u32) -> Result<Handle, String> {
+            let h = self.grant(tag)?;
+            self.leave_out_blocked.insert(h);
+            Ok(h)
+        }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
@@ -1498,6 +1513,7 @@ pub mod tests {
             self.plain_folders.remove(&h);
             self.server_list.remove(&h);
             self.reaction_faces.remove(&h);
+            self.leave_out_blocked.remove(&h);
         }
     }
 

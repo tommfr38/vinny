@@ -35,6 +35,8 @@ impl Plugin for NoBlockedMessages {
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
         for (i, e) in ["READY", "RELATIONSHIP_ADD", "RELATIONSHIP_REMOVE", "MESSAGE_CREATE"].iter().enumerate() { ctx.rewrite(i as u16, e)?; }
+        // Only for WhoReacted's pictures, as Vencord's asks this plugin. Messages are hidden without it too.
+        let _ = ctx.leave_out_blocked();
         ctx.intercept_responses(10, Route::ChannelMessages)
     }
     fn on_response(&self, _: u16, route: Route, status: u16, body: &Value, cfg: &Config) -> Option<Value> {
@@ -68,7 +70,19 @@ impl Plugin for NoBlockedMessages {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::{Runtime, tests::FakeHost};
     use serde_json::json;
+
+    #[test]
+    fn blocked_people_stay_out_of_pictures_only_while_it_is_on() {
+        let mut host = FakeHost::default();
+        let mut rt = Runtime::new(vec![Box::new(NoBlockedMessages::default())]);
+        assert!(host.leave_out_blocked.is_empty());
+        rt.set_enabled(&mut host, "NoBlockedMessages", true);
+        assert_eq!(host.leave_out_blocked.len(), 1);
+        rt.set_enabled(&mut host, "NoBlockedMessages", false);
+        assert!(host.leave_out_blocked.is_empty());
+    }
 
     #[test]
     fn drops_blocked_authors() {

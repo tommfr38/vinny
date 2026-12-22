@@ -64,6 +64,7 @@ struct Picture([u64; 0x5a8 / 8]); // the largest of the builds' (2.0.101989's Sv
 /// Where an Img keeps what it shows (in words): gpui's `Resource`, as its kind
 /// (0 address, 1 file, 2 built in) and then, for a file, an `Arc<Path>`.
 fn source() -> usize { a().source / 8 }
+const FROM_ADDRESS: u64 = 0;
 const FROM_FILE: u64 = 1;
 const BUILT_IN: u64 = 2;
 
@@ -709,6 +710,27 @@ pub unsafe fn add_image(parent: &mut Div, file: &SharedPath, width: f32, height:
     add_element(parent, into_any(&image));
 }
 
+/// Adds a round picture from an address, `size` wide, `left` from its box's left edge.
+/// The address is a `SharedString`, moved in.
+pub(crate) unsafe fn add_round_picture(parent: &mut Div, address: [u64; 3], size: f32, left: f32, app: u64) {
+    let new: unsafe extern "C-unwind" fn(*const u8, usize, u64) -> Picture = f(a().img_new);
+    let into_any: unsafe extern "C-unwind" fn(*const Picture) -> Element = f(a().img_into_any);
+    const NAME: &str = "vinny";
+    let mut image = new(NAME.as_ptr(), NAME.len(), app);
+    if image.0[source()] == BUILT_IN {
+        image.0[source()] = FROM_ADDRESS;
+        image.0[source() + 1..source() + 4].copy_from_slice(&address);
+    }
+    picture_style(&image).absolute().top(0.0).left(left).size(size, size).radius(size / 2.0);
+    add_element(parent, into_any(&image));
+}
+
+/// Adds a text that is a `SharedString` already, moved in.
+pub(crate) unsafe fn add_string(div: &mut Div, words: [u64; 3]) {
+    let make: unsafe extern "C-unwind" fn(*const [u64; 3]) -> Element = f(a().text);
+    add_element(div, make(&words));
+}
+
 pub unsafe fn finish(div: Div) -> Element {
     let into_any: unsafe extern "C-unwind" fn(*const Div) -> Element = f(a().into_any);
     into_any(&div)
@@ -792,6 +814,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::drive_upload::owns(*data) { return crate::drive_upload::clicked(*data, window, app); }
         if crate::timestamp_picker::owns(*data) { return crate::timestamp_picker::clicked(*data, window, app); }
         if crate::server_list::owns(*data) { return crate::server_list::clicked(*data, window, app); }
+        if crate::who_reacted::owns(*data) { return crate::who_reacted::clicked(*data, app); }
         if crate::translate_dialog::owns(*data) { return crate::translate_dialog::clicked(*data, window, app); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }
