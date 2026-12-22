@@ -173,11 +173,13 @@ mod message {
     pub const KIND_IN_BOUNDS: usize = 0x28;
 }
 
-/// Vinny's kinds: `FIRST + slot`, one slot per plugin button tag. The last one
-/// is a translation's "Dismiss" (`translation_row::DISMISS_KIND`).
+/// Vinny's kinds: `FIRST + slot`, one slot per plugin button tag. The last two
+/// are [`FACE_KIND`] and a translation's "Dismiss" (`translation_row::DISMISS_KIND`).
 const FIRST: u8 = 0xc0;
-const SLOTS: usize = 0x3e;
-const _: () = assert!(FIRST as usize + SLOTS == crate::translation_row::DISMISS_KIND as usize);
+const SLOTS: usize = 0x3d;
+/// The kind in a click on a picture in a reaction (`who_reacted.rs`), whose "message id" names the person.
+pub const FACE_KIND: u8 = 0xfd;
+const _: () = assert!(FIRST as usize + SLOTS == FACE_KIND as usize && FACE_KIND + 1 == crate::translation_row::DISMISS_KIND);
 
 /// Where `+0` of Discord's executable is loaded.
 static BASE: AtomicU64 = AtomicU64::new(0);
@@ -358,6 +360,8 @@ enum Ours {
     Bounds,
     /// A translation's "Dismiss", under this message.
     Dismiss(u64),
+    /// A picture in a reaction, by what `who_reacted.rs` calls the person.
+    Face(u64),
     /// A plugin button's click: (message id, tag).
     Click(u64, u32),
 }
@@ -382,6 +386,7 @@ unsafe fn ours(message: *const u64) -> Ours {
     if kind < FIRST || kind == 0xff { return Ours::No; }
     if !click { return Ours::Bounds; }
     if kind == crate::translation_row::DISMISS_KIND { return Ours::Dismiss(unsafe { data.add(2).read() }); }
+    if kind == FACE_KIND { return Ours::Face(unsafe { data.add(2).read() }); }
     match tag_of(kind) {
         Some(tag) => Ours::Click(unsafe { data.add(2).read() }, tag),
         None => Ours::Bounds,
@@ -393,13 +398,14 @@ unsafe fn ours(message: *const u64) -> Ours {
 ///
 /// A panic in Vinny's part stops the message too: it may carry a kind Discord
 /// must never see, and losing one click is harmless.
-unsafe fn caught(message: *const u64) -> bool {
+unsafe fn caught(message: *const u64, app: u64) -> bool {
     let caught = std::panic::catch_unwind(|| match unsafe { ours(message) } {
         Ours::Click(id, tag) => {
             crate::log("hover toolbar: a plugin button was clicked");
             crate::message_text::click(subject(id), move |s| crate::native::hover_click(tag, s));
             true
         }
+        Ours::Face(token) => { crate::who_reacted::clicked(token, app); true }
         Ours::Dismiss(id) => { crate::translation_row::dismissed(id); true }
         Ours::Bounds => true,
         Ours::No => false,
@@ -415,21 +421,21 @@ type Deliver = unsafe extern "C-unwind" fn(u64, u64, u64, *const u64);
 /// The chat's deliver, replaced: a plugin button's messages stop here, before
 /// Discord's handler; everything else goes on.
 unsafe extern "C-unwind" fn deliver(window: u64, app: u64, handler: u64, message: *const u64) {
-    if unsafe { caught(message) } { return; }
+    if unsafe { caught(message, app) } { return; }
     let original: Deliver = unsafe { std::mem::transmute(DELIVER.load(Ordering::Relaxed) as usize) };
     unsafe { original(window, app, handler, message) }
 }
 
 /// The quests crate's copy of the same.
 unsafe extern "C-unwind" fn deliver_quests(window: u64, app: u64, handler: u64, message: *const u64) {
-    if unsafe { caught(message) } { return; }
+    if unsafe { caught(message, app) } { return; }
     let original: Deliver = unsafe { std::mem::transmute(DELIVER_QUESTS.load(Ordering::Relaxed) as usize) };
     unsafe { original(window, app, handler, message) }
 }
 
 /// The flagged message view's: the message comes second.
 unsafe extern "C-unwind" fn deliver_flagged(closure: u64, message: *const u64, window: u64, app: u64) {
-    if unsafe { caught(message) } { return; }
+    if unsafe { caught(message, app) } { return; }
     let original: unsafe extern "C-unwind" fn(u64, *const u64, u64, u64) = unsafe { std::mem::transmute(DELIVER_FLAGGED.load(Ordering::Relaxed) as usize) };
     unsafe { original(closure, message, window, app) }
 }

@@ -34,6 +34,19 @@ impl Slot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decoration { pub text: String, pub color: Option<u32> }
 
+/// Whose pictures stand in a reaction, and when ([`Host::reaction_faces`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReactionFaces {
+    /// A click on a picture opens that person's profile (else it reacts, as beside it).
+    pub clickable: bool,
+    /// Only on messages with at most this many different reactions.
+    pub reactions: usize,
+    /// Only on reactions at most this many people chose (0: always).
+    pub reactors: usize,
+    /// Not in channels you can't write in.
+    pub writable_only: bool,
+}
+
 /// What a plugin can have above the server list ([`Host::server_list`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ServerListItem {
@@ -628,6 +641,9 @@ pub trait Host {
     /// `item` above the server list while the handle is held. The host draws it, counts and
     /// marks as read: Discord knows all of that itself.
     fn server_list(&mut self, _tag: u32, _item: ServerListItem) -> Result<Handle, String> { Err("can't add to Discord's server list here".into()) }
+    /// The pictures of the people who reacted, in each reaction, while the handle is held. The
+    /// host asks Discord who they are.
+    fn reaction_faces(&mut self, _tag: u32, _faces: ReactionFaces) -> Result<Handle, String> { Err("can't add to Discord's reactions here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -816,6 +832,11 @@ impl Ctx<'_> {
     /// Puts `item` above the server list ([`Host::server_list`]).
     pub fn server_list(&mut self, item: ServerListItem) -> Result<(), String> {
         let r = self.host.server_list(self.tag(0), item);
+        self.own(r)
+    }
+    /// Puts the pictures of who reacted into reactions ([`Host::reaction_faces`]).
+    pub fn reaction_faces(&mut self, faces: ReactionFaces) -> Result<(), String> {
+        let r = self.host.reaction_faces(self.tag(0), faces);
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -1414,6 +1435,8 @@ pub mod tests {
         pub plain_folders: HashSet<Handle>,
         /// What is above the server list ([`Host::server_list`]).
         pub server_list: HashMap<Handle, ServerListItem>,
+        /// Whose pictures stand in reactions ([`Host::reaction_faces`]).
+        pub reaction_faces: HashMap<Handle, ReactionFaces>,
         pub refuse: bool,
         /// What a plugin saved last time ([`Host::remembered`]).
         pub remembered: Option<Value>,
@@ -1453,6 +1476,11 @@ pub mod tests {
             self.server_list.insert(h, item);
             Ok(h)
         }
+        fn reaction_faces(&mut self, tag: u32, faces: ReactionFaces) -> Result<Handle, String> {
+            let h = self.grant(tag)?;
+            self.reaction_faces.insert(h, faces);
+            Ok(h)
+        }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
@@ -1469,6 +1497,7 @@ pub mod tests {
             assert!(self.live.remove(&h), "released twice");
             self.plain_folders.remove(&h);
             self.server_list.remove(&h);
+            self.reaction_faces.remove(&h);
         }
     }
 

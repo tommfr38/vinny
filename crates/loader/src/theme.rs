@@ -134,6 +134,12 @@ pub fn colour(name: &str) -> Option<u32> {
     unsafe { Some(slot(current, name)?.read_unaligned()) }
 }
 
+/// The colours of the theme in use, as Discord's elements take them.
+pub fn colours() -> Option<u64> {
+    let current = CURRENT.load(Ordering::Relaxed);
+    (current != 0).then(|| current + header() as u64)
+}
+
 unsafe fn own_colour(record: u64, own: &[u8], name: &str) -> Option<u32> {
     let at = slot(record, name)? as u64 - (record + header() as u64);
     Some(u32::from_ne_bytes(own.get(at as usize..at as usize + 4)?.try_into().ok()?))

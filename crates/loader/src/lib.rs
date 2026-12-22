@@ -28,6 +28,7 @@ mod edit_last;
 mod folder_icon;
 mod friends;
 mod server_list;
+mod who_reacted;
 mod send_hook;
 mod thread_send;
 mod edit_hook;
@@ -550,6 +551,10 @@ fn install_hooks() {
     match server_list::install(&m, slide) {
         Ok(()) => log("hooked the server list's rows: \"Read All\" and the counters can go above the servers"),
         Err(e) => log(&format!("ReadAllNotificationsButton and ServerListIndicators: nothing above the servers: {e}")),
+    }
+    match who_reacted::install(&m, slide) {
+        Ok(()) => log("hooked reactions: WhoReacted can show who reacted"),
+        Err(e) => log(&format!("WhoReacted: reactions stay as they are: {e}")),
     }
     // SendTimestamps' picker: calls Discord's functions, hooks none.
     match timestamp_picker::install(&m, slide) {

@@ -50,3 +50,5 @@ None of these is called; each holds a fact the code relies on. If one differs, n
 
 ## Different from Vencord
 Vencord says nothing when you leave a server yourself: it notes the id in `leaveGuild` (`manuallyRemovedGuild`). Vinny's plugin has no such note, so it also tells you about servers you left on purpose. That was so before; it would need a hook on Discord's own "leave server". Not built.
+
+**READY can leave out a server you are in** [L] (2026-12-22, second account: 1 listed at some launches, 2 at others, both shown in Discord). RelationshipNotifier now counts a saved server as lost only if the cache, read right after READY, hasn't got it either. If the cache can't be read or names no server at all, nothing is said.

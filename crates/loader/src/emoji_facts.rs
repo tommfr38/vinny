@@ -325,7 +325,7 @@ pub(crate) fn premium_type(cache: u64) -> Result<u8, &'static str> {
 /// then) and your permission bits there, as Discord answers. A DM's or group's
 /// bits are Discord's fixed set, which says nothing about emoji, stickers or
 /// links: everything counts as allowed there, as in Vencord.
-pub(crate) struct Where { pub(crate) server: Option<u64>, pub(crate) bits: u64 }
+pub(crate) struct Where { pub(crate) server: Option<u64>, pub(crate) bits: u64, /** A thread or a forum post. */ pub(crate) thread: bool }
 
 impl Where {
     /// Whether you may do `what` (a permission bit) there.
@@ -370,10 +370,10 @@ pub(crate) unsafe fn where_to(channel_of: ChannelOf, permissions: PermissionsIn,
     })?;
     let bits = unsafe { permissions(cache, channel) };
     match server {
-        _ if PRIVATE.contains(&kind) => Ok(Where { server: None, bits }),
+        _ if PRIVATE.contains(&kind) => Ok(Where { server: None, bits, thread: false }),
         // No bits at all is Discord's "don't know"; where you can write, you can read.
         Some(_) if bits & VIEW_CHANNEL == 0 => Err("Discord can't say what you may do in this channel"),
-        Some(server) => Ok(Where { server: Some(server), bits }),
+        Some(server) => Ok(Where { server: Some(server), bits, thread: matches!(kind, 10..=12) }),
         None => Err("this channel is neither in a server nor private"),
     }
 }

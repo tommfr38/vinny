@@ -10,6 +10,9 @@
 //! - It keeps a list of your servers, groups, friends and friend requests, saved
 //!   on this computer (Vencord's DataStore). After READY it compares it with the
 //!   saved one ("offline removals"), then saves the new one.
+//! - READY doesn't always list every server you are in (seen on a second
+//!   account). A server missing there counts as lost only once Discord's own
+//!   cache, read right after READY (`VINNY_SERVER_NAMES`), hasn't got it either.
 //! - A server only down for a while isn't a removal.
 //!
 //! Each signed-in account has its own lists and its own saved copy. A
@@ -76,7 +79,12 @@ impl Lists {
 }
 
 #[derive(Default)]
-struct Account { label: Option<String>, lists: Lists }
+struct Account {
+    label: Option<String>,
+    lists: Lists,
+    /// Saved servers its READY didn't list: still in `lists` until Discord's cache tells.
+    unsure: Vec<String>,
+}
 
 #[derive(Default)]
 struct State {
@@ -170,7 +178,12 @@ impl RelationshipNotifier {
             }
         }
         let label = d.get("user").and_then(unique_username);
-        st.accounts.insert(me, Account { label, lists: lists.clone() });
+        // Lost, or only not listed: `VINNY_SERVER_NAMES` tells.
+        let mut unsure = vec![];
+        for (id, name) in known.iter().flat_map(|k| &k.guilds) {
+            if !lists.guilds.contains_key(id) { unsure.push(id.clone()); lists.guilds.insert(id.clone(), name.clone()); }
+        }
+        st.accounts.insert(me, Account { label, lists: lists.clone(), unsure });
         let say = Say::new(cfg, st, me);
         let mut fx = vec![];
         // Offline removals (Vencord's order): what the saved list has and this one hasn't.
@@ -179,7 +192,6 @@ impl RelationshipNotifier {
                 old.kind(kind).iter().filter(|(id, _)| !lists.kind(kind).contains_key(*id)).map(|(id, n)| (id.clone(), or_id(n, id))).collect()
             };
             if cfg.bool("groups") { fx.extend(gone("groups").into_iter().map(|(_, n)| say.it(format!("You are no longer in the group {n}.")))); }
-            if cfg.bool("servers") { fx.extend(gone("guilds").into_iter().map(|(_, n)| say.it(format!("You are no longer in the server {n}.")))); }
             if cfg.bool("friends") { fx.extend(gone("friends").into_iter().map(|(_, n)| say.it(format!("You are no longer friends with {n}.")))); }
             if cfg.bool("friendRequestCancels") {
                 // Not one that became a friend, a block or your own request.
@@ -228,10 +240,21 @@ impl Plugin for RelationshipNotifier {
             "READY" => Self::ready(st, d, me, cfg),
             "VINNY_SERVER_NAMES" => {
                 let Some(acc) = st.accounts.get_mut(&me) else { return vec![] };
+                let mut there = vec![];
                 for g in d.get("guilds").and_then(Value::as_array).into_iter().flatten() {
-                    if let (Some(id), Some(name)) = (s(g, "id"), guild_name(g)) { acc.lists.guilds.insert(id.into(), name); }
+                    if let (Some(id), Some(name)) = (s(g, "id"), guild_name(g)) { there.push(id); acc.lists.guilds.insert(id.into(), name); }
                 }
-                Self::changed(st, me)
+                let mut lost = vec![];
+                for id in std::mem::take(&mut acc.unsure).iter().filter(|id| !there.contains(&id.as_str())) {
+                    if let Some(name) = acc.lists.guilds.remove(id) { lost.push(or_id(&name, id)); }
+                }
+                let mut fx = vec![];
+                if cfg.bool("offlineRemovals") && cfg.bool("servers") {
+                    let say = Say::new(cfg, st, me);
+                    fx.extend(lost.into_iter().map(|n| say.it(format!("You are no longer in the server {n}."))));
+                }
+                fx.extend(Self::changed(st, me));
+                fx
             }
             "GUILD_CREATE" | "GUILD_UPDATE" => {
                 let (Some(acc), Some(id)) = (st.accounts.get_mut(&me), s(d, "id")) else { return vec![] };
@@ -345,6 +368,25 @@ mod tests {
         p.on_gateway(0, "READY", &ready(), ME, &cfg());
         p.on_gateway(0, "VINNY_SERVER_NAMES", &serde_json::from_str(NAMES).unwrap(), ME, &cfg());
         p
+    }
+
+    #[test]
+    fn only_a_server_discord_no_longer_has_is_lost() {
+        let p = started();
+        // READY leaves Rust out, but Discord still has it.
+        let without = json!({"user": {"id": "1"}, "guilds": [{"id": "8"}]});
+        let of = |fx: &[Effect]| said(fx).into_iter().filter(|s| s.contains("server")).collect::<Vec<_>>();
+        let names = |p: &RelationshipNotifier, v: Value| p.on_gateway(0, "VINNY_SERVER_NAMES", &v, ME, &cfg());
+        for _ in 0..2 {
+            assert_eq!(of(&p.on_gateway(0, "READY", &without, ME, &cfg())), [""; 0]);
+            assert_eq!(of(&names(&p, serde_json::from_str(NAMES).unwrap())), [""; 0]);
+        }
+        // Now it hasn't: said once.
+        let left = json!({"guilds": [{"id": "8", "name": "Zed"}]});
+        p.on_gateway(0, "READY", &without, ME, &cfg());
+        assert_eq!(of(&names(&p, left.clone())), ["You are no longer in the server Rust."]);
+        p.on_gateway(0, "READY", &without, ME, &cfg());
+        assert_eq!(of(&names(&p, left)), [""; 0]);
     }
 
     #[test]
@@ -487,11 +529,15 @@ mod tests {
         let fx = gw(&rt, "READY", next.clone());
         assert_eq!(said(&fx), [
             "You are no longer in the group group.",
-            "You are no longer in the server Rust.",
             "You are no longer friends with amy.",
-        ], "Vencord's order and texts; a server only down is still yours; a request that became a friend isn't revoked");
-        assert_eq!(saved(&fx).unwrap()["accounts"]["1"]["guilds"], json!({"8": "Zed"}), "the name kept from what was saved");
+        ], "Vencord's texts; a request that became a friend isn't revoked");
+        // Which servers are gone, Discord's own list tells right after.
+        let there = json!({"guilds": [{"id": "8", "name": "Zed"}]});
+        let fx = gw(&rt, "VINNY_SERVER_NAMES", there.clone());
+        assert_eq!(said(&fx), ["You are no longer in the server Rust."], "a server only down is still yours");
+        assert_eq!(saved(&fx).unwrap()["accounts"]["1"]["guilds"], json!({"8": "Zed"}));
         assert!(said(&gw(&rt, "READY", next)).is_empty(), "told once");
+        assert!(said(&gw(&rt, "VINNY_SERVER_NAMES", there)).is_empty(), "told once");
     }
 
     #[test]
@@ -503,10 +549,15 @@ mod tests {
         };
         let mut off = cfg();
         off.set("offlineRemovals", json!(false));
-        assert!(said(&with_saved().on_gateway(0, "READY", &json!({"user": {"id": "1"}, "guilds": []}), ME, &off)).is_empty(), "the setting off");
+        let start = |p: &RelationshipNotifier, id: u64, cfg: &Config| {
+            let mut fx = p.on_gateway(0, "READY", &json!({"user": {"id": id.to_string()}, "guilds": []}), Some(id), cfg);
+            fx.extend(p.on_gateway(0, "VINNY_SERVER_NAMES", &json!({"guilds": [{"id": "8", "name": "Zed"}]}), Some(id), cfg));
+            said(&fx)
+        };
+        assert!(start(&with_saved(), 1, &off).is_empty(), "the setting off");
         let p = with_saved();
-        assert!(said(&p.on_gateway(0, "READY", &json!({"user": {"id": "2"}, "guilds": []}), Some(2), &cfg())).is_empty(), "not this account's list");
-        assert_eq!(said(&p.on_gateway(0, "READY", &json!({"user": {"id": "1"}, "guilds": []}), ME, &cfg())), ["You are no longer in the server Rust."]);
+        assert!(start(&p, 2, &cfg()).is_empty(), "not this account's list");
+        assert_eq!(start(&p, 1, &cfg()), ["You are no longer in the server Rust."]);
     }
 
     #[test]

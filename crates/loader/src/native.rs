@@ -476,7 +476,7 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators"];
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -690,6 +690,8 @@ pub struct NativeHost {
     plain_folders: BTreeSet<u32>,
     /// handle → what a plugin has above the server list.
     server_list: HashMap<u32, vinny::core::ServerListItem>,
+    /// Whose pictures stand in reactions (WhoReacted).
+    reaction_faces: HashMap<u32, vinny::core::ReactionFaces>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -790,6 +792,9 @@ impl NativeHost {
         }
         crate::server_list::set(all);
     }
+    fn publish_reaction_faces(&self) {
+        if !self.quiet { crate::who_reacted::set(self.reaction_faces.values().next().copied()); }
+    }
     fn publish_server_names(&self) {
         if self.quiet { return; }
         let names = [crate::server_names::LOST, crate::server_names::NAMES].iter().any(|e| !self.tags_for(e).is_empty());
@@ -858,6 +863,7 @@ impl Host for NativeHost {
         if self.transforms.remove(&handle.0).is_some() { self.publish_transforms(); }
         if self.plain_folders.remove(&handle.0) { self.publish_plain_folders(); }
         if self.server_list.remove(&handle.0).is_some() { self.publish_server_list(); }
+        if self.reaction_faces.remove(&handle.0).is_some() { self.publish_reaction_faces(); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -929,6 +935,14 @@ impl Host for NativeHost {
         let h = self.grant();
         self.server_list.insert(h.0, item);
         self.publish_server_list();
+        Ok(h)
+    }
+    fn reaction_faces(&mut self, _: u32, faces: vinny::core::ReactionFaces) -> Result<Handle, String> {
+        // The hook goes in after the plugins start; where it's refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.reaction_faces.insert(h.0, faces);
+        self.publish_reaction_faces();
         Ok(h)
     }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {
@@ -1985,7 +1999,7 @@ mod tests {
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
         assert_eq!(works, ["BetterSessions", "ClearURLs", "CustomRPC", "FakeNitro", "GameActivityToggle", "MessageLogger",
-            "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "SendTimestamps", "ServerListIndicators", "SilentTyping", "TextReplace", "Translate", "Unindent"]);
+            "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "SendTimestamps", "ServerListIndicators", "SilentTyping", "TextReplace", "Translate", "Unindent", "WhoReacted"]);
     }
 
     #[test]

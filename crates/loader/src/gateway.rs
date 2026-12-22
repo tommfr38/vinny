@@ -284,12 +284,15 @@ unsafe extern "C" {
 }
 
 /// A copy of `bytes` in a `malloc` block (Discord frees its strings with the system `free`).
-fn malloc_copy(bytes: &[u8]) -> Option<u64> {
+pub(crate) fn malloc_copy(bytes: &[u8]) -> Option<u64> {
     let p = unsafe { c_malloc(bytes.len().max(1)) } as *mut u8;
     if p.is_null() { return None; }
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len()) };
     Some(p as u64)
 }
+
+/// Gives back a `malloc` block of Discord's.
+pub(crate) unsafe fn free_block(p: u64) { unsafe { c_free(p as *mut _) } }
 
 /// Gives the event at `event` a new name and JSON, as text it owns (tag 0).
 /// The old blocks are left alone (see the module notes).

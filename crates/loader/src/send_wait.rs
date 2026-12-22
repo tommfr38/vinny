@@ -570,16 +570,25 @@ pub(crate) unsafe fn when_ready(place: Place, tries: u32, go: Box<dyn FnOnce(Res
 unsafe extern "C" {
     static _dispatch_main_q: u8;
     fn dispatch_async_f(queue: *const u8, ctx: *mut u8, work: extern "C" fn(*mut u8));
+    fn dispatch_time(when: u64, delta: i64) -> u64;
+    fn dispatch_after_f(when: u64, queue: *const u8, ctx: *mut u8, work: extern "C" fn(*mut u8));
 }
 
 /// Runs `work` on Discord's main queue (its UI thread, outside any update).
 pub(crate) fn on_main(work: Box<dyn FnOnce() + Send>) {
     if cfg!(test) { return; }
-    extern "C" fn run(ctx: *mut u8) {
-        let work = unsafe { Box::from_raw(ctx as *mut Box<dyn FnOnce() + Send>) };
-        let _ = catch_unwind(AssertUnwindSafe(work));
-    }
-    unsafe { dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(Box::new(work)) as *mut u8, run) };
+    unsafe { dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(Box::new(work)) as *mut u8, run_boxed) };
+}
+
+/// The same, `after` this long.
+pub(crate) fn on_main_after(after: std::time::Duration, work: Box<dyn FnOnce() + Send>) {
+    if cfg!(test) { return; }
+    unsafe { dispatch_after_f(dispatch_time(0, after.as_nanos() as i64), &raw const _dispatch_main_q, Box::into_raw(Box::new(work)) as *mut u8, run_boxed) };
+}
+
+extern "C" fn run_boxed(ctx: *mut u8) {
+    let work = unsafe { Box::from_raw(ctx as *mut Box<dyn FnOnce() + Send>) };
+    let _ = catch_unwind(AssertUnwindSafe(work));
 }
 
 // ------------------------------------------------------------------ install

@@ -184,9 +184,9 @@ const ITALIC: Range = (0x67d8be8, 0x67d8c38, 0x1339d2a19672eb55);
 /// (box, name) -> box: the name its insides are told apart by.
 const NAME: Range = (0x66fd188, 0x66fd258, 0x005c4ca589fc7cb8);
 /// (text) -> a SharedString of its own.
-const STRING: Range = (0xab8832c, 0xab883bc, 0x95beb5fc2ea55859);
+pub(crate) const STRING: Range = (0xab8832c, 0xab883bc, 0x95beb5fc2ea55859);
 /// (&mut box) -> its style.
-const STYLE: Range = (0x928800c, 0x92880a8, 0x4de8205615f7fa30);
+pub(crate) const STYLE: Range = (0x928800c, 0x92880a8, 0x4de8205615f7fa30);
 /// Not called, but relied on.
 const RELIED: &[Range] = &[
     (0x674fd74, 0x6753124, 0x8b7c3ddf4a822b7c), // the row renderer: END's only caller, its args
@@ -275,7 +275,7 @@ unsafe extern "C-unwind" fn end(column: u64, args: *const Args) -> u64 {
 }
 
 /// A SharedString of its own, freed by whoever it is moved into.
-unsafe fn string(text: &str) -> [u64; 3] {
+pub(crate) unsafe fn string(text: &str) -> [u64; 3] {
     f::<unsafe extern "C-unwind" fn(*const u8, usize) -> [u64; 3]>(STRING)(text.as_ptr(), text.len())
 }
 
