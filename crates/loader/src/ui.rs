@@ -26,24 +26,23 @@ pub fn check() -> &'static [(u64, u64, u64)] { &a().check }
 
 /// Where a Div keeps its children (in words).
 const CHILDREN: usize = 0x40 / 8;
-/// Where a Button keeps its click handler, an `Option<Rc<dyn Fn>>` (in words).
-const ON_CLICK: usize = 0x2c0 / 8;
-/// Where a Button keeps which style it is (a byte): 0 blue, 1 grey, 2 red.
-const VARIANT: usize = 0x32c;
+/// Which style a Button is, at the build's `button_variant`: 0 blue, 1 grey, 2 red.
 const DANGER: u8 = 2;
 const SECONDARY: u8 = 1;
 /// Where an Interactivity keeps its mouse-down listeners, and how it blocks the
 /// mouse from what is behind it (a byte: 1 blocks).
 const MOUSE_DOWN: usize = 0x198;
-/// Where a Switch keeps its change handler, also an `Option<Rc<dyn Fn>>`.
-const ON_CHANGE: usize = 0x240 / 8;
 
 #[repr(C)]
 pub struct Div([u64; 17]);
+// Buttons, switches and pictures have a different size per build. Discord writes and
+// reads only as much as its own has, so these hold the largest.
+/// 0x330 bytes, 0x360 from 2.0.101989 on.
 #[repr(C)]
-pub struct Button([u64; 102]);
+pub struct Button([u64; 0x360 / 8]);
+/// 0x258 bytes, 0x260 from 2.0.101989 on.
 #[repr(C)]
-pub struct Switch([u64; 75]);
+pub struct Switch([u64; 0x260 / 8]);
 #[repr(C)]
 struct Field([u64; 98]);
 /// gpui's `Entity<T>`: the id, a weak handle to the entity map, the type.
@@ -61,8 +60,7 @@ const PLACEHOLDER: usize = 0x1d8 / 8;
 /// An `Img` or an `Svg`. Both start with an `Interactivity`, whose style is in
 /// a box of its own.
 #[repr(C)]
-struct Picture([u64; 0x560 / 8]); // the largest of the builds' (0x558, 0x560)
-const PICTURE_STYLE: usize = 0x410 / 8;
+struct Picture([u64; 0x5a8 / 8]); // the largest of the builds' (2.0.101989's Svg)
 /// Where an Img keeps what it shows (in words): gpui's `Resource`, as its kind
 /// (0 address, 1 file, 2 built in) and then, for a file, an `Arc<Path>`.
 fn source() -> usize { a().source / 8 }
@@ -631,7 +629,7 @@ pub unsafe fn switch(id: &'static str, on: bool, action: u64) -> Div {
     let new: unsafe extern "C-unwind" fn(*const u8, usize, bool) -> Switch = f(a().switch_new);
     let into_div: unsafe extern "C-unwind" fn(*const Switch) -> Div = f(a().switch_into_div);
     let mut switch = new(id.as_ptr(), id.len(), on);
-    set_handler(&mut switch.0, ON_CHANGE, action);
+    set_handler(&mut switch.0, a().layout.switch_change / 8, action);
     let mut boxed = into_div(&switch);
     // Discord pads it for a settings row, which would make a tile's top tall.
     style(&mut boxed).padding(0.0);
@@ -639,7 +637,7 @@ pub unsafe fn switch(id: &'static str, on: bool, action: u64) -> Div {
 }
 
 unsafe fn picture_style(picture: &Picture) -> Style {
-    Style(picture.0[PICTURE_STYLE] as *mut u8)
+    Style(picture.0[a().layout.picture_style / 8] as *mut u8)
 }
 
 /// Adds one of Discord's own icons, by file name, in a colour.
@@ -676,9 +674,12 @@ pub unsafe fn add_icon_turned(parent: &mut Div, file: &'static str, size: f32, c
     let blank = new();
     let mut icon = path(&blank, file.as_ptr(), file.len());
     picture_style(&icon).size(size, size).text_color(color);
-    let t = (icon.0.as_mut_ptr() as *mut u8).add(a().svg_transform);
-    let words: [u32; 6] = [1, 1f32.to_bits(), 1f32.to_bits(), 0, 0, radians.to_bits()];
-    std::ptr::copy_nonoverlapping(words.as_ptr() as *const u8, t, 24);
+    // 0: not known on this build, the icon stays upright.
+    if a().svg_transform != 0 {
+        let t = (icon.0.as_mut_ptr() as *mut u8).add(a().svg_transform);
+        let words: [u32; 6] = [1, 1f32.to_bits(), 1f32.to_bits(), 0, 0, radians.to_bits()];
+        std::ptr::copy_nonoverlapping(words.as_ptr() as *const u8, t, 24);
+    }
     add_element(parent, into_any(&icon));
 }
 
@@ -706,19 +707,19 @@ pub unsafe fn finish(div: Div) -> Element {
 pub unsafe fn button(id: &'static str, label: &'static str, action: u64) -> Button {
     let new: unsafe extern "C-unwind" fn(*const u8, usize, *const Name) -> Button = f(a().button_new);
     let mut button = new(id.as_ptr(), id.len(), &static_string(label));
-    set_handler(&mut button.0, ON_CLICK, action);
+    set_handler(&mut button.0, a().layout.button_click / 8, action);
     button
 }
 
 /// Makes a button Discord's grey (secondary) one.
 pub unsafe fn secondary(mut button: Button) -> Button {
-    (button.0.as_mut_ptr() as *mut u8).add(VARIANT).write(SECONDARY);
+    (button.0.as_mut_ptr() as *mut u8).add(a().layout.button_variant).write(SECONDARY);
     button
 }
 
 /// Makes a button Discord's red one.
 pub unsafe fn danger(mut button: Button) -> Button {
-    (button.0.as_mut_ptr() as *mut u8).add(VARIANT).write(DANGER);
+    (button.0.as_mut_ptr() as *mut u8).add(a().layout.button_variant).write(DANGER);
     button
 }
 
@@ -785,11 +786,18 @@ mod tests {
     use std::rc::Rc;
 
     #[test]
-    fn struct_sizes_match_discords() {
+    fn structs_hold_every_builds() {
         assert_eq!(std::mem::size_of::<Div>(), 136);
-        assert_eq!(std::mem::size_of::<Button>(), 816);
-        assert_eq!(std::mem::size_of::<Switch>(), 600);
+        assert_eq!(std::mem::size_of::<Button>(), 0x360);
+        assert_eq!(std::mem::size_of::<Switch>(), 0x260);
         assert_eq!(std::mem::size_of::<Field>(), 784);
+        for b in &crate::builds::BUILDS {
+            let l = &b.ui.layout;
+            assert!(l.button_click + 16 <= std::mem::size_of::<Button>() && l.button_variant < std::mem::size_of::<Button>());
+            assert!(l.switch_change + 16 <= std::mem::size_of::<Switch>());
+            assert!(l.picture_style < b.ui.source && b.ui.source + 24 <= std::mem::size_of::<Picture>());
+            assert_eq!((l.button_click % 8, l.switch_change % 8, l.picture_style % 8, b.ui.source % 8), (0, 0, 0, 0));
+        }
     }
 
     #[test]
@@ -856,7 +864,8 @@ mod tests {
 
     #[test]
     fn a_click_handler_is_a_working_rc() {
-        let mut button = Button([0; 102]);
+        const ON_CLICK: usize = 0x2e8 / 8;
+        let mut button = Button([0; 0x360 / 8]);
         unsafe { set_handler(&mut button.0, ON_CLICK, crate::settings_page::TEST_BUTTON) };
         // Use it the way Discord does.
         let handler: Rc<dyn Fn(u64, u64, u64)> = unsafe { std::mem::transmute([button.0[ON_CLICK], button.0[ON_CLICK + 1]]) };

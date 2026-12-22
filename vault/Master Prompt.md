@@ -7,7 +7,7 @@ Read this first in every session, and give it to every agent. It gathers everyth
 
 ## 1. What Vinny is and why it matters
 - Vinny is **Vencord for Discord Phoenix**, Discord's new native client (Rust + gpui). The job is to port Vencord's plugins to Rust ("translate this mod to rust") and make them look and behave **1:1 like Vencord**.
-- It is 100% native Rust, with Vinny's own launcher, loader and hook engine, on vanilla Phoenix (stable 2.0.101652 since 2026-12-17; offsets in older notes are for 687742). There's no Sunbird, no JavaScript and no WebAssembly ([[Decisions]] D6, D12–D14, D18).
+- It is 100% native Rust, with Vinny's own launcher, loader and hook engine, on vanilla Phoenix (stable 2.0.101989 since 2026-12-22; offsets in older notes are for 2.0.101652 or 687742). There's no Sunbird, no JavaScript and no WebAssembly ([[Decisions]] D6, D12–D14, D18).
 - Why: when Discord replaces the Electron app, people who rely on Vencord's plugins shouldn't lose them. The owner pays for this work so other people can use it. Treat it like a product people will depend on.
 
 ## 2. The rules
@@ -90,7 +90,7 @@ Agents start cold, so give each one everything:
 Goal: <one feature or one question>
 Why: <what the owner wants and how the result will be used>
 Read first: vault/Master Prompt.md, vault/Handoff Plugins.md, vault/Research/<topic>.md
-Binary: ~/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord (a frozen copy of stable 2.0.101652; offsets from vmaddr 0x100000000). Porting to a new build: vault/Research/Port 2.0.101652.md
+Binary: ~/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord (a frozen copy of stable 2.0.101989; offsets from vmaddr 0x100000000; the build before it is in stable-2.0.101652). Porting to a new build: vault/Research/Port 2.0.101989.md
 Tools: target/release/vinny-locate (--fn, --refs, --hash), xcrun llvm-objdump, Vencord on GitHub
 Rules: DONT CUT CORNERS. Never log personal data (D15). Hash-guard every address. Don't launch Discord, don't use computer use, don't commit. Only edit: <files>.
 Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vault/Research/<note>.md, plus a short summary back.
@@ -108,7 +108,7 @@ Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vault/R
   - Shift-click on Delete Message skips the confirm.
   - Rows shift after an edit, so take a new screenshot before right-clicking.
   - `hold_key` blocks the batch: to see the screen while Shift is held, run `screencapture -x` from the shell on a timer during the hold.
-  - **2026-12-19: the owner's own client is now Phoenix. Don't launch it if it isn't running: launching it ran its updater (Phoenix 2.0.101989) and every hook went off. Check which account it shows (main at 11:33, the alt at 17:36, main at 17:55). At 17:55 it was Electron Discord with Vencord: the reference to compare against.** What follows is older:
+  - **2026-12-19: the owner's own client is now Phoenix. Check which account it shows (main at 11:33, the alt at 17:36, main at 17:55). At 17:55 it was Electron Discord with Vencord: the reference to compare against.** What follows is older:
   - The owner's other window (the owner's own client) is the regular Electron Discord. Since 2026-12-17 it is signed in to the **alt** (<alt>): use it as the receiving side and to delete or edit someone else's messages. Check the account in its bottom left corner first. (Before that it was Discord with Vencord on the main account.)
 - **lldb:** `vault/Research/lldb_watch.py` (standalone watcher: breakpoints on offsets, raw registers, chosen memory words, return values, offset backtraces; detaches on its own). Agents can't run it (no process); the integrator does.
 

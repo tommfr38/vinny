@@ -305,13 +305,13 @@ mod tests {
     }
 
     /// `cargo test -- --ignored the_frozen_build`, on a Mac with Vinny's kept
-    /// copy of stable 2.0.101652.
+    /// copy of stable 2.0.101989.
     #[test]
     #[ignore]
     fn the_frozen_build_has_its_type_list() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
-        assert_eq!(find_count(&m).map(|a| a - m.text_base), Ok(0xd9a4144));
+        assert_eq!(find_count(&m).map(|a| a - m.text_base), Ok(0xe629634));
     }
 }

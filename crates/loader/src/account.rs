@@ -5,10 +5,10 @@
 //! When Discord connects, its gateway session reads the head of READY
 //! (`ReadyHead`: session_id, resume_gateway_url, auth_token, qos_token,
 //! user) before the rest goes to its state. `user` is a `ReadyUser { id }`,
-//! and one function builds it: the serde visitor `+0xc1c3968` (the only one
-//! with the "struct ReadyUser with 1 element" message; stable 2.0.101652). It
+//! and one function builds it: the serde visitor `+0xce2e8c8` (the only one
+//! with the "struct ReadyUser with 1 element" message; stable 2.0.101989). It
 //! writes `Result<ReadyUser, Error>` through x8: the id as a String (cap, ptr,
-//! len; stored at `+0xc1c3c18`), or -1 and the error (`+0xc1c39a0`; both its
+//! len; stored at `+0xce2eb7c`), or -1 and the error (`+0xce2e900`; both its
 //! callers compare the first word with -1). An `around` hook reads the id when it returns, on
 //! every connect and reconnect, so a switch to another account is followed.
 //!
@@ -19,8 +19,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use vinny_hook::inline::safe_read;
 
-/// The READY user visitor, the whole function (stable 2.0.101652).
-const READY_USER: (u64, u64, u64) = (0xc1c3968, 0xc1c3d9c, 0x5f78b3efe46d2369);
+/// The READY user visitor, the whole function (stable 2.0.101989).
+const READY_USER: (u64, u64, u64) = (0xce2e8c8, 0xce2ed00, 0x4f03884466e26b8a);
 /// Error results start with this word.
 const ERR: u64 = u64::MAX;
 
@@ -123,5 +123,22 @@ mod tests {
         let text = b"987654321098765432".to_vec();
         let r = [18, text.as_ptr() as u64, 18];
         assert_eq!(read_id(r.as_ptr() as u64), Ok(Some(987_654_321_098_765_432)));
+    }
+    /// Needs the frozen copy of stable 2.0.101989 (`--ignored`).
+    #[test]
+    #[ignore]
+    fn the_guard_fits_the_frozen_build() {
+        let home = std::env::var("HOME").unwrap();
+        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let fits = |file: &[u8], r: (u64, u64, u64)| crate::settings_menu::section_hash(&vinny_hook::macho::MachO::parse(file).unwrap(), r) == Some(r.2);
+        let (base, text) = { let m = vinny_hook::macho::MachO::parse(&file).unwrap(); let t = m.section("__TEXT", "__text").unwrap(); (m.text_base, m.data.as_ptr() as usize - file.as_ptr() as usize + t.offset as usize - (t.addr - m.text_base) as usize) };
+        for r in [READY_USER] {
+            assert!(fits(&file, r), "+{:#x}", r.0);
+            file[text + r.0 as usize + 8] ^= 1;
+            assert!(!fits(&file, r), "one changed bit is refused");
+            file[text + r.0 as usize + 8] ^= 1;
+        }
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        vinny_hook::points::hookable(&m, base + READY_USER.0).unwrap();
     }
 }

@@ -3,36 +3,36 @@
 //!
 //! Research and hook recipe: `vault/Research/Hover Toolbar.md`.
 //!
-//! Stable 2.0.101652 (`vault/Research/Port Rows.md`, section 3; first measured on
-//! 687742, where [L] was seen live; everything below was read again in the new code):
-//! - Discord builds the bar in `+0x6ac6928 (&props, theme, scale byte)`,
-//!   reached only from the desktop row renderer `+0x51a9ee4` (through
-//!   `+0x6ac7070`) while the row is hovered, inside the row draw [L].
-//!   `props+0x38` is the message id [L]. It returns the "hover-bar" wrapper box,
+//! Stable 2.0.101989 (`vault/Research/Port 989 Rows.md`, section 4; first measured
+//! on 687742, where [L] was seen live; everything below was read again in the new code):
+//! - Discord builds the bar in `+0x661f244 (&props, theme, scale byte)`,
+//!   reached only from the row renderer `+0x674fd74` (through the scale scope
+//!   `+0x6622288`) while the row is hovered, inside the row draw [L].
+//!   `props+0x58` is the message id. It returns the "hover-bar" wrapper box,
 //!   which the caller always makes a child of the row, so a replacement must
 //!   return a box.
 //! - Inside, the pill gets: the extras (props Vec at +0x18/+0x20/+0x28), the
 //!   quick reactions and their divider (+0x31), then one adder per button,
-//!   each skipped when its byte is 0: react +0x44, edit +0x45, reply +0x46,
-//!   forward +0x49, thread +0x32, view thread +0x33, official +0x61, publish
-//!   +0x69 (2 = none), delete +0x34, "..." +0x35. +0x4c set: a different bar
-//!   (+0x6ac6684) is built instead.
-//! - Every button is Discord's `+0x6b04a9c (env, id, id_len, icon, &spec, kind,
+//!   each skipped when its byte is 0: react +0x64, edit +0x65, reply +0x66,
+//!   forward +0x69, thread +0x32, view thread +0x33, official +0x81, publish
+//!   +0x89 (2 = none), delete +0x34, "..." +0x35. +0x6c set: a different bar
+//!   (+0x661efe0) is built instead.
+//! - Every button is Discord's `+0x66b969c (env, id, id_len, icon, &spec, kind,
 //!   danger, enabled)`: the look, hover, tooltip and keyboard come with it. It
-//!   carries two of Discord's `MessagesMsg`: variant 50 `{id, kind}`, sent once
-//!   per click or Enter/Space [L]; and a factory that sends variant 57
+//!   carries two of Discord's `MessagesMsg`: variant 62 `{id, kind}`, sent once
+//!   per click or Enter/Space [L]; and a factory that sends variant 71
 //!   `{id, bounds, kind}` on every layout while the bar shows [L]. No other
-//!   message carries a button's kind (the bar's hover message, variant 58,
+//!   message carries a button's kind (the bar's hover message, variant 72,
 //!   carries the id and a bool).
-//! - Discord tests for that type in one place, `+0x6d2dd30`, called only by
-//!   `+0x6aa4cdc` (which aborts on any other type), and that only by three
+//! - Discord tests for that type in one place, `+0x685904c`, called only by
+//!   `+0x65e0f10` (which aborts on any other type), and that only by three
 //!   handlers: the chat crate's, the quests crate's copy of it, and the flagged
 //!   message view's. So no message reaches Discord's code around those three.
 //!
 //! What Vinny does:
 //! - Replaces the bar builder. Not deleted and no plugin buttons: Discord's
 //!   bar, untouched. Drawn deleted: Discord gets a bitwise copy of the props
-//!   (0x70 bytes; it only borrows them) with the bytes above set to "none",
+//!   (0x90 bytes; it only borrows them) with the bytes above set to "none",
 //!   so it builds none of its buttons, the divider or the quick reactions.
 //!   Nothing of Discord's is made, so nothing needs freeing, and the copy is
 //!   never dropped (Discord's own props are dropped by its caller as usual).
@@ -47,7 +47,7 @@
 //!   all three handlers (tested with Discord's own downcast, then variant and
 //!   kind), so Discord's code never sees that kind: in the builder it is only
 //!   compared with 8 and with the env's open-button byte, and copied into
-//!   the two messages [V]. Variant 50 is the click; variant 57 is dropped.
+//!   the two messages [V]. Variant 62 is the click; variant 71 is dropped.
 //!
 //! Nothing is hooked unless every function still has the code measured here.
 
@@ -68,11 +68,11 @@ struct Build {
     /// (pill, &flag, &env) -> pill: the Add Reaction adder. Replaced.
     react: Range,
     /// (env, id, id_len, icon, &spec, kind, danger, enabled) -> a button box.
-    /// Called. It is also where variant 50 is laid out.
+    /// Called. It is also where variant 62 is laid out.
     button: Range,
-    /// Variant 57's factory: its layout.
+    /// Variant 71's factory: its layout.
     factory: Range,
-    /// Variant 50 into an `Rc`: its layout.
+    /// Variant 62 into an `Rc`: its layout.
     attach: Range,
     /// (window, app, &handler, &Rc<dyn Any> message): the chat's deliver, and
     /// the quests crate's own copy of it. Both replaced.
@@ -91,81 +91,81 @@ struct Build {
     /// Discord's own downcast, by TypeId. (A vtable address is no test: the
     /// type has more than one vtable [L].)
     downcast: Range,
-    /// Not called, but relied on: the caller that lays the props out (0x70
-    /// bytes, the id at +0x38) and what it does with the box it gets back; the
+    /// Not called, but relied on: the caller that lays the props out (0x90
+    /// bytes, the id at +0x58) and what it does with the box it gets back; the
     /// parts that leave themselves out when their byte says none (extras, quick
-    /// reactions, every other button); the button's factory (variant 57) and the
-    /// bar's hover message (variant 58, no kind); and the only ways to the
+    /// reactions, every other button); the button's factory (variant 71) and the
+    /// bar's hover message (variant 72, no kind); and the only ways to the
     /// downcast.
     relied: &'static [Range],
 }
 
-/// Stable 2.0.101652.
+/// Stable 2.0.101989.
 static BUILD: Build = Build {
-    bar: (0x6ac6928, 0x6ac6cf4, 0x881bcd1109a3d76f),
-    react: (0x6af60f8, 0x6af61fc, 0x42d30ff7c9c47635),
-    button: (0x6b04a9c, 0x6b05080, 0x58f1a8135bbf5c5b),
-    factory: (0x6b00fb8, 0x6b01090, 0xb84e618ec5ac326a),
-    attach: (0x6b2b764, 0x6b2b8bc, 0xcf079144d940a2cb),
-    deliver: (0x562a830, 0x562a8cc, 0x3fee9fcbf8e96cb1),
-    deliver_quests: (0x92db78, 0x92dc14, 0xe19f80c47cc7f0c0),
-    deliver_flagged: (0x6b05fb8, 0x6b06024, 0xd77a1935d4176f6a),
-    child: (0x85c44e8, 0x85c457c, 0xe4c14e58c23bb088),
-    new: (0x8ea9cec, 0x8ea9e0c, 0x744c015659291be0),
-    style: (0x8688f00, 0x8688f9c, 0x78848ca6cfa7f0dd),
-    downcast: (0x6d2dd30, 0x6d2ddac, 0xd97eea9de6331c69),
+    bar: (0x661f244, 0x661f5b0, 0xa397a957b18f34a7),
+    react: (0x6694d20, 0x6694e18, 0x09135d26d08d6151),
+    button: (0x66b969c, 0x66b9c74, 0xde0d869dfdd565cc),
+    factory: (0x66b19f4, 0x66b1acc, 0x37cdeba33505e28e),
+    attach: (0x67280e0, 0x6728238, 0xaa090eb624d0045f),
+    deliver: (0x3d23270, 0x3d2330c, 0xb82ceb829486027b),
+    deliver_quests: (0x9e94dc, 0x9e9578, 0x83063db681c07768),
+    deliver_flagged: (0x66bb570, 0x66bb5dc, 0x554806fe1fe08f79),
+    child: (0x916c898, 0x916c918, 0x3e7600f0ccb98ca6),
+    new: (0x9cec8a0, 0x9cec99c, 0xb0cca9e0a494e036),
+    style: (0x928800c, 0x92880a8, 0x4de8205615f7fa30),
+    downcast: (0x685904c, 0x68590c8, 0x8348ea0aa6c785e0),
     relied: &[
-        (0x51a9ee4, 0x51ab42c, 0xfa605306f35a9feb), // the row renderer: the props
-        (0x6ac7070, 0x6ac70ac, 0xf8253e41f0e979b3), // from it to the bar builder
-        (0x6b99150, 0x6b991c0, 0x75252cc6c93b83fe), // the same, inside a scale scope
-        (0x6b19638, 0x6b196a0, 0x5baf4ec324f0b786), // what it sets on the box it gets back
-        (0x6a9a744, 0x6a9ab98, 0x8ed97edceb0208cf), // extras
-        (0x6a9909c, 0x6a99bc0, 0x591fdc4e44bfa820), // quick reactions
-        (0x73b84bc, 0x73b8578, 0x551c7d02077c9564), // the divider: no box, no child
-        (0x6af61fc, 0x6af6304, 0xe9d5e7145715fa56), // edit
-        (0x6af6304, 0x6af641c, 0x47b33c850054193a), // reply
-        (0x6af641c, 0x6af6524, 0xc4de5840709daacf), // forward
-        (0x6af6524, 0x6af662c, 0x0d45b66c9d945252), // thread
-        (0x6af662c, 0x6af6734, 0x0bc6afae36bc325b), // view thread
-        (0x6af6734, 0x6af68b0, 0x0c69b90ce225445f), // official
-        (0x6af98e8, 0x6af9a68, 0x8fdcfc5d3fe70031), // publish (2 = none)
-        (0x6af68b0, 0x6af69b8, 0x717b6229faca7199), // delete
-        (0x6af69b8, 0x6af6ad0, 0x53dd4f36cc00e5df), // "..."
-        (0x6a97bb0, 0x6a97cc4, 0x3a51d11c48c55d4d), // a button's factory
-        (0x6a9c6c4, 0x6a9c7d0, 0x2533c9eaaa7ea569), // the bar's hover message
-        (0x6b015f0, 0x6b016bc, 0xf145bf678edc3340), // its variant 58: id and a bool
-        (0x6aa4cdc, 0x6aa4d14, 0xaee6f3e871547024), // the downcast's only caller
-        (0x5632840, 0x563285c, 0xdcf3d6e890e0f510), // the chat's handler: calls its deliver
-        (0x562c130, 0x562c1cc, 0xae5183112849f32d), // the chat's deliver, its other half
-        (0x966e80, 0x966e9c, 0xe737b4ff1dae2692), // the quests crate's handler: calls its deliver
-        (0x9329c4, 0x932a60, 0x0df75289d3725c40), // the quests crate's deliver, its other half
+        (0x674fd74, 0x6753124, 0x8b7c3ddf4a822b7c), // the row renderer: the last of the props
+        (0x679fde0, 0x679ff90, 0xd6374367dd8555cc), // the rest of them, copied
+        (0x6622288, 0x66222f8, 0x4ef985c8cab6cb1f), // from it to the bar builder, inside a scale scope
+        (0x66fc56c, 0x66fc5c0, 0x5695112838baf084), // what it sets on the box it gets back
+        (0x65c44d8, 0x65c4918, 0x7f91a10d1b2b1c8e), // extras
+        (0x65c0cec, 0x65c1718, 0x3742b4968f462e92), // quick reactions
+        (0x7f052f4, 0x7f05384, 0xc0b6b44d1a6365c6), // the divider: no box, no child
+        (0x6694e18, 0x6694f10, 0x323c5fda735be854), // edit
+        (0x6694f10, 0x6695018, 0x75ebe7544a84cc03), // reply
+        (0x6695018, 0x6695120, 0x7e16740db2f2b844), // forward
+        (0x6695120, 0x6695218, 0xb53789ddc68b4fdf), // thread
+        (0x6695218, 0x6695310, 0x6c7df24ca8a0574f), // view thread
+        (0x6695310, 0x669546c, 0x9f7e7c299f70ae5f), // official
+        (0x669e384, 0x669e4e4, 0xa98c2272781d9850), // publish (2 = none)
+        (0x669546c, 0x6695564, 0xf18d3438b9537f54), // delete
+        (0x6695564, 0x669566c, 0x5cd18dd42eac7c0a), // "..."
+        (0x65be8f0, 0x65be9f0, 0x19865f07dd118834), // a button's factory
+        (0x65c74e8, 0x65c75e0, 0x869738aeee15838c), // the bar's hover message
+        (0x66b299c, 0x66b2a68, 0x03c89720759dc267), // its variant 72: id and a bool
+        (0x65e0f10, 0x65e0f48, 0x3c63a1a97485ee42), // the downcast's only caller
+        (0x3d253dc, 0x3d253f8, 0x709ecc04686d88e1), // the chat's handler: calls its deliver
+        (0x3d23708, 0x3d237a4, 0x542e784285e5f463), // the chat's deliver, its other half
+        (0xa1dde8, 0xa1de04, 0x63cf66cd97b9b4f7), // the quests crate's handler: calls its deliver
+        (0x9ec2d0, 0x9ec36c, 0x9b69f2edd829b8ca), // the quests crate's deliver, its other half
     ],
 };
 
-/// The props, as `+0x6ac6928` reads them.
+/// The props, as `+0x661f244` reads them.
 mod props {
-    /// Their size: the caller's last field is the byte at +0x6a.
-    pub const SIZE: usize = 0x70;
+    /// Their size: the caller's last field is the byte at +0x8b.
+    pub const SIZE: usize = 0x90;
     /// The message's id (u64).
-    pub const MESSAGE_ID: usize = 0x38;
+    pub const MESSAGE_ID: usize = 0x58;
     /// The extras' length (a Vec of one-byte kinds at +0x18 cap, +0x20 ptr).
     pub const EXTRAS_LEN: usize = 0x28;
     /// Bytes that leave their part out at 0: quick reactions and divider,
     /// thread, view thread, delete, "...", react, edit, reply, forward, the
     /// other bar, official.
-    pub const OFF_AT_ZERO: [usize; 11] = [0x31, 0x32, 0x33, 0x34, 0x35, 0x44, 0x45, 0x46, 0x49, 0x4c, 0x61];
+    pub const OFF_AT_ZERO: [usize; 11] = [0x31, 0x32, 0x33, 0x34, 0x35, 0x64, 0x65, 0x66, 0x69, 0x6c, 0x81];
     /// Publish: 2 leaves it out (0 and 1 are "Publish" and "Published").
-    pub const PUBLISH: usize = 0x69;
+    pub const PUBLISH: usize = 0x89;
     pub const PUBLISH_NONE: u8 = 2;
 }
 
-/// A `MessagesMsg` as delivered (its `Rc` data): word 0 is 159 for the bar's
+/// A `MessagesMsg` as delivered (its `Rc` data): word 0 is 171 for the bar's
 /// messages, word 1 the variant, word 2 the message id; the kind byte is at
-/// +0x18 in variant 50 and +0x28 in variant 57 (after the 16-byte bounds).
+/// +0x18 in variant 62 and +0x28 in variant 71 (after the 16-byte bounds).
 mod message {
-    pub const BAR: u64 = 159;
-    pub const CLICK: u64 = 0x8000_0000_0000_0032;
-    pub const BOUNDS: u64 = 0x8000_0000_0000_0039;
+    pub const BAR: u64 = 171;
+    pub const CLICK: u64 = 0x8000_0000_0000_003e;
+    pub const BOUNDS: u64 = 0x8000_0000_0000_0047;
     pub const KIND_IN_CLICK: usize = 0x18;
     pub const KIND_IN_BOUNDS: usize = 0x28;
 }
@@ -302,7 +302,7 @@ unsafe extern "C-unwind" fn bar(props: *mut u8, theme: u64, scale: u64) -> u64 {
     } else {
         unsafe { original(props, theme, scale) }
     };
-    // Unused if Discord built its other bar (+0x4c), which has no Add Reaction.
+    // Unused if Discord built its other bar (+0x6c), which has no Add Reaction.
     PLAN.set(None);
     built
 }
@@ -479,7 +479,21 @@ mod tests {
             assert_eq!(c.add(props::PUBLISH).read(), props::PUBLISH_NONE);
             assert_eq!((c.add(props::EXTRAS_LEN) as *const u64).read_unaligned(), 0);
             assert_eq!((c.add(props::MESSAGE_ID) as *const u64).read_unaligned(), 0x15f7_4688_fd82_008e);
-            assert_eq!(c.add(0x6a).read(), 1, "the rest is copied as it was");
+            assert_eq!(c.add(0x8a).read(), 1, "the rest is copied as it was");
         }
+    }
+
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    #[test]
+    #[ignore]
+    fn guards_match_the_frozen_build() {
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        let b = &BUILD;
+        let all = [b.bar, b.react, b.button, b.factory, b.attach, b.deliver, b.deliver_quests, b.deliver_flagged, b.child, b.new, b.style, b.downcast]
+            .into_iter().chain(b.relied.iter().copied());
+        for range in all { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
+        for range in [b.bar, b.react, b.deliver, b.deliver_quests, b.deliver_flagged] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
     }
 }

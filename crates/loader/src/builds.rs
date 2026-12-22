@@ -74,7 +74,7 @@ pub struct UiBuild {
     pub source: usize,
     /// Where an Svg keeps its `Option<Transformation>`: a u32 tag (non-zero:
     /// set), scale (2 f32), translate (2 f32), rotation (f32 radians, about
-    /// the centre). Read from gpui's svg paint and `svg_new`.
+    /// the centre). Read from gpui's svg paint and `svg_new`. 0: unknown, icons aren't turned.
     pub svg_transform: usize,
     /// () -> a `StyleRefinement` with nothing set, 0x280 bytes in x8. 0: unknown,
     /// boxes get no hover style.
@@ -95,7 +95,26 @@ pub struct UiBuild {
     pub text_replace: u64,
     /// (&Entity) -> WeakEntity in x8: the handle's four words, its weak count up.
     pub downgrade: u64,
+    /// Where the widgets themselves keep things.
+    pub layout: Layout,
 }
+
+/// Where Discord's widgets keep what Vinny sets in them, in bytes. No matcher
+/// finds these: a wrong one crashes, so read them again on every build.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    /// A Button's click handler, an `Option<Rc<dyn Fn>>`.
+    pub button_click: usize,
+    /// Which style a Button is (a byte): 0 blue, 1 grey, 2 red.
+    pub button_variant: usize,
+    /// A Switch's change handler, also an `Option<Rc<dyn Fn>>`.
+    pub switch_change: usize,
+    /// The style box in the `Interactivity` an Img or Svg starts with.
+    pub picture_style: usize,
+}
+
+/// The builds before 2.0.101989, and tables saved before they had a layout.
+const FIRST_LAYOUT: Layout = Layout { button_click: 0x2c0, button_variant: 0x32c, switch_change: 0x240, picture_style: 0x410 };
 
 /// Discord's numbers for the icons Vinny uses: each one's place in its list of
 /// icon names, which is in alphabetical order ("A Accessibility Achievements
@@ -137,7 +156,7 @@ pub struct Build {
     pub icons: Icons,
 }
 
-pub static BUILDS: [Build; 3] = [
+pub static BUILDS: [Build; 4] = [
     // "Discord Development" 2.0.101321, the build Vinny was first made on (2026-12-12).
     Build {
         name: "Development 2026-12-12",
@@ -157,6 +176,7 @@ pub static BUILDS: [Build; 3] = [
             title: 0x50a8a98,
             set_page: 0x356cf0,
             notify: 0x67536e4,
+            notify_table: 0x570,
             check: [
                 (0x41f548, 0x41f5f8, 0x6352aaae3a320999),
                 (0x359058, 0x35a750, 0x098c437b518024cc),
@@ -230,6 +250,7 @@ pub static BUILDS: [Build; 3] = [
             group_hover: 0,
             text_replace: 0,
             downgrade: 0,
+            layout: FIRST_LAYOUT,
         },
         theme: [(0x5e40f54, 0x5e410bc, 0x9b98b75ce7726978), (0x6667974, 0x666c154, 0x149d1200695032b5)],
         colour_table: (48, 3000),
@@ -259,6 +280,7 @@ pub static BUILDS: [Build; 3] = [
             title: 0x53af238,
             set_page: 0x329e10,
             notify: 0x6af6d4c,
+            notify_table: 0x570,
             check: [
                 (0x3c2c30, 0x3c2ce0, 0x6e08b50d80d0f728),
                 (0x32bf7c, 0x32d4e4, 0x80d0c838d625462e),
@@ -338,6 +360,7 @@ pub static BUILDS: [Build; 3] = [
             // +0x624a318 (the entity update's closure) to +0x63284c4.
             text_replace: 0x63284c4,
             downgrade: 0x6ad8c9c,
+            layout: FIRST_LAYOUT,
         },
         theme: [(0x636a728, 0x636a860, 0x5ca21db1a34277bb), (0x6a16a3c, 0x6a1b0e8, 0x8fa4cd2c3f7f69e6)],
         // The record's header doubled (colours at +96, seen in set_global's
@@ -368,6 +391,7 @@ pub static BUILDS: [Build; 3] = [
             title: 0x87421c0,
             set_page: 0x2e7950,
             notify: 0xa0eb220,
+            notify_table: 0x570,
             check: [
                 (0x1227f4, 0x1228d8, 0x0390d5067bdb7a96),
                 (0x2ea888, 0x2eba28, 0x6325c459eb993fc6),
@@ -442,6 +466,7 @@ pub static BUILDS: [Build; 3] = [
             group_hover: 0x3d0,
             text_replace: 0x95cae40,
             downgrade: 0xa0d8db4,
+            layout: FIRST_LAYOUT,
         },
         // The lookup that returns the colour's address. Its twin at +0x9d26170
         // returns (found, colour) instead.
@@ -449,6 +474,113 @@ pub static BUILDS: [Build; 3] = [
         // One more colour than 687742 (last at +3004).
         colour_table: (96, 3008),
         // Seven new Experimental* icons, so everything from Eye on is 7 further.
+        icons: Icons { settings: 554, puzzle: 513, paintbrush: 438, download: 166, refresh: 531, wrench: 703, controller: 318, slash: 573 },
+    },
+    // Stable 2.0.101989 (2026-12-22). Read in the code like the one before; evidence and
+    // look-alikes are in the vault, "Port 989 UI". Widgets and `Interactivity` grew and
+    // were reordered here.
+    Build {
+        name: "Stable 2.0.101989",
+        menu: MenuBuild {
+            row: 0x21feac,
+            ctx: 0x39f5330,
+            // Another list's push of 0xa8-byte items, as on 2.0.101652.
+            push: 0xde6dc74,
+            logout_id: 0x109b7b76,
+            list_from_slot: 0x1b0 - 0x1540,
+            check: (0x1b40cc, 0x1b41dc, 0x079a90d8f79c65a5),
+        },
+        page: PageBuild {
+            content: 0x215584,
+            page_at: 0x3e8,
+            section_page: 25,
+            sidebar: 0x23fb54,
+            title: 0x90c84f4,
+            set_page: 0x18d0a0,
+            notify: 0xa9e8e0c,
+            notify_table: 0x578,
+            check: [
+                (0x215584, 0x215668, 0x39bfa3a8c7edf770),
+                (0x190394, 0x1910f8, 0xaef5e010fda9573d),
+                (0xaa694f8, 0xaa696f4, 0xe670f4b5d78203fe),
+                (0x23fb54, 0x23fc8c, 0xca239fa8f0fd55b9),
+                (0x18d0a0, 0x18d28c, 0xaf816cb28fe3975e),
+                (0xa9e8e0c, 0xa9e9438, 0x843e186f7f39e559),
+                (0x90c84f4, 0x90c8bbc, 0x42b44f80c46b382a),
+            ],
+            layer: (0x70408c4, 0x704257c, 0x8083a92319035cfe),
+            scroll: (0x6fdb888, 0x6fdc428, 0x584eb4fa712191b8),
+            // Takes only the window now.
+            next_frame: (0xaa0c0f8, 0xaa0c138, 0xa3686a10d9ef1355),
+        },
+        ui: UiBuild {
+            div_new: 0xab67214,
+            style_mut: 0xab73f2c,
+            push: 0xaae4288,
+            child_div: 0xaae6ab8,
+            child_button: 0x8020694,
+            into_any: 0xaa696f4,
+            button_new: 0x95f5260,
+            row: 0x5f1da34,
+            // Not +0x696e8dc: nearly the same code, but another widget.
+            switch_new: 0x7c4cea0,
+            switch_into_div: 0x115abc,
+            interactivity_mut: 0xab74b48,
+            // Another crate's push of a boxed closure, as on 2.0.101652.
+            listen: 0xdc0fcf8,
+            hovered: 0xa9ede7c,
+            input_new: 0x47c1408,
+            field_new: 0x980b8d4,
+            field_into_any: 0x99f1470,
+            field_text: 0xa102474,
+            img_new: 0x9e25c00,
+            img_into_any: 0xa5b2b4c,
+            svg_new: 0xab6778c,
+            svg_path: 0x9db04d0,
+            svg_into_any: 0x9f9cc7c,
+            text: 0xaa694f8,
+            check: [
+                (0xab67214, 0xab67364, 0xc28c3c2b97b86837),
+                (0xab73f2c, 0xab73f9c, 0xd5f692e9d8d55718),
+                (0x47c1408, 0x47c1668, 0x4aaa2601fb388c9c),
+                (0x980b8d4, 0x980b9a4, 0x22ee14be464823c4),
+                (0x99f1470, 0x99f1520, 0x0bb581253a98df69),
+                (0xa102474, 0xa10260c, 0x2d2b7583b1238952),
+                (0xab74b48, 0xab74ba4, 0x8fad338f6856d064),
+                (0xdc0fcf8, 0xdc0fd74, 0x344e7e61cdeed240),
+                (0xa9ede7c, 0xa9edf3c, 0x863983e2a81cd66e),
+                (0xaae4288, 0xaae44a0, 0x4444466c035079db),
+                (0xaae6ab8, 0xaae6b40, 0xfc7f2413d42feda6),
+                (0x8020694, 0x802071c, 0x33fb766171f219c3),
+                (0xaa696f4, 0xaa69904, 0x6144b39a75479889),
+                (0x95f5260, 0x95f537c, 0xcab7610b59d05c8e),
+                (0x5f1da34, 0x5f1dc98, 0x2f102d1befe03230),
+                (0x7c4cea0, 0x7c4cfd8, 0xc23d7e9f4e210818),
+                (0x115abc, 0x115b74, 0x37d66c3f95f8a7b7),
+                (0x9e25c00, 0x9e25cfc, 0xeba33aa4709435d7),
+                (0xa5b2b4c, 0xa5b2b90, 0x7dbb1c824eb9935a),
+                (0xab6778c, 0xab677cc, 0xaadb86a818c8a102),
+                (0x9db04d0, 0x9db05a8, 0x798ca880c4b0294c),
+                (0x9f9cc7c, 0x9f9ccc4, 0x340569a41e8197e9),
+            ],
+            // Whether a box needs a hitbox (+0xab32ce8) reads this, group, hover_style and group_hover.
+            hitbox_behavior: 0x4ef,
+            // The box's layout request (+0xab2ffbc) loads [+0x3c8] as its id.
+            element_id: 0x3c8,
+            source: 0x4f8,
+            // An icon's transformation is 0x58 bytes now, with its tag inside: not read.
+            svg_transform: 0,
+            style_default: 0xaa3e1a4,
+            hover_style: 0x498,
+            group: 0x3f0,
+            group_hover: 0x408,
+            text_replace: 0xa232b4c,
+            downgrade: 0xab29d18,
+            layout: Layout { button_click: 0x2e8, button_variant: 0x357, switch_change: 0x248, picture_style: 0x448 },
+        },
+        // Its twin at +0xa7297e8 returns (found, colour) instead of the address.
+        theme: [(0x9fd13d0, 0x9fd1508, 0x7f32db5b07b13194), (0xa733698, 0xa73d55c, 0xc239851f3b9d7e25)],
+        colour_table: (96, 3008),
         icons: Icons { settings: 554, puzzle: 513, paintbrush: 438, download: 166, refresh: 531, wrench: 703, controller: 318, slash: 573 },
     },
 ];
@@ -506,12 +638,15 @@ fn t3(t: (u64, u64, u64)) -> Value { json!([h(t.0), h(t.1), h(t.2)]) }
 
 pub fn to_json(b: &Build) -> Value {
     let (m, p, u) = (&b.menu, &b.page, &b.ui);
+    let l = &u.layout;
+    let layout = json!({ "button_click": h(l.button_click as u64), "button_variant": h(l.button_variant as u64),
+                         "switch_change": h(l.switch_change as u64), "picture_style": h(l.picture_style as u64) });
     json!({
         "format": 1,
         "name": b.name,
         "menu": { "row": h(m.row), "ctx": h(m.ctx), "push": h(m.push), "logout_id": h(m.logout_id), "list_from_slot": m.list_from_slot, "check": t3(m.check) },
         "page": { "content": h(p.content), "page_at": h(p.page_at), "section_page": p.section_page, "sidebar": h(p.sidebar), "title": h(p.title),
-                  "set_page": h(p.set_page), "notify": h(p.notify), "check": p.check.iter().map(|&c| t3(c)).collect::<Vec<_>>(),
+                  "set_page": h(p.set_page), "notify": h(p.notify), "notify_table": h(p.notify_table), "check": p.check.iter().map(|&c| t3(c)).collect::<Vec<_>>(),
                   "layer": t3(p.layer), "next_frame": t3(p.next_frame), "scroll": t3(p.scroll) },
         "ui": { "div_new": h(u.div_new), "style_mut": h(u.style_mut), "push": h(u.push), "child_div": h(u.child_div), "child_button": h(u.child_button),
                 "into_any": h(u.into_any), "button_new": h(u.button_new), "row": h(u.row), "switch_new": h(u.switch_new), "switch_into_div": h(u.switch_into_div),
@@ -521,7 +656,8 @@ pub fn to_json(b: &Build) -> Value {
                 "hitbox_behavior": h(u.hitbox_behavior as u64), "element_id": h(u.element_id as u64), "source": h(u.source as u64), "svg_transform": h(u.svg_transform as u64),
                 "style_default": h(u.style_default), "hover_style": h(u.hover_style as u64),
                 "group": h(u.group as u64), "group_hover": h(u.group_hover as u64),
-                "text_replace": h(u.text_replace), "downgrade": h(u.downgrade) },
+                "text_replace": h(u.text_replace), "downgrade": h(u.downgrade),
+                "layout": layout },
         "theme": [t3(b.theme[0]), t3(b.theme[1])],
         "colour_table": [b.colour_table.0, b.colour_table.1],
         "icons": { "settings": b.icons.settings, "puzzle": b.icons.puzzle, "paintbrush": b.icons.paintbrush, "download": b.icons.download,
@@ -562,6 +698,8 @@ pub fn from_json(v: &Value) -> Result<Build, String> {
             content: nz(p, "content")?, page_at: nz(p, "page_at")?,
             section_page: u8::try_from(n(p, "section_page")?).map_err(|_| "section_page too big")?,
             sidebar: nz(p, "sidebar")?, title: nz(p, "title")?, set_page: nz(p, "set_page")?, notify: nz(p, "notify")?,
+            // Newer than format 1's first tables: missing means the first builds' place.
+            notify_table: if p["notify_table"].is_null() { 0x570 } else { nz(p, "notify_table")? },
             check: many::<7>(&p["check"], "page check", &tri)?,
             layer: tri(&p["layer"], "layer")?, next_frame: tri(&p["next_frame"], "next_frame")?, scroll: tri(&p["scroll"], "scroll")?,
         },
@@ -572,12 +710,16 @@ pub fn from_json(v: &Value) -> Result<Build, String> {
             field_into_any: nz(u, "field_into_any")?, field_text: nz(u, "field_text")?, img_new: nz(u, "img_new")?, img_into_any: nz(u, "img_into_any")?, svg_new: nz(u, "svg_new")?,
             svg_path: nz(u, "svg_path")?, svg_into_any: nz(u, "svg_into_any")?, text: nz(u, "text")?,
             check: many::<22>(&u["check"], "ui check", &tri)?,
-            hitbox_behavior: nz(u, "hitbox_behavior")? as usize, source: nz(u, "source")? as usize, svg_transform: nz(u, "svg_transform")? as usize,
+            hitbox_behavior: nz(u, "hitbox_behavior")? as usize, source: nz(u, "source")? as usize, svg_transform: n(u, "svg_transform")? as usize,
             // Newer than format 1's first tables: missing means unknown.
             element_id: n(u, "element_id").unwrap_or(0) as usize,
             style_default: n(u, "style_default").unwrap_or(0), hover_style: n(u, "hover_style").unwrap_or(0) as usize,
             group: n(u, "group").unwrap_or(0) as usize, group_hover: n(u, "group_hover").unwrap_or(0) as usize,
             text_replace: n(u, "text_replace").unwrap_or(0), downgrade: n(u, "downgrade").unwrap_or(0),
+            layout: if u["layout"].is_null() { FIRST_LAYOUT } else {
+                let at = |k: &str| nz(&u["layout"], k).map(|x| x as usize);
+                Layout { button_click: at("button_click")?, button_variant: at("button_variant")?, switch_change: at("switch_change")?, picture_style: at("picture_style")? }
+            },
         },
         theme: many::<2>(&v["theme"], "theme", &tri)?,
         colour_table: (num(&ct[0], "colour_table")? as usize, num(&ct[1], "colour_table")? as usize),
@@ -655,6 +797,8 @@ pub fn by_hand(b: &Build) -> Vec<(&'static str, String)> {
         ("Where an icon keeps its turn", format!("{:#x}", b.ui.svg_transform)),
         ("Where a box keeps its hover style", format!("{:#x}", b.ui.hover_style)),
         ("Where a box keeps its group, and its group hover style", format!("{:#x}, {:#x}", b.ui.group, b.ui.group_hover)),
+        ("Where buttons, switches and pictures keep what Vinny sets", format!("{:x?}", b.ui.layout)),
+        ("Where notify keeps the views to redraw, in the app", format!("{:#x}", b.page.notify_table)),
         ("Theme record size, colour table size", format!("{}, {}", b.colour_table.0, b.colour_table.1)),
         ("Icon numbers, by place in Discord's list of icon names", format!("{:?}", b.icons)),
     ]
@@ -698,6 +842,43 @@ mod tests {
         assert_eq!(from_json(&v).unwrap().icons, FIRST_ICONS, "saved before tables had icons");
         v["icons"] = json!({ "settings": 547 });
         assert!(from_json(&v).is_err(), "some but not all");
+    }
+
+    #[test]
+    fn tables_without_a_layout_keep_the_first_one() {
+        let mut v = to_json(&BUILDS[2]);
+        v["ui"].as_object_mut().unwrap().remove("layout");
+        v["page"].as_object_mut().unwrap().remove("notify_table");
+        let old = from_json(&v).unwrap();
+        assert_eq!((old.ui.layout, old.page.notify_table), (FIRST_LAYOUT, 0x570));
+        v["ui"]["layout"] = json!({ "button_click": "0x2c0" });
+        assert!(from_json(&v).is_err(), "some but not all");
+    }
+
+    /// Needs the frozen copies of both stable builds: each picks its own table, whose
+    /// every guard matches and whose hooked functions can be hooked.
+    #[test]
+    #[ignore]
+    fn the_frozen_builds_match_their_tables() {
+        let home = std::env::var("HOME").unwrap();
+        for b in &BUILDS[2..] {
+            let version = b.name.trim_start_matches("Stable ");
+            let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-{version}/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+            let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+            let matching: Vec<&str> = BUILDS.iter().filter(|b| crate::settings_menu::section_hash(&m, b.menu.check) == Some(b.menu.check.2)).map(|b| b.name).collect();
+            assert_eq!(matching, [b.name]);
+            let (p, u) = (&b.page, &b.ui);
+            for r in p.check.iter().chain(&u.check).chain(&b.theme).chain([&p.layer, &p.scroll, &p.next_frame]) {
+                assert_eq!(crate::settings_menu::section_hash(&m, *r), Some(r.2), "{}: {:#x}", b.name, r.0);
+            }
+            // Everything hooked: the menu's row, the page's functions, the theme.
+            for at in [b.menu.row, p.content, p.sidebar, p.title, p.layer.0, p.scroll.0, b.theme[0].0] {
+                assert_eq!(vinny_hook::points::hookable(&m, m.text_base + at), Ok(()), "{}: {at:#x}", b.name);
+            }
+            for place in places(b) {
+                assert_eq!(m.function_of(m.text_base + place.at), Some(m.text_base + place.at), "{}: {}", b.name, place.name);
+            }
+        }
     }
 
     #[test]

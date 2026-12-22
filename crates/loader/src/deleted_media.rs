@@ -3,33 +3,34 @@
 //! on `.messagelogger-deleted-attachment` and on a deleted message's
 //! `imageContainer`, `:hover` back to 0).
 //!
-//! Stable 2.0.101652 (`vault/Research/MessageLogger Media.md`, "Build-time
-//! gray"):
+//! Stable 2.0.101989 (`vault/Research/Port 989 Media.md`; how it was found:
+//! `MessageLogger Media.md`, "Build-time gray"):
 //! - Build: Discord names each attachment's box with the box id setter
-//!   `+0x85c4324` (x0 = box handle, x1 = `&mut String` id, freed inside; the
+//!   `+0x916ca70` (x0 = box handle, x1 = `&mut String` id, freed inside; the
 //!   handle comes back). An image, GIF or video item is `media-{message}-
 //!   {place}` (its place in the message's attachment list, seen live: the
 //!   second number is not the attachment's id); a file, audio file or voice
 //!   message sits in `non-visual-{message}-{place}`;
 //!   an embed's own media in `embed-image-`, `embed-audio-` and
 //!   `embed-placeholder-media-{}-{}`. Vinny stands in for the setter and,
-//!   when that attachment is deleted, sets leyline's grayscale flag on the box
-//!   the way Discord's own devtools story does (`+0x8d968fc`): make the box's
-//!   element unique (`+0x8eea2f8`), give it its rare part if it has none
-//!   (`+0x8fb9efc`), make that unique (`+0x8e7fbcc`) and set byte `+0x2b3`.
-//! - What that does: the lowering copies the flag to the element, and the div
+//!   when that attachment is deleted, sets leyline's saturation 0 on the box
+//!   the way Discord's own devtools story does (`+0x7d56ad8`, through the setter
+//!   `+0x7d5b580`): make the box's element unique (`+0x9d01204`), give it its
+//!   rare part if it has none (`+0x9d95440`), make that unique (`+0x9c97394`)
+//!   and set byte `+0x2d6` to 1 (1 + the percentage; 0 = not set).
+//! - What that does: the lowering copies the value to the element, and the div
 //!   builder wraps the box in mana's effect element with saturation 0. Its
-//!   paint (`+0x93fe2e0`: x0 = window, x1 = &the box's bounds in logical
+//!   paint (`+0x9daf964`: x0 = window, x1 = &the box's bounds in logical
 //!   pixels, x2 = &effect, saturation at `+0x78`) paints everything inside the
 //!   box (images, every GIF frame, video, a file card's or voice player's
 //!   shapes and text) into one desaturated group.
-//! - Hover: the flag isn't a style, so no hover style can undo it. At that
+//! - Hover: the byte isn't a style, so no hover style can undo it. At that
 //!   paint, a gray box with the mouse inside it fades to colour (saturation
 //!   up to 0.999: full colour to the eye; it stays on the effect path the
 //!   prepaint chose), and back to gray when the mouse leaves, as Vencord's
 //!   `transition: 150ms filter ease-in-out` (below, "Fade").
 //!   Nothing repaints when the mouse merely moves, so after each mouse event
-//!   (`dispatch_event` `+0xa107480`, mouse at window `+0x4048`) Vinny checks
+//!   (`dispatch_event` `+0xaa02080`, mouse at window `+0x42e0`) Vinny checks
 //!   whether it went onto or off a gray box and has its row drawn again.
 //! - Fade: each gray box keeps its own fade (keyed by row, view and box), eased
 //!   with CSS `ease-in-out` (`cubic-bezier(0.42, 0, 0.58, 1)`) over 150 ms; a
@@ -40,7 +41,7 @@
 //!   view are drawn again every frame (a timer on the main queue, re-armed only
 //!   while a fade runs).
 //! - Which row: while a row paints, its view's entity id is on the window's
-//!   `rendered_entity_stack` (Vec at window `+0x2ca0`, length `+0x2ca8`), the
+//!   `rendered_entity_stack` (Vec at window `+0x2e38`, length `+0x2e40`), the
 //!   same id the row's draw gets (seen with lldb).
 //!
 //! Stickers and emoji (Vencord: `.messagelogger-deleted :is(.emoji,
@@ -48,32 +49,32 @@
 //! message is drawn deleted, reactions and the reply preview included; research
 //! note, "Emoji at paint time (agent 8)"):
 //! - A sticker's box is `media-{message}-{3000 + i}` (the sticker accessory
-//!   `+0x28591ac`), and its picture (image, APNG/GIF or Lottie) is a child of
+//!   `+0x6568c7c`), and its picture (image, APNG/GIF or Lottie) is a child of
 //!   that box, so the box id setter above grays it.
-//! - Emoji are pictures: gpui-pre `Img`s, each painted by the image fill
-//!   `+0xa0ac858` (x0 = its closure: `[+0]` = &Img, `[+0x38]` = &the Img's
-//!   `grayscale` byte `+0x531`, which it hands to `paint_image` as `w6`,
+//! - Emoji are pictures: gpui `Img`s, each painted by the image fill
+//!   `+0xa994de4` (x0 = its closure: `[+0]` = &Img, `[+0x38]` = &the Img's
+//!   `grayscale` byte `+0x539`, which it hands to `paint_image` as `w6`,
 //!   `[+0x50]` = &the box in window pixels; x1 = window). The Img's source
-//!   (`+0x4f0`) says what it shows: a custom emoji is Discord's custom emoji
-//!   loader (`ImageSource::Custom`, closure vtable `+0x18c994e0`, made only by
-//!   `+0x8a0bb7c` for the custom emoji request `+0x8a4cc5c`), or mana's URL
-//!   loader (`+0x18d53bb8`, `+0x9ba7244`) on the CDN's `/emojis/{id}.{ext}`
+//!   (`+0x4f8`) says what it shows: a custom emoji is Discord's custom emoji
+//!   loader (`ImageSource::Custom`, closure vtable `+0x1a37e520`, made only by
+//!   `+0x947d5dc` for the custom emoji request `+0x94c933c`), or mana's URL
+//!   loader (`+0x1a423b28`, `+0xa595c78`) on the CDN's `/emojis/{id}.{ext}`
 //!   (rich text's custom emoji); a unicode emoji is `ImageSource` tag 0 with
 //!   Discord's bundled Twemoji path `emoji/{code points}.svg` (rich text's icon
-//!   node: `+0x9286574` → `+0x9ba5254`; Discord itself reads that path back
-//!   with `+0x741c8e0`). Avatars, badges and decorations are other URLs, so
+//!   node: `+0x99067d0` → `+0xa593e10`; Discord itself reads that path back
+//!   with `+0x7eefa0c`). Avatars, badges and decorations are other URLs, so
 //!   they are never touched; a role icon that is a unicode emoji may be the
 //!   same Twemoji path (not seen: research note).
 //! - At the fill, an emoji inside a row whose message is drawn deleted gets
 //!   `grayscale` 1, or 0 while the mouse is in its box (remembered as a spot,
 //!   so the dispatch probe redraws its row and view when the mouse crosses
 //!   it). Anywhere else an emoji Vinny grayed gets 0 back (Discord never sets
-//!   it on emoji: its only setter `+0x64dd3b8` is gift_accept's and conjure's).
+//!   it on emoji: its setter `+0x5a1e17c` is only gift_accept's).
 //! - An emoji's fade: that byte becomes the sprite's `grayscale`, which the
 //!   shader (`polychrome_sprite_fragment`) only tests against 0: gray or not,
 //!   nothing in between. So at rest the byte does it, and while an emoji
 //!   fades Vinny stands in for the fill and paints it, in colour, inside
-//!   Discord's own effect paint `+0x93fe2e0` with the faded saturation: the
+//!   Discord's own effect paint `+0x9daf964` with the faded saturation: the
 //!   same saturation group leyline puts around a gray attachment.
 #![allow(unsafe_op_in_unsafe_fn)]
 
@@ -87,110 +88,126 @@ use vinny_hook::inline::safe_read;
 
 type Range = (u64, u64, u64);
 /// The box id setter Vinny stands in for.
-const SET_ID: Range = (0x85c4324, 0x85c441c, 0x52ffd8a481b0f528);
+const SET_ID: Range = (0x916ca70, 0x916cb54, 0x08162dd0674f1ec0);
 /// Make a box's element unique (`Rc::make_mut`; may write a new handle back).
-const MAKE_MUT: Range = (0x8eea2f8, 0x8eea3c4, 0x4985d6b8128aa00d);
+const MAKE_MUT: Range = (0x9d01204, 0x9d012d0, 0xbdc7beb43f2a3699);
 /// A default rare part (pooled or new).
-const NEW_RARE: Range = (0x8fb9efc, 0x8fba080, 0x1530148e166d2ac4);
+const NEW_RARE: Range = (0x9d95440, 0x9d955e8, 0xb16132cc6ff41ae4);
 /// Make the rare part unique.
-const RARE_MUT: Range = (0x8e7fbcc, 0x8e7fce0, 0xad4f892fc1d5c410);
-/// Code Vinny relies on without calling: the devtools story that sets the
-/// flag (proves `+0x2b3`), the recycled rare's reset, the lowering, the div
-/// builder, the effect element, its paint and prepaint, and the two callers
-/// of the setter whose ids are read (the tile, the list of files).
+const RARE_MUT: Range = (0x9c97394, 0x9c974a8, 0xde992e16a417846f);
+/// Code Vinny relies on without calling: how Discord itself sets the
+/// saturation (proves `+0x2d6` and its value), how it gets to the effect's
+/// paint, and the callers of the id setter whose ids are read.
 const RELIED: &[Range] = &[
-    (0x8d968fc, 0x8d976e0, 0x6510e1c47c8bca2b),
-    (0x8fbb3f8, 0x8fbb784, 0x7b325d0987726665),
-    (0x927b4c0, 0x9280600, 0xbfea8c715e59484c),
-    (0xe0091f4, 0xe011e00, 0x7e72abb3868c62d0),
-    (0x94a9da4, 0x94a9e90, 0xcec07385cf36629d),
-    (0x95b947c, 0x95b9988, 0x3b7955ad628b8725),
-    (0x95b9988, 0x95b9c80, 0x2ed31f3ca2e61f4f),
-    (0x5745c70, 0x5746130, 0x40bc4edbb1779676),
-    (0x571f994, 0x57200f4, 0xadffac4f6e97e9a6),
+    // The story, the saturation setter it calls with 0, the setter's way to the rare part.
+    (0x7d56ad8, 0x7d57444, 0x3679f98cc8399d34),
+    (0x7d5b580, 0x7d5b61c, 0x45ebe4939d0c6fe6),
+    (0x9c4594c, 0x9c45984, 0xf0996bb99e0282b1),
+    // The recycled rare part's reset.
+    (0x9d95aac, 0x9d95e78, 0x05e773f2485488e7),
+    // The lowering, and the two checks that send a box with this byte to it (not to the light one).
+    (0x9caf2c0, 0x9cb4e80, 0x515dc4f4cbc12b3d),
+    (0x9be9658, 0x9be96b0, 0x2ef3215ab20cc03e),
+    (0x9cc7594, 0x9cc7704, 0x34130db332c6bd4a),
+    // The div builder, the wrapper's maker, paint (with the copy it hands `EFFECT`) and prepaint.
+    (0xecceea4, 0xecd8400, 0xc516aac8aaa98cad),
+    (0x9e54144, 0x9e54268, 0x57c1cee91f18f001),
+    (0x9f61364, 0x9f61880, 0xca01a71656abc35c),
+    (0x9eef088, 0x9eef350, 0x37ab9311d7d9897f),
+    (0x9f61880, 0x9f61c54, 0xfe15217408289b50),
+    // The tile, the list of files.
+    (0x677c6d8, 0x677cca4, 0x17852a324a6a2125),
+    (0x65bff7c, 0x65c0950, 0x14ba0ceb0ccaf19a),
     // Stickers: the accessory that names each sticker's box `media-{message}-{3000 + i}`
     // and adds the picture (image or Lottie) to it, the loop over a message's stickers,
-    // the closure that runs it, and the registered builder that hands it the message id.
-    (0x28591ac, 0x285a5f0, 0x6b8e5983a9602fcc),
-    (0x28b7578, 0x28b766c, 0x9d673cb0de688944),
-    (0x28a33a0, 0x28a3470, 0xa0c409f7b40b9210),
-    (0x28ac510, 0x28ac5c8, 0x691b2368258ef35c),
+    // the row that runs it, and the builder that puts the message's id in it.
+    (0x6568c7c, 0x65699d8, 0x408cde46a11330c5),
+    (0x65c1718, 0x65c17ec, 0xb2a05b403f38d54d),
+    (0x6568bb0, 0x6568c7c, 0x02dd9694cce809f5),
+    (0x6526500, 0x65265b8, 0x35315383be2fb851),
 ];
 /// The effect's paint.
-const EFFECT: Range = (0x93fe2e0, 0x93fea3c, 0x1c81fc88606203b7);
+const EFFECT: Range = (0x9daf964, 0x9db0140, 0x997c5b0a4029e856);
 /// `Window::dispatch_event`.
-const DISPATCH: Range = (0xa107480, 0xa10aa34, 0x8537d1bd96b6a1b9);
+const DISPATCH: Range = (0xaa02080, 0xaa05854, 0x2c41c57006e582a3);
 
-/// gpui-pre's image fill: x0 = its closure, x1 = window (its four calls set
+/// gpui's image fill: x0 = its closure, x1 = window (its four calls set
 /// only those); returns nothing its caller uses, but one call is followed by
 /// its caller's `ret`, so Vinny hands x0 back as it came.
-const FILL: Range = (0xa0ac858, 0xa0ad0e8, 0x6b04d06a6eb0dd6f);
+const FILL: Range = (0xa994de4, 0xa995678, 0x9211843661a0ac86);
 /// An emoji's fade paints the fill inside the effect paint `EFFECT`, which
 /// paints its children with this: x0 = an `ArenaBox<dyn Element>` (`[+0]` =
 /// &its arena's live flag, byte `+0x10`; `[+8]`, `[+0x10]` = data, vtable),
 /// x1 = window, x2 = the App, then a tail call of the vtable's paint (`+0x30`)
 /// with (data, window, App).
-const CHILD_PAINT: Range = (0x9fc8db4, 0x9fc8df0, 0x8bcd8c0a5929add1);
+const CHILD_PAINT: Range = (0xab487fc, 0xab48838, 0x4fb3b8eeb8ce6f1f);
 /// The closure: &Img, &its grayscale byte, &its box (logical window pixels).
 const C_IMG: u64 = 0;
 const C_GRAY: u64 = 0x38;
 const C_BOUNDS: u64 = 0x50;
 /// In an `Img`: its source (an `ImageSource`, 32 bytes), its grayscale byte.
-const IMG_SOURCE: u64 = 0x4f0;
-const IMG_GRAYSCALE: u64 = 0x531;
+const IMG_SOURCE: u64 = 0x4f8;
+const IMG_GRAYSCALE: u64 = 0x539;
 /// `ImageSource` tags: 0 = a path or URL as a 24-byte small string (at `+8`);
 /// 4 = `Custom(Arc<dyn Fn>)`, the Arc and its vtable.
 const SOURCE_PATH: u64 = 0;
 const SOURCE_CUSTOM: u64 = 4;
-/// Discord's custom emoji loader (vtable): size 0xd8, called through `+0x8a250b0`.
-const EMOJI_LOADER: (u64, u64, u64) = (0x18c994e0, 0xd8, 0x8a250b0);
-/// mana's URL loader (vtable): size 0x90, called through `+0x9b7d9cc`. Its URL
+/// Discord's custom emoji loader (vtable): size 0xd8, called through `+0x9498390`.
+const EMOJI_LOADER: (u64, u64, u64) = (0x1a37e520, 0xd8, 0x9498390);
+/// mana's URL loader (vtable): size 0x90, called through `+0xa56e870`. Its URL
 /// (a 24-byte small string) is at `+0x40` of the closure, after the Arc's two counts.
-const URL_LOADER: (u64, u64, u64) = (0x18d53bb8, 0x90, 0x9b7d9cc);
+const URL_LOADER: (u64, u64, u64) = (0x1a423b28, 0x90, 0xa56e870);
 const URL_AT: u64 = 0x10 + 0x40;
 /// Code the emoji part relies on without calling: the fill's only caller
 /// (builds the closure), the div paint that hands it the Img, the `Img`
-/// constructor (source at `+0x4f0`, grayscale `+0x531` = 0), `paint_image`
+/// constructor (source at `+0x4f8`, grayscale `+0x539` = 0), `paint_image`
 /// (grayscale into the sprite), the custom emoji source and request, the URL
 /// source, both loaders' calls, Discord's `emoji/…svg` reader and writer, the
 /// rich text icon node and its path-to-source choice (a bare `.svg` path is
-/// tag 0, `+0x9ba5254`; a URL goes to the URL loader, `+0x90af208`), the
+/// tag 0, `+0xa593e10`; a URL goes to the URL loader, `+0x96d9230`), the
 /// small string reader, and the view paint that pushes each view on the stack.
 const EMOJI_RELIED: &[Range] = &[
-    (0xa03167c, 0xa031994, 0xfe247ac06ba3ab76),
-    (0xa004ba4, 0xa004e08, 0x2a82592f0b687afe),
-    (0xa0a0220, 0xa0a055c, 0x68c97cd1b1fc5b86),
-    (0x9b1f4e4, 0x9b1f59c, 0xbc2705603249b4a4),
-    (0xa105d68, 0xa1068f8, 0xdc346935b66ab0cf),
-    (0x8a0bb7c, 0x8a0bcac, 0xb59d4cb1466a92d3),
-    (0x8a4cc5c, 0x8a4cce0, 0x3e423558e810a008),
-    (0x9ba7244, 0x9ba7358, 0x906c64c3a671b384),
-    (0x8a250b0, 0x8a250ec, 0xbd89ff7135fe88ac),
-    (0x9b7d9cc, 0x9b7da08, 0x6b885d699443bbf9),
-    (0x741c8e0, 0x741c974, 0x82dad0e24720a410),
-    (0x74074f4, 0x7407870, 0x1e6ff927532264c3),
-    (0x8ed7380, 0x8ed8360, 0x26528516ba2847e6),
-    (0x9286574, 0x9286a20, 0x1a59bf7b7b6b8526),
-    (0x9ba5254, 0x9ba52c8, 0xf63b79c101510d1d),
-    (0x9b9d2b0, 0x9b9d3b0, 0xf608054337173669),
-    (0x90af208, 0x90af324, 0xd15cfb26ea7cc9fd),
-    (0xa149884, 0xa1498c0, 0x3358b26630209de8),
-    (0xa118e98, 0xa119c68, 0x622ccff771928ff7),
+    (0xa94d400, 0xa94d6a8, 0x45a846f67d05675b),
+    (0xab7e43c, 0xab7e6a0, 0x98d2fca82a53fcd1),
+    // From the div paint to the fill's caller, each handing the closure's words on.
+    (0xa95065c, 0xa950abc, 0xdafa7a0fcd23d164),
+    (0xa987594, 0xa9878b8, 0x352ae8c73e7a7d81),
+    (0xa934c04, 0xa9350fc, 0x1556413bd722191b),
+    (0xa94c488, 0xa94c61c, 0xef60777abb9f82ec),
+    (0xa993214, 0xa993474, 0xfcef1e349c0f302e),
+    (0xa6c48e0, 0xa6c4964, 0x943c5da55ffa8de2),
+    (0xaa007c0, 0xaa01480, 0xecee951fc9b91cff),
+    (0x947d5dc, 0x947d70c, 0xe638983bd03bddfd),
+    (0x94c933c, 0x94c93c0, 0x44aea923569fdd4b),
+    (0xa595c78, 0xa595d94, 0xe14f6f9678107db6),
+    (0x9498390, 0x94983cc, 0xaa9f9a4a67e1ae66),
+    (0xa56e870, 0xa56e8ac, 0x51a52f7473e8679c),
+    (0x7eefa0c, 0x7eefaa0, 0xa9d2ff434a7a0d5f),
+    (0x7edc614, 0x7edc990, 0x383636a001025be5),
+    (0x9972b40, 0x9973c48, 0x7c938e9428e44298),
+    (0x99067d0, 0x9906ca8, 0xab2321540083671e),
+    (0xa593e10, 0xa593e84, 0x34c9b4bd4db014b3),
+    (0xa58c008, 0xa58c108, 0x8ae39750801cb37d),
+    (0x96d9230, 0x96d9354, 0xbec052d6201630f6),
+    (0xab87f04, 0xab87f40, 0x3358b26630209de8),
+    (0xaa1427c, 0xaa15104, 0xc6fdb188d4fcabc2),
 ];
 
-/// Rare part field of an element, the grayscale byte in the rare part.
+/// Rare part field of an element; in the rare part, leyline's saturation byte:
+/// 0 = not set, else 1 + the percentage (0 % to 254 %), so 1 is saturation 0.
 const EL_RARE: u64 = 0xa8;
-const RARE_GRAY: u64 = 0x2b3;
+const RARE_SATURATION: u64 = 0x2d6;
+const NO_SATURATION: u8 = 1;
 /// The effect's saturation.
 const SATURATION: u64 = 0x78;
 /// Window fields.
-const ENTITY_STACK: u64 = 0x2ca0;
-const MOUSE: u64 = 0x4048;
+const ENTITY_STACK: u64 = 0x2e38;
+const MOUSE: u64 = 0x42e0;
 /// Saturation while hovered: full colour to the eye, still the effect path
 /// (the wrapper's prepaint read the wrapper's own saturation, 0, and chose
 /// the effect path; exactly 1.0 here would make the paint skip the effect).
 /// The probe only ever writes the stack copy the wrapper's paint makes from
-/// the wrapper (`+0x95b9658`), so the next paint reads 0 again: a faded value
+/// the wrapper (`+0x9eef088`), so the next paint reads 0 again: a faded value
 /// is never taken for Discord's own saturation.
 const HOVERED: f32 = 0.999;
 
@@ -429,7 +446,7 @@ enum Item {
 }
 
 /// Stickers' places start here in `media-{message}-{place}` (the sticker accessory adds
-/// `0xbb8` to the sticker's index, `+0x28595b0`); attachments' places are 0 to 9.
+/// `0xbb8` to the sticker's index, `+0x6568f50`); attachments' places are 0 to 9.
 const STICKER_PLACES: u64 = 3000;
 
 /// `prefix<digits>-<digits>` exactly.
@@ -466,7 +483,7 @@ fn gray(item: Item, look: impl Fn(u64) -> Option<crate::message_row::Look>) -> b
     }
 }
 
-/// Leyline's grayscale on a box (Discord's own steps); the handle back.
+/// Leyline's saturation 0 on a box (Discord's own steps); the handle back.
 unsafe fn set_gray(handle: u64) -> u64 {
     let base = BASE.load(Ordering::Relaxed);
     let make_mut: unsafe extern "C-unwind" fn(*mut u64) -> u64 = std::mem::transmute((base + MAKE_MUT.0) as usize);
@@ -477,11 +494,11 @@ unsafe fn set_gray(handle: u64) -> u64 {
     let rare_slot = (el + EL_RARE) as *mut u64;
     if *rare_slot == 0 { *rare_slot = new_rare(); }
     let rare = rare_mut(rare_slot);
-    *((rare + RARE_GRAY) as *mut u8) = 1;
+    *((rare + RARE_SATURATION) as *mut u8) = NO_SATURATION;
     slot
 }
 
-/// The spoiler ids Discord's non-visual list (`+0x571f994`) gives a file card,
+/// The spoiler ids Discord's non-visual list (`+0x65bff7c`) gives a file card,
 /// an audio player and a text preview, each set just before that item's
 /// `non-visual-{message}-{place}` box (a voice message has none).
 const COLOUR_KINDS: [&[u8]; 3] = [b"file-spoiler-", b"audio-spoiler-", b"text-preview-spoiler-"];
@@ -665,14 +682,14 @@ fn deleted_row(window: u64) -> Option<(u64, u64, u64)> {
 }
 
 /// Discord's bundled Twemoji picture of a unicode emoji: `emoji/` + its code
-/// points in hex joined by `-` + `.svg`, the path `+0x74074f4` writes and
-/// `+0x741c8e0` reads back.
+/// points in hex joined by `-` + `.svg`, the path `+0x7edc614` writes and
+/// `+0x7eefa0c` reads back.
 fn unicode_emoji_path(path: &[u8]) -> bool {
     let Some(points) = path.strip_prefix(b"emoji/").and_then(|p| p.strip_suffix(b".svg")) else { return false };
     !points.is_empty() && points.split(|&b| b == b'-').all(|p| (1..=6).contains(&p.len()) && p.iter().all(u8::is_ascii_hexdigit))
 }
 
-/// Where a 24-byte small string (mana's URL; as `+0xa149884` reads it) keeps
+/// Where a 24-byte small string (mana's URL; as `+0xab87f04` reads it) keeps
 /// its text: inline (tag = length), or behind a pointer (tag 0x18: static,
 /// 0x19: an `Arc<str>`, text after its two counts).
 #[derive(Debug, PartialEq)]
@@ -795,7 +812,7 @@ static FILL_ORIGINAL: AtomicU64 = AtomicU64::new(0);
 /// probed), or 0: no fade for emoji (its guards didn't match).
 static EFFECT_CALL: AtomicU64 = AtomicU64::new(0);
 
-/// gpui-pre's image fill, replaced: Discord's own fill, inside a saturation
+/// gpui's image fill, replaced: Discord's own fill, inside a saturation
 /// group while an emoji fades.
 unsafe extern "C-unwind" fn fill(c: u64, window: u64) -> u64 {
     let original: unsafe extern "C-unwind" fn(u64, u64) -> u64 = std::mem::transmute(FILL_ORIGINAL.load(Ordering::Relaxed) as usize);
@@ -908,14 +925,14 @@ fn loader_is(loader: (u64, u64, u64), word: impl Fn(u64) -> Option<u64>, base: u
 /// calls (effect and closure layout, every way through it paints the child
 /// once), the children paint that calls the child, the effects check that
 /// picks the way, and begin- and end-effect (a pair kept within one paint: op
-/// 0xf and 0x10 on the frame's list, the nesting count `+0x830` up and down, a
-/// skipped group `+0x828` or the group stack `+0x5e0` pushed and popped).
+/// 0x11 and 0x12 on the frame's list, the nesting count `+0x848` up and down, a
+/// skipped group `+0x840` or the group stack `+0x5e0` pushed and popped).
 const FADE_RELIED: &[Range] = &[
     EFFECT,
     CHILD_PAINT,
-    (0xa0e0144, 0xa0e017c, 0x53cd68857eff415d),
-    (0x9fc44f8, 0x9fc4e2c, 0x272c420312bd9332),
-    (0x9fc39c0, 0x9fc44f8, 0xf0f7cec691d56b2c),
+    (0xa9dd81c, 0xa9dd85c, 0x504756c53f3cd051),
+    (0xab40790, 0xab41084, 0xffb672f5a7760a72),
+    (0xab3fc40, 0xab40790, 0x77979b752a9c7c7c),
 ];
 
 /// The emoji part: its code, and both loaders' vtables as they are in memory;
@@ -1103,9 +1120,9 @@ mod tests {
     #[test]
     fn a_loader_is_known_by_its_size_and_call() {
         let words = |w: [u64; 4]| move |i: u64| w.get(i as usize).copied();
-        assert!(loader_is(EMOJI_LOADER, words([1, 0xd8, 8, 0x1000 + 0x8a250b0]), 0x1000));
-        assert!(!loader_is(EMOJI_LOADER, words([1, 0xd8, 8, 0x8a250b0]), 0x1000));
-        assert!(!loader_is(EMOJI_LOADER, words([1, 0x90, 8, 0x1000 + 0x8a250b0]), 0x1000));
+        assert!(loader_is(EMOJI_LOADER, words([1, 0xd8, 8, 0x1000 + 0x9498390]), 0x1000));
+        assert!(!loader_is(EMOJI_LOADER, words([1, 0xd8, 8, 0x9498390]), 0x1000));
+        assert!(!loader_is(EMOJI_LOADER, words([1, 0x90, 8, 0x1000 + 0x9498390]), 0x1000));
         assert!(!loader_is(URL_LOADER, |_| None, 0));
     }
 
@@ -1135,13 +1152,13 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: every guard and hook point
-    /// against the frozen copy of stable 2.0.101652, both loaders' vtables, and
+    /// against the frozen copy of stable 2.0.101989, both loaders' vtables, and
     /// the fill's closure fields.
     #[test]
     #[ignore]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m, &[], &[DISPATCH]), Ok(()));
         assert_eq!(check(&m, EMOJI_RELIED, &[FILL]), Ok(()));
@@ -1163,8 +1180,8 @@ mod tests {
             let page = ((m.text_base + at) & !0xfff).wrapping_add_signed(imm << 12);
             page + ((b >> 10) & 0xfff) as u64 - m.text_base
         };
-        assert_eq!(adrp_add(0x8a0bc58), EMOJI_LOADER.0);
-        assert_eq!(adrp_add(0x9ba7308), URL_LOADER.0);
+        assert_eq!(adrp_add(0x947d6b8), EMOJI_LOADER.0);
+        assert_eq!(adrp_add(0xa595d44), URL_LOADER.0);
         let data = |off: u64| {
             let s = m.sections.iter().find(|s| s.addr <= m.text_base + off && m.text_base + off < s.addr + s.size).unwrap();
             let at = (s.offset + m.text_base + off - s.addr) as usize;
@@ -1176,10 +1193,10 @@ mod tests {
         // The fill's closure: `[x0]` is the Img (`ldr x19, [x0]`), `[+0x38]` the
         // byte that becomes paint_image's w6 (`ldp x25, x8, [x22, #0x30]`, then
         // `ldrb w6, [x8]`), `[+0x50]` the box (`ldp x24, x28, [x22, #0x50]`).
-        assert_eq!(word(0xa0ac888), 0xf940_0013);
-        assert_eq!(word(0xa0acc48), 0xa943_22d9);
-        assert_eq!(word(0xa0acc58), 0xa945_72d8);
-        assert_eq!(word(0xa0ace60), 0x3940_0106);
+        assert_eq!(word(0xa994e14), 0xf940_0013);
+        assert_eq!(word(0xa9951d8), 0xa943_22d9);
+        assert_eq!(word(0xa9951e8), 0xa945_72d8);
+        assert_eq!(word(0xa9953f0), 0x3940_0106);
         let mut other = file.clone();
         let at = (text.offset + m.text_base + FILL.0 + 8 - text.addr) as usize;
         other[at] ^= 1;
@@ -1187,25 +1204,36 @@ mod tests {
 
         // The emoji fade: its guards, and what it relies on in them.
         assert_eq!(check(&m, FADE_RELIED, &[]), Ok(()));
-        // Each of the fill's four calls: `mov x0, sp; mov x1, x19; bl FILL`, and
+        // Each of the fill's four calls: `add x0, sp, #0x10; mov x1, x19; bl FILL`, and
         // nothing after it reads x0 (a byte store, a branch, a load from x19).
         let bl = |at: u64, to: u64| 0x9400_0000 | (((to as i64 - at as i64) >> 2) as u32 & 0x03ff_ffff);
-        for (call, next) in [(0xa03172c, 0x5280_0068), (0xa0317a4, 0x1400_0069), (0xa0318b0, 0x5280_0068), (0xa031928, 0xf956_6e68)] {
-            assert_eq!((word(call - 8), word(call - 4), word(call), word(call + 4)), (0x9100_03e0, 0xaa13_03e1, bl(call, FILL.0), next), "+{call:#x}");
+        for (call, next) in [(0xa94d4a0, 0x5280_0068), (0xa94d518, 0x1400_0053), (0xa94d5cc, 0x5280_0068), (0xa94d644, 0xf957_3a68)] {
+            assert_eq!((word(call - 8), word(call - 4), word(call), word(call + 4)), (0x9100_43e0, 0xaa13_03e1, bl(call, FILL.0), next), "+{call:#x}");
         }
         // The children paint: `ldr x8, [x0]; ldrb w8, [x8, #0x10]; tbz w8, #0, panic;
         // ldp x8, x9, [x0, #8]; ldr x3, [x9, #0x30]; mov x0, x8; br x3`.
         let child: Vec<u32> = (0..7).map(|i| word(CHILD_PAINT.0 + i * 4)).collect();
         assert_eq!(child, [0xf940_0008, 0x3940_4108, 0x3600_00a8, 0xa940_a408, 0xf940_1923, 0xaa08_03e0, 0xd61f_0060]);
-        // The effect paint reads opacity, blur (`+0x70`), saturation, the other
-        // factor (`+0x78`), the mask tag (`+0`) and `+0x80` from x2.
-        assert_eq!([word(0x93fe328), word(0x93fe32c), word(0x93fe330), word(0x93fe334)], [0x2d4e_3c4c, 0x2d4f_384d, 0xb940_005a, 0xbd40_8041]);
+        // The effect paint reads from x2: `ldr s14, [x2, #0x70]` (opacity), `ldr s13,
+        // [x23, #0x74]!` (x23 = x2, blur), `ldp s12, s11, [x2, #0x78]` (saturation, the
+        // other factor), `ldr w27, [x2]` (mask tag), `ldr s1, [x24, #0x80]!` (x24 = x2).
+        for (at, code) in [(0x9daf9ac, 0xbd40_704e), (0x9daf9b4, 0xbc47_4eed), (0x9daf9b8, 0x2d4f_2c4c), (0x9daf9bc, 0xb940_005b), (0x9daf9c4, 0xbc48_0f01)] {
+            assert_eq!(word(at), code, "+{at:#x}");
+        }
+        // Discord's saturation setter stores 1 + the percentage (`add w8, w8, #1; strb w8,
+        // [x0, #0x2d6]`), and its story asks for 0 (`movi.2d v0, #0; bl`).
+        assert_eq!([word(0x7d5b5e4), word(0x7d5b5e8)], [0x1100_0508, 0x390b_5808]);
+        assert_eq!([word(0x7d5700c), word(0x7d57010)], [0x6f00_e400, bl(0x7d57010, 0x7d5b580)]);
+        // A sticker's place: `add x8, x19, #0xbb8`.
+        assert_eq!(word(0x6568f50), 0x912e_e268);
         // Its closure's flag (`ldr x8, [x20]; ldrb w8, [x8]; tbz`) on every way
         // through, and the child paints from `[x20 + 0x20]` (`ldp x21, x0, [x20, #0x18]`
         // or `ldr x0, [x20, #0x20]`), each followed by `bl CHILD_PAINT`.
-        for at in [0x93fe7b4, 0x93fe828, 0x93fe8c8, 0x93fe95c, 0x93fe9fc] {
+        for at in [0x9dafcd0, 0x9daff14, 0x9daffb4, 0x9db0048, 0x9db00e8] {
             assert_eq!(word(at), bl(at, CHILD_PAINT.0), "+{at:#x}");
         }
+        let paints = (EFFECT.0..EFFECT.1).step_by(4).filter(|&at| word(at) == bl(at, CHILD_PAINT.0)).count();
+        assert_eq!(paints, 5, "no other way paints the child");
     }
 
     #[test]

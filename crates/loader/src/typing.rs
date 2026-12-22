@@ -59,16 +59,17 @@ struct Cancel {
     /// The task's code after its first 16 bytes (Vinny's hook sits there), and
     /// "typing stopped", (&store, channel): start, end and FNV-1a of each.
     code: [(u64, u64, u64); 2],
-    /// The inner future's vtable, and the `poll` in it.
+    /// The inner future's vtable, and the `poll` in it. (2.0.101989 has three
+    /// equal vtables with this `poll`; this is the one "start typing" gets.)
     inner: (u64, u64),
 }
 
-/// Stable 2.0.101652. In the task, the channel is at +0x10 and the inner future
+/// Stable 2.0.101989. In the task, the channel is at +0x10 and the inner future
 /// is moved to +0x28 before it is polled.
 static CANCEL: Cancel = Cancel {
-    task: 0xaf3a674,
-    code: [(0xaf3a684, 0xaf3af30, 0x6082c146b9db9afb), (0xb1bf1c0, 0xb1bf2c0, 0x4a9a8057093688aa)],
-    inner: (0x18e9d2c0, 0xb558218),
+    task: 0xbac5150,
+    code: [(0xbac5160, 0xbac5a40, 0x2d5913a339d32733), (0xbd62b28, 0xbd62c28, 0x6c1d3bc464e9e378)],
+    inner: (0x1a5a2bd8, 0xc3f8cec),
 };
 
 impl Cancel {
@@ -191,12 +192,12 @@ mod tests {
     }
 
     /// `cargo test -- --ignored the_frozen_build`, on a Mac with Vinny's kept
-    /// copy of stable 2.0.101652.
+    /// copy of stable 2.0.101989.
     #[test]
     #[ignore]
     fn the_frozen_build_can_cancel() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let text = m.section("__TEXT", "__text").unwrap();
         let read = |at: u64, len: usize| {
@@ -204,6 +205,8 @@ mod tests {
             m.data.get(off..off + len).map(<[u8]>::to_vec)
         };
         assert!(CANCEL.fits(read));
+        // `check`: ldrb w8, [x0, #0x20] right after the prologue.
+        assert_eq!(read(CANCEL.task + 0x28, 4), Some(0x39408008u32.to_le_bytes().to_vec()));
         // One byte off anywhere, and it isn't used.
         assert!(!CANCEL.fits(|at, len| read(at, len).map(|mut c| { c[len - 1] ^= 1; c })));
     }

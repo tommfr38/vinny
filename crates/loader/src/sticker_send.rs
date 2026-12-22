@@ -2,8 +2,8 @@
 //! above the box when picked, and the message sent with it asks the plugins
 //! first (`send_hook.rs`), so FakeNitro can send a link in its place.
 //!
-//! Stable 2.0.101652 (`vault/Research/FakeNitro Stickers Send.md`). Every
-//! sticker picked in the chat box goes through one dispatch, `+0x5218060(pane,
+//! Stable 2.0.101989 (`vault/Research/FakeNitro Stickers Send.md`). Every
+//! sticker picked in the chat box goes through one dispatch, `+0x3c850ec(pane,
 //! &item, source, stage, has nonce, nonce, cx)`. With `stage` set it waits above
 //! the box ("staged"); else it is sent at once, from Discord's own task, where
 //! no plugin is asked. Discord stages when the box has text, files or a sticker
@@ -21,7 +21,7 @@
 //! Sent at once, as Vencord does: when Discord would have sent the sticker
 //! picked at once (an empty box), Vinny stages it and then does what Enter
 //! does, through Discord's own submit, so the message passes the send hook like
-//! any other. Only the picker's own handler `+0x5217d4c` has the window submit
+//! any other. Only the picker's own handler `+0x3c84dd8` has the window submit
 //! needs (measured: the window it gets is the one submit gets on Enter, and
 //! both `cx` hold the same app and pane). An animated sticker goes at once only
 //! if its GIF is made already (picked before); else it waits for Enter. If a
@@ -44,43 +44,43 @@ use crate::native::STICKER_BYPASS;
 type Range = (u64, u64, u64);
 
 /// The dispatch, hooked. Nothing PC-relative in its first 16 bytes.
-const DISPATCH: Range = (0x5218060, 0x52181a0, 0xee026bc72a5b105f);
+const DISPATCH: Range = (0x3c850ec, 0x3c8522c, 0xea367fb2f2902b72);
 /// `(&client, channel; x8 = item or -1)`: a copy of the chat box's staged sticker.
-const PEEK: Range = (0xabf6c80, 0xabf6d94, 0x58aaab930dd06647);
-/// `(&item)`: frees a copy (a branch to the second).
-const DROP_ITEM: Range = (0xc18d1dc, 0xc18d1e0, 0xd788d87bf56d0f8e);
-const DROP_ITEM_BODY: Range = (0xc18cddc, 0xc18ce18, 0x968933fd6b67255d);
+const PEEK: Range = (0xb74766c, 0xb747780, 0x0126abf539e63a4c);
+/// `(&item)`: frees a copy (it ends in the second, which frees the name).
+const DROP_ITEM: Range = (0xb7440d4, 0xb744110, 0xe81e2e2cd21ae089);
+const DROP_ITEM_BODY: Range = (0x498b0d0, 0x498b0dc, 0x23059ea3f68689f6);
 /// `(&client, channel) -> removed`: takes the staged sticker off, as its ✕ does.
-const REMOVE: Range = (0x5064444, 0x5064518, 0xeba30eadcde4a2e8);
+const REMOVE: Range = (0x60a4ba8, 0x60a4c7c, 0x67fd7a81e9d4ce18);
 /// `(cx) -> &store`: the client in the store at `+0x20`.
-const STORE: Range = (0x5299ecc, 0x5299f58, 0x4212d5676b76a9b2);
+const STORE: Range = (0x3d06ea0, 0x3d06f2c, 0xf218e637aa17a800);
 
 /// Relied on for what they do, not called: staging (the store under the
 /// channel); the take in the text send (what the send hook's peek sees); the
 /// message classifier's peek and drop (how a copy is read and freed).
 const MEANING: [Range; 3] = [
-    (0x521855c, 0x5218738, 0x4601b26347a87fb3),
-    (0x5064624, 0x506472c, 0x282455d74dfcc434),
-    (0xabfab38, 0xabfabb8, 0xd4c18b5d514ab13e),
+    (0x3c855e8, 0x3c857c4, 0x8f82e71788f1bca5),
+    (0x60a4d88, 0x60a4e90, 0x82050fbddb08a755),
+    (0xb74a864, 0xb74a8e4, 0x00020605e9120933),
 ];
 
 /// The picker's handler for a pick, hooked: `(pane, &item, source, x3, x4,
-/// window, cx)`, from the pane's trait slot `+0x52acc30` (the one a click in
+/// window, cx)`, from the pane's trait slot `+0x3a01018` (the one a click in
 /// the picker takes). Nothing PC-relative in its first 16 bytes.
-const PICK: Range = (0x5217d4c, 0x5217ea8, 0xa1d791c46006cd0b);
+const PICK: Range = (0x3c84dd8, 0x3c84f34, 0xb53af3b11907168e);
 /// Discord's submit, what Enter does: `(pane, 1, window, cx)`.
-const SUBMIT: Range = (0x52038dc, 0x5204104, 0xaa00fff289686ace);
+const SUBMIT: Range = (0x3c6ff0c, 0x3c70734, 0xd847f99daca55978);
 /// Relied on, not called: the trait slot that hands the picker's handler the
 /// window (x5) and `cx` (x6); the Enter slot that calls submit with 1.
 const PICK_MEANING: [Range; 2] = [
-    (0x52acc30, 0x52acc78, 0x87e9ffaab2a411b1),
-    (0x52a8f24, 0x52a8f34, 0xf691964e601d0465),
+    (0x3a01018, 0x3a01060, 0x6be23d3b95c95611),
+    (0x39fb464, 0x39fb474, 0xf94e59b2612c5ddc),
 ];
 
 /// In the store: the client. In the client: the cache. In the pane: whether it
 /// has a channel, and the channel.
 const STORE_CLIENT: u64 = 0x20;
-const CLIENT_CACHE: u64 = 0x798;
+const CLIENT_CACHE: u64 = 0x7d8;
 const PANE_CHANNEL: u64 = 0x8;
 /// In a sticker item: the sticker's id.
 const ITEM_ID: usize = 0x18;
@@ -363,12 +363,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen
-    /// copy of stable 2.0.101652.
+    /// copy of stable 2.0.101989.
     #[test]
     #[ignore]
     fn these_are_the_functions_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let all = |m: &vinny_hook::macho::MachO| check(m, [DISPATCH, PEEK, DROP_ITEM, DROP_ITEM_BODY, REMOVE, STORE]).and(check(m, MEANING));
         assert_eq!(all(&m), Ok(()));

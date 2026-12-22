@@ -290,7 +290,7 @@ pub fn save_table() {
             menu: MenuBuild { row: moved(m.row), ctx: moved(m.ctx), push: moved(m.push), logout_id: m.logout_id, list_from_slot: m.list_from_slot, check: range(m.check) },
             page: PageBuild {
                 content: moved(p.content), page_at: p.page_at, section_page: p.section_page, sidebar: moved(p.sidebar), title: moved(p.title),
-                set_page: moved(p.set_page), notify: moved(p.notify), check: p.check.map(range), layer: range(p.layer), next_frame: range(p.next_frame), scroll: range(p.scroll),
+                set_page: moved(p.set_page), notify: moved(p.notify), notify_table: p.notify_table, check: p.check.map(range), layer: range(p.layer), next_frame: range(p.next_frame), scroll: range(p.scroll),
             },
             ui: UiBuild {
                 div_new: moved(u.div_new), style_mut: moved(u.style_mut), push: moved(u.push), child_div: moved(u.child_div), child_button: moved(u.child_button),
@@ -301,6 +301,7 @@ pub fn save_table() {
                 hitbox_behavior: u.hitbox_behavior, element_id: u.element_id, source: u.source, svg_transform: u.svg_transform,
                 style_default: if u.style_default == 0 { 0 } else { moved(u.style_default) }, hover_style: u.hover_style, group: u.group, group_hover: u.group_hover,
                 text_replace: if u.text_replace == 0 { 0 } else { moved(u.text_replace) }, downgrade: if u.downgrade == 0 { 0 } else { moved(u.downgrade) },
+                layout: u.layout,
             },
             theme: table.theme.map(range),
             colour_table: table.colour_table,

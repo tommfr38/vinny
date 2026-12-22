@@ -1,7 +1,7 @@
 //! MessageLogger: the requests Discord builds from a message's cached attachment list never carry
 //! the attachments MessageLogger marked deleted.
 //!
-//! Why (stable 2.0.101652, `vault/Research/MessageLogger Media.md` § Requests that carry the
+//! Why (stable 2.0.101989, `vault/Research/MessageLogger Media.md` § Requests that carry the
 //! attachment list): with `logDeletedAttachments`, an attachment an edit removed stays in Discord's
 //! cached message (the gateway's MESSAGE_UPDATE is rewritten to keep it; Vinny draws it gray). Some
 //! of Discord's requests list the message's attachments as the cache has them, so the server was
@@ -9,30 +9,30 @@
 //! on a second image silently failed after the first was removed).
 //!
 //! The requests that list the cached attachments, all PATCHes of the message
-//! (`endpoints.rs:754/757`) with an `attachments` key:
-//! - **Remove Attachment** (`confirm_remove_attachment` `+0x547d34c`, `attachments.rs:180`) and
-//!   **Modify Attachment** (`+0x7088d74`, `uploads/modify.rs:263`) both ask
-//!   `+0xb0875a8(client, channel, message)` (`messages.rs:931`) for the message's attachment ids.
+//! (`endpoints.rs:793/796`) with an `attachments` key:
+//! - **Remove Attachment** (`confirm_remove_attachment` `+0x3b7e144`, `attachments.rs:194`) and
+//!   **Modify Attachment** (`+0x6a24984`, `uploads/modify.rs:267`) both ask
+//!   `+0xbc11084(client, channel, message)` (`messages.rs:933`) for the message's attachment ids.
 //!   It finds the message in the cache, under the cache lock, and returns `Ok(Vec<u64>)` (0x80-byte
 //!   result through x8: u32 tag -1 at +0, the `Vec`'s capacity, pointer and length at +8/+0x10/+0x18),
-//!   the `id` (item `+0x1f0`) of every 0x230-byte attachment (`+0xb2ed098`). Remove leaves out the
-//!   clicked id and sends `[{"id": …}, …]` (`+0x5570b08` → `+0x557d4a8`); Modify checks the id is in
-//!   the list (`+0xa13f6a4`) and maps every id to an item of the body (`+0x708b1dc`).
-//!   Vinny stands in for `+0xb0875a8`: Discord's own function runs, then the ids MessageLogger
+//!   the `id` (item `+0x1f0`) of every 0x230-byte attachment (`+0xbeb3b58`). Remove leaves out the
+//!   clicked id and sends `[{"id": …}, …]` (`+0x65710b4` → `+0x65769a4`); Modify checks the id is in
+//!   the list (`+0xab7e6bc`) and maps every id to an item of the body (`+0x6a273dc`).
+//!   Vinny stands in for `+0xbc11084`: Discord's own function runs, then the ids MessageLogger
 //!   marked deleted are taken out of the list it returned (the caller's own `Vec` of plain `u64`s:
 //!   the kept ones move down and the length drops; nothing to free, the capacity is unchanged).
-//! - **Add media to a forum post** (`+0x654f14c`, `forum_post_media.rs`) sends the post's cached
-//!   attachments, each serialized whole, then the new uploads: `+0x6539bd4(x0, &channel, &message,
-//!   location)` locks the cache, finds the message (`+0xd270734`: `[x2]` is the message id) and maps
-//!   `[message+0xa8 .. +len*0x230]` through `+0x6558158(begin, end)`, which only reads each item
-//!   (`&item` to `+0x6531d14`). Vinny stands in for both: around `+0x6539bd4` it notes the
+//! - **Add media to a forum post** (`+0x60a9578`, `forum_post_media.rs`) sends the post's cached
+//!   attachments, each serialized whole, then the new uploads: `+0x608da00(x0, &channel, &message,
+//!   location)` locks the cache, finds the message (`+0xe1945a4`: `[x2]` is the message id) and maps
+//!   `[message+0xa8 .. +len*0x230]` through `+0x60b19c8(begin, end)`, which only reads each item
+//!   (`&item` to `+0x6085ef4`). Vinny stands in for both: around `+0x608da00` it notes the
 //!   message's deleted attachment ids (asked before Discord's cache lock is taken) for this
-//!   thread; in `+0x6558158` it hands Discord a copy of the items without the deleted ones (a
+//!   thread; in `+0x60b19c8` it hands Discord a copy of the items without the deleted ones (a
 //!   bitwise copy in Vinny's memory, only read by Discord and freed by Vinny without dropping its
 //!   items, which stay owned by the cache).
 //!
-//! Not affected (checked): the text edit (`+0x5485dc0`, the outbox's `+0xaefbde8`) sends
-//! `content`, `allowed_mentions`, `components` only; Suppress Embeds and the like (`+0x548a62c`)
+//! Not affected (checked): the text edit (`+0x3b8d700`, the outbox's `+0xba79f48`) sends
+//! `content`, `allowed_mentions`, `components` only; Suppress Embeds and the like (`+0x3b9014c`)
 //! send `flags` only.
 //!
 //! When nothing of the message is marked deleted (MessageLogger off, `logDeletedAttachments` off,
@@ -50,35 +50,35 @@ use vinny_hook::inline::safe_read;
 
 type Range = (u64, u64, u64);
 
-/// `messages.rs:931`: the attachment ids of a cached message. Replaced.
-const CACHED_IDS: Range = (0xb0875a8, 0xb087920, 0x5c62e7555dd549a4);
+/// `messages.rs:933`: the attachment ids of a cached message. Replaced.
+const CACHED_IDS: Range = (0xbc11084, 0xbc113f8, 0x02e64035e4d5d377);
 /// What `CACHED_IDS` copies with: `[item+0x1f0]` of each 0x230-byte attachment, into a `Vec<u64>`.
-const ID_COPY: Range = (0xb2ed098, 0xb2ed1e0, 0x86be325659a7bcd7);
-/// Remove Attachment (`attachments.rs:180`): reads the result as described above.
-const REMOVE: Range = (0x547d34c, 0x547dc88, 0xcbfd6f905ac4e643);
-/// Remove's filter: every id but the clicked one (`[x10]`), each as `{"id": …}` (`+0x557d4a8`).
-const REMOVE_FILTER: Range = (0x5570b08, 0x5570c44, 0x666b409186fd7f4a);
-const ID_JSON: Range = (0x557d4a8, 0x557d648, 0x555521ba50ac0edd);
-/// Modify Attachment (`uploads/modify.rs:263`): reads the same result, checks the attachment is in
+const ID_COPY: Range = (0xbeb3b58, 0xbeb3ca0, 0xc49510cea49f49c8);
+/// Remove Attachment (`attachments.rs:194`): reads the result as described above.
+const REMOVE: Range = (0x3b7e144, 0x3b7ea40, 0x504c648cc14d7c8b);
+/// Remove's filter: every id but the clicked one (`[x10]`), each as `{"id": …}` (`+0x65769a4`).
+const REMOVE_FILTER: Range = (0x65710b4, 0x65711f0, 0xafbe688eda5e8210);
+const ID_JSON: Range = (0x65769a4, 0x6576b44, 0x578c25b79bd7830b);
+/// Modify Attachment (`uploads/modify.rs:267`): reads the same result, checks the attachment is in
 /// it (`slice::contains`), and maps each id to an item of the body.
-const MODIFY: Range = (0x7088d74, 0x7089dd0, 0x1a6281bbc60ad0a7);
-const CONTAINS: Range = (0xa13f6a4, 0xa13f740, 0x38c6f7aff771368b);
-const MODIFY_LIST: Range = (0x708b1dc, 0x708b2a4, 0xe58e789dad7e4079);
+const MODIFY: Range = (0x6a24984, 0x6a25748, 0x57d0f61492de720e);
+const CONTAINS: Range = (0xab7e6bc, 0xab7e780, 0xc068675b5d08eb6b);
+const MODIFY_LIST: Range = (0x6a273dc, 0x6a274a4, 0x3017f36af04bd95b);
 /// Add media to a forum post: the post's cached attachments, then the uploads.
-const FORUM_POST: Range = (0x654f14c, 0x6550778, 0x1b2830d88554ae0f);
+const FORUM_POST: Range = (0x60a9578, 0x60aa828, 0xcd06563126dd8791);
 /// `(x0, &channel, &message, location) -> Option<Vec<item>>`, under the cache lock. Replaced.
-const FORUM_EXISTING: Range = (0x6539bd4, 0x6539c70, 0x15733bf22e74a320);
+const FORUM_EXISTING: Range = (0x608da00, 0x608da9c, 0x40bcb5ec4655d5e7);
 /// The message lookup it uses: `x2` is the message id (`[arc+0x1f8]`, message `+0x1e8`).
-const FIND_MESSAGE: Range = (0xd270734, 0xd270964, 0x7e211436164f8969);
+const FIND_MESSAGE: Range = (0xe1945a4, 0xe194788, 0xbad81740383b884d);
 /// `(begin, end) -> Vec<item>` over the 0x230-byte attachments. Replaced.
-const FORUM_MAP: Range = (0x6558158, 0x65582f0, 0x087720e35d16b3e0);
+const FORUM_MAP: Range = (0x60b19c8, 0x60b1b60, 0x5254c31dc8ecabb6);
 /// What it runs on each attachment (`&item`) and its loop: they only read the items.
-const FORUM_ITEM: Range = (0x6531d14, 0x6531d84, 0x76d946429600cc65);
-const FORUM_LOOP: Range = (0x653a9f8, 0x653ab64, 0x18e91b71264c3b44);
+const FORUM_ITEM: Range = (0x6085ef4, 0x6085fb8, 0xa81b20c98f243510);
+const FORUM_LOOP: Range = (0x608f08c, 0x608f1f8, 0x3f395990c82cb7c4);
 
-/// A cached attachment: 0x230 bytes (`+0xb2ed098`'s stride, the message drop's `+0xdc41678`).
+/// A cached attachment: 0x230 bytes (`+0xbeb3b58`'s stride, the message drop's `+0xe8ccd84`).
 const ATTACHMENT_SIZE: usize = 0x230;
-/// Its id, as sent to Discord (`+0xb2ed098` copies it, `+0x557d4a8` sends it as `"id"`).
+/// Its id, as sent to Discord (`+0xbeb3b58` copies it, `+0x65769a4` sends it as `"id"`).
 const ATTACHMENT_ID: usize = 0x1f0;
 /// More attachments than this on one message is not a message Vinny expects (Discord allows 10;
 /// MessageLogger keeps the removed ones beside them).
@@ -454,12 +454,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable
-    /// 2.0.101652.
+    /// 2.0.101989.
     #[test]
     #[ignore]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         let text = m.section("__TEXT", "__text").unwrap();

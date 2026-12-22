@@ -94,11 +94,11 @@ struct PanelBuild {
     /// Where the controller's and the slash's file names are kept. (Their
     /// numbers are in `builds::Icons`.)
     icon_names: [u64; 2],
-    /// More code that has to be as measured: what `hover` jumps to.
+    /// More code that has to be as measured, like what `hover` jumps to.
     also: &'static [Range],
 }
 
-static BUILDS: [PanelBuild; 2] = [PanelBuild {
+static BUILDS: [PanelBuild; 3] = [PanelBuild {
     name: "Stable 687742",
     pair: (0x41b2774, 0x41b3518, 0x8da52da857d324db),
     new: (0x5b84694, 0x5b84774, 0xa3abf9808ef390ec),
@@ -147,6 +147,37 @@ static BUILDS: [PanelBuild; 2] = [PanelBuild {
     setting: (0x16, 0x191021e0, 0x135d7c58),
     icon_names: [0x12974b46, 0x12976bcc],
     also: &[(0x8da827c, 0x8da8410, 0xc2fc1a16b707d643)],
+}, PanelBuild {
+    name: "Stable 2.0.101989",
+    pair: (0x72b24d0, 0x72b3844, 0xfabfe32832422c02),
+    new: (0x9cec8a0, 0x9cec99c, 0xb0cca9e0a494e036),
+    style: (0x72ce4e0, 0x72ce57c, 0x62e811670e76e188),
+    child: (0x72b9834, 0x72b98b4, 0x4f13c2872d202725),
+    icon: (0x72b9974, 0x72b9a18, 0x8eb888936df7317c),
+    id: (0x72b9778, 0x72b9834, 0x1b486698e4042c28),
+    click: Click::Slot {
+        at: 0x90,
+        set: (0x72cd538, 0x72cd644, 0x650620189bf9519f),
+        drop: (0x96b2f60, 0x96b32e4, 0xc5ff92f9fd973185),
+        free: (0x98403a4, 0x984040c, 0x67ff3a08805d12b6),
+    },
+    unique: (0x9d01204, 0x9d012d0, 0xbdc7beb43f2a3699),
+    hover: (0x9c46360, 0x9c46368, 0x80b959e133b183bc),
+    text: (0x9a5acc8, 0x9a5ad70, 0xabea647e8e3eb77e),
+    scaled: (0x4c4c464, 0x4c4c490, 0x1c3b0715f1f0e373),
+    deliver: (0x6edb154, 0x6edb1f0, 0x8386896cb474b00b),
+    message: 3,
+    read: (0xb814e4c, 0xb81500c, 0xcb2cad34b4b6d641),
+    place: Some((0x1a5674f8, (0xbc86f78, 0xbc86f8c, 0xdb33173db626e05f))),
+    write: (0xbd7d780, 0xbd7d7f8, 0xba71dca81bf634d6),
+    store: (0xbc73ac4, 0xbc73ad4, 0xe4fc3e516754011e),
+    setting: (0x16, 0x1a8186f0, 0x161740c8),
+    icon_names: [0x152c0f7a, 0x152c3000],
+    // What `hover` jumps to; the way a box goes back to the pool, with its own
+    // copy of `drop`; the pool; the closure that shows `deliver`'s word order.
+    also: &[(0x9827354, 0x98274e8, 0xe3fcd80bc368f492), (0x9d0077c, 0x9d00c34, 0x15fdca77ce3f5d31),
+        (0x9b150ec, 0x9b15654, 0x164b5da510fcc1f4), (0x9b57798, 0x9b5794c, 0xde5213dcfaa9d74e),
+        (0x6f27c64, 0x6f27c80, 0x98a4aeaa034d5633)],
 }];
 
 impl PanelBuild {
@@ -737,16 +768,19 @@ mod tests {
         // What only one build has is guarded too.
         assert_eq!(BUILDS[0].ranges().len(), 15);
         assert_eq!(BUILDS[1].ranges().len(), 19);
+        assert_eq!(BUILDS[2].ranges().len(), 23);
     }
 
     /// `cargo test -- --ignored the_frozen_build`, on a Mac with Vinny's kept
-    /// copy of stable 2.0.101652.
+    /// copies of the stable builds.
     #[test]
     #[ignore]
     fn the_frozen_build_is_known() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
-        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
-        assert_eq!(choose(&m), Ok(1));
+        for (version, at) in [("2.0.101652", 1), ("2.0.101989", 2)] {
+            let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-{version}/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+            let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+            assert_eq!(choose(&m), Ok(at), "{version}");
+        }
     }
 }

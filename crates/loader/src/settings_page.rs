@@ -50,6 +50,8 @@ pub struct PageBuild {
     pub set_page: u64,
     /// gpui `App::notify(app, id_low, id_high)`: redraw the view with this id.
     pub notify: u64,
+    /// Where in the App notify's hash table is (control bytes, then its mask).
+    pub notify_table: u64,
     /// (start, end, FNV-1a) of the code these addresses were read from: the
     /// wrapper, the renderer, the text builder (used by `ui`), the sidebar wrapper, the page
     /// setter (where `page_at` and `PAGE_FLAGS` come from), notify and the page name.
@@ -58,7 +60,8 @@ pub struct PageBuild {
     /// x8. Hooked for popups, and only if this check matches.
     pub layer: (u64, u64, u64),
     /// gpui `Window::request_animation_frame(window, app)`: draw again next
-    /// frame. Without a match popups appear without animation.
+    /// frame. From 2.0.101989 on it takes only the window, and ignores the rest.
+    /// Without a match popups appear without animation.
     pub next_frame: (u64, u64, u64),
     /// The settings sidebar's scroll handler (see `sidebar_scroll`).
     pub scroll: (u64, u64, u64),
@@ -250,9 +253,9 @@ pub fn notify_entity(app: u64, id: u64) -> bool {
     let notify = NOTIFY.load(Ordering::Relaxed);
     if notify == 0 { return false; }
     // Discord's notify looks the entity up in a hash table of the App's (control
-    // bytes at +0x570, mask at +0x578; measured on stable 687742, where a wrong
-    // pointer crashed there). Only call it if that table is there.
-    let Some(w) = words::<2>(app + 0x570) else { return false };
+    // bytes at `notify_table`, then the mask; measured on stable 687742, where a
+    // wrong pointer crashed there). Only call it if that table is there.
+    let Some(w) = words::<2>(app + build().notify_table) else { return false };
     if w[0] == 0 || !(w[1].wrapping_add(1)).is_power_of_two() || vinny_hook::inline::safe_read(w[0], 8).is_none() { return false; }
     let f: Notify = unsafe { std::mem::transmute(notify as usize) };
     unsafe { f(app, id as u32, (id >> 32) as u32) };

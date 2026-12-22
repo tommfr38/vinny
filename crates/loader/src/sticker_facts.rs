@@ -4,7 +4,7 @@
 //! links and attach files there. For FakeNitro's sticker bypass, which decides
 //! with it as Vencord's does ([`StickerFacts`]).
 //!
-//! Stable 2.0.101652 (`vault/Research/FakeNitro Stickers Send.md`, Q5). Read
+//! Stable 2.0.101989 (`vault/Research/FakeNitro Stickers Send.md`, Q5). Read
 //! under Discord's cache lock, as `emoji_facts.rs` reads emoji, with Discord's
 //! own sticker lookup. Nothing is kept. Anything that isn't as expected means no
 //! facts, and no facts means FakeNitro leaves the sticker alone. Nothing is
@@ -24,30 +24,30 @@ type Range = (u64, u64, u64);
 
 /// `(stickers, id) -> &record`, or 0: Discord's own lookup (packs, servers,
 /// the rest). Reads only; the caller holds the cache's lock.
-const STICKER: Range = (0xd7b8b00, 0xd7b8d24, 0x634486fe24b55b66);
+const STICKER: Range = (0xe42f8cc, 0xe42faf0, 0x71ee9a3a9992c606);
 
 /// Not called. Each one reads a sticker's record the way Vinny does below: the
 /// check before a sticker is sent (its lookup, name and format); Discord's
 /// "can you send this sticker" (its pack, server, available and kind bytes);
 /// a helper that looks a sticker up from the locked cache as Vinny does.
 const READ_ALIKE: [Range; 3] = [
-    (0xac8fb2c, 0xac8fe8c, 0xa03cf6787c216d7b),
-    (0xd56fd1c, 0xd570090, 0xa2e929fc7cfaef35),
-    (0xd191778, 0xd19179c, 0x31c9a36727c13c90),
+    (0xb7da34c, 0xb7da6ac, 0x43a379106554469a),
+    (0xde7a018, 0xde7a2ac, 0x57fd7a862b757bad),
+    (0xe079ae4, 0xe079b08, 0x23df0f970711e608),
 ];
 
 /// The stickers, in the locked cache ([`Locked::cache`]; the check above adds
-/// `0xa990` to the lock's own word, which is 0x10 before it).
-const STICKERS: u64 = 0xa980;
-/// What the lookup reads of the stickers before anything else: the list's
-/// length and first entry, the two tables' control bytes and lengths.
-const LIST_LEN: usize = 0x18;
-const LIST_FIRST: usize = 0x30;
+/// `0xaed8` to the lock's own word, which is 0x10 before it).
+const STICKERS: u64 = 0xaec8;
+/// What the lookup reads of the stickers before anything else: the two tables'
+/// control bytes (the servers' only if there are any), and the list's first
+/// entry, read even when the list is empty.
+const SERVERS_CONTROL: usize = 0xe0;
+const SERVERS_LEN: usize = 0xf8;
+const PACKS_CONTROL: usize = 0x108;
+const LIST_FIRST: usize = 0x160;
 const LIST_NEXT: u64 = 0x130;
-const PACKS_CONTROL: usize = 0x40;
-const PACKS_LEN: usize = 0x58;
-const SERVERS_CONTROL: usize = 0x68;
-const MAP: usize = 0x88;
+const MAP: usize = 0x168;
 
 /// A sticker's record: pack `Option` (bit 0 of the first word), server
 /// `Option` (word, then the id), name `String` (capacity, pointer, length), id,
@@ -92,9 +92,9 @@ fn map_looks_right(map: u64) -> bool {
     let Some(m) = safe_read(map, MAP) else { return false };
     let readable = |at: Option<u64>| at.is_some_and(|p| p >= 0x1000 && safe_read(p, 8).is_some());
     let first = word(&m, LIST_FIRST);
-    readable(word(&m, SERVERS_CONTROL))
-        && (word(&m, PACKS_LEN) == Some(0) || readable(word(&m, PACKS_CONTROL)))
-        && (word(&m, LIST_LEN) == Some(0) || readable(first.and_then(|f| f.checked_add(LIST_NEXT))))
+    readable(word(&m, PACKS_CONTROL))
+        && (word(&m, SERVERS_LEN) == Some(0) || readable(word(&m, SERVERS_CONTROL)))
+        && readable(first.and_then(|f| f.checked_add(LIST_NEXT)))
 }
 
 /// The sticker's record as a fact. `Err` if it isn't what Vinny expects.
@@ -153,7 +153,7 @@ unsafe fn collect(discord: &Discord, cache: u64, channel: u64, id: u64, no_nitro
 /// the chat box. `None` if no running plugin asks, or Discord can't say.
 ///
 /// # Safety
-/// `cache` must be the client's cache (its `+0x798`) or 0, on Discord's UI
+/// `cache` must be the client's cache (its `+0x7d8`) or 0, on Discord's UI
 /// thread, where the chat box sends.
 pub unsafe fn of(cache: u64, channel: u64, id: u64) -> Option<StickerFacts> {
     if !crate::native::sticker_facts_wanted() || cache == 0 || channel == 0 || id == 0 { return None; }
@@ -276,15 +276,15 @@ mod tests {
     fn stickers_somewhere_else_are_never_looked_up() {
         let target = [0u64; 0x140 / 8];
         let mut map = [0u64; MAP / 8];
-        map[SERVERS_CONTROL / 8] = target.as_ptr() as u64;
-        assert!(map_looks_right(map.as_ptr() as u64), "empty lists, readable tables");
-        map[PACKS_LEN / 8] = 3;
-        assert!(!map_looks_right(map.as_ptr() as u64), "packs with no table");
         map[PACKS_CONTROL / 8] = target.as_ptr() as u64;
-        map[LIST_LEN / 8] = 1;
+        assert!(!map_looks_right(map.as_ptr() as u64), "no first entry: Discord reads it even when the list is empty");
         map[LIST_FIRST / 8] = target.as_ptr() as u64;
+        assert!(map_looks_right(map.as_ptr() as u64), "no servers, a readable table and list");
+        map[SERVERS_LEN / 8] = 3;
+        assert!(!map_looks_right(map.as_ptr() as u64), "servers with no table");
+        map[SERVERS_CONTROL / 8] = target.as_ptr() as u64;
         assert!(map_looks_right(map.as_ptr() as u64));
-        map[SERVERS_CONTROL / 8] = 0;
+        map[PACKS_CONTROL / 8] = 0;
         assert!(!map_looks_right(map.as_ptr() as u64), "the crash seen with the wrong address: a null table");
         assert!(!map_looks_right(0x10), "unmapped");
     }
@@ -309,12 +309,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen
-    /// copy of stable 2.0.101652.
+    /// copy of stable 2.0.101989.
     #[test]
     #[ignore]
     fn these_are_the_functions_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         let text = m.section("__TEXT", "__text").unwrap();

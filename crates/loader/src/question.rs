@@ -2,25 +2,26 @@
 //! dialogs. Vinny draws it over the whole window, with Discord's own buttons, and nothing is
 //! sent while it is open.
 //!
-//! Stable 2.0.101652 (research: `vault/Research/FakeNitro Hold On.md`).
+//! Stable 2.0.101989 (research: `vault/Research/FakeNitro Hold On.md`; the addresses and how to
+//! find them again: `vault/Research/Port 989 Drive.md`).
 //!
-//! **Where it is drawn.** The window's root view draw (`+0x5bdcec0(state, cx, window) ->
+//! **Where it is drawn.** The window's root view draw (`+0x4f4da0c(state, cx, window) ->
 //! AnyElement` through x8; window_root.rs and frame_root.rs) is wrapped. While a question is open
 //! in that window, the root's element goes in a box with the dialog over it. The root is drawn
 //! only when it is told to. Outside a draw (opening the dialog, a press) that is gpui's notify of
-//! the root (`+0xa0eb220(app, id)`). During the root's own draw (each frame of the fade) it is a
-//! request for the next frame (`+0x97dd668`, gpui's `request_animation_frame`): that one needs the
-//! view being drawn (`current_view()`, +0xa106984, which panics at window.rs:6150 outside a draw).
+//! the root (`+0xa9e8e0c(app, id)`). During the root's own draw (each frame of the fade) it is a
+//! request for the next frame (`+0xa1d86ac`, gpui's `request_animation_frame`): that one needs the
+//! view being drawn (`current_view()`, +0xaa0160c, which panics at window.rs:6150 outside a draw).
 //!
 //! **What the confirm button does.** It runs Discord's own send again, as Enter does, inside an
-//! update of the chat pane. This is how Discord's own "pane action" runner (`+0x54bd444`) does it:
-//! 1. gpui's entity read (`+0xa0d0398(app + 0x28, id) -> (data, vtable)`, null when the entity is
+//! update of the chat pane. This is how Discord's own "pane action" runners (`+0x39181e8` is one) do it:
+//! 1. gpui's entity read (`+0xab1a24c(app + 0x28, id) -> (data, vtable)`, null when the entity is
 //!    gone or busy): the pane must still be the one that asked, still in the same channel;
-//! 2. gpui's update (`+0xa0e9fdc(app, &entity, type name, length, &mut closure, vtable)`), which
-//!    leases the pane (`+0x9fe35b0`; a missing one would be a panic, hence the read first) and
+//! 2. gpui's update (`+0xa9e7b14(app, &entity, type name, length, &mut closure, vtable)`), which
+//!    leases the pane (`+0xab645a4`; a missing one would be a panic, hence the read first) and
 //!    calls the closure's `call_mut` with (closure, pane, vtable, app);
-//! 3. the closure makes the pane's Context and calls submit (`+0x52038dc(pane, 1, window, cx)`,
-//!    Enter's) or the edit's save (`+0x5236a48(pane, window, cx)`).
+//! 3. the closure makes the pane's Context and calls submit (`+0x3c6ff0c(pane, 1, window, cx)`,
+//!    Enter's) or the edit's save (`+0x3ca318c(pane, window, cx)`).
 //!
 //! The plugins then see the message again, with [`vinny::core::Clock::confirmed`] naming the
 //! plugin that asked. Any other way of closing the dialog sends nothing, and the box keeps its
@@ -45,21 +46,21 @@ use crate::ui;
 type Range = (u64, u64, u64);
 
 /// The window's root view draw. Wrapped.
-const ROOT: Range = (0x5bdcec0, 0x5bdd034, 0x8f61cafc4c188c82);
+const ROOT: Range = (0x4f4da0c, 0x4f4e20c, 0x4cfe2c8c8c218238);
 /// gpui's entity read: `(app + ENTITIES, id low, id high) -> (data, vtable)`.
-const READ: Range = (0xa0d0398, 0xa0d05d4, 0xbfe667ebca83e639);
+const READ: Range = (0xab1a24c, 0xab1a318, 0x846b1d798823e61b);
 /// gpui's update of an entity.
-const UPDATE: Range = (0xa0e9fdc, 0xa0ea1f0, 0xc1aafc722a3dc142);
+const UPDATE: Range = (0xa9e7b14, 0xa9e7d28, 0x3c638c83832d8309);
 /// Relied on, not called: what `UPDATE` calls to lease the entity and run the closure.
-const LEASE: Range = (0x9fe35b0, 0x9fe36bc, 0x9608865b72e7e835);
+const LEASE: Range = (0xab645a4, 0xab6468c, 0xc90b1a1382390f6a);
 /// gpui's notify: `(app, id low, id high)`.
-const NOTIFY: Range = (0xa0eb220, 0xa0ebb04, 0x9d11e27373acea45);
+const NOTIFY: Range = (0xa9e8e0c, 0xa9e9438, 0x843e186f7f39e559);
 /// Asks for another frame and notifies the view being drawn: `(window, app)`. Only during a draw.
-const NEXT_FRAME: Range = (0x97dd668, 0x97dd700, 0xd3189a623f6df19e);
+const NEXT_FRAME: Range = (0xa1d86ac, 0xa1d8740, 0xa6a25f20b5009b19);
 /// The chat pane's submit, what Enter does: `(pane, 1, window, cx)`.
-const SUBMIT: Range = (0x52038dc, 0x5204104, 0xaa00fff289686ace);
+const SUBMIT: Range = (0x3c6ff0c, 0x3c70734, 0xd847f99daca55978);
 /// The chat pane's "save the edit", what Enter does in the edit box: `(pane, window, cx)`.
-const SAVE: Range = (0x5236a48, 0x52372b8, 0x05a24a92c6cdb106);
+const SAVE: Range = (0x3ca318c, 0x3ca3b5c, 0x828f84308bda3f40);
 const ALL: [Range; 8] = [ROOT, READ, UPDATE, LEASE, NOTIFY, NEXT_FRAME, SUBMIT, SAVE];
 
 /// In gpui's App: its entities (what `READ` takes).
@@ -681,7 +682,7 @@ mod tests {
 
     #[test]
     fn the_closure_has_rusts_layout() {
-        // gpui reads call_mut at +0x20 (`LEASE`, +0x9fe3614).
+        // gpui reads call_mut at +0x20 (`LEASE`, +0xab64608).
         assert_eq!(std::mem::size_of::<VTable>(), 0x28);
         assert_eq!(AGAIN.0[4], run_again as *const ());
     }
@@ -690,10 +691,20 @@ mod tests {
     #[test]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for r in ALL { assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0); }
         vinny_hook::points::hookable(&m, m.text_base + ROOT.0).unwrap();
+        // What the calls rest on, decoded.
+        let text = m.section("__TEXT", "__text").unwrap();
+        let at = |o: u64| { let i = (text.offset + o + m.text_base - text.addr) as usize; u32::from_le_bytes(file[i..i + 4].try_into().unwrap()) };
+        assert_eq!(at(0x5074468), 0xaa0203e1, "mov x1, x2 (the root's draw takes its cx second...)");
+        assert_eq!(at(0x5074470), 0x17fb6567, "b +0x4f4da0c (...and the window third)");
+        assert_eq!(at(0x4f4da44), 0xf9400033, "ldr x19, [x1] (the cx: the app first)");
+        assert_eq!(at(0xab645dc), 0x9100a000, "add x0, x0, #0x28 (the app's entities)");
+        assert_eq!(at(0xab64608), 0xf9401328, "ldr x8, [x25, #0x20] (the closure's call_mut)");
+        assert_eq!(at(0x39fb46c), 0x52800021, "mov w1, #1 (Enter's flag)");
+        assert_eq!(at(0x3c8a11c), 0xf9400696, "ldr x22, [x20, #0x8] (the pane's channel)");
         let mut flipped = ROOT;
         flipped.2 ^= 1;
         assert_ne!(crate::settings_menu::section_hash(&m, flipped), Some(flipped.2));

@@ -1,23 +1,24 @@
 //! Redrawing every cached view of Discord's windows once: gpui's
-//! `Window::refresh` (stable 2.0.101652, `+0xa118178`).
+//! `Window::refresh` (stable 2.0.101989, `+0xaa135e0`).
 //!
 //! A message row's notify marks the row and the views above it changed, not
 //! the views inside it, so a cached child (the reaction bar: its own views,
 //! seen live) replays its last frame. When MessageLogger changes a row's look
 //! its reactions must change too: gray at once when the message is deleted,
 //! as Vencord's CSS does. `refresh` sets the window's `refreshing` flag, which
-//! the fork's cached prepaint (`+0xa11f874`, the read at `+0xa12182c`) checks
+//! the fork's cached prepaint (`+0xaa1c4c4`, the read at `+0xaa1df1c`) checks
 //! with `dirty_views`, so every cached view renders again once, and asks for a
 //! frame (`set_dirty` calls the platform waker). Discord calls it itself at the
 //! start of a draw, in `dispatch_event` and on hover changes.
 //!
-//! `vault/Research/MessageLogger Media.md` § "Window refresh (agent 11)":
+//! `vault/Research/MessageLogger Media.md` § "Window refresh (agent 11)"
+//! has 2.0.101652's addresses, `Port 989 UI.md` these:
 //! - every live window comes from the App's window slots (`App+0x108` array,
 //!   `+0x110` length; 16-byte slots: `Box<Window>` (0 while taken out for an
 //!   update), then a u32 version, odd = occupied; slot 0 unused), as gpui's
 //!   own RefreshWindows effect in `flush_effects` walks them;
 //! - refresh panics in Discord's code (beyond `catch_unwind`) if the window's
-//!   invalidator (`[w+0x37a8]`, an `Rc<RefCell>`, borrow flag `+0x10`) is
+//!   invalidator (`[w+0x3980]`, an `Rc<RefCell>`, borrow flag `+0x10`) is
 //!   borrowed, and does nothing while drawing (phase `+0x70` 1 or 2). So it is
 //!   called on the main thread outside any draw, only with the flag 0 and the
 //!   phase 0; otherwise the pass is tried again a little later.
@@ -29,28 +30,28 @@ use std::time::Duration;
 
 use vinny_hook::inline::safe_read;
 
-/// Stable 2.0.101652, (start, end, FNV of its code): `Window::refresh`,
-const REFRESH: (u64, u64, u64) = (0xa118178, 0xa1181cc, 0xccc15fb86f839258);
+/// Stable 2.0.101989, (start, end, FNV of its code): `Window::refresh`,
+const REFRESH: (u64, u64, u64) = (0xaa135e0, 0xaa13634, 0x3138d70b6868bbe5);
 /// `set_dirty` (it tail-calls; it wakes the platform for a frame),
-const SET_DIRTY: (u64, u64, u64) = (0xa0dece8, 0xa0deed8, 0xf6d2ee87c4448225);
+const SET_DIRTY: (u64, u64, u64) = (0xa9d5d28, 0xa9d5f00, 0xcff40b236921362c);
 /// the cached prepaint that reads `refreshing`, the view prepaint that calls it,
 /// `dirty_views.contains`,
-const CACHED_PREPAINT: (u64, u64, u64) = (0xa11f874, 0xa1233f0, 0x1b661ebcd75d9f76);
-const VIEW_PREPAINT: (u64, u64, u64) = (0xa119c68, 0xa11b004, 0x813eb8438eb133c9);
-const DIRTY_CONTAINS: (u64, u64, u64) = (0xa013c98, 0xa013da8, 0x15630e79988cf2db);
+const CACHED_PREPAINT: (u64, u64, u64) = (0xaa1c4c4, 0xaa1fe9c, 0xfa2f2f160a849e8d);
+const VIEW_PREPAINT: (u64, u64, u64) = (0xaa15104, 0xaa167cc, 0xda0e5bc00ee3484a);
+const DIRTY_CONTAINS: (u64, u64, u64) = (0xa92c5dc, 0xa92c6e4, 0x2407d822007d6c58);
 /// `flush_effects` (the window slots' layout), `is_paint` (the phase),
-const FLUSH_EFFECTS: (u64, u64, u64) = (0xa0e625c, 0xa0e8658, 0xbbcbeb037f41ae45);
-const IS_PAINT: (u64, u64, u64) = (0xa0e0144, 0xa0e017c, 0x53cd68857eff415d);
+const FLUSH_EFFECTS: (u64, u64, u64) = (0xa9e3e30, 0xa9e62f0, 0x5afff5210584c1b9);
+const IS_PAINT: (u64, u64, u64) = (0xa9dd81c, 0xa9dd85c, 0x504756c53f3cd051);
 /// notify (the same App), the draw and `draw_roots` (where the phase is set).
-const NOTIFY: (u64, u64, u64) = (0xa0eb220, 0xa0ebb04, 0x9d11e27373acea45);
-const DRAW: (u64, u64, u64) = (0xa114580, 0xa117db4, 0xf409f2221a379a13);
-const DRAW_ROOTS: (u64, u64, u64) = (0xa0f7de8, 0xa100c04, 0x99effbe1a2c63759);
+const NOTIFY: (u64, u64, u64) = (0xa9e8e0c, 0xa9e9438, 0x843e186f7f39e559);
+const DRAW: (u64, u64, u64) = (0xaa0db40, 0xaa1305c, 0x796221cf7f476244);
+const DRAW_ROOTS: (u64, u64, u64) = (0xa9f67f4, 0xa9fbf1c, 0x86e5bf949e952c63);
 const GUARDS: [(u64, u64, u64); 10] = [REFRESH, SET_DIRTY, CACHED_PREPAINT, VIEW_PREPAINT, DIRTY_CONTAINS, FLUSH_EFFECTS, IS_PAINT, NOTIFY, DRAW, DRAW_ROOTS];
 
 const APP_WINDOWS: u64 = 0x108;
 const MAX_WINDOWS: u64 = 64;
 const SLOT: u64 = 16;
-const INVALIDATOR: u64 = 0x37a8;
+const INVALIDATOR: u64 = 0x3980;
 const BORROW: u64 = 0x10;
 const PHASE: u64 = 0x70;
 
@@ -209,22 +210,22 @@ mod tests {
         assert!(live(&[]).is_empty());
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101652.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         // What the reads rest on, decoded: refresh's loads and store, the slot walk.
         let text = m.section("__TEXT", "__text").unwrap();
         let at = |o: u64| { let i = (text.offset + o + m.text_base - text.addr) as usize; u32::from_le_bytes(file[i..i + 4].try_into().unwrap()) };
-        assert_eq!(at(REFRESH.0), 0xf95bd408, "ldr x8, [x0, #0x37a8]");
+        assert_eq!(at(REFRESH.0), 0xf95cc008, "ldr x8, [x0, #0x3980]");
         assert_eq!(at(REFRESH.0 + 4), 0xf9400909, "ldr x9, [x8, #0x10]");
         let words: Vec<u32> = (REFRESH.0..REFRESH.1).step_by(4).map(at).collect();
         assert!(words.contains(&(0x3940_0000 | (PHASE as u32) << 10 | 8 << 5 | 9)), "ldrb w9, [x8, #0x70]: {words:x?}");
-        assert!(words.contains(&0x528828c9), "mov w9, #0x4146");
-        assert_eq!(at(0xa0e79ec), 0xa950a728, "ldp x8, x9, [x25, #0x108]");
+        assert!(words.contains(&0x52887a09), "mov w9, #0x43d0");
+        assert_eq!(at(0xa9e556c), 0xa950a728, "ldp x8, x9, [x25, #0x108]");
     }
 }

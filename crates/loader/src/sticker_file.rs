@@ -10,8 +10,8 @@
 //! (`media.discordapp.net`), and made into a GIF by D's port of Vencord's
 //! converter (`vinny::plugins::sticker_gif`), byte for byte as `gifenc` writes it.
 //!
-//! Stable 2.0.101652 (`vault/Research/FakeNitro Stickers Upload.md`): the GIF
-//! goes in through `+0x521b81c(pane, &name, &bytes, cx)`, Discord's own "pasted
+//! Stable 2.0.101989 (`vault/Research/FakeNitro Stickers Upload.md`): the GIF
+//! goes in through `+0x3c88b8c(pane, &name, &bytes, cx)`, Discord's own "pasted
 //! image", which adds it to the waiting files under the box (with Discord's own
 //! size and count checks, and their notices) before it returns, on the UI
 //! thread. Nothing is logged but lengths and times (D15).
@@ -28,24 +28,24 @@ type Range = (u64, u64, u64);
 /// waiting files. Takes both (they come from Discord's allocator, and Discord
 /// frees them); returns 0 when Discord refuses (too big or too many files: it
 /// says so; no permission to attach files: it doesn't).
-const ADD: Range = (0x521b81c, 0x521b9cc, 0x5896d77760de39ab);
+const ADD: Range = (0x3c88b8c, 0x3c88d3c, 0xdcff219e799c97d4);
 /// Discord's allocator and its free, as `send_hook.rs` has them.
-const ALLOC: Range = (0x5cac3ec, 0x5cac458, 0x6cfa2e52ed6002a1);
-const FREE: Range = (0x5cac458, 0x5cac4a4, 0x0f59bf328bdffe71);
+const ALLOC: Range = (0x5063058, 0x50630c8, 0xd33211794d888c6c);
+const FREE: Range = (0x50630c8, 0x5063114, 0xecded33f6dbd295c);
 /// Relied on, not called: the add's chain down to the uploads store (the gate,
 /// staging, staging of a file in memory, the store's add and its notice, the
 /// store itself), the item made from the name, and its type from the name's
 /// extension (`.gif` is `image/gif`).
 const MEANING: [Range; 9] = [
-    (0x521cf60, 0x521d044, 0x0cf830af399ae64d),
-    (0x521b7a0, 0x521b81c, 0x3ac27b91b47e510a),
-    (0x5061980, 0x5061bc8, 0xc21e640fd51ccad9),
-    (0x50615a8, 0x5061980, 0xc88f80b36b0af0c4),
-    (0x521bae8, 0x521bd40, 0xc9a4efb9c8b4ccf4),
-    (0x653a790, 0x653a820, 0x4c54c295f6883a27),
-    (0xb1c4aec, 0xb1c4c8c, 0xc1d4c1f4e78692ce),
-    (0xb94e148, 0xb94e440, 0x526a3b15df249c24),
-    (0xc8d5d34, 0xc8d6158, 0x5cdaa932b6a0f8ce),
+    (0x3c8a398, 0x3c8a47c, 0x9250844d892cce6f),
+    (0x3c88b10, 0x3c88b8c, 0xbe69bb9cc19b7e02),
+    (0x3b001a8, 0x3b003f0, 0x8a4f9e3a11feb92b),
+    (0x3affdd0, 0x3b001a8, 0x707766775dedacb9),
+    (0x3c88e5c, 0x3c890b4, 0x1d554ad837d93d1a),
+    (0x60ba49c, 0x60ba52c, 0xcef742a04f14db6b),
+    (0xbd68148, 0xbd682e8, 0xf1640c4c773f2765),
+    (0xc5366e8, 0xc536a18, 0xc25e7057a02a2a67),
+    (0xd4a4cb4, 0xd4a50d8, 0x86152284d484f6ee),
 ];
 
 /// GIFs kept at once (one per sticker and size picked; a few hundred KB each).
@@ -289,12 +289,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen
-    /// copy of stable 2.0.101652.
+    /// copy of stable 2.0.101989.
     #[test]
     #[ignore]
     fn these_are_the_functions_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         let text = m.section("__TEXT", "__text").unwrap();

@@ -4,29 +4,29 @@
 //! The Modify (pencil) and Download buttons stay as Discord shows them: Vencord
 //! touches only `canRemoveItem`.
 //!
-//! Stable 2.0.101652 (`vault/Research/MessageLogger Media.md`, "Hiding Remove on
-//! a deleted attachment (agent 6)"):
-//! - Discord's chat makes a media tile's hover-button props in `+0x51f4340`
-//!   (a method of the chat's 0x120-byte host, vtable `0x18a35b20` slot `+0x3b8`,
-//!   boxed by `+0x555f888`; its caller wasn't found [G for the arguments' meaning];
+//! Stable 2.0.101989 (`vault/Research/Port 989 Media.md`; how it was found:
+//! `MessageLogger Media.md`, "Hiding Remove on a deleted attachment (agent 6)"):
+//! - Discord's chat makes a media tile's hover-button props in `+0x3c5eb40`
+//!   (a method of the chat's host, slot `+0x218` of the table `+0x19f555e0`;
+//!   its caller wasn't found [G for the arguments' meaning];
 //!   `x0` = the host, `x1` = `&[u8; 3]` "may" flags, `x2` = the attachment,
-//!   `x3`, `x4`, `x5` passed on; 0xa8 bytes of props, or none (-1 at +0), through
+//!   `x3`, `x4`, `x5` passed on; 0xb8 bytes of props, or none (-1 at +0), through
 //!   `x8`).
-//! - `x1` is read once, by `+0xc6f4f98`, whose answer keeps byte 1 as it is;
-//!   `+0xc6ac46c` pairs the answer's bytes with the button kinds (Modify 0,
-//!   Remove 1, Download 2) and `+0xba84644` keeps the kinds whose flag is set.
-//!   `+0x8ac7a04` builds one button per kind: kind 1 is "Remove Message
+//! - `x1` is read once, by `+0xd23cd98`, whose answer keeps byte 1 as it is;
+//!   `+0xd20b3bc` pairs the answer's bytes with the button kinds (Modify 0,
+//!   Remove 1, Download 2) and `+0xc66d760` keeps the kinds whose flag is set.
+//!   `+0x95eccd8` builds one button per kind: kind 1 is "Remove Message
 //!   Attachment" (`REMOVE_ATTACHMENT_TOOLTIP_TEXT`), its action the props'
-//!   `+0x80`, set only by `+0x52b9708`, only from here. No kinds: no props, so
+//!   `+0x80`, set only by `+0x3a1126c`, only from here. No kinds: no props, so
 //!   no hover bar at all, Discord's own way.
 //! - So byte 1 of `x1` is Vencord's `canRemoveItem`. Vinny stands in for
-//!   `+0x51f4340` and, when the attachment is marked deleted, gives Discord a
+//!   `+0x3c5eb40` and, when the attachment is marked deleted, gives Discord a
 //!   copy of the three flags with byte 1 cleared. Discord's own flags are never
 //!   written (their owner is unknown, and the next build must see them as they
 //!   were).
 //! - Which attachment: its id at `x2 + 0x1f0` (the same field Discord's remove
 //!   request sends; Discord captures it beside the message for Remove's action).
-//!   Which message: Discord's own getter `+0x6fc888c(x0)`, which this function
+//!   Which message: Discord's own getter `+0x7af426c(x0)`, which this function
 //!   calls itself and keeps beside the attachment id in Remove's action [G that it
 //!   is the message id; a wrong one never matches, so the button stays].
 //!
@@ -42,19 +42,19 @@ use vinny_hook::inline::safe_read;
 /// A function of this build: where it starts and ends, and its code's FNV-1a.
 type Range = (u64, u64, u64);
 /// The hover-button props for one media tile. Replaced.
-const PROPS: Range = (0x51f4340, 0x51f48c8, 0xe993352dca0ebe33);
+const PROPS: Range = (0x3c5eb40, 0x3c5f0e4, 0x8f7e886cbd42beff);
 /// The host's message id (a two-step call through the host's `Rc<dyn _>`). Called.
-const MESSAGE_OF: Range = (0x6fc888c, 0x6fc88ac, 0x15ad938917db472d);
+const MESSAGE_OF: Range = (0x7af426c, 0x7af428c, 0x15ad938917db472d);
 /// Not called, but relied on: the flags' byte 1 kept as is, the (flag, kind)
 /// pairs, the collect that keeps the set ones, the buttons (kind 1 = Remove),
 /// and the only place Remove's action is set.
 const RELIED: &[Range] = &[
-    (0xc6f4f98, 0xc6f5004, 0xddb884d7242c7bb7),
-    (0xc6ac46c, 0xc6ac4a0, 0x83860a950ffe4ce9),
-    (0xba8369c, 0xba836a0, 0x92453b08e2655f4e),
-    (0xba84644, 0xba84734, 0xa10707df7bda0975),
-    (0x8ac7a04, 0x8ac9130, 0x777ecd10a9057bbd),
-    (0x52b9708, 0x52b97c4, 0xc76a35423a6fc93f),
+    (0xd23cd98, 0xd23ce04, 0xddb884d7242c7bb7),
+    (0xd20b3bc, 0xd20b3f0, 0x83860a950ffe4ce9),
+    (0xc66c964, 0xc66c968, 0x636185397205fd53),
+    (0xc66d760, 0xc66d850, 0xdc3efe6c411b28bf),
+    (0x95eccd8, 0x95eea4c, 0xd4b41006feb1eeef),
+    (0x3a1126c, 0x3a11330, 0x0ac548bb41656488),
 ];
 
 /// Discord's "may" flags: Modify, Remove, a third.
@@ -64,10 +64,10 @@ const MAY_REMOVE: usize = 1;
 /// The attachment's id in the attachment `x2` points at.
 const ATTACHMENT_ID: u64 = 0x1f0;
 
-/// The props, 0xa8 bytes through x8 (none: -1 at +0). Vinny never reads them.
+/// The props, 0xb8 bytes through x8 (none: -1 at +0). Vinny never reads them.
 #[repr(C)]
-struct Props { words: [MaybeUninit<u64>; 21] }
-const _: () = assert!(size_of::<Props>() == 0xa8);
+struct Props { words: [MaybeUninit<u64>; 23] }
+const _: () = assert!(size_of::<Props>() == 0xb8);
 
 // "C-unwind": a panic in Discord's own function passes through as if Vinny weren't there.
 type Original = unsafe extern "C-unwind" fn(host: u64, flags: *const u8, item: u64, x3: u64, x4: u64, x5: u64) -> Props;
@@ -185,14 +185,14 @@ mod tests {
     static SEEN: Mutex<Vec<(u64, [u8; 3], u64, u64, u64, u64)>> = Mutex::new(Vec::new());
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
-    /// Like Discord's: reads the flags, answers 0xa8 bytes through x8 (none when no kind is set).
+    /// Like Discord's: reads the flags, answers 0xb8 bytes through x8 (none when no kind is set).
     #[inline(never)]
     unsafe extern "C-unwind" fn discord(host: u64, flags: *const u8, item: u64, x3: u64, x4: u64, x5: u64) -> Props {
         let f = unsafe { [*flags, *flags.add(1), *flags.add(2)] };
         SEEN.lock().unwrap().push((host, f, item, x3, x4, x5));
-        let mut p = Props { words: [MaybeUninit::new(0x5a5a); 21] };
+        let mut p = Props { words: [MaybeUninit::new(0x5a5a); 23] };
         p.words[0] = MaybeUninit::new(if f.iter().any(|b| b & 1 != 0) { f.iter().map(|&b| b as u64).sum() } else { u64::MAX });
-        p.words[20] = MaybeUninit::new(host ^ item);
+        p.words[22] = MaybeUninit::new(host ^ item);
         black_box(p)
     }
 
@@ -228,7 +228,7 @@ mod tests {
         assert_eq!(seen[1].1, [1, 1, 1]);
     }
 
-    /// The same through a real hook: six arguments in, 0xa8 bytes out through x8.
+    /// The same through a real hook: six arguments in, 0xb8 bytes out through x8.
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     #[test]
     fn the_props_survive_the_hook() {
@@ -246,17 +246,17 @@ mod tests {
         let out = unsafe { f(11, [1u8, 1, 0].as_ptr(), a.as_ptr() as u64, 0x33, 0x44, 0x55) };
         unsafe { hook.remove() }.expect("remove");
         assert_eq!(unsafe { out.words[0].assume_init() }, 1);
-        assert_eq!(unsafe { out.words[20].assume_init() }, 11 ^ a.as_ptr() as u64, "every word comes back");
+        assert_eq!(unsafe { out.words[22].assume_init() }, 11 ^ a.as_ptr() as u64, "every word comes back");
         assert_eq!(SEEN.lock().unwrap().as_slice(), &[(11, [1, 0, 0], a.as_ptr() as u64, 0x33, 0x44, 0x55)]);
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable
-    /// 2.0.101652.
+    /// 2.0.101989.
     #[test]
     #[ignore]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         let text = m.section("__TEXT", "__text").unwrap();

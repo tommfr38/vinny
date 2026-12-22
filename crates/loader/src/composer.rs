@@ -10,7 +10,7 @@
 //! Vinny hooks the lookup: for kind 0 it hands back its own draw function,
 //! which draws the keyboard button and then the original kind-0 button beside it.
 //!
-//! Stable 2.0.101652 differs in two ways:
+//! Stable 2.0.101652 and 2.0.101989 differ in two ways:
 //! - The lookup gets a pointer to the kind, not the kind ([`passes_pointer`]).
 //! - In an announcement channel the loop draws every kind but keeps only 1 and
 //!   3. The button then goes with kind 1 instead ([`LOOPS`]).
@@ -38,7 +38,12 @@ static ANNOUNCEMENT_AT: AtomicUsize = AtomicUsize::new(0);
 /// flag. 2.0.101652: the flag (`+0x518fce4`: the channel's type is 5) is stored
 /// at `+0x522f074` in the struct passed at `+0x522f118`, 0x27 bytes in, and the
 /// loop tests the same flag at `+0x522f144` before it keeps kinds 1 and 3 only.
-const LOOPS: [((u64, u64, u64), usize); 1] = [((0x522f050, 0x522f288, 0xcacb1849d9df8dab), 0x27)];
+/// 2.0.101989 is the same: flag from `+0x3c1b70c`, stored at `+0x3c9bb38`, struct
+/// passed at `+0x3c9bbdc`, tested at `+0x3c9bc0c`.
+const LOOPS: [((u64, u64, u64), usize); 2] = [
+    ((0x522f050, 0x522f288, 0xcacb1849d9df8dab), 0x27),
+    ((0x3c9bb14, 0x3c9bd4c, 0x97d11b93f02831b2), 0x27),
+];
 
 #[repr(C)]
 struct Found { draw: u64, flag: u64 }
@@ -318,6 +323,20 @@ mod tests {
         assert!(!passes_pointer(&[0x9120_0021, 0xaa13_03e1]), "mov x1, x19 after it");
         assert!(!passes_pointer(&[0x9120_0021, 0x3940_0101]), "ldrb w1, [x8] after it");
         assert!(!passes_pointer(&[0xf940_02a0]), "nothing sets it");
+    }
+
+    /// Needs the frozen copies of both stable builds.
+    #[test]
+    #[ignore]
+    fn the_frozen_builds_have_the_bar_as_read() {
+        let home = std::env::var("HOME").unwrap();
+        for (version, view, lookup) in [("2.0.101652", 0x522bdec, 0x502e554), ("2.0.101989", 0x3c98880, 0x3acf434)] {
+            let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-{version}/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+            let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+            let bar = find(&m).unwrap();
+            assert_eq!((bar.view - m.text_base, bar.lookup - m.text_base, bar.by_pointer, bar.announcement_at), (view, lookup, true, 0x27), "{version}");
+            vinny_hook::points::hookable(&m, bar.lookup).unwrap();
+        }
     }
 
     static FLAG: AtomicU64 = AtomicU64::new(0);

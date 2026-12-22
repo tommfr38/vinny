@@ -1,29 +1,29 @@
 //! Gateway events: read out of Phoenix's event batches, and rewritten before
 //! Discord applies them.
 //!
-//! An event is 9 words (stable 2.0.101652, read in the code that builds it,
-//! `+0xc1ee7e4`, and the code that frees it, `+0xae06c48`):
+//! An event is 9 words (stable 2.0.101989, read in the code that builds it,
+//! `+0xce3b7ac`, and the code that frees it, `+0xba3a7a8`):
 //! `[has seq (0/1; 2 = no event), seq, name.cap, name.ptr, name.len, ?, json tag, json, json.len]`.
 //! The name is a `String`. The JSON (the payload's "d") has three forms, told
-//! apart by the low byte of word 6 (`+0xc1ea084` reads them):
+//! apart by the low byte of word 6 (`+0xce35e9c` reads them):
 //! 0 = its own text, pointer and length in words 7 and 8 (any payload up to
 //! 1 MB); 1 = word 7 points at a box `{cap, ptr, len, start, end}`, a slice of
 //! the whole payload (bigger ones); 2 = the same behind an `Arc` (16 bytes
 //! further on). In a batch after applying, each event is followed by its
-//! outcome, 0xb0 bytes in all. Everything is read with `safe_read` and
+//! outcome, 0xe8 bytes in all. Everything is read with `safe_read` and
 //! validated (an uppercase event name, JSON that starts with `{` or `[`), so a
 //! layout change yields no events instead of a crash.
 //!
-//! Order inside Discord's connection task (`+0xaeb3758`): "apply_batch"
-//! (`+0xb0f9cc4`, `gateway.parse` here: the client in x0, the batch's first
+//! Order inside Discord's connection task (`+0xba37940`): "apply_batch"
+//! (`+0xbc68794`, `gateway.parse` here: the client in x0, the batch's first
 //! event in x1) loops over events, taking the next one from a queue or
 //! straight from the gateway's channel until the batch is full. For each it
-//! calls connection.rs's "dispatch" closure (`+0xae8f334`: the event in x1,
+//! calls connection.rs's "dispatch" closure (`+0xba122b8`: the event in x1,
 //! x2 = 0 before applying, 1 after), and only then decides the kind from the
-//! name (`+0xd597d54`), reads the JSON and applies it. It returns a Vec of the
+//! name (`+0xde98b54`), reads the JSON and applies it. It returns a Vec of the
 //! applied events, which `gateway.apply` (in x1) finishes. An event has one
 //! owner all the way: it is moved from x1 to the loop's next slot, to the
-//! loop's current slot (`sp+0x260`, the closure's x1) and into that Vec, so
+//! loop's current slot (`sp+0x2a8`, the closure's x1) and into that Vec, so
 //! changing the one in x1 is enough. The first event is changed when
 //! apply_batch starts (before it takes the cache lock), every later one when
 //! the closure starts: under that lock, so plugins must answer fast
@@ -31,7 +31,7 @@
 //!
 //! Vinny gives the event new blocks and never frees the old ones: a few
 //! hundred bytes per rewritten event, or the whole payload if it was over 1 MB. Discord frees the new ones itself: its
-//! allocator ends in the system `free` (`+0x5cac458`).
+//! allocator ends in the system `free` (`+0x50630c8`).
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -56,7 +56,7 @@ fn name_of(w: &[u64; 9]) -> Option<String> {
 }
 
 /// Where an event's JSON text is: (address, length), as Discord's own
-/// `+0xc1ea084` finds it.
+/// `+0xce35e9c` finds it.
 fn json_span(w: &[u64; 9]) -> Option<(u64, u64)> {
     let slice = |at: u64| {
         let b = safe_read(at, 4 * 8)?;
@@ -84,9 +84,9 @@ fn event_at(addr: u64) -> Option<(u64, String, String)> {
     Some((w[1], name_of(&w)?, json_of(&w)?))
 }
 
-/// Size of one event in the batch `gateway.apply` gets (stable 2.0.101652:
+/// Size of one event in the batch `gateway.apply` gets (stable 2.0.101989:
 /// the 9 words, then what applying it gave).
-const IN_BATCH: usize = 0xb0;
+const IN_BATCH: usize = 0xe8;
 /// The same, once known: set when the hooks go in, or (on a build they refuse)
 /// learned from the first batch with two events.
 static STRIDE: AtomicUsize = AtomicUsize::new(0);
@@ -407,7 +407,7 @@ fn handle(event: u64, wanted: &[String], at: &str, rewrite: Rewrite) {
     if asked { rewrite_at(event, name, json, at, rewrite); }
 }
 
-/// Discord is about to apply a batch (`+0xb0f9cc4`, the client in x0, its
+/// Discord is about to apply a batch (`+0xbc68794`, the client in x0, its
 /// first event in x1): that event is settled here, before Discord takes its
 /// cache lock.
 pub fn parse(regs: &[u64; 9]) {
@@ -425,7 +425,7 @@ fn first(event: u64, wanted: &[String], rewrite: Rewrite) {
     SETTLED.with(|s| s.set(words(event).map(|w| (w[1], w[7]))));
 }
 
-/// The event connection.rs's dispatch closure (`+0xae8f334`) was called with,
+/// The event connection.rs's dispatch closure (`+0xba122b8`) was called with,
 /// if it is about to be applied (x2 = 0; it is called again after, x2 = 1).
 fn about_to_apply(regs: &[u64; 9]) -> Option<u64> { (regs[2] == 0).then_some(regs[1]) }
 
@@ -471,16 +471,16 @@ pub fn apply(batch: u64) {
     }
 }
 
-/// Stable 2.0.101652, (start, end, FNV of its code): "apply_batch" (whole),
-const PARSE: (u64, u64, u64) = (0xb0f9cc4, 0xb0fc04c, 0xe257f22a71834b28);
+/// Stable 2.0.101989, (start, end, FNV of its code): "apply_batch" (whole),
+const PARSE: (u64, u64, u64) = (0xbc68794, 0xbc6b300, 0xa0e42caf0bd28b55);
 /// the gateway task's call to it (the client, the first event, the closures),
-const PARSE_CALL: (u64, u64, u64) = (0xaeb51ac, 0xaeb52d0, 0x763ce3b0623fb946);
+const PARSE_CALL: (u64, u64, u64) = (0xba3c278, 0xba3c3bc, 0x32e3f5da506953ec);
 /// the per-event "dispatch" closure its loop calls (whole),
-const DISPATCH: (u64, u64, u64) = (0xae8f334, 0xae8f4a0, 0x449d35f5718c9974);
+const DISPATCH: (u64, u64, u64) = (0xba122b8, 0xba12424, 0xa5754ddbb4072390);
 /// how an event's JSON is read (its three forms),
-const JSON: (u64, u64, u64) = (0xc1ea084, 0xc1ea16c, 0x6507f889304959a6);
+const JSON: (u64, u64, u64) = (0xce35e9c, 0xce35f84, 0xea2476d81d022cdf);
 /// and how it is freed (form 0: the pointer, through the system `free`).
-const JSON_DROP: (u64, u64, u64) = (0xae0671c, 0xae067bc, 0x8c524bcb23908060);
+const JSON_DROP: (u64, u64, u64) = (0xb97d4cc, 0xb97d59c, 0xcf16f4fdf5a8617b);
 
 /// Hooks the parse step and its per-event closure, if this is the build
 /// Vinny knows. `ids` are two free probe ids (parse, dispatch).
@@ -702,5 +702,25 @@ mod tests {
         let got: Vec<String> = read_batch(vec.as_ptr() as u64).into_iter().map(|(n, _)| n).collect();
         assert_eq!(got, ["MESSAGE_CREATE", "TYPING_START"], "the one without an object is passed over");
         for e in &events { free_all(&[e[3], e[7]]); }
+    }
+    /// Needs the frozen copy of stable 2.0.101989 (`--ignored`).
+    #[test]
+    #[ignore]
+    fn the_guards_fit_the_frozen_build() {
+        let home = std::env::var("HOME").unwrap();
+        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let fits = |file: &[u8], r: (u64, u64, u64)| crate::settings_menu::section_hash(&vinny_hook::macho::MachO::parse(file).unwrap(), r) == Some(r.2);
+        let (base, text) = { let m = vinny_hook::macho::MachO::parse(&file).unwrap(); let t = m.section("__TEXT", "__text").unwrap(); (m.text_base, m.data.as_ptr() as usize - file.as_ptr() as usize + t.offset as usize - (t.addr - m.text_base) as usize) };
+        for r in [PARSE, PARSE_CALL, DISPATCH, JSON, JSON_DROP] {
+            assert!(fits(&file, r), "+{:#x}", r.0);
+            file[text + r.0 as usize + 8] ^= 1;
+            assert!(!fits(&file, r), "one changed bit is refused");
+            file[text + r.0 as usize + 8] ^= 1;
+        }
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        for at in [PARSE.0, DISPATCH.0] { vinny_hook::points::hookable(&m, base + at).unwrap(); }
+        let word = |off: u64| u32::from_le_bytes(file[text + off as usize..][..4].try_into().unwrap());
+        let calls = |from: u64, to: u64| word(from) >> 26 == 0b100101 && (from as i64 + (((word(from) << 6) as i32) >> 6) as i64 * 4) as u64 == to;
+        assert!(calls(0xba3c39c, PARSE.0), "the connection task calls it");
     }
 }

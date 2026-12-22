@@ -10,7 +10,7 @@ All Rust. The repo is the root of `vinny-vencord/` (this vault is its `vault/` f
 
 ## How it's built
 All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D14).
-- `vinny` (launcher) makes a signed copy of Phoenix (`Vinny.app`) whose Info.plist inserts `libvinny_loader.dylib`. Since 2026-12-13 Vinny runs on vanilla stable Phoenix with no Sunbird (2.0.101652 since 2026-12-17). The launcher keeps the newest three Discord builds, so a port can be compared with the build before it; `VINNY_PHOENIX` starts a given copy.
+- `vinny` (launcher) makes a signed copy of Phoenix (`Vinny.app`) whose Info.plist inserts `libvinny_loader.dylib`. Since 2026-12-13 Vinny runs on vanilla stable Phoenix with no Sunbird (2.0.101989 since 2026-12-22). The launcher keeps the newest three Discord builds, so a port can be compared with the build before it; `VINNY_PHOENIX` starts a given copy.
 - `libvinny_loader.dylib` runs before Discord's `main()`: finds Vinny's hook points in this Phoenix build, hooks them, and starts Vinny's core + plugins natively on a "vinny" thread.
 
 ## Layout

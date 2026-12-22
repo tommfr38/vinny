@@ -4,8 +4,8 @@
 //! and phone number.
 //!
 //! No hook of its own. READY is an ordinary gateway event that takes a detour
-//! in Discord's connection task (`+0xaeb3758`, stable 2.0.101652): its JSON
-//! moves behind an `Arc` (`+0xc1ea16c`, form 2 in `gateway.rs`), it is parsed
+//! in Discord's connection task (`+0xba37940`, stable 2.0.101989): its JSON
+//! moves behind an `Arc` (`+0xce35f84`, form 2 in `gateway.rs`), it is parsed
 //! in steps, and then the same event goes through "apply_batch" like any
 //! other, so it ends in the batch `gateway.apply` sees. Nothing in the task
 //! changes or drops its text on the way ([`TASK`] and [`APPLY`] guard both
@@ -250,15 +250,15 @@ fn settle_if(armed: bool, events: Vec<(String, String)>) -> Vec<(String, String)
     }).collect()
 }
 
-/// Stable 2.0.101652, (start, end, FNV of its code): the gateway's connection
+/// Stable 2.0.101989, (start, end, FNV of its code): the gateway's connection
 /// task, whole: what happens to READY between arriving and `gateway.apply`,
-const TASK: (u64, u64, u64) = (0xaeb3758, 0xaeb8648, 0x8d54d93a22d44cec);
+const TASK: (u64, u64, u64) = (0xba37940, 0xba3d430, 0xd6d26919abb34caa);
 /// "apply_batch", whole: READY's event moves into its result as it came,
-const APPLY: (u64, u64, u64) = (0xb0f9cc4, 0xb0fc04c, 0xe257f22a71834b28);
+const APPLY: (u64, u64, u64) = (0xbc68794, 0xbc6b300, 0xa0e42caf0bd28b55);
 /// how READY's JSON moves behind an `Arc`,
-const SHARE: (u64, u64, u64) = (0xc1ea16c, 0xc1ea310, 0x4c72f3260f65d277);
+const SHARE: (u64, u64, u64) = (0xce35f84, 0xce36128, 0x430ac605ae1bfedf);
 /// and how it is read from there (`gateway.rs` does the same).
-const JSON: (u64, u64, u64) = (0xc1ea084, 0xc1ea16c, 0x6507f889304959a6);
+const JSON: (u64, u64, u64) = (0xce35e9c, 0xce35f84, 0xea2476d81d022cdf);
 
 /// Lets READY through to plugins if this is the build Vinny knows. Changes
 /// nothing in Discord. Until it returns `Ok`, [`settle`] drops READY.
@@ -476,11 +476,11 @@ mod tests {
     #[ignore]
     fn the_guards_fit_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let check = |file: &[u8]| { let m = vinny_hook::macho::MachO::parse(file).unwrap(); [TASK, APPLY, SHARE, JSON].map(|r| crate::settings_menu::section_hash(&m, r) == Some(r.2)) };
         assert_eq!(check(&file), [true; 4]);
         // One changed byte in READY's branch of the task is enough to refuse.
-        let at = { let m = vinny_hook::macho::MachO::parse(&file).unwrap(); let t = m.section("__TEXT", "__text").unwrap(); m.data.as_ptr() as usize - file.as_ptr() as usize + (t.offset as u64 + 0xaeb6378 + m.text_base - t.addr) as usize };
+        let at = { let m = vinny_hook::macho::MachO::parse(&file).unwrap(); let t = m.section("__TEXT", "__text").unwrap(); m.data.as_ptr() as usize - file.as_ptr() as usize + (t.offset as u64 + 0xba39840 + m.text_base - t.addr) as usize };
         file[at] ^= 1;
         assert_eq!(check(&file), [false, true, true, true]);
     }

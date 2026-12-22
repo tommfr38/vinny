@@ -2,21 +2,21 @@
 //! else's GIF attachments of known stickers, are drawn as stickers, as Vencord's
 //! `patchFakeNitroStickers` adds them wherever the message is drawn.
 //!
-//! Stable 2.0.101652 (`vault/Research/FakeNitro Transform.md` § Stickers). Every view of a message
-//! reads its stickers from the message itself: the main preparer `+0x6feae28` (places
-//! `+0x6fc171c`, media `+0xc6fb0e0`), the layout `+0x6fe9454` → `+0x9df396c`, the chat list's view
-//! `+0x9ee910c` (its sticker clone `+0x9ea3284`), message_row's sticker element and row_body
-//! (`+0x55fd97c`, a clone of the list). Measured 2026-12-19 with a read watchpoint on an added
-//! sticker: those six readers. A row given its own copy with the stickers (Discord's clone, row
-//! `+0x850`) still drew nothing, the list's view and row_body read Discord's cached message; the
-//! same sticker written into the cached message drew.
+//! Stable 2.0.101989 (`vault/Research/FakeNitro Transform.md` § Stickers; the addresses here and
+//! their proof: `vault/Research/Port 989 Emoji.md`). Every view of a message reads its stickers
+//! from the message itself: the main preparer `+0x7b19a20` (media `+0xd243764`), the layout
+//! (`+0xa796c1c`), the chat list's view `+0xa90e054` (its sticker clone `+0xa8c0438`),
+//! message_row's sticker element and row_body (a clone of the list). Measured on 2.0.101652,
+//! 2026-12-19, with a read watchpoint on an added sticker: six readers. A row given its own copy
+//! with the stickers (Discord's clone) still drew nothing, the list's view and row_body read
+//! Discord's cached message; the same sticker written into the cached message drew.
 //!
 //! So the stickers are added to the cached message, once, by a probe at the main preparer's entry
 //! (`x0` = the message; registers only, so its stack arguments stay as they are):
 //! - only while the preparer's caller holds the client's cache lock (the preparer's second stack
 //!   argument is the locked cache, `emoji_facts`'s lock), and only on the main thread, where every
 //!   row reads its message, so no reader is part way through the list;
-//! - the list is new, from Discord's allocator, so the message's own drop (`+0xd0cef44`) frees it;
+//! - the list is new, from Discord's allocator, so the message's own drop (`+0xdfbb874`) frees it;
 //!   its pointer and length are stored by one 16-byte `stp` (single-copy atomic on Apple silicon),
 //!   so a reader sees the old list or the new one, never a mix. The old list (a message's own
 //!   stickers, rare beside a sticker link) is not freed: a reader off the main thread may hold it;
@@ -37,11 +37,12 @@
 //! whose link is `/attachments/<n>/<n>/<id>.gif` of a sticker Discord's store knows becomes that
 //! sticker (the store's name and format), and the GIF is taken out of the message's attachments
 //! (`+0xa0`, 0x230 bytes each), else message_row never reaches its sticker section (rows with
-//! attachments skip it, `0x56429b4`/`0x56429bc`). Taken out the same way as stickers are added: a
+//! attachments skip it, `+0x6732be0`/`+0x6732be8`). Taken out the same way as stickers are added: a
 //! new list, the old one left alone. Only someone else's message: Discord's "Remove Attachment"
 //! sends back the attachments left on its copy of yours, so taking one out there could delete it;
 //! nobody can edit someone else's. The author is the user record at message `+0x1d0` (its id at
-//! `+0x38`), the account the cache belongs to at cache `+0x31a8` (measured 2026-12-19). Phoenix
+//! `+0x38`), the account the cache belongs to at cache `+0x3898` (measured 2026-12-19
+//! on 2.0.101652, where it was `+0x31a8`). Phoenix
 //! fills its sticker store lazily (Discord's packs once the sticker picker opens, a server's
 //! stickers once shown there), so a GIF sticker stays a GIF until its sticker is in the store.
 
@@ -57,15 +58,15 @@ use vinny_hook::inline::safe_read;
 type Range = (u64, u64, u64);
 
 /// The main preparer (`prepare.rs`); takes stack arguments, so only probed at its entry.
-const PREPARER: Range = (0x6feae28, 0x6fed918, 0x6ac1d134bea35888);
+const PREPARER: Range = (0x7b19a20, 0x7b1c014, 0x2dc84e7faaba6abe);
 /// Discord's allocator: `(size, align) -> ptr`.
-const ALLOC: Range = (0x5cac3ec, 0x5cac458, 0x6cfa2e52ed6002a1);
+const ALLOC: Range = (0x5063058, 0x50630c8, 0xd33211794d888c6c);
 /// Discord's message drop, which frees the fields below as Vinny writes them (not called).
-const MESSAGE_DROP: Range = (0xd0cef44, 0xd0cf6f0, 0x21144f04158bf85e);
-/// The chat list's view, which reads the account the cache belongs to as Vinny does
-/// (`[cache+0x3180]` against 2, then `[cache+0x31a8]`, at `+0x9ee9170`); the preparer above reads
-/// the author as Vinny does (`[message+0x1d0]`, then its `+0x38`, at `+0x6feb3a0`).
-const VIEW: Range = (0x9ee910c, 0x9eec7cc, 0x6207220ffbc0711f);
+const MESSAGE_DROP: Range = (0xdfbb874, 0xdfbc008, 0xb0b4524824020dc3);
+/// The chat list's view, which asks "is this message yours" as Vinny does: the account the cache
+/// belongs to (`[cache+0x3870]` against 2, then `[cache+0x3898]`, at `+0xa90e0b8`) against the
+/// author (`[message+0x1d0]`, then its `+0x38`, at `+0xa9103ac`).
+const VIEW: Range = (0xa90e054, 0xa911794, 0x2fe0501920cfc4bb);
 
 /// The message's text (`Arc<str>`: `ArcInner` pointer, length).
 const CONTENT: u64 = 0x1d8;
@@ -76,7 +77,7 @@ const STICKER_SIZE: usize = 0x28;
 /// Vencord's fake sticker: `format_type: 1` (PNG).
 const PNG: u64 = 1;
 /// The message's attachments: `Vec` (capacity, pointer, length) of 0x230-byte items (the message
-/// drop frees them with `+0xdc41678`). In an item: the content type, an `Option<String>`
+/// drop frees them with `+0xe8ccd84`). In an item: the content type, an `Option<String>`
 /// (capacity, pointer, length) at `+0xa0`, and the link, an `Arc<str>` (`ArcInner`, length) at
 /// `+0x1e0` (the proxy link at `+0x218`). Measured 2026-12-19: a PNG had `image/png` there, the
 /// GIFs FakeNitro sent `image/gif` and `…/attachments/<n>/<n>/<sticker id>.gif?…`.
@@ -92,12 +93,12 @@ const MOST_ATTACHMENTS: u64 = 16;
 const AUTHOR: u64 = 0x1d0;
 const AUTHOR_ID: u64 = 0x38;
 /// In the locked cache: whether a user is signed in (2: no; `emoji_facts.rs`), and that user's id,
-/// read the same way by the chat list's view `+0x9ee910c` (`[x21+0x3180]`, then `[x21+0x31a8]`).
+/// read the same way by the chat list's view `+0xa90e054` (`[x21+0x3870]`, then `[x21+0x3898]`).
 /// Measured 2026-12-19 over 90 messages of a DM: equal to the author of the 66 written there by the
 /// account on screen, not of the other 24.
-const CACHE_SIGNED_IN: u64 = 0x3180;
+const CACHE_SIGNED_IN: u64 = 0x3870;
 const NOBODY: u64 = 2;
-const CACHE_ME: u64 = 0x31a8;
+const CACHE_ME: u64 = 0x3898;
 /// The probe's frame: the hooked function's stack arguments start this far above the saved
 /// registers ([`vinny_hook::inline::probe_stub`]: `regs` is `sp + 0x10` of a 0xe0 frame).
 const STACK_ARGS: u64 = 0xd0;
@@ -502,5 +503,36 @@ mod tests {
             free(ptr as *mut u8, 2 * STICKER_SIZE, 8);
             free(own as *mut u8, STICKER_SIZE, 8);
         }
+    }
+
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable
+    /// 2.0.101989, and the instructions that show the fields are where Vinny reads them.
+    #[test]
+    #[ignore]
+    fn these_are_the_functions_it_is_for() {
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        for r in [PREPARER, ALLOC, MESSAGE_DROP, VIEW] {
+            assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0);
+        }
+        vinny_hook::points::hookable(&m, m.text_base + PREPARER.0).unwrap();
+        let text = m.section("__TEXT", "__text").unwrap();
+        let word = |off: u64| { let at = (text.offset + m.text_base + off - text.addr) as usize; u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) };
+        // ldr Xt, [Xn, #imm]; add Xd, Xn, #imm.
+        let ldr = |t: u32, n: u32, imm: u64| 0xf940_0000 | (imm as u32 / 8) << 10 | n << 5 | t;
+        let add = |d: u32, n: u32, imm: u64| 0x9100_0000 | (imm as u32) << 10 | n << 5 | d;
+        // The preparer: ldp x21, x6, [x29, #0x10] (its first two stack arguments), and the second
+        // is the locked cache: ldr x8, [x6, #0x3870].
+        assert_eq!((word(0x7b19a78), CACHE_ARG), (0xa941_1bb5, 1));
+        assert_eq!(word(0x7b19a8c), ldr(8, 6, CACHE_SIGNED_IN));
+        // The view: the account, then a message's author, and the two compared.
+        assert_eq!([word(0xa90e0b8), word(0xa90e0cc)], [ldr(8, 21, CACHE_SIGNED_IN), ldr(9, 21, CACHE_ME)]);
+        assert_eq!([word(0xa9103ac), word(0xa9103b0), word(0xa9103b8)], [ldr(8, 26, AUTHOR), ldr(8, 8, AUTHOR_ID), 0xeb08_013f]);
+        // The message's drop frees the two lists, by items of these sizes.
+        assert_eq!([word(0xdfbb8f4), word(0xdfbb96c)], [add(0, 19, ATTACHMENTS), add(0, 19, STICKERS)]);
+        assert_eq!([word(0xe8ccdb0), word(0xe8ccc08)], [add(19, 19, ATTACHMENT_SIZE), add(19, 19, STICKER_SIZE as u64)]);
+        // An attachment's drop: its link, and its type (a string that may not be there).
+        assert_eq!([word(0xe82ef08), word(0xe82ef6c)], [ldr(8, 19, ATTACHMENT_URL), 0xf840_0c00 | (ATTACHMENT_TYPE as u32) << 12 | 21 << 5 | 8]);
     }
 }

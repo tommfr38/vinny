@@ -2,14 +2,14 @@
 //! MessageLogger: a deleted message it kept is passed over, as Vencord's patch
 //! on Discord web's `getLastEditableMessage` does (`.find(m => !m.deleted && …)`).
 //!
-//! Stable 2.0.101652 (`vault/Research/Port Rows.md`; how it was first found, on
-//! 687742: `vault/Research/Edit Last Message.md`): Up runs the chat pane's
-//! EditLastMessage handler (pane_edit.rs:420, `+0x5236790`). Under Discord's
+//! Stable 2.0.101989 (`vault/Research/Port 989 Rows.md`; how it was first found,
+//! on 687742: `vault/Research/Edit Last Message.md`): Up runs the chat pane's
+//! EditLastMessage handler (pane_edit.rs:455, `+0x3ca2ed4`). Under Discord's
 //! cache read lock it walks the channel's loaded messages, newest first
-//! (`+0xbaf082c`), and asks `+0xbaef620(message, you)` of each: "may you edit
+//! (`+0xc6d9d70`), and asks `+0xc6d7c94(message, you)` of each: "may you edit
 //! this one?". The first yes is opened for editing; a no moves on to the next
 //! older message. The `s/old/new` edit asks the same function (its own walk,
-//! `+0xbae9f00`).
+//! `+0xc6d2ed4`).
 //!
 //! Vinny stands in for that function: Discord's own answer, turned into a no
 //! for a delete MessageLogger kept. So Up lands on your next older editable
@@ -21,13 +21,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 /// "May you edit this message?": `(message data, your user id) -> x0`, 0 = no.
 /// The one function replaced.
-const CAN_EDIT: (u64, u64, u64) = (0xbaef620, 0xbaef6cc, 0x3e6a9921cdfb7853);
+const CAN_EDIT: (u64, u64, u64) = (0xc6d7c94, 0xc6d7d54, 0x9ce1924141bc4308);
 /// Up's walk: calls `CAN_EDIT` once per message, newest first, and goes on to
 /// the next older message on a no. Checked, not patched.
-const LAST_EDITABLE: (u64, u64, u64) = (0xbaf082c, 0xbaf0a98, 0xb312021f1411d8a7);
+const LAST_EDITABLE: (u64, u64, u64) = (0xc6d9d70, 0xc6d9fd8, 0x9cb960e4a241ce99);
 /// `s/old/new`'s walk: newest first too, passes the same message data to
 /// `CAN_EDIT`. Checked, not patched.
-const SED_WALK: (u64, u64, u64) = (0xbae9f00, 0xbae9fdc, 0xc1fe06b19a4db04f);
+const SED_WALK: (u64, u64, u64) = (0xc6d2ed4, 0xc6d2fb0, 0x3b1728b0f5d1128f);
 
 /// The message id in the message data `CAN_EDIT` gets (the `Arc`'s data;
 /// `+0x1f8` from the `Arc` itself). Seen live: the kept delete's id.
@@ -106,5 +106,17 @@ mod tests {
         data[(MESSAGE_ID / 8) as usize] = 0x15f7_4688_fd82_008e;
         assert_eq!(unsafe { message_id(data.as_ptr() as u64) }, Some(0x15f7_4688_fd82_008e));
         assert_eq!(unsafe { message_id(0) }, None);
+    }
+
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    #[test]
+    #[ignore]
+    fn guards_match_the_frozen_build() {
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        let all = [CAN_EDIT, LAST_EDITABLE, SED_WALK];
+        for range in all { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
+        for range in [CAN_EDIT] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
     }
 }

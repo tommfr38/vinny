@@ -1,11 +1,11 @@
 //! The text of an edit, just before Discord saves it: plugins can change it, as
 //! Vencord's `addMessagePreEditListener` (ClearURLs, Unindent, FakeNitro).
 //!
-//! Stable 2.0.101652 (research: `vault/Research/Message Edit Save.md`). Enter in
-//! the edit box runs the chat pane's "save the edit" (pane_edit.rs:320-346,
-//! `+0x5236a48`). It copies the box's text and asks the client what to do with
-//! it: `+0xb1c1f30(client, channel, message, text, length) -> Outcome`
-//! (ops/composer.rs:546/561). That function trims the text, resolves mentions and
+//! Stable 2.0.101989 (research: `vault/Research/Message Edit Save.md`). Enter in
+//! the edit box runs the chat pane's "save the edit" (pane_edit.rs:332-358,
+//! `+0x3ca318c`). It copies the box's text and asks the client what to do with
+//! it: `+0xbd65738(client, channel, message, text, length) -> Outcome`
+//! (ops/composer.rs:507/522). That function trims the text, resolves mentions and
 //! emoji, compares it with the message as it is, and checks the length limit.
 //! Only then does the box close and the request start, from the text in the
 //! `Outcome`: one String for the pending row and for the request.
@@ -38,22 +38,22 @@ use std::time::{Duration, Instant};
 
 use vinny::core::{EmojiFacts, Outgoing, Place, Question, Verdict};
 
-/// "What becomes of this edit?" (ops/composer.rs:546/561). Replaced.
-const PREPARE: (u64, u64, u64) = (0xb1c1f30, 0xb1c2324, 0x15b85fb0abd449fe);
-/// Saves the edit (pane_edit.rs:320-346): the one caller of `PREPARE`. Checked:
+/// "What becomes of this edit?" (ops/composer.rs:507/522). Replaced.
+const PREPARE: (u64, u64, u64) = (0xbd65738, 0xbd65b9c, 0x803bda5d89b32cb0);
+/// Saves the edit (pane_edit.rs:332-358): the one caller of `PREPARE`. Checked:
 /// it owns the text it passes, and reads the `Outcome` as described here.
-const SAVE: (u64, u64, u64) = (0x5236a48, 0x52372b8, 0x05a24a92c6cdb106);
+const SAVE: (u64, u64, u64) = (0x3ca318c, 0x3ca3b5c, 0x828f84308bda3f40);
 /// Discord's "you're sending messages too quickly" notice: `(pane, context)`.
 /// Replaced, only to leave it out after a plugin cancelled an edit.
-const TOO_QUICK: (u64, u64, u64) = (0x5204f98, 0x5205014, 0x87fb9b32fd02bea2);
+const TOO_QUICK: (u64, u64, u64) = (0x3c71678, 0x3c716f4, 0x954b54667690030b);
 /// How `SAVE` gets to `TOO_QUICK`: it looks up the composer's table of functions
-/// (`+0x502e0a8`, which copies it with `+0x52edc20`) and calls the second one, a
+/// (`+0x3acef88`, which copies it with `+0x37bba1c`) and calls the second one, a
 /// jump to `TOO_QUICK`. Checked.
-const TABLE_LOOKUP: (u64, u64, u64) = (0x502e0a8, 0x502e0dc, 0xa3d0ec77175f34b2);
-const TABLE_COPY: (u64, u64, u64) = (0x52edc20, 0x52edccc, 0xadd5c9b6f1bf04bb);
-const TOO_QUICK_JUMP: (u64, u64, u64) = (0x52ac6bc, 0x52ac6c0, 0x9afd4ae30456240c);
+const TABLE_LOOKUP: (u64, u64, u64) = (0x3acef88, 0x3acefbc, 0x7f60cd4492935005);
+const TABLE_COPY: (u64, u64, u64) = (0x37bba1c, 0x37bbac8, 0x8952be17476423d1);
+const TOO_QUICK_JUMP: (u64, u64, u64) = (0x3a00aa4, 0x3a00aa8, 0x6566b812779cc1bb);
 /// Where that second function is in the table (a pointer in the file's data).
-const TABLE_SECOND: u64 = 0x18a02320;
+const TABLE_SECOND: u64 = 0x19f4fe98;
 
 /// `Outcome` tags. Anything else is the text to save: a String's capacity.
 /// Nothing to save: the box closes.
@@ -168,11 +168,11 @@ unsafe fn stand_in(original: Prepare, ask: impl FnOnce(&str) -> Verdict, questio
 }
 
 /// The cache in the client.
-const CLIENT_CACHE: u64 = 0x798;
+const CLIENT_CACHE: u64 = 0x7d8;
 
 /// What Discord knows about the text's custom emoji, if a plugin wants to know.
 /// `PREPARE` takes the cache's lock for reading itself, whatever the text
-/// (`+0xacc287c`), and `SAVE` holds none when it calls it, so it may be taken here.
+/// (`+0xb80f3a4`), and `SAVE` holds none when it calls it, so it may be taken here.
 ///
 /// # Safety
 /// The arguments must be the ones Discord gave `PREPARE`, which gets to the
@@ -385,12 +385,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen
-    /// copy of stable 2.0.101652.
+    /// copy of stable 2.0.101989.
     #[test]
     #[ignore]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let mut other = file.clone();
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));

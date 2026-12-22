@@ -3,22 +3,23 @@
 //! message in that channel carries its link. Google's side is `drive.rs`; the pure half (queue,
 //! texts, which file goes where) is `vinny::drive_queue`, unit-tested there.
 //!
-//! Stable 2.0.101652 (`vault/Research/Drive Upload Phoenix.md`). Discord refuses a big file at
-//! one of two places, by the account's tier (`+0xafe2a38`: any paid tier skips the add's check):
+//! Stable 2.0.101989 (`vault/Research/Drive Upload Phoenix.md`; the addresses:
+//! `vault/Research/Port 989 Drive.md`). Discord refuses a big file at
+//! one of two places, by the account's tier (`+0xbb7d510`: any paid tier skips the add's check):
 //!
 //! - **At the add (free accounts).** Every way of adding a file (the + button's picker, drag and
-//!   drop, paste) passes the chat pane's add `+0x521bae8(pane, channel, &Vec<item>, &vec, cx) ->
+//!   drop, paste) passes the chat pane's add `+0x3c88e5c(pane, channel, &Vec<item>, &vec, cx) ->
 //!   bool` with the files still there; Discord's validator refuses the whole batch if one file is
 //!   over the limit, frees the items, and defers the refusal to the workspace, which shows it
-//!   through `+0x5f41dcc(&mut Workspace, &error, cx)`: the Nitro upsell (`+0x5f462b0`), or the
-//!   alert "upload-error" (`+0x5e49ff0`) for tier 3. Steps 1 to 3 below.
+//!   through `+0x7005768(&mut Workspace, &error, cx)`: the Nitro upsell (`+0x723bfec`), or the
+//!   alert "upload-error" (`+0x6ed9314`) for tier 3. Steps 1 to 3 below.
 //! - **At Enter (Basic, Classic, Nitro).** The files sit in Discord's tray; the send's size check
-//!   (`+0xafe2830`) refuses, the pane's answer handler `+0x518ec2c` puts the text back and defers
-//!   the error to the workspace, whose closure `+0x5459edc` shows the plain alert `+0x539b148`
+//!   (`+0xbb7d318`) refuses, the pane's answer handler `+0x3c1abac` puts the text back and defers
+//!   the error to the workspace, whose closure `+0x38d87b0` shows the plain alert `+0x3abad4c`
 //!   ("Your files are too powerful", "Okay"). That handler is wrapped to note the tray's files
-//!   (Discord's own read, `+0xad726c8`), the closure to mark that one call, and the alert to give
+//!   (Discord's own read, `+0xb8dafac`), the closure to mark that one call, and the alert to give
 //!   Vinny the words instead, for the same popup. Its press takes the files over the limit out of
-//!   the tray (Discord's own remove, the tile's ✕, `+0x521ccb8`) and uploads them; the others
+//!   the tray (Discord's own remove, the tile's ✕, `+0x3c8a0f0`) and uploads them; the others
 //!   stay, and the message (its text back in the box) is sent by itself once they are done.
 //!
 //! 1. **The add** is wrapped: while FakeNitro runs and a Drive is connected, each file's name,
@@ -41,7 +42,7 @@
 //!    Enter there while they upload holds the message (`send_hook.rs`, before the plugins); once
 //!    they are done Vinny presses Enter again for the user (Discord's own submit in a pane
 //!    update, from the main queue) and the send hook adds the links. An empty box doesn't reach
-//!    the send hook at all (Discord's submit stops at "nothing to send", `+0x5203f28`), so the
+//!    the send hook at all (Discord's submit stops at "nothing to send", `+0x3c70558`), so the
 //!    submit is wrapped too: with files waiting and an empty box, the links are put in the box
 //!    (Discord's own `replace_text_in_range`, what typing does) and the submit runs again.
 //!    The resend goes only to the pane it was added in, still showing that channel, in a live
@@ -69,105 +70,110 @@ use crate::ui;
 type Range = (u64, u64, u64);
 
 /// The chat pane's add of new files, `(pane, channel, &Vec<item>, &vec, cx) -> added`. Wrapped.
-const PANE_ADD: Range = (0x521bae8, 0x521bd40, 0xc9a4efb9c8b4ccf4);
+const PANE_ADD: Range = (0x3c88e5c, 0x3c890b4, 0x1d554ad837d93d1a);
 /// The workspace's "show this upload error", `(&mut Workspace, &error, cx)`. Wrapped.
-const SHOW_ERROR: Range = (0x5f41dcc, 0x5f41f14, 0xb290136ca599d086);
-/// Its two sinks: the upsell `(workspace, &{kind, max, premium max}, Option<Rc>, _, cx)` and the
+const SHOW_ERROR: Range = (0x7005768, 0x70058b0, 0x9151359cc9d31e57);
+/// Its two sinks: the upsell `(workspace, &{max, premium max, .., kind}, Option<Rc>, _, cx)` and the
 /// alert `(workspace, id, id len, &title String, &body String, &button, cx)`. Wrapped.
-const UPSELL_OPEN: Range = (0x5f462b0, 0x5f4637c, 0xae3a2129f6a1a64b);
-const ALERT_OPEN: Range = (0x5e49ff0, 0x5e4a15c, 0x452fecf432af3f32);
+const UPSELL_OPEN: Range = (0x723bfec, 0x723c0b8, 0xa531bd27f4e3512c);
+const ALERT_OPEN: Range = (0x6ed9314, 0x6ed9480, 0x95421b6dd206e3e8);
 /// The chat pane's submit, what Enter does: `(pane, flag, window, cx)`. Wrapped.
-const SUBMIT: Range = (0x52038dc, 0x5204104, 0xaa00fff289686ace);
+const SUBMIT: Range = (0x3c6ff0c, 0x3c70734, 0xd847f99daca55978);
 /// The send-time route (accounts with any paid tier: their add skips the per-file check,
-/// `+0xafe2a38`). The chat pane's handling of its send task's answer, `(pane, channel, &answer,
+/// `+0xbb7d510`). The chat pane's handling of its send task's answer, `(pane, channel, &answer,
 /// _, _, cx)`: answer tag 1 is a refusal, Discord's error at +8 (its tag byte; the limit at
 /// +0x10), the text it puts back at +0x20. Wrapped.
-const PANE_ANSWER: Range = (0x518ec2c, 0x518eec0, 0x06cf1937d89fd453);
+const PANE_ANSWER: Range = (0x3c1abac, 0x3c1ae40, 0x861135fbc3da3937);
 /// The workspace's alert for that refusal, a deferred closure's call `(env, &mut Workspace,
 /// vtable, app)`; the env's first word points at the error (tag byte, limit at +8). Wrapped.
-const SEND_ERROR: Range = (0x5459edc, 0x545a034, 0x3238aea2f08911f3);
+const SEND_ERROR: Range = (0x38d87b0, 0x38d88dc, 0x7b463380203f7ef7);
 /// Its sink, the plain alert with Discord's "Okay": `(&mut Workspace, title, body, cx)`, owning
 /// both Strings (its no-host branch frees them). Wrapped.
-const SEND_ALERT: Range = (0x539b148, 0x539b24c, 0x4bef998dd19777ac);
+const SEND_ALERT: Range = (0x3abad4c, 0x3abae50, 0x4592ef02104267e9);
 /// `RichTextState::replace_text_in_range(&mut state, &Option<Range>, text, len, window, &cx)`
 /// and `Entity::downgrade(&entity) -> WeakEntity`: what typing in the box calls.
-const TEXT_REPLACE: Range = (0x95cae40, 0x95cb23c, 0xcc6ef678fb8c3f88);
-const DOWNGRADE: Range = (0xa0d8db4, 0xa0d8dec, 0xd4eeebe9097f943f);
+const TEXT_REPLACE: Range = (0xa232b4c, 0xa232f84, 0x564dfddcb02c2891);
+const DOWNGRADE: Range = (0xab29d18, 0xab29d50, 0xd4eeebe9097f943f);
 /// Bytes as Discord writes a size ("10 MB"): `(bytes) -> String` through x8.
-const FORMAT_SIZE: Range = (0xc62ec6c, 0xc62ef78, 0x3419039e76e6fb8b);
+const FORMAT_SIZE: Range = (0xd23d024, 0xd23d330, 0xd4938cb022f62000);
 /// Discord's free `(ptr, size, align)`, for the alert's strings Vinny takes.
-const FREE: Range = (0x5cac458, 0x5cac4a4, 0x0f59bf328bdffe71);
+const FREE: Range = (0x50630c8, 0x5063114, 0xecded33f6dbd295c);
 /// The files in Discord's tray for a channel, `(&client, channel) -> Vec<entry>` through x8
 /// (uploads.rs: a clone under the store's lock), and that Vec's drop `(&mut Vec)`.
-const STAGED: Range = (0xad726c8, 0xad72884, 0x482e6af556660ad9);
-const STAGED_DROP: Range = (0x4fd6510, 0x4fd654c, 0x1dc97510adfa2219);
+const STAGED: Range = (0xb8dafac, 0xb8db168, 0x4c7cee933a0f5b45);
+const STAGED_DROP: Range = (0x3a7a69c, 0x3a7a6d8, 0x50eaa1e3c2a1e1d1);
 /// The client, as the pane reaches it: `global(&cx)`, then `(global) -> &client`.
-const CLIENT: Range = (0x5299ecc, 0x5299f58, 0x4212d5676b76a9b2);
-const CLIENT_REF: Range = (0x89a461c, 0x89a4624, 0x71e0d9b63650a972);
+const CLIENT: Range = (0x3d06ea0, 0x3d06f2c, 0xf218e637aa17a800);
+const CLIENT_REF: Range = (0x9567018, 0x9567020, 0x71e0d9b63650a972);
 /// The chat pane's remove of a file from its tray (the tile's ✕), `(pane, id, cx)`.
-const TRAY_REMOVE: Range = (0x521ccb8, 0x521cd50, 0x62bef2239356f306);
+const TRAY_REMOVE: Range = (0x3c8a0f0, 0x3c8a188, 0x6f95c161e5e785fa);
 /// Relied on, not called: the validator (tag 0 = too big, the limit at +8), the add's wrapper,
 /// the defer of the error, its closure and the workspace call, the error's (title, body) and the
 /// "upsell or not" check the popup runs, and the root draw's caller (a window's root is the
 /// Workspace). Then the send-time route: the remove the tray's ✕ calls and the store's remove
-/// (by the id at +0x3f8), the defer of the send's refusal and its closure, the native size check
+/// (by the id at +0x400), the defer of the send's refusal and its closure, the native size check
 /// and its error, the "skip the add's check" switch (any paid tier), the send check's choice, the
 /// send, the text put back, and the clone of a tray entry (name +0x1e8, size +0x388, data
-/// +0x3b0/+0x3b8, id +0x3f8) into the 0x410-byte entries `STAGED` hands out; the remove's
-/// store call (slot 0x68) and the alert's host lookup.
-const MEANING: [Range; 23] = [
-    (0xc6301a4, 0xc630270, 0xc0615425640c64f2),
-    (0x653a790, 0x653a820, 0x4c54c295f6883a27),
-    (0x5310c08, 0x5310c8c, 0x75047b5c09866e69),
-    (0x54a453c, 0x54a4698, 0x6661c7d394a5e03d),
-    (0x5455588, 0x54556b4, 0x80d2f48af7346e47),
-    (0x8790870, 0x8790880, 0xb4cbd2f526e32a31),
-    (0xc60aef8, 0xc60b98c, 0xfc2bf966d93cd5ee),
-    (0xc60aee0, 0xc60aef8, 0x54a2a596d3cb556b),
-    (0x5b13374, 0x5b134b4, 0xdc233e07b7476700),
-    (0xad72a70, 0xad72c60, 0x6917bd9f7dbab55c),
-    (0xa4dd924, 0xa4dda38, 0x4edd40a7f78e28cb),
-    (0x5311ca0, 0x5311d24, 0x0e631712b83460bb),
-    (0x54a772c, 0x54a7888, 0x47b328780336397c),
-    (0xafe2830, 0xafe2a38, 0xe12a191a4990b4f8),
-    (0xafe200c, 0xafe2218, 0x4b352e7472644a65),
-    (0xafe2a38, 0xafe2c00, 0x69212ae707adb2ff),
-    (0xa4e4a3c, 0xa4e4e20, 0x4e2f72522ce49b05),
-    (0x518e824, 0x518ec2c, 0x535b4afbff676623),
-    (0x5205014, 0x52052d0, 0xe4a8aa2f047a7209),
-    (0xb9d2414, 0xb9d364c, 0xd83796cd030aaa90),
-    (0xb2f7e20, 0xb2f7f10, 0x1ac5c4d006228a25),
-    (0xa4a8ce4, 0xa4a8df8, 0x4b837beb5e40d852),
-    (0x5f42974, 0x5f42a34, 0x39a883217c6a19d7),
+/// +0x3b8/+0x3c0, id +0x400) into the 0x418-byte entries `STAGED` hands out; the remove's
+/// store call (slot 0x68) and the alert's host lookup. New on this build: the function the send's
+/// alert goes through (it makes the texts), and the upsell's title by kind (`UPSELL_KIND`).
+const MEANING: [Range; 25] = [
+    (0xd23e510, 0xd23e5dc, 0x1dfb9205325a528a),
+    (0x60ba49c, 0x60ba52c, 0xcef742a04f14db6b),
+    (0x37d69d4, 0x37d6a58, 0x783c7d49c5371ed0),
+    (0x3904dd8, 0x3904f34, 0x504b5bd68658ee2d),
+    (0x38d4060, 0x38d418c, 0x6cf16e3c4cd98217),
+    (0x92676a4, 0x92676b4, 0xa9cf06c70da5bc08),
+    (0xd20b408, 0xd20be90, 0x3e1ff7dd2d034a01),
+    (0xd20b3f0, 0xd20b408, 0x54a2a596d3cb556b),
+    (0x4ff07e4, 0x4ff0924, 0xccad3721838901c1),
+    (0xb8db350, 0xb8db540, 0xd8c6f9bec1900db7),
+    (0xaf65d10, 0xaf65e30, 0x7af43abc0580cc43),
+    (0x37d7a5c, 0x37d7ae0, 0xfbec0b614586569e),
+    (0x3907ff4, 0x3908150, 0xb0d7f04022828a01),
+    (0xbb7d318, 0xbb7d510, 0x344c5249ba7cad4f),
+    (0xbb7caf4, 0xbb7cd00, 0xd4db4b2d4c149652),
+    (0xbb7d510, 0xbb7d6e0, 0x04169055f049207d),
+    (0xaf6e0f8, 0xaf6e4dc, 0x7acac4be533f109d),
+    (0x3c1a7a0, 0x3c1abac, 0x61c7464e7bb54ae8),
+    (0x3c716f4, 0x3c719b0, 0x7559120f0666fd43),
+    (0xc09f2a4, 0xc0a0404, 0xe2c2871cfbb34e10),
+    (0xbebedcc, 0xbebeebc, 0x464421f3ed6c6b1d),
+    (0xaf6dab8, 0xaf6dbcc, 0xb5d190516ae832af),
+    (0x7005ed8, 0x7005f98, 0x016c0097828db859),
+    (0x3c64fec, 0x3c65060, 0xd08b9f24bf38eb4a),
+    (0x91417f8, 0x9141a9c, 0x1d96fb65366c911f),
 ];
 const WRAPPED: [Range; 8] = [PANE_ADD, SHOW_ERROR, UPSELL_OPEN, ALERT_OPEN, SUBMIT, PANE_ANSWER, SEND_ERROR, SEND_ALERT];
 const CALLED: [Range; 9] = [TEXT_REPLACE, DOWNGRADE, FORMAT_SIZE, FREE, STAGED, STAGED_DROP, CLIENT, CLIENT_REF, TRAY_REMOVE];
 
-/// A file in the add's `Vec` (0x3c0 bytes): its name (String), size, what holds its data (0:
+/// A file in the add's `Vec` (0x3c8 bytes): its name (String), size, what holds its data (0:
 /// bytes in memory, else a path) and that `Arc` (its bytes or path at +0x18, length +0x20).
-const ITEM: u64 = 0x3c0;
+const ITEM: u64 = 0x3c8;
 const ITEM_NAME: u64 = 0x1e8;
 const ITEM_SIZE: u64 = 0x388;
-const ITEM_DATA_TAG: u64 = 0x3b0;
-const ITEM_DATA: u64 = 0x3b8;
+const ITEM_DATA_TAG: u64 = 0x3b8;
+const ITEM_DATA: u64 = 0x3c0;
 const ARC_DATA: u64 = 0x18;
-/// A file in Discord's tray, as `STAGED` hands it out (0x410 bytes): the add's item, then its id.
-const STAGED_ITEM: u64 = 0x410;
-const STAGED_ID: u64 = 0x3f8;
+/// A file in Discord's tray, as `STAGED` hands it out (0x418 bytes): the add's item, then its id.
+const STAGED_ITEM: u64 = 0x418;
+const STAGED_ID: u64 = 0x400;
 /// The send task's answer: tag 1 (refused), the error's tag byte at +8 and its limit at +0x10.
 const ANSWER_REFUSED: u64 = 1;
 const ANSWER_ERROR: u64 = 0x8;
 const ANSWER_LIMIT: u64 = 0x10;
 /// The error: its tag byte (0: a file over the limit), and the limit at +8.
 const ERROR_LIMIT: u64 = 0x8;
-/// The upsell's kind for an upload (2) and the alert's id.
-const UPSELL_UPLOAD: u64 = 2;
+/// What the upsell is about, for an upload: `{max, Nitro's max, .., kind byte at +0x38}`, kind 3
+/// (what its title function `+0x91417f8` reads). And the alert's id.
+const UPSELL_KIND: u64 = 0x38;
+const UPSELL_UPLOAD: u8 = 3;
 const ALERT_ID: &[u8] = b"upload-error";
-/// The chat pane's box: its `Entity<RichTextState>` (submit reads it there, +0x52039e4), whose
+/// The chat pane's box: its `Entity<RichTextState>` (submit reads it there, +0x3c70014), whose
 /// text is at +0x38 (pointer) and +0x40 (length), checked by this TypeId.
-const PANE_BOX: u64 = 0x1820;
+const PANE_BOX: u64 = 0x1a80;
 const BOX_TEXT: u64 = 0x38;
-const RICH_TEXT: [u64; 2] = [0x3e09c2eeecd9376a, 0x0984a28b399b447c];
+const RICH_TEXT: [u64; 2] = [0x3506f3ce1040e63f, 0x960ca65a8c998c7a];
 /// No name or path is near this long.
 const SANE: usize = 1 << 16;
 
@@ -425,8 +431,9 @@ unsafe extern "C-unwind" fn show_error(workspace: u64, error: u64, cx: u64) {
 
 /// The upsell's sink: for the refusal Vinny takes over, the sizes instead of Discord's modal.
 unsafe extern "C-unwind" fn upsell_open(workspace: u64, kind: u64, rc: u64, a3: u64, cx: u64) {
-    if TAKING.try_with(|t| t.get()).unwrap_or(false) && rc == 0 && word(kind) == Some(UPSELL_UPLOAD)
-        && let (Some(max), Some(premium)) = (word(kind + 8), word(kind + 16))
+    if TAKING.try_with(|t| t.get()).unwrap_or(false) && rc == 0
+        && vinny_hook::inline::safe_read(kind + UPSELL_KIND, 1).is_some_and(|b| b[0] == UPSELL_UPLOAD)
+        && let (Some(max), Some(premium)) = (word(kind), word(kind + 8))
     {
         let _ = TAKING.try_with(|t| t.set(false));
         let _ = TAKEN.try_with(|t| *t.borrow_mut() = Some(Texts::Upsell { max, premium }));
@@ -1367,43 +1374,58 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable
-    /// 2.0.101652, and what the reads rest on, decoded.
+    /// 2.0.101989, and what the reads rest on, decoded.
     #[test]
     #[ignore]
     fn these_are_the_functions_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         for r in WRAPPED { vinny_hook::points::hookable(&m, m.text_base + r.0).unwrap(); }
         let text = m.section("__TEXT", "__text").unwrap();
         let at = |o: u64| { let i = (text.offset + o + m.text_base - text.addr) as usize; u32::from_le_bytes(file[i..i + 4].try_into().unwrap()) };
-        // The add walks items 0x3c0 apart and answers "added" as the error's absence.
-        assert_eq!(at(0x521bb34), 0x5280780a, "mov w10, #0x3c0 (the item's size)");
-        assert_eq!(at(0x521bccc), 0x520002e0, "eor w0, w23, #0x1");
-        // The popup reads the tag byte and the limit at +8.
-        assert_eq!(at(0x5f41df0), 0x39400028, "ldrb w8, [x1]");
-        assert_eq!(at(0x5f41df8), 0xf94006b7, "ldr x23, [x21, #0x8]");
-        // Submit reads the box's entity at +0x1820, its text at +0x38/+0x40, and the TypeId.
-        assert_eq!(at(0x52039e8), 0xb95822c1, "ldr w1, [x22, #0x1820]");
-        assert_eq!(at(0x5203a40), 0xa943d299, "ldp x25, x20, [x20, #0x38]");
-        // Empty: Discord's submit leaves before the send (tag 3 → +0x5203f28).
-        assert_eq!(at(0x5203dc4), 0xb4000b29, "cbz x9, +0x5203f28");
-        // At Enter: the answer's tag, the defer of its refusal, the alert's error and its sink.
-        assert_eq!(at(0x518ec54), 0xf9400048, "ldr x8, [x2] (the answer's tag)");
-        assert_eq!(at(0x518ed40), 0x94060bd8, "bl +0x5311ca0 (the refusal deferred)");
-        assert_eq!(at(0x5459ef8), 0x39400117, "ldrb w23, [x8] (the error's tag)");
-        assert_eq!(at(0x5459fd4), 0x97fd045d, "bl +0x539b148 (the plain alert)");
-        assert_eq!(at(0x539b174), 0xf9400060, "ldr x0, [x3] (its cx: the app first)");
+        // The add walks items 0x3c8 apart and answers "added" as the error's absence.
+        assert_eq!(at(0x3c88ea8), 0x5280790a, "mov w10, #0x3c8 (the item's size)");
+        assert_eq!(at(0x3c89040), 0x520002e0, "eor w0, w23, #0x1");
+        // A pasted file's item: tag 0 at +0x3b8, its Arc at +0x3c0.
+        assert_eq!(at(0x3c88c74), 0xf901debf, "str xzr, [x21, #0x3b8]");
+        assert_eq!(at(0x3c88c78), 0xf901e2b6, "str x22, [x21, #0x3c0]");
+        // A path's: read from the Arc at +0x3c0 when the tag at +0x3b8 isn't 0.
+        assert_eq!(at(0x72809dc), 0xf941dc48, "ldr x8, [x2, #0x3b8]");
+        assert_eq!(at(0x72809f4), 0x910f0040, "add x0, x2, #0x3c0");
+        // The popup reads the tag byte and the limit at +8, and asks for the upsell with the two
+        // sizes first and kind 3 at +0x38, where the upsell's title reads it.
+        assert_eq!(at(0x700578c), 0x39400028, "ldrb w8, [x1]");
+        assert_eq!(at(0x7005794), 0xf94006b7, "ldr x23, [x21, #0x8]");
+        assert_eq!(at(0x7005808), 0xa90027e8, "stp x8, x9, [sp]");
+        assert_eq!(at(0x700580c), 0x52800068, "mov w8, #3");
+        assert_eq!(at(0x7005810), 0x3900e3e8, "strb w8, [sp, #0x38]");
+        assert_eq!(at(0x9141808), 0x3940e009, "ldrb w9, [x0, #0x38]");
+        // Submit reads the box's entity at +0x1a80, its text at +0x38/+0x40, and the TypeId.
+        assert_eq!(at(0x3c70018), 0xb95a82c1, "ldr w1, [x22, #0x1a80]");
+        assert_eq!(at(0x3c70070), 0xa943d299, "ldp x25, x20, [x20, #0x38]");
+        // Empty: Discord's submit leaves before the send (tag 3 → +0x3c70558).
+        assert_eq!(at(0x3c703f4), 0xb4000b29, "cbz x9, +0x3c70558");
+        // At Enter: the answer's tag, the defer of its refusal, the alert's error and its sink
+        // (through the function that makes its texts).
+        assert_eq!(at(0x3c1abd4), 0xf9400048, "ldr x8, [x2] (the answer's tag)");
+        assert_eq!(at(0x3c1acc0), 0x97eef367, "bl +0x37d7a5c (the refusal deferred)");
+        assert_eq!(at(0x38d87cc), 0x39400116, "ldrb w22, [x8] (the error's tag)");
+        assert_eq!(at(0x38d8874), 0x940e31de, "bl +0x3c64fec (the texts)");
+        assert_eq!(at(0x3c6504c), 0x97f95740, "bl +0x3abad4c (the plain alert)");
+        assert_eq!(at(0x3abad78), 0xf9400060, "ldr x0, [x3] (its cx: the app first)");
         // The tray: its ✕ reads the pane's channel at +8 and calls the remove; the store finds a
-        // file by the id at +0x3f8; its clone keeps the size at +0x388 and the id at +0x3f8; the
-        // entries handed out are 0x410 bytes.
-        assert_eq!(at(0x521cce4), 0xf9400696, "ldr x22, [x20, #0x8]");
-        assert_eq!(at(0x521ccfc), 0x956d575d, "bl +0xad72a70");
-        assert_eq!(at(0xa4dd97c), 0x910fe14a, "add x10, x10, #0x3f8");
-        assert_eq!(at(0xb9d245c), 0xf941c69c, "ldr x28, [x20, #0x388]");
-        assert_eq!(at(0xb9d321c), 0xf901ff08, "str x8, [x24, #0x3f8]");
-        assert_eq!(at(0xb2f7e74), 0x52808203, "mov w3, #0x410");
+        // file by the id at +0x400; its clone keeps the size at +0x388, the data at +0x3b8/+0x3c0
+        // and the id at +0x400; the entries handed out are 0x418 bytes.
+        assert_eq!(at(0x3c8a11c), 0xf9400696, "ldr x22, [x20, #0x8]");
+        assert_eq!(at(0x3c8a134), 0x95f14487, "bl +0xb8db350");
+        assert_eq!(at(0xaf65d68), 0x9110014a, "add x10, x10, #0x400");
+        assert_eq!(at(0xc09f2ec), 0xf941c695, "ldr x21, [x20, #0x388]");
+        assert_eq!(at(0xc0a0104), 0xf901de76, "str x22, [x19, #0x3b8]");
+        assert_eq!(at(0xc0a0108), 0xf901e275, "str x21, [x19, #0x3c0]");
+        assert_eq!(at(0xc0a00f0), 0xf902027b, "str x27, [x19, #0x400]");
+        assert_eq!(at(0xbebee20), 0x52808303, "mov w3, #0x418");
         let mut flipped = SHOW_ERROR;
         flipped.2 ^= 1;
         assert_ne!(crate::settings_menu::section_hash(&m, flipped), Some(flipped.2));

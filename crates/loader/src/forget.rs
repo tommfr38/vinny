@@ -1,17 +1,17 @@
 //! Making Discord forget messages on demand: MessageLogger's "Clear Message
 //! History" / "Clear Message Log" on a message it kept after a delete.
 //!
-//! Discord's own step for that (stable 2.0.101652): `+0xacfba5c(client, &key,
-//! &channel, &message, &Location)` removes a message from its channel if the
-//! channel is loaded (`+0xd273434`: a lookup, never an insert), and
-//! `+0xafb4fb8(client, &event, 0, 0)` with local event 9 `{channel}` tells the
+//! Discord's own step for that (stable 2.0.101989): `+0xb85b274(client, &key,
+//! 1, &channel, &message, &Location)` (1: how many keys) removes a message from
+//! its channel if the channel is loaded (`+0xe196e0c`: a lookup, never an
+//! insert), and `+0xbb4c530(client, &event, 0, 0)` with local event 9 `{channel}` tells the
 //! views (its last two are a list, none here, that only event 6 reads). That
 //! is how Discord removes AutoMod-blocked messages (automod_blocked.rs:132,
-//! the loop at `+0xafc0e5c`); the redraw follows by itself.
+//! the loop at `+0xbb5992c`); the redraw follows by itself.
 //!
 //! The remove takes Discord's cache write lock, and its lock-order check
 //! panics (a panic in Discord's code aborts the app) if the thread already
-//! holds a cache guard (`+0xb77b784`, cache_lock.rs). So it runs on its own thread ("vinny-forget"), never
+//! holds a cache guard (`+0xc0a460c`, cache_lock.rs). So it runs on its own thread ("vinny-forget"), never
 //! from a draw, a click or a gateway hook.
 //!
 //! `client` is `&Client`: a pointer to one word, the `Arc<ClientInner>`. The
@@ -27,13 +27,13 @@ use vinny_hook::inline::safe_read;
 
 /// Remove a message if its channel is loaded; the lookup it does that with;
 /// local event dispatch.
-const REMOVE: (u64, u64, u64) = (0xacfba5c, 0xacfbb0c, 0x65d492864624e2aa);
-const LOOKUP: (u64, u64, u64) = (0xd273434, 0xd2735c0, 0x6729e2dc0fd1e29d);
-const LOCAL_EVENT: (u64, u64, u64) = (0xafb4fb8, 0xafb5a14, 0xd525d03c71247c3b);
-/// `core::panic::Location` of ops/messages.rs:1301 (Discord's own drop), for the remove's lock.
-const LOCATION: u64 = 0x18e819b0;
+const REMOVE: (u64, u64, u64) = (0xb85b274, 0xb85b3ec, 0xdd3a2bfdfc9a3ca0);
+const LOOKUP: (u64, u64, u64) = (0xe196e0c, 0xe196f40, 0x8266dd7e9fda302b);
+const LOCAL_EVENT: (u64, u64, u64) = (0xbb4c530, 0xbb4d0a0, 0xa6470b552d53f1a8);
+/// `core::panic::Location` of ops/messages.rs:1303 (Discord's own drop), for the remove's lock.
+const LOCATION: u64 = 0x1a566840;
 /// Where `ClientInner` keeps its cache (a pointer; the lock is 0x10 into it).
-const CACHE: u64 = 0x798;
+const CACHE: u64 = 0x7d8;
 
 /// (remove, local event, location) addresses, once checked.
 static FNS: OnceLock<(u64, u64, u64)> = OnceLock::new();
@@ -196,7 +196,7 @@ fn by_channel(asks: &[Ask]) -> Vec<((u64, u64), Vec<u64>)> {
 
 fn forget(pairs: &[Ask]) {
     let Some(&(remove, local_event, location)) = FNS.get() else { return };
-    let remove: extern "C" fn(*const u64, *const [u8; 32], *const u64, *const u64, u64) = unsafe { std::mem::transmute(remove as usize) };
+    let remove: extern "C" fn(*const u64, *const [u8; 32], u64, *const u64, *const u64, u64) -> u64 = unsafe { std::mem::transmute(remove as usize) };
     let local_event: extern "C" fn(*const u64, *const [u8; 0xb0], u64, u64) = unsafe { std::mem::transmute(local_event as usize) };
     let (mut done, mut skipped) = (0, 0);
     for ((account, channel), messages) in by_channel(pairs) {
@@ -208,7 +208,7 @@ fn forget(pairs: &[Ask]) {
         key[8..16].copy_from_slice(&channel.to_le_bytes());
         key[0x18] = 0x0b;
         for m in &messages {
-            remove(&cell, &key, &channel, m, location);
+            remove(&cell, &key, 1, &channel, m, location);
             done += 1;
         }
         let mut event = [0u8; 0xb0];
@@ -230,9 +230,9 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     let loc = m.text_base + slide + LOCATION;
     let ok = safe_read(loc, 24).is_some_and(|l| {
         let (ptr, len, line) = (word(&l, 0), word(&l, 1), u32::from_le_bytes(l[16..20].try_into().unwrap()));
-        line == 1301 && len < 256 && safe_read(ptr, len as usize).is_some_and(|f| f.ends_with(b"ops/messages.rs"))
+        line == 1303 && len < 256 && safe_read(ptr, len as usize).is_some_and(|f| f.ends_with(b"ops/messages.rs"))
     });
-    if !ok { return Err("ops/messages.rs:1301's location isn't where Vinny knows".into()); }
+    if !ok { return Err("ops/messages.rs:1303's location isn't where Vinny knows".into()); }
     let at = |o: u64| m.text_base + slide + o;
     let _ = FNS.set((at(REMOVE.0), at(LOCAL_EVENT.0), loc));
     Ok(())
@@ -258,5 +258,29 @@ mod tests {
         assert_eq!(block[0], 1);
         let mut dead = Box::new([0u64, 1, 0, 0]);
         assert!(!upgrade(dead.as_mut_ptr() as u64), "a client with no strong reference left isn't used");
+    }
+    /// Needs the frozen copy of stable 2.0.101989 (`--ignored`).
+    #[test]
+    #[ignore]
+    fn the_guards_fit_the_frozen_build() {
+        let home = std::env::var("HOME").unwrap();
+        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let fits = |file: &[u8], r: (u64, u64, u64)| crate::settings_menu::section_hash(&vinny_hook::macho::MachO::parse(file).unwrap(), r) == Some(r.2);
+        let (base, text) = { let m = vinny_hook::macho::MachO::parse(&file).unwrap(); let t = m.section("__TEXT", "__text").unwrap(); (m.text_base, m.data.as_ptr() as usize - file.as_ptr() as usize + t.offset as usize - (t.addr - m.text_base) as usize) };
+        for r in [REMOVE, LOOKUP, LOCAL_EVENT] {
+            assert!(fits(&file, r), "+{:#x}", r.0);
+            file[text + r.0 as usize + 8] ^= 1;
+            assert!(!fits(&file, r), "one changed bit is refused");
+            file[text + r.0 as usize + 8] ^= 1;
+        }
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        let word = |off: u64| u32::from_le_bytes(file[text + off as usize..][..4].try_into().unwrap());
+        let calls = |from: u64, to: u64| word(from) >> 26 == 0b100101 && (from as i64 + (((word(from) << 6) as i32) >> 6) as i64 * 4) as u64 == to;
+        assert!(calls(0xbb59970, REMOVE.0), "AutoMod's own use of the remove");
+        let data = |vm: u64, n: usize| { let s = m.sections.iter().find(|s| s.addr <= vm && vm < s.addr + s.size).unwrap(); let at = (m.data.as_ptr() as usize - file.as_ptr() as usize) + (s.offset as u64 + vm - s.addr) as usize; file[at..at + n].to_vec() };
+        let loc = data(base + LOCATION, 24);
+        let int = |i: usize| u64::from_le_bytes(loc[i..i + 8].try_into().unwrap());
+        assert!(data(base + (int(0) & 0xffff_ffff), int(8) as usize).ends_with(b"ops/messages.rs"));
+        assert_eq!(int(16) as u32, 1303);
     }
 }

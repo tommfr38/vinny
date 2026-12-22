@@ -1,0 +1,42 @@
+module                   starts  same moved ambig  lost inside
+account.rs                    2     0     1     0     1      2 0xc1c3d9c
+attachment_requests.rs       32    11     9     3     9      0 0x6531d14 0xb0875a8 0xa13f740 0x557d648 0x547d34c 0x654f14c
+auth_sessions.rs              4     2     1     0     1      1 0xc360550
+builds.rs                    78    15    36     2    25    150 0xa0eb220 0x159630 0x95cae40 0x126650 0x47ea064 0x97dd668
+colours.rs                    0     0     0     0     0      5 
+composer.rs                   1     0     1     0     0     30 
+deleted_media.rs             85    12    32     5    36     49 0x9280600 0x90af208 0xa004e08 0x93fea3c 0xa0ac858 0xa119c68
+deleted_remove.rs            17     8     2     4     3      1 0x51f4340 0x8ac7a04 0x52b9708
+drive_upload.rs              77    16    31    10    20     38 0xafe2c00 0x5205014 0x653a820 0x518ec2c 0x545a034 0x95cb23c
+edit_hook.rs                 13     3     4     1     5      1 0xb1c2324 0x5236a48 0x52372b8 0xb1c1f30 0x5205014
+edit_last.rs                  7     2     2     1     2      0 0x5236790 0xbaf0a98
+emoji_facts.rs               22     4     9     1     8      2 0x2791c00 0xd55da80 0xd293b88 0xd1e4e4c 0xd293ecc 0xd28f554
+emoji_unlock.rs              21     4    10     0     7      1 0x2857820 0xcb554c4 0x521ad50 0x5214654 0x51fe75c 0x2857774
+forget.rs                     7     0     1     0     6      2 0xd2735c0 0xb77b784 0xacfbb0c 0xd273434 0xafb5a14 0xacfba5c
+gateway.rs                   12     1     4     2     5      4 0xb0f9cc4 0xae067bc 0xd597d54 0xaeb3758 0xae0671c
+hover_bar.rs                 65     6    34     6    19      2 0x6b05080 0x6ac6684 0x73b8578 0x6b01090 0x6a9ab98 0x6b196a0
+inject.rs                    45     8    25     1    11      9 0xafb5a14 0xb087494 0xd27c898 0xd27c838 0xd39bb40 0x547d34c
+link_stickers.rs             14     4     7     0     3      8 0x6fc171c 0x6feae28 0x6fe9454
+link_transform.rs            40     8    14     1    17     36 0x6fca304 0x4f90d88 0xcafdd94 0xcae1618 0xcae1f9c 0xcae2524
+menus.rs                     39     9    17     2    11      0 0xe1ff04 0x31f830c 0x321a9a0 0x3211da4 0x53c3dac 0x53c3e3c
+message_row.rs               83     6    41     4    32      3 0x506ca10 0x6aedc1c 0x506da20 0x51ab42c 0x73e4238 0x506f67c
+own_delete.rs                 4     0     2     0     2      0 0xb0f6fd4 0xb0f7014
+own_removal.rs               11     1     6     0     4      5 0xc39a6c4 0xc3c00ec 0xc3b8cec 0xc34bf90
+panel.rs                     37     5    14     2    16     40 0x6503e0c 0xacc7a10 0x6506a40 0xacc7854 0x8feda8c 0x8dc929c
+patch_helper.rs               0     0     0     0     0      1 
+question.rs                  18     1     7     0    10      1 0xa0d0398 0xa0eb220 0x5bdd034 0x52372b8 0x5bdcec0 0x54bd444
+ready.rs                      6     1     2     0     3      2 0xb0f9cc4 0xaeb8648 0xaeb3758
+rpc.rs                        0     0     0     0     0     13 
+scrub.rs                      0     0     0     0     0      2 
+send_hook.rs                 32     7    20     0     5      0 0x5205728 0x5134b30 0x52038dc 0x5202764 0x5223068
+server_names.rs              14     1     2     0    11      0 0xd28c2c0 0xb78dd40 0xb78d9e0 0xb0f9cc4 0xb78d764 0xb78d088
+settings_menu.rs              0     0     0     0     0      2 
+settings_page.rs              0     0     0     0     0      6 
+sticker_facts.rs              8     0     7     0     1      0 0xd56fd1c
+sticker_file.rs              21     3    12     1     5      0 0x521b81c 0x653a820 0xb94e440 0x5061bc8 0x521b9cc
+sticker_send.rs              26    10    13     2     1      0 0x52038dc
+sticker_unlock.rs            20     4     9     0     7      0 0xd419780 0xd23cc14 0xd56fd1c 0xe1d363c 0xd1918c8 0xd191df8
+theme.rs                      0     0     0     0     0      1 
+typing.rs                     5     0     2     0     3      2 0xaf3af30 0xaf3a674 0xb558218
+ui.rs                         0     0     0     0     0      6 
+window_refresh.rs            20     3     6     1    10      7 0xa114580 0xa100c04 0xa013c98 0xa0eb220 0xa013da8 0xa117db4

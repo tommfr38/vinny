@@ -3,8 +3,9 @@
 //! `find: ".getUserIsAdmin("`). With them an emoji you can't use in chat is offered as if
 //! you could, and FakeNitro's send hook turns it into a link.
 //!
-//! Stable 2.0.101652 (`vault/Research/FakeNitro Picker.md`). Discord asks one function,
-//! "may use" `+0xbaeb1e8(&asking, emoji's server, your roles there, their number, &emoji)`,
+//! Stable 2.0.101989 (`vault/Research/FakeNitro Picker.md`; addresses and their proof:
+//! `vault/Research/Port 989 Emoji.md`). Discord asks one function,
+//! "may use" `+0xc6d4014(&asking, emoji's server, your roles there, their number, &emoji)`,
 //! a line-by-line port of the web client's `getEmojiUnavailableReason`. It answers a byte:
 //! 0 external emoji not allowed here (or a role you lack), 1 unavailable, 2 needs Nitro,
 //! 3 no custom emoji here, 4/5 role subscription, 0xff usable. Every custom emoji the picker,
@@ -36,17 +37,17 @@ use crate::native::{UNLOCK_IN_CHAT, UNLOCK_ROLE_SUBSCRIPTIONS};
 type Range = (u64, u64, u64);
 
 /// "may use", hooked. Its first 16 bytes have nothing PC-relative.
-const MAY_USE: Range = (0xbaeb1e8, 0xbaeb4d0, 0xc1c24d9f5ad7c234);
+const MAY_USE: Range = (0xc6d4014, 0xc6d42f8, 0x4e8f9f6c2420ee72);
 /// Relied on for what the bytes mean, not called: the two makers of `asking` (+0x19..+0x1c);
 /// the role-subscription check (0/1 only for a purchasable subscription emoji, so 4/5 → 0xff
 /// is exact); the role check (doesn't read the "available" byte the copy changes); the Nitro
 /// getter the makers ask.
 const MEANING: [Range; 5] = [
-    (0xbad545c, 0xbad5568, 0xe3a4734b21a8ddc0),
-    (0xbad5568, 0xbad568c, 0x24b401f3696d7e4e),
-    (0xbae2224, 0xbae230c, 0xea6b647ee0150e90),
-    (0xcb5545c, 0xcb554c4, 0x8497507c15c36b94),
-    (0xd239340, 0xd2394b4, 0x474327f16d81e8bc),
+    (0xc6be228, 0xc6be334, 0x739ee376d5cf549f),
+    (0xc6be334, 0xc6be458, 0x7cb0713fd0f9d86e),
+    (0xc6ca68c, 0xc6ca774, 0xfef5189ce173ef7f),
+    (0xd730a5c, 0xd730ac4, 0x7c6bd48f8eb5d429),
+    (0xe130f40, 0xe1310b4, 0x9ca9e864adcad1e8),
 ];
 
 /// `asking`: 0x20 bytes Discord made; "may use" reads +0x0..+0x1c and never passes it on.
@@ -77,28 +78,28 @@ type MayUse = unsafe extern "C-unwind" fn(*const u8, u64, u64, u64, *const u8) -
 /// The chat pane's poll-answer emoji picker opener `(pane, _, &target, _, _)`: opens the pane's
 /// picker (kind 4) and leaves its "what for" unset, so Discord asks as for chat
 /// (`Research/FakeNitro Picker UI.md`, "Poll picker"). Hooked; nothing PC-relative in its first 16 bytes.
-const POLL_OPENER: Range = (0x51fe75c, 0x51fe7fc, 0xec53ea753257bab2);
+const POLL_OPENER: Range = (0x3c6ad54, 0x3c6adf8, 0xce6b3c8ad514f43b);
 /// `(pane, &pane's picker) -> (has a server, server)`: the server a picker whose "what for" is
 /// unset asks about. Called by the hook.
-const CONTEXT: Range = (0x5129b88, 0x5129bf8, 0x70b3dc7d926f6913);
-/// Relied on for the picker's fields, not called: the constructor (kind at +0x900; on every
-/// open +0xe60..+0xe65 cleared and "what for" at +0xe69 unset); the rule that reads them
-/// (+0x8b0/+0x8b8 once "what for" is set); Discord's own setter, used for the custom-status
+const CONTEXT: Range = (0x3be4bc4, 0x3be4c34, 0xe749e5980c4aa913);
+/// Relied on for the picker's fields, not called: the constructor (kind at +0xab0; on every
+/// open +0x1090..+0x1095 cleared and "what for" at +0x1099 unset); the rule that reads them
+/// (+0xa60/+0xa68 once "what for" is set); Discord's own setter, used for the custom-status
 /// picker, whose server and "what for" writes the hook repeats.
 const POLL_MEANING: [Range; 3] = [
-    (0x5214654, 0x5216468, 0xc3ea5bed8296ba9c),
-    (0x2857774, 0x2857820, 0xa666173d7c050e79),
-    (0x521abf0, 0x521ad50, 0x834617643edc0083),
+    (0x3c8130c, 0x3c83204, 0x7bcea091ae5d2c45),
+    (0x2282e98, 0x2282f34, 0x7d996ad2760d29fe),
+    (0x3c87dc8, 0x3c87f2c, 0xa270d3beca2e924e),
 ];
-/// The pane: its picker (+0x888, 2 = none open), the picker's kind, "what for" and server.
-const PICKER: usize = 0x888;
+/// The pane: its picker (+0xa38, 2 = none open), the picker's kind, "what for" and server.
+const PICKER: usize = 0xa38;
 const NO_PICKER: u64 = 2;
-const KIND: usize = 0x900;
+const KIND: usize = 0xab0;
 const POLL_KIND: u64 = 4;
-const PICKER_WHAT_FOR: usize = 0xe69;
+const PICKER_WHAT_FOR: usize = 0x1099;
 const UNSET: u8 = 0xff;
-const SERVER_TAG: usize = 0x8b0;
-const SERVER_ID: usize = 0x8b8;
+const SERVER_TAG: usize = 0xa60;
+const SERVER_ID: usize = 0xa68;
 /// Discord's `EmojiIntention` POLLS.
 const POLLS: u8 = 10;
 
@@ -162,8 +163,8 @@ unsafe extern "C-unwind" fn hooked(asking: *const u8, server: u64, roles: u64, n
 
 /// With the bypass on, has the poll picker just opened in `pane` ask with POLLS, for the server
 /// Discord would have used: what Discord's setter writes for the custom-status picker's STATUS.
-/// Its other writes: +0xe63 (value == 0xb) is already 0 from the constructor; the channel
-/// fields +0x8c0/+0x8c8 aren't touched (lldb: nothing reads them while the picker is open,
+/// Its other writes: +0x1093 (value == 0xb) is already 0 from the constructor; the channel
+/// fields +0xa70/+0xa78 aren't touched (lldb on 2.0.101652: nothing reads them while the picker is open,
 /// only its move out on close). Only for the poll picker (kind 4), only while nothing set its
 /// "what for".
 ///
@@ -382,7 +383,7 @@ mod tests {
 
     /// A pane as Discord lays it out, as far as the hook reads it.
     fn pane(picker: u64, kind: u64, what_for: u8) -> Vec<u8> {
-        let mut p = vec![0u8; 0x1000];
+        let mut p = vec![0u8; 0x1100];
         p[PICKER..PICKER + 8].copy_from_slice(&picker.to_le_bytes());
         p[KIND..KIND + 8].copy_from_slice(&kind.to_le_bytes());
         p[PICKER_WHAT_FOR] = what_for;
@@ -427,12 +428,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of
-    /// stable 2.0.101652.
+    /// stable 2.0.101989.
     #[test]
     #[ignore]
     fn these_are_the_functions_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101652/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let all = |m: &vinny_hook::macho::MachO| [check(m, [MAY_USE]), check(m, MEANING), check(m, [POLL_OPENER, CONTEXT]), check(m, POLL_MEANING)];
         assert_eq!(all(&m), [Ok(()), Ok(()), Ok(()), Ok(())]);
