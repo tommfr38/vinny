@@ -34,6 +34,15 @@ impl Slot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decoration { pub text: String, pub color: Option<u32> }
 
+/// What a plugin can have above the server list ([`Host::server_list`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ServerListItem {
+    /// "Read All": marks every server as read.
+    ReadAll,
+    /// "14 online" and "37 servers".
+    Counts { friends: bool, servers: bool },
+}
+
 /// Outgoing requests a plugin can intercept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
@@ -616,6 +625,9 @@ pub trait Host {
     /// Folders in the server list show a plain folder icon in place of the small server icons
     /// while the handle is held (Vencord's PlainFolderIcon).
     fn plain_folders(&mut self, _tag: u32) -> Result<Handle, String> { Err("can't change Discord's server folders here".into()) }
+    /// `item` above the server list while the handle is held. The host draws it, counts and
+    /// marks as read: Discord knows all of that itself.
+    fn server_list(&mut self, _tag: u32, _item: ServerListItem) -> Result<Handle, String> { Err("can't add to Discord's server list here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -799,6 +811,11 @@ impl Ctx<'_> {
     /// Has folders in the server list drawn with a plain folder icon ([`Host::plain_folders`]).
     pub fn plain_folders(&mut self) -> Result<(), String> {
         let r = self.host.plain_folders(self.tag(0));
+        self.own(r)
+    }
+    /// Puts `item` above the server list ([`Host::server_list`]).
+    pub fn server_list(&mut self, item: ServerListItem) -> Result<(), String> {
+        let r = self.host.server_list(self.tag(0), item);
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -1395,6 +1412,8 @@ pub mod tests {
         pub tweaks: Vec<String>,
         /// Handles that have folders drawn plain ([`Host::plain_folders`]).
         pub plain_folders: HashSet<Handle>,
+        /// What is above the server list ([`Host::server_list`]).
+        pub server_list: HashMap<Handle, ServerListItem>,
         pub refuse: bool,
         /// What a plugin saved last time ([`Host::remembered`]).
         pub remembered: Option<Value>,
@@ -1429,6 +1448,11 @@ pub mod tests {
             self.plain_folders.insert(h);
             Ok(h)
         }
+        fn server_list(&mut self, tag: u32, item: ServerListItem) -> Result<Handle, String> {
+            let h = self.grant(tag)?;
+            self.server_list.insert(h, item);
+            Ok(h)
+        }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
@@ -1444,6 +1468,7 @@ pub mod tests {
         fn release(&mut self, h: Handle) {
             assert!(self.live.remove(&h), "released twice");
             self.plain_folders.remove(&h);
+            self.server_list.remove(&h);
         }
     }
 

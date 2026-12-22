@@ -1,0 +1,110 @@
+//! How many friends are online, for each signed-in account: what
+//! ServerListIndicators shows. Counted as Vencord counts it: your friends (not
+//! blocked people, not requests) whose status isn't offline.
+//!
+//! Discord has no function that answers this outside its Friends page, so it comes
+//! from the events Discord itself goes by, which Vinny's thread gets anyway. They
+//! are followed with the plugin off too, or a friend who came or went meanwhile
+//! would be counted wrongly when it is switched on. Kept in memory, ids only.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
+
+use serde_json::Value;
+
+#[derive(Default)]
+struct Account {
+    friends: HashSet<u64>,
+    /// Who isn't offline, friends or not: a new friend's status can come before the friendship.
+    online: HashSet<u64>,
+    /// READY_SUPPLEMENTAL has said who is online; before that a count would be wrong.
+    known: bool,
+}
+
+fn id(v: &Value) -> Option<u64> { v.as_str()?.parse().ok() }
+
+impl Account {
+    fn count(&self) -> Option<usize> { self.known.then(|| self.friends.intersection(&self.online).count()) }
+
+    fn presence(&mut self, p: &Value) {
+        let Some(who) = id(&p["user_id"]).or_else(|| id(&p["user"]["id"])) else { return };
+        match p["status"].as_str() {
+            Some("offline" | "invisible") => { self.online.remove(&who); }
+            Some(_) => { self.online.insert(who); }
+            None => {}
+        }
+    }
+
+    fn event(&mut self, event: &str, d: &Value) {
+        match event {
+            "READY" => {
+                *self = Account::default();
+                self.friends = d["relationships"].as_array().into_iter().flatten().filter(|r| r["type"] == 1)
+                    .filter_map(|r| id(&r["id"]).or_else(|| id(&r["user_id"]))).collect();
+            }
+            "READY_SUPPLEMENTAL" => {
+                for p in d["merged_presences"]["friends"].as_array().into_iter().flatten() { self.presence(p); }
+                self.known = true;
+            }
+            // With a server's id it is about that server's member list.
+            "PRESENCE_UPDATE" if d["guild_id"].is_null() => self.presence(d),
+            "RELATIONSHIP_ADD" => if let Some(who) = id(&d["id"]) {
+                // Someone you block stops being a friend this way too.
+                if d["type"] == 1 { self.friends.insert(who); } else { self.friends.remove(&who); }
+            },
+            "RELATIONSHIP_REMOVE" => if let Some(who) = id(&d["id"]) { self.friends.remove(&who); },
+            _ => {}
+        }
+    }
+}
+
+static ACCOUNTS: Mutex<Option<HashMap<u64, Account>>> = Mutex::new(None);
+
+/// An event for account `me` arrived. Returns whether its count changed.
+pub fn seen(event: &str, json: &str, me: Option<u64>) -> bool {
+    if !matches!(event, "READY" | "READY_SUPPLEMENTAL" | "PRESENCE_UPDATE" | "RELATIONSHIP_ADD" | "RELATIONSHIP_REMOVE") { return false; }
+    let Ok(data) = serde_json::from_str::<Value>(json) else { return false };
+    // Whole ({"t","s","op","d"}) or just "d".
+    let d = if data.get("op").is_some() && data.get("d").is_some() { &data["d"] } else { &data };
+    let me = if event == "READY" { id(&d["user"]["id"]).or(me) } else { me };
+    let Some(me) = me else { return false };
+    let mut all = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let account = all.get_or_insert_with(HashMap::new).entry(me).or_default();
+    let before = account.count();
+    account.event(event, d);
+    before != account.count()
+}
+
+/// How many friends of `account` are online, once Discord has said.
+pub fn online(account: u64) -> Option<usize> {
+    ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&account)?.count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn friends_who_are_not_offline_are_counted_for_each_account() {
+        let (a, b) = (9_100_001, 9_100_002);
+        assert!(!seen("READY", &format!(r#"{{"user":{{"id":"{a}"}},"relationships":[{{"id":"1","type":1}},{{"id":"2","type":1}},{{"id":"3","type":2}},{{"user_id":"4","type":1}},{{"id":"5","type":3}}]}}"#), None));
+        assert_eq!(online(a), None, "not known before Discord says who is online");
+        assert!(seen("READY_SUPPLEMENTAL", r#"{"merged_presences":{"friends":[{"user_id":"1","status":"dnd"},{"user_id":"3","status":"online"},{"user_id":"5","status":"online"}]}}"#, Some(a)));
+        assert_eq!(online(a), Some(1), "not the blocked one, not the request");
+        let presence = |who: u64, status: &str, more: &str| format!(r#"{{"user":{{"id":"{who}"}},"status":"{status}"{more}}}"#);
+        assert!(seen("PRESENCE_UPDATE", &presence(4, "idle", ""), Some(a)));
+        assert!(!seen("PRESENCE_UPDATE", &presence(4, "online", ""), Some(a)), "still one of them");
+        assert!(!seen("PRESENCE_UPDATE", &presence(2, "online", r#","guild_id":"7""#), Some(a)), "a server's member list");
+        assert_eq!((online(a), online(b)), (Some(2), None), "the other account has its own");
+        assert!(seen("PRESENCE_UPDATE", &format!(r#"{{"op":0,"t":"PRESENCE_UPDATE","s":1,"d":{}}}"#, presence(1, "offline", "")), Some(a)));
+        assert!(!seen("PRESENCE_UPDATE", &presence(8, "online", ""), Some(a)), "not a friend yet");
+        assert!(seen("RELATIONSHIP_ADD", r#"{"id":"8","type":1}"#, Some(a)));
+        assert_eq!(online(a), Some(2));
+        assert!(seen("RELATIONSHIP_ADD", r#"{"id":"8","type":2}"#, Some(a)), "blocked");
+        assert!(seen("RELATIONSHIP_REMOVE", r#"{"id":"4","type":1}"#, Some(a)));
+        assert_eq!(online(a), Some(0));
+        assert!(!seen("PRESENCE_UPDATE", "not json", Some(a)) && !seen("PRESENCE_UPDATE", &presence(1, "online", ""), None));
+        assert!(seen("READY", &format!(r#"{{"user":{{"id":"{a}"}},"relationships":[]}}"#), None), "a new connection starts over");
+        assert_eq!(online(a), None);
+    }
+}

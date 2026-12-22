@@ -171,7 +171,7 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | quickMention | ✅ Vinny | Adds a quick mention button to the message actions bar |  |
 | quickReply | 🔒 Blocked | Ping reply by default | needs a hook Phoenix/Sunbird doesn't expose yet |
 | reactErrorDecoder | ⛔ N/A |  | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| readAllNotificationsButton | ✅ Vinny | Read all server notifications with a single button click! | ported |
+| readAllNotificationsButton | ✅ Vinny | Read all server notifications with a single button click! | works natively (2026-12-22), differences in [[Research/Server List]] |
 | relationshipNotifier | ✅ Vinny | Notifies you when a friend, group chat, or server removes you. | works natively with every Vencord setting, offline removals and per-account state; your own removals stay quiet; `notices` and click-to-profile are missing (see the audit above) |
 | replaceGoogleSearch | ✅ Vinny | Name of the custom search engine | ported |
 | replyTimestamp | 🔒 Blocked | Shows a timestamp on replied-message previews | needs a hook Phoenix/Sunbird doesn't expose yet |
@@ -182,7 +182,7 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | secretRingTone | 🔒 Blocked | Only play the Snow Halation Theme | needs a hook Phoenix/Sunbird doesn't expose yet |
 | sendTimestamps | ✅ Vinny | Replace timestamps in message contents | works natively: typed times, the message bar's calendar button and the Timestamp Picker |
 | serverInfo | ✅ Vinny | Allows you to view info about a server | slash command + discord.get guild → reply |
-| serverListIndicators | ✅ Vinny | Mode | ported |
+| serverListIndicators | ✅ Vinny | Mode | works natively (2026-12-22), differences in [[Research/Server List]] |
 | shikiCodeblocks | ✅ Vinny | Brings vscode-style codeblocks into Discord, powered by Shiki | ported (message action opens highlighted code; plugins can't restyle chat) |
 | showAllMessageButtons | 🔒 Blocked | Always show all message buttons no matter if you are holding the shift key or not. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showConnections | ✅ Vinny | Icon size (px) | ported |

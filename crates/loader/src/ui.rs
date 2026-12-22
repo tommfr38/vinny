@@ -193,6 +193,10 @@ impl Style {
     /// This wide, and never squeezed by what stands beside it (min_size.width too).
     pub unsafe fn width_kept(&self, px: f32) -> &Self { for at in [0x1e8, 0x1f8] { self.word(at, pixels(px)); } self }
     pub unsafe fn text_color(&self, color: Color) -> &Self { self.half(0x88, 1); self.color_at(0x8c, color); self }
+    /// Underlined in the text's own colour. An `Option<UnderlineStyle>` (2: none): the
+    /// colour (0: the text's), +0x14 the thickness, +0x18 whether it is wavy, as the
+    /// `Debug` of both prints them (+0xaa33270, +0xaa35a24).
+    pub unsafe fn underline(&self, px: f32) -> &Self { self.half(0xb0, 0); self.half(0xc4, px.to_bits()); self.byte(0xc8, 0); self }
     /// Children centred across the row.
     pub unsafe fn center(&self) -> &Self { self.byte(0x279, 4); self }
     /// The first child at the start, the last at the end.
@@ -746,6 +750,7 @@ unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::question::owns(*this) { return crate::question::clicked(*this, a2, a3); }
     if crate::drive_upload::owns(*this) { return crate::drive_upload::clicked(*this, a2, a3); }
     if crate::timestamp_picker::owns(*this) { return crate::timestamp_picker::clicked(*this, a2, a3); }
+    if crate::server_list::owns(*this) { return crate::server_list::clicked(*this, a2, a3); }
     if crate::translate_dialog::owns(*this) { return crate::translate_dialog::clicked(*this, a2, a3); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
 }
@@ -786,6 +791,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::question::owns(*data) { return crate::question::clicked(*data, window, app); }
         if crate::drive_upload::owns(*data) { return crate::drive_upload::clicked(*data, window, app); }
         if crate::timestamp_picker::owns(*data) { return crate::timestamp_picker::clicked(*data, window, app); }
+        if crate::server_list::owns(*data) { return crate::server_list::clicked(*data, window, app); }
         if crate::translate_dialog::owns(*data) { return crate::translate_dialog::clicked(*data, window, app); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }
@@ -820,6 +826,14 @@ mod tests {
         assert_eq!(bytes[0x1b8..0x1c0], 0x4100_0000_0000_0000u64.to_le_bytes(), "8px, as Discord's gap setter writes it");
         assert_eq!(bytes[0x1e8..0x1f0], 0x3f00_0000_0000_0002u64.to_le_bytes(), "half of the parent");
         assert_eq!(bytes[0x100..0x108], 0x3f00_0000_0000_0001u64.to_le_bytes());
+    }
+
+    #[test]
+    fn an_underline_fills_its_own_place_only() {
+        let mut bytes = vec![0x55u8; 640];
+        unsafe { Style(bytes.as_mut_ptr()).underline(1.0) };
+        assert_eq!((&bytes[0xb0..0xb4], &bytes[0xc4..0xc8], bytes[0xc8]), (&[0u8; 4][..], &1f32.to_le_bytes()[..], 0));
+        assert!(bytes[..0xb0].iter().chain(&bytes[0xcc..]).all(|&b| b == 0x55));
     }
 
     #[test]

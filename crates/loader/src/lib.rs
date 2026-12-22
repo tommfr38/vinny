@@ -26,6 +26,8 @@ mod link_stickers;
 mod link_transform;
 mod edit_last;
 mod folder_icon;
+mod friends;
+mod server_list;
 mod send_hook;
 mod thread_send;
 mod edit_hook;
@@ -543,6 +545,11 @@ fn install_hooks() {
     match folder_icon::install(&m, slide) {
         Ok(()) => log("hooked a server folder's face: PlainFolderIcon can draw a plain folder icon"),
         Err(e) => log(&format!("PlainFolderIcon: folders keep their small server icons: {e}")),
+    }
+    // ReadAllNotificationsButton and ServerListIndicators.
+    match server_list::install(&m, slide) {
+        Ok(()) => log("hooked the server list's rows: \"Read All\" and the counters can go above the servers"),
+        Err(e) => log(&format!("ReadAllNotificationsButton and ServerListIndicators: nothing above the servers: {e}")),
     }
     // SendTimestamps' picker: calls Discord's functions, hooks none.
     match timestamp_picker::install(&m, slide) {

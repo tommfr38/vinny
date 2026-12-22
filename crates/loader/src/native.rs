@@ -476,7 +476,7 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon"];
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -688,6 +688,8 @@ pub struct NativeHost {
     transforms: std::collections::HashMap<u32, vinny::plugins::link_transform::Transforms>,
     /// Handles of plugins that have folders drawn with a plain icon (PlainFolderIcon).
     plain_folders: BTreeSet<u32>,
+    /// handle → what a plugin has above the server list.
+    server_list: HashMap<u32, vinny::core::ServerListItem>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -776,6 +778,18 @@ impl NativeHost {
     fn publish_plain_folders(&self) {
         if !self.quiet { crate::folder_icon::set(!self.plain_folders.is_empty()); }
     }
+    fn publish_server_list(&self) {
+        if self.quiet { return; }
+        use vinny::core::ServerListItem::*;
+        let mut all = crate::server_list::Wanted::default();
+        for item in self.server_list.values() {
+            match *item {
+                ReadAll => all.read_all = true,
+                Counts { friends, servers } => { all.friends |= friends; all.servers |= servers; }
+            }
+        }
+        crate::server_list::set(all);
+    }
     fn publish_server_names(&self) {
         if self.quiet { return; }
         let names = [crate::server_names::LOST, crate::server_names::NAMES].iter().any(|e| !self.tags_for(e).is_empty());
@@ -843,6 +857,7 @@ impl Host for NativeHost {
         if self.message_text.remove(&handle.0) { self.publish_message_text(); }
         if self.transforms.remove(&handle.0).is_some() { self.publish_transforms(); }
         if self.plain_folders.remove(&handle.0) { self.publish_plain_folders(); }
+        if self.server_list.remove(&handle.0).is_some() { self.publish_server_list(); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -906,6 +921,14 @@ impl Host for NativeHost {
         let h = self.grant();
         self.plain_folders.insert(h.0);
         self.publish_plain_folders();
+        Ok(h)
+    }
+    fn server_list(&mut self, _: u32, item: vinny::core::ServerListItem) -> Result<Handle, String> {
+        // The hook goes in after the plugins start; where it's refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.server_list.insert(h.0, item);
+        self.publish_server_list();
         Ok(h)
     }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {
@@ -1035,6 +1058,7 @@ impl Vinny {
     /// Delivers one gateway event to the plugins subscribed to it; returns their effects.
     /// `me` is the account of the client the event came to.
     pub fn gateway(&mut self, event: &str, json: &str, me: Option<u64>) -> Vec<Effect> {
+        if crate::friends::seen(event, json, me) { crate::server_list::friends_changed(); }
         if crate::ready::is_ready(event) {
             // READY starts that account over; READY_SUPPLEMENTAL adds to it.
             // Each signed-in account keeps its own.
@@ -1462,7 +1486,7 @@ mod tests {
 
     #[test]
     fn a_late_answer_from_the_web_changes_nothing() {
-        let (mut v, path) = vinny_with("late", &["Translate"]);
+        let (mut v, path) = vinny_with("late-web", &["Translate"]);
         let then = |text: &'static str| ("Translate", vinny::core::ThenFx::new(move |_, _| vec![Effect::Translation { id: 1, shown: Some(vinny::core::Translated { text: text.into(), from: "x".into() }) }]));
         for (n, t) in [(1, "old"), (2, "new"), (3, "off")] { v.fetches.insert(n, then(t)); }
         assert_eq!(v.answered(2, 200, "").len(), 1);
@@ -1961,7 +1985,7 @@ mod tests {
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
         assert_eq!(works, ["BetterSessions", "ClearURLs", "CustomRPC", "FakeNitro", "GameActivityToggle", "MessageLogger",
-            "PlainFolderIcon", "RelationshipNotifier", "SendTimestamps", "SilentTyping", "TextReplace", "Translate", "Unindent"]);
+            "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "SendTimestamps", "ServerListIndicators", "SilentTyping", "TextReplace", "Translate", "Unindent"]);
     }
 
     #[test]
