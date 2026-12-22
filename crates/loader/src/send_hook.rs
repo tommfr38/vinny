@@ -168,7 +168,7 @@ static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 
 /// What to do with the message once the plugins have answered.
 #[derive(Debug, PartialEq, Eq)]
-enum Plan {
+pub(crate) enum Plan {
     AsWritten,
     /// Send nothing; the box keeps its text, and the sticker waiting above it.
     Nothing(&'static str),
@@ -224,11 +224,11 @@ fn blank(text: &str) -> bool {
 }
 
 /// Text length as Discord counts it (UTF-16 units: most emoji are 2). For the log.
-fn length(text: &str) -> usize { text.encode_utf16().count() }
+pub(crate) fn length(text: &str) -> usize { text.encode_utf16().count() }
 
 /// The plugins' answer as a plan, for a message with or without files and a
 /// sticker waiting above the box.
-fn plan(verdict: Verdict, typed: &str, files: bool, sticker: bool) -> Plan {
+pub(crate) fn plan(verdict: Verdict, typed: &str, files: bool, sticker: bool) -> Plan {
     match verdict {
         Verdict::Keep => Plan::AsWritten,
         Verdict::Drop => Plan::Nothing("a plugin stopped the message"),

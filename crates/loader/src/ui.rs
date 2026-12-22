@@ -169,6 +169,8 @@ impl Style {
 
     pub unsafe fn flex_row(&self) -> &Self { self.byte(0x277, 1); self.byte(0x278, 0); self }
     pub unsafe fn flex_column(&self) -> &Self { self.byte(0x277, 1); self.byte(0x278, 1); self }
+    /// A row that goes on in another one when it is full (2.0.101989).
+    pub unsafe fn flex_wrap(&self) -> &Self { self.byte(0x276, 1); self }
     /// Over the whole of the parent.
     pub unsafe fn cover(&self) -> &Self {
         self.byte(0x275, 1);
@@ -178,6 +180,7 @@ impl Style {
     /// Out of the parent's row, placed by the edges set after it.
     pub unsafe fn absolute(&self) -> &Self { self.byte(0x275, 1); self }
     /// Edges against the parent's (top, right, bottom, left at 0x1c8.. like padding).
+    pub unsafe fn top(&self, px: f32) -> &Self { self.word(0x1c8, pixels(px)); self }
     pub unsafe fn left(&self, px: f32) -> &Self { self.word(0x1e0, pixels(px)); self }
     pub unsafe fn right(&self, px: f32) -> &Self { self.word(0x1d0, pixels(px)); self }
     pub unsafe fn bottom(&self, px: f32) -> &Self { self.word(0x1d8, pixels(px)); self }
@@ -738,6 +741,7 @@ unsafe extern "C" fn nothing_to_drop(_: *mut u8) {}
 unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::question::owns(*this) { return crate::question::clicked(*this, a2, a3); }
     if crate::drive_upload::owns(*this) { return crate::drive_upload::clicked(*this, a2, a3); }
+    if crate::timestamp_picker::owns(*this) { return crate::timestamp_picker::clicked(*this, a2, a3); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
 }
 
@@ -776,6 +780,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
     if phase as u8 == 0 && hovered(hitbox, window) {
         if crate::question::owns(*data) { return crate::question::clicked(*data, window, app); }
         if crate::drive_upload::owns(*data) { return crate::drive_upload::clicked(*data, window, app); }
+        if crate::timestamp_picker::owns(*data) { return crate::timestamp_picker::clicked(*data, window, app); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }
 }

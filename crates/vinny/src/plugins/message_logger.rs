@@ -1,9 +1,12 @@
 //! MessageLogger (port of Vencord's): deleted messages stay in the chat, marked as
 //! deleted, and edited messages show what they said before.
 //!
-//! Only messages that arrived while Discord was open (MESSAGE_CREATE) can be kept:
-//! the logger remembers the most recent ones and rewrites MESSAGE_DELETE and
-//! MESSAGE_UPDATE before Discord sees them. Changes are local; nobody else sees them.
+//! As Vencord, it keeps any message Discord has loaded: right before an edit or
+//! a delete the loader hands it Discord's own copy of the message ([`CACHED`]).
+//! It also remembers the most recent messages that arrived (MESSAGE_CREATE),
+//! which is all it has on a Discord build where the loader can't ask. It
+//! rewrites MESSAGE_DELETE and MESSAGE_UPDATE before Discord sees them.
+//! Changes are local; nobody else sees them.
 //!
 //! The text Discord keeps is never changed: a delete becomes an update with the
 //! message as it was (so Discord keeps it; for a message you delete in Vinny
@@ -12,9 +15,9 @@
 //! deleted, with its earlier versions above the text (see the loader's
 //! `message_row`).
 //!
-//! Settings follow Vencord's (same keys and defaults). Vencord's Ignore
-//! Channels also matches a thread's parent channel; Vinny only matches the
-//! channel the message is in.
+//! Settings follow Vencord's (same keys and defaults). Ignore Channels also
+//! matches the channel's parent (a thread's channel, a channel's category), as
+//! Vencord's does; the parent is known from [`CACHED`] only.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
@@ -24,6 +27,13 @@ use serde_json::Value;
 use crate::core::{Category, Config, Ctx, Effect, HoverIcon, MenuIcon, MenuKind, MenuStyle, MenuSubject, Opt, OptKind, Plugin, Rewrite, RewriteVerdict, QUICK_REACTIONS};
 
 const KEEP: usize = 5_000;
+
+/// Vinny's own event, never Discord's: what Discord has of the messages the
+/// next event is about, before that event is applied. `{"guild_id"?,
+/// "parent_id"?, "messages": [message, ...]}`; the ids are the channel's
+/// server and parent. The loader (`cached_messages.rs`) only asks Discord
+/// while a running plugin registers for it with `Ctx::rewrite`.
+pub const CACHED: &str = "VINNY_CACHED_MESSAGES";
 
 /// Discord's EPHEMERAL message flag ("Only you can see this").
 const EPHEMERAL: u64 = 1 << 6;
@@ -37,6 +47,25 @@ struct Logged {
     /// logger kept (Vencord's `attachment.deleted`, `logDeletedAttachments`).
     /// Their data stays in `json["attachments"]`, where Discord has it too.
     gone: Vec<u64>,
+    /// Its channel's parent, once Discord was asked.
+    parent: Option<String>,
+    /// Discord's copy, if it was edited later than `json`: an edit the log
+    /// missed (made while Discord was offline, then loaded).
+    newer: Option<Value>,
+}
+
+impl Logged {
+    fn new(json: Value) -> Logged { Logged { json, history: vec![], gone: vec![], parent: None, newer: None } }
+
+    /// Takes Discord's later copy as the message, unless its text is the one an
+    /// update is bringing just now (`coming`): then the log's is the earlier one.
+    fn catch_up(&mut self, coming: Option<&str>) {
+        let Some(m) = self.newer.take() else { return };
+        if coming.is_some() && s(&m, "content") == coming { return; }
+        self.json = m;
+        let has: Vec<u64> = attachments(&self.json).iter().filter_map(attachment_id).collect();
+        self.gone.retain(|id| has.contains(id));
+    }
 }
 
 const MESSAGE_STYLE: MenuStyle = MenuStyle { danger: true, icon: Some(MenuIcon::Clock) };
@@ -97,11 +126,23 @@ impl Log {
         // events) is the message as first sent: what was logged since, its
         // edits and latest text, stays.
         if self.messages.contains_key(&id) { return; }
+        // One logged before and deleted since may still have its place in line.
         self.order.push_back(id.clone());
         while self.order.len() > KEEP {
             if let Some(old) = self.order.pop_front() { self.messages.remove(&old); }
         }
-        self.messages.insert(id, Logged { json, history: vec![], gone: vec![] });
+        self.messages.insert(id, Logged::new(json));
+    }
+
+    /// Discord's own copy of a message, right before an edit or delete of it.
+    /// One the log has keeps what was logged (its history, and the text before
+    /// your own edit, which Discord shows before the server answers), unless
+    /// Discord's was edited later.
+    fn cached(&mut self, id: &str, json: Value, parent: Option<&str>) {
+        self.remember(id.into(), json.clone());
+        let Some(l) = self.messages.get_mut(id) else { return };
+        l.parent = parent.map(str::to_string);
+        l.newer = (edited(&json) > edited(&l.json)).then_some(json);
     }
 
     fn alter(&mut self, id: u64, json: &Value, deleted: bool, edits: Vec<String>, gone: Vec<u64>) {
@@ -142,6 +183,15 @@ impl Log {
         }
         fx
     }
+}
+
+/// When a message was last edited, to the millisecond, in a form that sorts by
+/// time (Discord and its JSON writer give UTC, with more or fewer decimals).
+fn edited(m: &Value) -> Option<String> {
+    let t = s(m, "edited_timestamp")?;
+    let (second, rest) = t.split_at_checked(19)?;
+    let decimals: String = rest.strip_prefix('.').unwrap_or("").chars().take_while(char::is_ascii_digit).take(3).collect();
+    Some(format!("{second}.{decimals:0<3}"))
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> { v.get(k).and_then(Value::as_str) }
@@ -199,7 +249,8 @@ fn mine(m: &Value, me: Option<u64>) -> bool {
     me.is_some() && m.get("author").and_then(|a| s(a, "id")).and_then(|i| i.parse::<u64>().ok()) == me
 }
 
-fn ignored(m: &Value, edit: bool, me: Option<u64>, cfg: &Config) -> bool {
+/// `parent`: the parent of the message's channel, if known.
+fn ignored(m: &Value, parent: Option<&str>, edit: bool, me: Option<u64>, cfg: &Config) -> bool {
     let author = m.get("author");
     let author_id = author.and_then(|a| s(a, "id"));
     let bot = author.and_then(|a| a.get("bot")).and_then(Value::as_bool) == Some(true);
@@ -210,6 +261,7 @@ fn ignored(m: &Value, edit: bool, me: Option<u64>, cfg: &Config) -> bool {
         || (mine && cfg.bool("ignoreSelf"))
         || listed(cfg.str("ignoreUsers"), author_id)
         || listed(cfg.str("ignoreChannels"), s(m, "channel_id"))
+        || listed(cfg.str("ignoreChannels"), parent)
         || listed(cfg.str("ignoreGuilds"), s(m, "guild_id"))
         || !cfg.bool(if edit { "logEdits" } else { "logDeletes" })
 }
@@ -254,17 +306,27 @@ impl MessageLogger {
     fn deleted(&self, id: &str, me: Option<u64>, cfg: &Config) -> Option<((String, Value), Effect)> {
         let mut log = self.log(me);
         // A deleted message can't come back; drop it from the log either way.
-        let logged = log.messages.remove(id)?;
-        if ignored(&logged.json, false, me, cfg) { return None; }
+        let mut logged = log.messages.remove(id)?;
+        logged.catch_up(None);
+        if ignored(&logged.json, logged.parent.as_deref(), false, me, cfg) { return None; }
         let json = logged.json;
         let n: u64 = id.parse().ok()?;
-        let edits = if cfg.bool("inlineEdits") { logged.history } else { vec![] };
+        // Deleted again (a resumed gateway replays events): Discord still has
+        // it, so it stays as it is drawn.
+        let before = log.altered.get(&n).filter(|a| a.deleted).cloned();
+        let plain = before.as_ref().is_some_and(|a| a.plain);
+        let edits = match before {
+            Some(a) => a.edits,
+            None if cfg.bool("inlineEdits") => logged.history,
+            None => vec![],
+        };
         // Vencord's MESSAGE_DELETE handler marks every attachment deleted,
         // whatever `logDeletedAttachments` says (that setting is for edits).
         let gone: Vec<u64> = attachments(&json).iter().filter_map(attachment_id).collect();
         log.alter(n, &json, true, edits.clone(), gone.clone());
+        if let Some(a) = log.altered.get_mut(&n) { a.plain = plain; }
         let gone_at = places(&json, &gone);
-        let look = Effect::MessageLook { account: me, id: n, deleted: true, plain: false, edits, gone, gone_at };
+        let look = Effect::MessageLook { account: me, id: n, deleted: true, plain, edits, gone, gone_at };
         Some((("MESSAGE_UPDATE".into(), json), look))
     }
 }
@@ -288,7 +350,7 @@ impl Plugin for MessageLogger {
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
-        for (i, e) in ["MESSAGE_CREATE", "MESSAGE_UPDATE", "MESSAGE_DELETE", "MESSAGE_DELETE_BULK"].iter().enumerate() { ctx.rewrite(i as u16, e)?; }
+        for (i, e) in ["MESSAGE_CREATE", "MESSAGE_UPDATE", "MESSAGE_DELETE", "MESSAGE_DELETE_BULK", CACHED].iter().enumerate() { ctx.rewrite(i as u16, e)?; }
         // Vencord: "Toggle Deleted Highlight" (eye icon) on deleted messages, then
         // "Clear Message History" on messages with history, "Clear Message Log"
         // on channels, DMs and group DMs holding any. Vencord has no server item; this is Vinny's.
@@ -353,10 +415,26 @@ impl Plugin for MessageLogger {
                 if let Some(id) = s(d, "id") { if !ephemeral { self.log(me).remember(id.into(), d.clone()); } }
                 Rewrite::keep()
             }
+            CACHED => {
+                let (guild, parent) = (s(d, "guild_id"), s(d, "parent_id"));
+                for m in d.get("messages").and_then(Value::as_array).into_iter().flatten() {
+                    let Some(id) = s(m, "id") else { continue };
+                    if m.get("flags").and_then(Value::as_u64).is_some_and(|f| f & EPHEMERAL != 0) { continue; }
+                    let mut m = m.clone();
+                    // A message loaded with its channel doesn't say its server.
+                    if let (Some(g), None) = (guild, s(&m, "guild_id")) { m["guild_id"] = g.into(); }
+                    self.log(me).cached(id, m, parent);
+                }
+                Rewrite::keep()
+            }
             "MESSAGE_UPDATE" => {
                 let Some(id) = s(d, "id") else { return Rewrite::keep() };
                 let mut log = self.log(me);
+                // A kept delete is still in Discord's cache: it stays a kept delete.
+                if id.parse().is_ok_and(|id: u64| log.altered.get(&id).is_some_and(|a| a.deleted)) { return Rewrite::keep(); }
                 let Some(logged) = log.messages.get_mut(id) else { return Rewrite::keep() };
+                logged.catch_up(s(d, "content"));
+                let parent = logged.parent.clone();
                 let mut merged = logged.json.clone();
                 if let (Some(m), Some(u)) = (merged.as_object_mut(), d.as_object()) { for (k, v) in u { m.insert(k.clone(), v.clone()); } }
                 // Vencord's `handleUpdateAttachments` (only with Log Deleted Attachments, and
@@ -370,7 +448,7 @@ impl Plugin for MessageLogger {
                 let mut replaced = None;
                 let mut touched = false;
                 if let Some(list) = d.get("attachments") {
-                    if cfg.bool("logDeletedAttachments") && !ignored(&merged, true, me, cfg) {
+                    if cfg.bool("logDeletedAttachments") && !ignored(&merged, parent.as_deref(), true, me, cfg) {
                         let new = list.as_array().cloned().unwrap_or_default();
                         let (kept, gone) = keep_removed(&attachments(&logged.json), &new);
                         if kept != new { let mut nd = d.clone(); nd["attachments"] = Value::Array(kept.clone()); replaced = Some(nd); }
@@ -383,7 +461,7 @@ impl Plugin for MessageLogger {
                 if let Some(new) = s(d, "content").map(str::to_string) {
                     touched = true;
                     let old = s(&logged.json, "content").unwrap_or("").to_string();
-                    if new != old && !old.is_empty() && !ignored(&merged, true, me, cfg) { logged.history.push(old); }
+                    if new != old && !old.is_empty() && !ignored(&merged, parent.as_deref(), true, me, cfg) { logged.history.push(old); }
                 }
                 logged.json = merged;
                 let verdict = replaced.map_or(RewriteVerdict::Keep, RewriteVerdict::Replace);
@@ -401,19 +479,33 @@ impl Plugin for MessageLogger {
                 None => Rewrite::keep(),
             },
             "MESSAGE_DELETE_BULK" => {
-                let ids: Vec<&str> = d.get("ids").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
-                let (updates, looks): (Vec<_>, Vec<_>) = ids.iter().filter_map(|id| self.deleted(id, me, cfg)).unzip();
-                if updates.is_empty() { return Rewrite::keep(); }
-                // Messages the logger never saw (or ignores) still get deleted normally.
-                let rest: Vec<Value> = ids.iter().filter(|id| !updates.iter().any(|(_, j)| s(j, "id") == Some(**id))).map(|id| Value::String((*id).into())).collect();
-                let mut r = if rest.is_empty() { Rewrite::drop() } else {
-                    let mut d = d.clone();
-                    d["ids"] = Value::Array(rest);
-                    Rewrite::replace(d)
-                };
-                r.enqueue = updates;
-                r.later = looks;
-                r
+                // Discord takes out only the messages the event names, so one left
+                // out of `ids` stays as it is: it needs no update of its own.
+                let ids = d.get("ids").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+                let (mut update, mut looks, mut rest) = (None, Vec::new(), Vec::new());
+                for v in ids {
+                    let id = v.as_str().unwrap_or_default();
+                    if let Some((u, look)) = self.deleted(id, me, cfg) {
+                        update.get_or_insert(u);
+                        looks.push(look);
+                    } else if id.parse().is_ok_and(|n| self.altered(me, n).is_some_and(|a| a.deleted)) {
+                        // Kept already (deleted on its own before the purge): Vencord's
+                        // handler marks it deleted again.
+                        update.get_or_insert_with(|| ("MESSAGE_UPDATE".into(), serde_json::json!({ "id": id, "channel_id": d["channel_id"] })));
+                    } else {
+                        // Never seen, or ignored: deleted as usual.
+                        rest.push(v.clone());
+                    }
+                }
+                if rest.len() == ids.len() { return Rewrite::keep(); }
+                if rest.is_empty() {
+                    // Nothing left to delete. An event can't be dropped, only turned into
+                    // one other: the update of one kept message, as for a single delete.
+                    return Rewrite { verdict: RewriteVerdict::Drop, enqueue: update.into_iter().collect(), later: looks };
+                }
+                let mut d = d.clone();
+                d["ids"] = Value::Array(rest);
+                Rewrite { later: looks, ..Rewrite::replace(d) }
             }
             _ => Rewrite::keep(),
         }
@@ -450,6 +542,138 @@ mod tests {
         assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: false, edits: vec![], gone: vec![], gone_at: vec![] }]);
         assert_eq!(delete(&p, "1", &cfg()), Rewrite::keep(), "only once");
         assert_eq!(delete(&p, "404", &cfg()), Rewrite::keep(), "never seen");
+    }
+
+    /// What the loader hands over right before an edit or delete: Discord's copies.
+    fn cached(p: &MessageLogger, messages: &[Value], me: u64) {
+        assert_eq!(p.on_rewrite(4, CACHED, &json!({"guild_id": "3", "parent_id": "77", "messages": messages}), Some(me), &cfg()), Rewrite::keep());
+    }
+    /// A message as Discord writes one it loaded with its channel: no server.
+    fn loaded(id: &str, author: &str, content: &str) -> Value {
+        json!({"id": id, "channel_id": "2", "author": {"id": author}, "content": content, "attachments": [att("8")], "embeds": [{"type": "rich"}],
+            "sticker_items": [{"id": "6"}], "message_reference": {"message_id": "1"}, "referenced_message": {"id": "1"}})
+    }
+
+    #[test]
+    fn a_delete_of_an_older_message_is_kept_whole() {
+        let p = MessageLogger::default();
+        let m = loaded("1", "5", "old");
+        cached(&p, std::slice::from_ref(&m), 9);
+        let r = delete(&p, "1", &cfg());
+        assert_eq!(r.verdict, RewriteVerdict::Drop);
+        for (k, v) in m.as_object().unwrap() { assert_eq!(&r.enqueue[0].1[k], v, "{k}"); }
+        assert_eq!(r.later, vec![look(1, true, &[], &[8])]);
+        assert_eq!(p.altered(Some(9), 1).unwrap().guild, Some(3), "its server, for Clear Message Log");
+        // Bulk: those Discord has.
+        cached(&p, &[loaded("2", "5", "a"), loaded("3", "5", "b")], 9);
+        let r = p.on_rewrite(0, "MESSAGE_DELETE_BULK", &json!({"ids": ["2", "3"], "channel_id": "2"}), Some(9), &cfg());
+        assert_eq!((r.enqueue.len(), r.later.len()), (1, 2), "one event in its place, both drawn deleted");
+    }
+
+    #[test]
+    fn an_edit_of_an_older_message_shows_what_it_said() {
+        let p = MessageLogger::default();
+        cached(&p, &[loaded("1", "5", "old")], 9);
+        assert_eq!(upd(&p, json!({"id": "1", "content": "new"}), &cfg()).later, vec![look(1, false, &["old"], &[])]);
+        cached(&p, &[loaded("1", "5", "new")], 9);
+        assert_eq!(upd(&p, json!({"id": "1", "content": "newer"}), &cfg()).later, vec![look(1, false, &["old", "new"], &[])], "the history goes on");
+        // An attachment taken off an older one stays, gone.
+        cached(&p, &[loaded("2", "5", "x")], 9);
+        assert_eq!(upd(&p, json!({"id": "2", "attachments": []}), &cfg()).later, vec![look(2, false, &[], &[8])]);
+        // An embed that loads changes nothing.
+        cached(&p, &[loaded("3", "5", "x")], 9);
+        assert_eq!(upd(&p, json!({"id": "3", "embeds": []}), &cfg()), Rewrite::keep());
+    }
+
+    #[test]
+    fn older_messages_follow_the_ignore_rules() {
+        for (key, list) in [("ignoreUsers", "5"), ("ignoreChannels", "2"), ("ignoreChannels", "77"), ("ignoreGuilds", "3")] {
+            let (p, c) = (MessageLogger::default(), with(key, list.into()));
+            cached(&p, &[loaded("1", "5", "x"), loaded("2", "5", "x")], 9);
+            assert_eq!(delete(&p, "1", &c), Rewrite::keep(), "{key} {list}");
+            assert_eq!(upd(&p, json!({"id": "2", "content": "y"}), &c), Rewrite::keep(), "{key} {list}");
+        }
+        let p = MessageLogger::default();
+        let (mut bot, mut only_you) = (loaded("1", "5", "x"), loaded("2", "5", "x"));
+        bot["author"]["bot"] = true.into();
+        only_you["flags"] = EPHEMERAL.into();
+        cached(&p, &[bot, only_you, loaded("3", "9", "x")], 9);
+        for id in ["1", "2"] { assert_eq!(delete(&p, id, &cfg()), Rewrite::keep(), "a bot's, an ephemeral one"); }
+        assert_eq!(delete(&p, "3", &with("ignoreSelf", true.into())), Rewrite::keep());
+        // One that arrived: its thread's channel is known by then too.
+        create(&p, msg("4", "5", "x"));
+        cached(&p, &[loaded("4", "5", "x")], 9);
+        assert_eq!(delete(&p, "4", &with("ignoreChannels", "77".into())), Rewrite::keep());
+    }
+
+    #[test]
+    fn older_messages_are_each_accounts_own() {
+        let p = MessageLogger::default();
+        cached(&p, &[loaded("1", "5", "x")], 6);
+        assert_eq!(delete(&p, "1", &cfg()), Rewrite::keep(), "account 9's Discord doesn't have it");
+        assert_eq!(p.on_rewrite(0, "MESSAGE_DELETE", &json!({"id": "1"}), Some(6), &cfg()).verdict, RewriteVerdict::Drop);
+    }
+
+    /// Discord shows your edit before the server answers: its copy has the new
+    /// text when the gateway's update comes, and the same edit time as before.
+    #[test]
+    fn your_own_edit_keeps_the_earlier_text() {
+        for arrived in [true, false] {
+            let p = MessageLogger::default();
+            if arrived { create(&p, msg("1", "9", "old")); }
+            cached(&p, &[loaded("1", "9", "old")], 9);
+            cached(&p, &[loaded("1", "9", "new")], 9);
+            assert_eq!(upd(&p, json!({"id": "1", "content": "new", "edited_timestamp": "2026-01-01T00:00:00+00:00"}), &cfg()).later, vec![look(1, false, &["old"], &[])]);
+            // Refused instead: Discord puts the old text back, which is no edit.
+            cached(&p, &[loaded("2", "9", "old")], 9);
+            cached(&p, &[loaded("2", "9", "new")], 9);
+            assert_eq!(upd(&p, loaded("2", "9", "old"), &cfg()), Rewrite::keep());
+        }
+        // Even if Discord gave its early copy an edit time.
+        let p = MessageLogger::default();
+        create(&p, msg("1", "9", "old"));
+        let mut early = loaded("1", "9", "new");
+        early["edited_timestamp"] = "2026-01-01T00:00:00Z".into();
+        cached(&p, &[early], 9);
+        assert_eq!(upd(&p, json!({"id": "1", "content": "new"}), &cfg()).later, vec![look(1, false, &["old"], &[])]);
+    }
+
+    /// Edited while Discord was offline, then loaded: Discord's copy is the message.
+    #[test]
+    fn an_edit_the_log_missed_is_taken_from_discord() {
+        let p = MessageLogger::default();
+        let later = |id: &str, t: &str| { let mut m = loaded(id, "5", "missed"); m["edited_timestamp"] = t.into(); m };
+        for id in ["1", "2"] { create(&p, msg(id, "5", "first")); cached(&p, &[later(id, "2026-01-01T00:00:00.120000+00:00")], 9); }
+        assert_eq!(delete(&p, "1", &cfg()).enqueue[0].1["content"], "missed");
+        assert_eq!(upd(&p, json!({"id": "2", "content": "third", "edited_timestamp": "2026-01-02T00:00:00.5+00:00"}), &cfg()).later, vec![look(2, false, &["missed"], &[])]);
+        // The same moment written another way is the same version.
+        cached(&p, &[later("2", "2026-01-02T00:00:00.500Z")], 9);
+        assert!(p.log(Some(9)).messages["2"].newer.is_none());
+    }
+
+    /// Discord keeps a kept delete in its cache, so it is handed over again.
+    #[test]
+    fn a_kept_delete_stays_one() {
+        let (p, c) = (MessageLogger::default(), cfg());
+        cached(&p, &[loaded("1", "5", "a")], 9);
+        edit(&p, "1", "b");
+        delete(&p, "1", &c);
+        p.on_menu_item(TAG_TOGGLE, &target(MenuKind::Message, Some(1), Some(2), None), &c);
+        cached(&p, &[loaded("1", "5", "b")], 9);
+        assert_eq!(upd(&p, json!({"id": "1", "content": "c"}), &c), Rewrite::keep());
+        assert!(p.altered(Some(9), 1).unwrap().deleted);
+        let r = delete(&p, "1", &c);
+        assert_eq!(r.verdict, RewriteVerdict::Drop, "a replayed delete");
+        assert_eq!(r.later, vec![Effect::MessageLook { account: Some(9), id: 1, deleted: true, plain: true, edits: vec!["a".into()], gone: vec![8], gone_at: vec![0] }], "drawn as it was");
+        assert!(p.altered(Some(9), 1).unwrap().plain);
+    }
+
+    #[test]
+    fn asking_discord_keeps_the_log_bounded() {
+        let p = MessageLogger::default();
+        for i in 1..=KEEP + 10 { cached(&p, &[loaded(&i.to_string(), "5", "x")], 9); }
+        let log = p.log(Some(9));
+        assert_eq!((log.messages.len(), log.order.len()), (KEEP, KEEP));
     }
 
     /// Two accounts signed in, 5 and 6, in a chat they share: each one's client
@@ -767,8 +991,57 @@ mod tests {
         create(&p, msg("2", "5", "a"));
         let r = p.on_rewrite(0, "MESSAGE_DELETE_BULK", &json!({"ids": ["2", "3"], "channel_id": "2"}), Some(9), &cfg());
         assert_eq!(r.verdict, RewriteVerdict::Replace(json!({"ids": ["3"], "channel_id": "2"})));
-        assert_eq!(r.enqueue.len(), 1);
-        assert_eq!(r.later.len(), 1);
+        assert!(r.enqueue.is_empty(), "2 isn't in the event any more, so Discord leaves it");
+        assert_eq!(r.later, vec![look(2, true, &[], &[])]);
+    }
+
+    fn bulk(p: &MessageLogger, ids: &[&str], c: &Config) -> Rewrite { p.on_rewrite(0, "MESSAGE_DELETE_BULK", &json!({"ids": ids, "channel_id": "2", "guild_id": "3"}), Some(9), c) }
+
+    #[test]
+    fn a_bulk_delete_of_known_messages_becomes_one_update() {
+        let p = MessageLogger::default();
+        for id in ["1", "2", "3"] { create(&p, msg(id, "5", id)); }
+        edit(&p, "2", "two");
+        let r = bulk(&p, &["1", "2", "3"], &cfg());
+        assert_eq!(r.verdict, RewriteVerdict::Drop);
+        assert_eq!(r.enqueue, vec![("MESSAGE_UPDATE".to_string(), msg("1", "5", "1"))], "one event in its place, no more");
+        assert_eq!(r.later, vec![look(1, true, &[], &[]), look(2, true, &["2"], &[]), look(3, true, &[], &[])], "every one drawn deleted, with its history");
+        // Each can be cleared, as after a single delete.
+        assert_eq!(p.on_menu_item(TAG_MESSAGE, &target(MenuKind::Message, Some(2), Some(2), Some(3)), &cfg()), vec![drop_in(2, 2), reset(2)]);
+        assert_eq!(p.on_menu_item(TAG_CHANNEL, &target(MenuKind::Channel, None, Some(2), Some(3)), &cfg()), vec![drop_in(2, 1), reset(1), drop_in(2, 3), reset(3)]);
+        // Cleared ones aren't kept any more: a delete naming them goes ahead.
+        assert_eq!(bulk(&p, &["1", "2"], &cfg()), Rewrite::keep());
+    }
+
+    #[test]
+    fn a_bulk_delete_leaves_out_what_the_logger_ignores() {
+        let p = MessageLogger::default();
+        create(&p, msg("1", "5", "a"));
+        create(&p, json!({"id": "4", "channel_id": "2", "author": {"id": "6", "bot": true}, "content": "beep"}));
+        let r = bulk(&p, &["4", "1", "404"], &cfg());
+        assert_eq!(r.verdict, RewriteVerdict::Replace(json!({"ids": ["4", "404"], "channel_id": "2", "guild_id": "3"})), "in their order, the rest of the event as it was");
+        assert_eq!(r.later, vec![look(1, true, &[], &[])]);
+        create(&p, msg("5", "5", "a"));
+        assert_eq!(bulk(&p, &["5", "404"], &with("logDeletes", false.into())), Rewrite::keep(), "Log Deletes off");
+        assert_eq!(bulk(&p, &["404"], &cfg()), Rewrite::keep(), "none known");
+        assert_eq!(bulk(&p, &[], &cfg()), Rewrite::keep());
+        assert_eq!(p.on_rewrite(0, "MESSAGE_DELETE_BULK", &json!({"channel_id": "2"}), Some(9), &cfg()), Rewrite::keep());
+    }
+
+    #[test]
+    fn a_bulk_delete_spares_a_message_already_kept() {
+        let p = MessageLogger::default();
+        for id in ["1", "2"] { create(&p, msg(id, "5", "a")); }
+        delete(&p, "1", &cfg());
+        assert_eq!(bulk(&p, &["1", "404"], &cfg()).verdict, RewriteVerdict::Replace(json!({"ids": ["404"], "channel_id": "2", "guild_id": "3"})));
+        let r = bulk(&p, &["1"], &cfg());
+        assert_eq!((r.verdict, r.enqueue, r.later), (RewriteVerdict::Drop, vec![("MESSAGE_UPDATE".to_string(), json!({"id": "1", "channel_id": "2"}))], vec![]), "an update that changes nothing");
+        // The same id twice in one event: kept once, and not left in to be deleted.
+        let r = bulk(&p, &["2", "2"], &cfg());
+        assert_eq!((r.verdict, r.enqueue.len(), r.later.len()), (RewriteVerdict::Drop, 1, 1));
+        // Another account has its own log: it never saw them.
+        let other = p.on_rewrite(0, "MESSAGE_DELETE_BULK", &json!({"ids": ["1", "2"], "channel_id": "2"}), Some(8), &cfg());
+        assert_eq!(other, Rewrite::keep());
     }
 
     fn dm(id: &str, channel: &str) -> Value { json!({"id": id, "channel_id": channel, "author": {"id": "5"}, "content": "x"}) }

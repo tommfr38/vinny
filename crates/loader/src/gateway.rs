@@ -378,7 +378,9 @@ fn rewrite_at(event: u64, name: String, json: String, at: &str, rewrite: Rewrite
     let verdict = match deleted.and_then(|id| crate::own_delete::answered(client, id)) {
         Some(answer) => Some(answer),
         None => {
-            let v = rewrite(vec![(name.clone(), json)]).into_iter().next().flatten();
+            // Discord's loop holds its cache's lock at "dispatch", and nobody does at "parse".
+            let held = if at == "dispatch" { crate::cached_messages::Held::Yes } else { crate::cached_messages::Held::No };
+            let v = rewrite(crate::cached_messages::with_facts(CLIENT.with(|c| c.get()), held, name.clone(), json)).pop().flatten();
             if let (Some(id), Some(_)) = (deleted, &v) { crate::own_delete::kept(client, id); }
             v
         }
@@ -415,6 +417,7 @@ pub fn parse(regs: &[u64; 9]) {
     SETTLED.with(|s| s.set(None));
     CLIENT.with(|c| c.set(regs[0]));
     crate::forget::seen(regs[0]);
+    research_bulk(regs[1]);
     let wanted = REWRITTEN.lock().map(|w| w.clone()).unwrap_or_default();
     if wanted.is_empty() { return; }
     first(regs[1], &wanted, &crate::native::rewrite);
@@ -441,6 +444,7 @@ pub fn dispatch(regs: &[u64; 9]) {
     if crate::native::server_names_wanted() && let Some(name) = words(event).and_then(|w| name_of(&w)) {
         crate::server_names::before(CLIENT.with(|c| c.get()), &name, || words(event).and_then(|w| json_of(&w)));
     }
+    research_bulk(event);
     let wanted = REWRITTEN.lock().map(|w| w.clone()).unwrap_or_default();
     if wanted.is_empty() { return; }
     in_loop(event, &wanted, &crate::native::rewrite);
@@ -497,6 +501,52 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64, ids: (u64, u64), hit: e
     std::mem::forget(unsafe { vinny_hook::inline::probe((m.text_base + slide + PARSE.0) as usize, ids.0, hit)? });
     PARSE_HOOKED.store(true, Ordering::Relaxed);
     Ok(())
+}
+
+/// Research (VINNY_RESEARCH_BULK_DELETE=<n>, 1 to 100): every n single deletes in
+/// a channel become one MESSAGE_DELETE_BULK before anything of Vinny's looks at
+/// them, as if a moderator had purged those messages. The ones before the n-th
+/// become updates that change nothing, so those messages stay until then. Works
+/// with every plugin off too, to compare. Only the gateway's events: delete from
+/// another client (Discord drops a message you delete in Vinny by itself).
+fn research_bulk(event: u64) {
+    static SIZE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    static HELD: Mutex<Vec<Held>> = Mutex::new(Vec::new());
+    let size = *SIZE.get_or_init(|| {
+        let n = std::env::var("VINNY_RESEARCH_BULK_DELETE").ok().and_then(|n| n.parse().ok()).filter(|n| (1..=100).contains(n)).unwrap_or(0);
+        if n > 0 { crate::log(&format!("research: every {n} single delete(s) in a channel become a MESSAGE_DELETE_BULK")); }
+        n
+    });
+    if size == 0 { return; }
+    let Some(w) = words(event) else { return };
+    if name_of(&w).as_deref() != Some("MESSAGE_DELETE") { return; }
+    let Some(json) = json_of(&w) else { return };
+    let client = client_key(CLIENT.with(|c| c.get()));
+    let made = as_bulk(&mut HELD.lock().unwrap_or_else(|e| e.into_inner()), size, client, &json);
+    if let Some((name, json)) = made && unsafe { replace(event, name, &json) } {
+        crate::log(&format!("research: a MESSAGE_DELETE became a {name}{}", if name == "MESSAGE_UPDATE" { " that changes nothing (held for the bulk delete)" } else { "" }));
+    }
+}
+
+/// Deletes held for a made-up bulk delete: (client, channel), message ids.
+type Held = ((u64, String), Vec<String>);
+
+/// What a single delete becomes for [`research_bulk`] (the payload's "d", as an
+/// event holds it).
+fn as_bulk(held: &mut Vec<Held>, size: usize, client: u64, json: &str) -> Option<(&'static str, String)> {
+    let mut d: serde_json::Value = serde_json::from_str(json).ok()?;
+    let text = |k: &str| d.get(k).and_then(|v| v.as_str()).map(String::from);
+    let (id, channel) = (text("id")?, text("channel_id")?);
+    let key = (client, channel);
+    let at = held.iter().position(|(k, _)| *k == key).unwrap_or_else(|| { held.push((key, vec![])); held.len() - 1 });
+    let ids = &mut held[at].1;
+    if !ids.contains(&id) { ids.push(id.clone()); }
+    if ids.len() < size { return Some(("MESSAGE_UPDATE", serde_json::json!({ "id": id, "channel_id": d["channel_id"] }).to_string())); }
+    let ids = held.swap_remove(at).1;
+    let o = d.as_object_mut()?;
+    o.remove("id");
+    o.insert("ids".into(), ids.into());
+    Some(("MESSAGE_DELETE_BULK", d.to_string()))
 }
 
 /// Research (VINNY_SCAN_ADDR=<offset>): where events sit among a function's
@@ -673,6 +723,44 @@ mod tests {
     }
 
     #[test]
+    fn single_deletes_become_a_bulk_delete_for_research() {
+        let mut held = vec![];
+        let del = |id: &str, ch: &str| format!(r#"{{"id":"{id}","channel_id":"{ch}","guild_id":"3"}}"#);
+        let value = |j: &str| serde_json::from_str::<serde_json::Value>(j).unwrap();
+        let (name, json) = as_bulk(&mut held, 1, 7, &del("1", "2")).unwrap();
+        assert_eq!((name, value(&json)), ("MESSAGE_DELETE_BULK", serde_json::json!({"ids": ["1"], "channel_id": "2", "guild_id": "3"})));
+        assert!(held.is_empty());
+        // Two at a time, each channel and each client on its own.
+        let (name, json) = as_bulk(&mut held, 2, 7, &del("1", "2")).unwrap();
+        assert_eq!((name, value(&json)), ("MESSAGE_UPDATE", serde_json::json!({"id": "1", "channel_id": "2"})), "only the two fields Discord needs: it changes nothing");
+        assert_eq!(as_bulk(&mut held, 2, 7, &del("5", "4")).unwrap().0, "MESSAGE_UPDATE");
+        assert_eq!(as_bulk(&mut held, 2, 8, &del("1", "2")).unwrap().0, "MESSAGE_UPDATE");
+        assert_eq!(as_bulk(&mut held, 2, 7, &del("1", "2")).unwrap().0, "MESSAGE_UPDATE", "the same one again");
+        let (name, json) = as_bulk(&mut held, 2, 7, &del("6", "2")).unwrap();
+        assert_eq!((name, &value(&json)["ids"]), ("MESSAGE_DELETE_BULK", &serde_json::json!(["1", "6"])));
+        assert_eq!(held.len(), 2, "the other two still wait");
+        assert_eq!(as_bulk(&mut held, 1, 7, "[]"), None);
+    }
+
+    /// A bulk delete, first in its batch or later, gets the plugins' answer.
+    #[test]
+    fn a_bulk_delete_is_rewritten_wherever_it_is() {
+        let shorter = |evs: Vec<(String, String)>| evs.into_iter().map(|(n, _)| (n == "MESSAGE_DELETE_BULK").then(|| (n, r#"{"ids":["2"]}"#.to_string()))).collect();
+        let bulk = r#"{"ids":["1","2"]}"#;
+        let mut evs = [fake(7, "MESSAGE_DELETE_BULK", bulk), fake(8, "MESSAGE_DELETE_BULK", bulk)];
+        let old: Vec<u64> = evs.iter().flat_map(|e| [e[3], e[7]]).collect();
+        let wanted = vec!["MESSAGE_DELETE_BULK".to_string()];
+        first(at(&mut evs[0][..]), &wanted, &shorter);
+        for e in &mut evs {
+            in_loop(at(&mut e[..]), &wanted, &shorter);
+            assert_eq!(event_at(at(&mut e[..])).unwrap().2, r#"{"ids":["2"]}"#);
+        }
+        DONE.with(|d| d.borrow_mut().clear());
+        free_all(&old);
+        free_all(&[evs[0][7], evs[1][7]]);
+    }
+
+    #[test]
     fn only_before_applying() {
         assert_eq!(about_to_apply(&[1, 0x1000, 0, 0, 0, 0, 0, 0, 0]), Some(0x1000));
         assert_eq!(about_to_apply(&[1, 0x1000, 1, 0, 0, 0, 0, 0, 0]), None, "the closure's second call, after");
@@ -722,5 +810,25 @@ mod tests {
         let word = |off: u64| u32::from_le_bytes(file[text + off as usize..][..4].try_into().unwrap());
         let calls = |from: u64, to: u64| word(from) >> 26 == 0b100101 && (from as i64 + (((word(from) << 6) as i32) >> 6) as i64 * 4) as u64 == to;
         assert!(calls(0xba3c39c, PARSE.0), "the connection task calls it");
+    }
+
+    /// What keeping a purged message rests on (`vault/Research/Bulk Deletes.md`):
+    /// single and bulk deletes go to one function, read whole, that takes out
+    /// only the ids in the event. Nothing is hooked there. Needs the frozen build.
+    #[test]
+    #[ignore]
+    fn the_delete_reducer_is_the_one_read() {
+        const REDUCER: (u64, u64, u64) = (0xe2570a8, 0xe259a40, 0x657aef5f0393b7ed);
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        assert_eq!(crate::settings_menu::section_hash(&m, REDUCER), Some(REDUCER.2));
+        // Discord's table of handlers: {name, length, function}.
+        let data = |off: u64, n: usize| { let vm = m.text_base + off; let s = m.sections.iter().find(|s| s.addr <= vm && vm < s.addr + s.size).unwrap(); let at = (s.offset as u64 + vm - s.addr) as usize; file[at..at + n].to_vec() };
+        for (row, name) in [(0x1a802890, "MESSAGE_DELETE"), (0x1a8028a8, "MESSAGE_DELETE_BULK")] {
+            let r = data(row, 24);
+            assert_eq!(&data(word(&r, 0) & 0xffff_ffff, word(&r, 1) as usize)[..], name.as_bytes());
+            assert_eq!(word(&r, 2) & 0xffff_ffff, REDUCER.0, "{name}");
+        }
     }
 }

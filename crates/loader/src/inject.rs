@@ -274,15 +274,16 @@ unsafe fn rewritten(client: *const u64, args: *const Args, back: u64) -> Option<
     if a.name_len != MESSAGE_UPDATE.len() || safe_read(a.name as u64, a.name_len)? != MESSAGE_UPDATE.as_bytes() { return None; }
     if !crate::gateway::REWRITTEN.lock().is_ok_and(|w| w.iter().any(|e| e == MESSAGE_UPDATE)) { return None; }
     let from = back.wrapping_sub(BASE.load(Ordering::Relaxed));
-    if from == OPTIMISTIC_RETURN {
-        static SKIPPED: AtomicU64 = AtomicU64::new(0);
-        log_first(&SKIPPED, 5, "local apply: Discord's optimistic edit passed over (the gateway's echo carries it)");
-        return None;
-    }
     if a.json_len == 0 || a.json_len > MAX_JSON { return None; }
     let json = String::from_utf8(safe_read(a.json as u64, a.json_len)?).ok()?;
     let me = crate::gateway::me_of(client as u64);
-    match crate::native::rewrite_for(vec![(MESSAGE_UPDATE.into(), json)], me).into_iter().next().flatten() {
+    if from == OPTIMISTIC_RETURN {
+        static SKIPPED: AtomicU64 = AtomicU64::new(0);
+        log_first(&SKIPPED, 5, "local apply: Discord's optimistic edit passed over (the gateway's echo carries it)");
+        crate::cached_messages::before_your_edit(client as u64, &json, me);
+        return None;
+    }
+    match crate::native::rewrite_for(crate::cached_messages::with_facts(client as u64, crate::cached_messages::Held::No, MESSAGE_UPDATE.into(), json), me).pop().flatten() {
         Some((name, json)) if name == MESSAGE_UPDATE => {
             let n = REWROTE.fetch_add(1, Ordering::Relaxed) + 1;
             if n <= 20 || n % 100 == 0 { crate::log(&format!("local apply: plugins rewrote one of Discord's own MESSAGE_UPDATEs (from +{from:#x}; {n} so far)")); }

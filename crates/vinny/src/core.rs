@@ -323,12 +323,24 @@ impl Clock<'_> {
 }
 
 /// What a plugin does with an intercepted gateway event (before Discord sees it).
+///
+/// Vinny can change an event or turn it into one other event. It can't take an
+/// event out of Discord's batch or put another one in:
+/// - `Drop` with exactly one event in `enqueue`: that one takes its place.
+/// - `Drop` with none, or with several: not possible. The event goes ahead as it
+///   was; `enqueue` and `later` are skipped.
+/// - `Keep` or `Replace` with anything in `enqueue`: those are skipped.
+///
+/// Each of these is logged. To hand Discord a MESSAGE_UPDATE of its own
+/// afterwards, a plugin puts an [`Effect::Enqueue`] in `later`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Rewrite {
     pub verdict: RewriteVerdict,
-    /// Extra events to hand Discord afterwards: (event name, data).
+    /// With `Drop`: the one event that takes this one's place, (event name, data).
     pub enqueue: Vec<(String, Value)>,
-    /// Async work to run after the event (fetches, then Enqueue...).
+    /// What to do once Discord's thread has its answer (looks, fetches, Enqueue...).
+    /// If the answer came too late, the event went ahead unchanged: then what comes
+    /// with `Drop` or `Replace` isn't done, what comes with `Keep` is.
     pub later: Vec<Effect>,
 }
 
@@ -336,6 +348,8 @@ pub struct Rewrite {
 pub enum RewriteVerdict {
     #[default]
     Keep,
+    /// Not this event but the one in [`Rewrite::enqueue`] (see there: Vinny can't
+    /// leave an event out).
     Drop,
     /// Replace the event's data.
     Replace(Value),

@@ -88,7 +88,7 @@ fn should_skip(client: u64, channel: u64, message: u64) -> bool {
             crate::log(&format!("own_delete: the deleting account is the one on screen: {}", if same { "yes" } else { "NO" }));
         }
     }
-    let Some((name, json)) = crate::native::rewrite_for(vec![("MESSAGE_DELETE".into(), event)], me).into_iter().next().flatten() else { return false };
+    let Some((name, json)) = crate::native::rewrite_for(crate::cached_messages::with_facts(client, crate::cached_messages::Held::No, "MESSAGE_DELETE".into(), event), me).pop().flatten() else { return false };
     with(|m| m.insert(key, (Instant::now(), Seen::Answered(name, json))));
     crate::log("MessageLogger: kept your deleted message (Discord's own drop skipped)");
     true

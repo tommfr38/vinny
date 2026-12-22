@@ -84,14 +84,15 @@
   - [~] FakeNitro: stream quality, not ported (owner 2026-12-20; Anthropic's safeguards stopped the work); Nitro client themes dropped too (Vinny's own themes)
   - [~] FakeNitro: "Upload and Send from Drive" for files over the limit (owner's design 2026-12-20): [[Research/FakeNitro Drive Upload]]. **Built and tested on screen 2026-12-20 on a paid account (1 GiB limit, refused at Enter):** Connect/Disconnect, Vinny's popup in place of Discord's alert (Okay changes nothing), upload with the 5 s wait, the chip, the message sent with text + link + small files, empty box → link alone, chat switch → held until Enter in that chat, chip ✕ stops it, FakeNitro off → Discord's alert. Free account (20 MiB, refused when added) tested too: picker, paste and drag, picture and video show in Discord, Close, FakeNitro alone, everything off → the upsell. **Not tested on screen:** Drive disconnected (needs a fresh Google Allow to reconnect). One unreproduced miss after a drag (resend saw "another channel"; kept safe, Enter sent it). Known limits: after the press a stopped or failed upload leaves the big file out of the tray; "Okay" is English.
   - [x] Move Vinny to Discord 2.0.101989 (2026-12-22, [[Log/2026-12-22]])
-  - [ ] 2.0.101989, still to test: compact mode, Drive, "Hold on!" while editing ([[Log/2026-12-22]])
+  - [ ] 2.0.101989, still to test: compact mode (Drive and "Hold on!" while editing pass, 2026-12-22) ([[Log/2026-12-22]])
   - [ ] Questions: Escape and Enter in the "Hold on!" dialog, and its colours from the theme
   - [x] GameActivityToggle read and wrote the other signed-in account's "Share my activity" (two stores); now only the store read in the window's draw, and matching Discord writes nothing back (2026-12-18; [[Log/2026-12-18]])
   - [x] With two accounts signed in, Ignore Self used the last READY's id (the other account). Each event now gets its own client's account; MessageLogger keeps a log per account and draws for the account on screen (2026-12-18, [[Log/2026-12-18]])
   - [ ] `gateway`'s client→account list never drops a client after a logout or account removal
-  - [ ] With other plugins on, the first click on the sticker button after a launch opens no picker (seen 2026-12-18; the last commit does it too, so not from the "Hold on!" work; not looked into)
-  - [ ] SendTimestamps: the message bar's calendar button
-  - [ ] The first message of a new thread or forum post goes through another Discord route: not changed yet
+  - [x] The first click on the sticker button after a launch opened no picker (seen 2026-12-18 on 2.0.101652): doesn't happen on 2.0.101989, 8 launches of 8 opened it (2026-12-22, [[Log/2026-12-22]])
+  - [x] SendTimestamps: the message bar's calendar button and Timestamp Picker (2026-12-22)
+  - [x] The first message of a new thread goes through the plugins (2026-12-22)
+  - [ ] The same for forum and media posts: built, not seen on screen (no forum channel to test in)
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
 
 ## Plugins on own hooks (2026-12-13, see [[Handoff Plugins]])
@@ -104,7 +105,7 @@
 - [x] Gateway rewriting (`gateway.parse`, `+0x7929d18`): change an event or turn it into another before Discord parses it (2026-12-14)
 - [x] MessageLogger: deleted messages stay and are drawn red like Vencord (message row hook `+0x3bdb734`, 2026-12-15; seen by Claude on screen, owner to confirm)
 - [x] MessageLogger: draw edit history between name and text (2026-12-15, see [[Handoff Plugins]]); own deletes stay too
-- [ ] MessageLogger: remember messages loaded from history (now only ones that arrived while Vinny ran)
+- [x] MessageLogger: messages loaded from history (2026-12-22)
 - [ ] MessageLogger: deleted media gray, in colour while hovered (Vencord). Seen on screen 2026-12-19: images, GIFs, video, file cards, embed GIFs, edit-removed attachments. Also seen 21:40: Clear Message History drops kept attachments (`inject.rs`), no Remove on a deleted attachment (`deleted_remove.rs`), stickers and inline emoji gray; MessageLogger alone and off both checked. 2026-12-20: jumbo, reactions (gray at once on delete), reply preview, role icons, file cards in colour, the 150 ms fade and repeated Remove Attachment all seen right; left: voice messages (need the mic), a delete by the other account (needs the other client), DeArrow/ValidUser with Remove or Suppress Embeds answers now rewritten (untested) ([[Log/2026-12-19]], [[Research/MessageLogger Media]])
 - [x] Native `Effect::Enqueue` through Discord's own local apply (`inject.rs`, 2026-12-19; seen with MessageLogger's Clear history. DeArrow and ValidUser use it too: not yet seen for them)
 - [x] MessageLogger: Clear Message History / Clear Message Log in context menus (message, DM, group DM, channel, server; 2026-12-16, seen on screen), Vencord's deleted-message menu and Toggle Deleted Highlight
@@ -112,12 +113,12 @@
 - [x] MessageLogger: Up-arrow edit (and `s/old/new`) skips kept deletes; hover toolbar of a kept delete shows only "Clear history", and edited messages get that button (2026-12-16 night, seen on screen, [[Log/2026-12-16]])
 - [ ] MessageLogger: confirm Clear Message Log on a thread's own menu (message menus in threads owner-tested 2026-12-16)
 - [ ] MessageLogger: switch on/off without a restart (not needed for parity: Vencord restarts for any plugin with patches, `pluginRequiresRestart`; would let its unit-tested `undo` be seen on screen)
-- [ ] Gateway rewriting: drop events and add events (bulk deletes)
+- [x] Bulk deletes are kept (2026-12-22)
 - [x] BetterSessions: the login list (`/auth/sessions`) read through Phoenix's own reader, a seen list kept across restarts (2026-12-18)
 - [ ] BetterSessions: ask for the login list on Vinny's own timer (`checkInterval`), click to open Devices
 - [ ] RelationshipNotifier: `notices`, click to open the profile
 - [ ] Close the gaps in the feature audit ([[Vencord Parity]], "Feature audit"), starting with SilentTyping (`showIcon` default)
-- [ ] MessageLogger: messages from before Vinny started (Discord's `cache.sqlite` blobs?)
+- [x] MessageLogger: messages from before Vinny started (2026-12-22, Discord's loaded copy)
 - [x] Message row hook (draw-time colours, redraw a row from any thread)
 - [x] Context menus: plugin items and taking Discord's out (`menus.rs`, 2026-12-16)
 - [ ] Next hooks: request layer

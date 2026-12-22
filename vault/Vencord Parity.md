@@ -30,7 +30,7 @@ Each was compared with Vencord's source (`src/plugins/<name>`, fetched 2026-12-1
   - Not checked: whether the status comes back after a reconnect (Vencord sets it again on `START_SESSION`; Vinny sets it when the plugin starts).
   - Different: Vencord's Application ID is optional (it sends "0"); Vinny refuses without one. Vencord's on/off key is `enablePresence`; Vinny's is `enabled`.
 - **MessageLogger**
-  - Missing: `deleteStyle` (red text or overlay), `collapseDeleted` (with its "deleted messages" group), the edit-history window (click "(edited)"), bulk deletes (`MESSAGE_DELETE_BULK`; Roadmap), messages loaded from history (only ones that arrived while Vinny ran are kept; Roadmap).
+  - Missing: `deleteStyle` (red text or overlay), `collapseDeleted` (with its "deleted messages" group), the edit-history window (click "(edited)"). Bulk deletes and messages loaded from history are kept since 2026-12-22.
   - Different: Ignore Channels doesn't match a thread's parent channel (already noted in the code).
   - Deleted media (2026-12-19, seen on screen): attachments, embed media, stickers and inline emoji gray, each in colour while hovered; no Remove on a deleted attachment; Clear history drops kept attachments. Seen 2026-12-20: file cards (.zip) and text previews (.txt) stay in colour as in Vencord (a file card in the second `non-visual-` builder `+0x6a9b1fc`, probably search/inbox, still goes gray; audio file cards by code [G]); the 150 ms ease-in-out fade measured on hover in and out (image and emoji) and on an edit removing an attachment; reactions go gray the moment a message is deleted (gpui window refresh, `window_refresh.rs`) and colour on hover; a second Remove Attachment keeps the first one's gray copy (Discord's own answer is now rewritten too, `inject.rs` stand-in); removing the last attachment and switching DMs keep it; jumbo emoji, reply preview (own and quoted), role icons in colour: all as Vencord. Not seen: voice messages (gray by code [V]; recording needs the mic), a message deleted by the other account (needs the other client).
   - Not checked: a reply keeps showing the message it quotes after that one is deleted (Vencord stops `ReferencedMessageStore` dropping it); a deleted message's right-click menu loses its first section; `+:emoji:` reacts to the last message that isn't deleted; a deleted message's attachments are marked and can't be removed.
@@ -180,7 +180,7 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | reviewDB | 🔒 Blocked | Review other users (Adds a new settings to profiles) | needs a hook Phoenix/Sunbird doesn't expose yet |
 | roleColorEverywhere | 🔒 Blocked | Show role colors in chat mentions (including in the message box) | needs a hook Phoenix/Sunbird doesn't expose yet |
 | secretRingTone | 🔒 Blocked | Only play the Snow Halation Theme | needs a hook Phoenix/Sunbird doesn't expose yet |
-| sendTimestamps | ✅ Vinny | Replace timestamps in message contents | works natively for typed times. Missing: the calendar button in the message bar and its date picker |
+| sendTimestamps | ✅ Vinny | Replace timestamps in message contents | works natively: typed times, the message bar's calendar button and the Timestamp Picker |
 | serverInfo | ✅ Vinny | Allows you to view info about a server | slash command + discord.get guild → reply |
 | serverListIndicators | ✅ Vinny | Mode | ported |
 | shikiCodeblocks | ✅ Vinny | Brings vscode-style codeblocks into Discord, powered by Shiki | ported (message action opens highlighted code; plugins can't restyle chat) |

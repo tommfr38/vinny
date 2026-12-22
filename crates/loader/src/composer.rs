@@ -1,5 +1,6 @@
-//! Vinny's button in the message bar: SilentTyping's on/off, leftmost of the
-//! bar's buttons.
+//! Vinny's buttons in the message bar, leftmost of the bar's: SendTimestamps'
+//! picker, then SilentTyping's on/off ([`BUTTONS`], in Vencord's order). Each is
+//! there only while its own plugin runs.
 //!
 //! How the bar is built (measured on stable 687742): the composer view (the one
 //! function using "composer-send-fg") loops over the button kinds 0..6 and, for
@@ -8,7 +9,7 @@
 //! `fn(x0..x7) -> Option<AnyElement>` (32 bytes, through x8).
 //!
 //! Vinny hooks the lookup: for kind 0 it hands back its own draw function,
-//! which draws the keyboard button and then the original kind-0 button beside it.
+//! which draws Vinny's buttons and then the original kind-0 button beside them.
 //!
 //! Stable 2.0.101652 and 2.0.101989 differ in two ways:
 //! - The lookup gets a pointer to the kind, not the kind ([`passes_pointer`]).
@@ -66,18 +67,40 @@ unsafe extern "C-unwind" fn lookup(state: u64, kind: u64) -> Found { unsafe {
     let which = kind_of(kind, BY_POINTER.load(Ordering::Relaxed));
     let found = original(state, kind);
     static SEEN: AtomicU64 = AtomicU64::new(0);
-    if SEEN.fetch_add(1, Ordering::Relaxed) < 12 { crate::log(&format!("composer: lookup kind {which:?} -> {}, builders {}, shown {}", found.flag as u8, ui::enabled(), button_shown())); }
+    if SEEN.fetch_add(1, Ordering::Relaxed) < 12 { crate::log(&format!("composer: lookup kind {which:?} -> {}, builders {}, shown {}", found.flag as u8, ui::enabled(), any_shown())); }
     let ours: Draw = match which {
         Some(0) => draw_first,
         Some(1) if ANNOUNCEMENT_AT.load(Ordering::Relaxed) != 0 => draw_second,
         _ => return found,
     };
-    if !ui::enabled() || !button_shown() { return found; }
+    if !ui::enabled() || !any_shown() { return found; }
     let none = found.flag as u8 == 0xff;
     let i = which.unwrap_or(0);
     THEIRS[i as usize].store(if none { 0 } else { found.draw }, Ordering::Relaxed);
     Found { draw: ours as *const () as u64, flag: if none { i as u64 } else { found.flag } }
 } }
+
+/// One of Vinny's buttons: the plugin it belongs to, whether it is there now, and
+/// its drawing (`None`: it can't work in this bar).
+struct BarButton { plugin: &'static str, shown: fn() -> bool, draw: unsafe fn(&Bar) -> Option<ui::Div> }
+
+/// What Discord gives the bar's own buttons: the chat pane, its window and its Context.
+struct Bar { pane: u64, window: u64, cx: u64 }
+
+/// Left to right. Vencord's order is the order its plugins start in: by name.
+const BUTTONS: [BarButton; 2] = [
+    BarButton { plugin: "SendTimestamps", shown: timestamps_shown, draw: timestamps_button },
+    BarButton { plugin: "SilentTyping", shown: button_shown, draw: silent_button },
+];
+
+fn any_shown() -> bool { BUTTONS.iter().any(|b| (b.shown)()) }
+
+/// Whether `plugin` has a button here (the bar is drawn again when it is switched).
+pub fn has_button(plugin: &str) -> bool { BUTTONS.iter().any(|b| b.plugin == plugin) }
+
+fn timestamps_shown() -> bool {
+    crate::timestamp_picker::ready() && crate::native::plugins().into_iter().any(|r| r.name == "SendTimestamps" && r.works && r.enabled)
+}
 
 fn silent_typing() -> Option<crate::native::PluginRow> {
     crate::native::plugins().into_iter().find(|r| r.name == "SilentTyping")
@@ -158,18 +181,18 @@ unsafe fn announcement(props: u64) -> bool {
     at != 0 && unsafe { *((props as usize + at) as *const u8) } != 0
 }
 
-/// Kind 0: Vinny's button, then Discord's. In an announcement channel this one
+/// Kind 0: Vinny's buttons, then Discord's. In an announcement channel this one
 /// is thrown away, so it stays Discord's own.
 unsafe extern "C-unwind" fn draw_first(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) -> Element { unsafe {
     let theirs = original_button(0, [a0, a1, a2, a3, a4, a5, a6, a7]);
-    if announcement(a1) { theirs } else { with_button(theirs) }
+    if announcement(a1) { theirs } else { with_buttons(theirs, &Bar { pane: a0, window: a2, cx: a3 }) }
 } }
 
 /// Kind 1: the first one an announcement channel keeps. Elsewhere it stays
 /// Discord's own.
 unsafe extern "C-unwind" fn draw_second(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, a5: u64, a6: u64, a7: u64) -> Element { unsafe {
     let theirs = original_button(1, [a0, a1, a2, a3, a4, a5, a6, a7]);
-    if announcement(a1) { with_button(theirs) } else { theirs }
+    if announcement(a1) { with_buttons(theirs, &Bar { pane: a0, window: a2, cx: a3 }) } else { theirs }
 } }
 
 /// Discord's own button of that kind (first word 0: none).
@@ -179,42 +202,91 @@ unsafe fn original_button(kind: usize, a: [u64; 8]) -> Element {
     unsafe { std::mem::transmute::<u64, Draw>(at)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]) }
 }
 
-/// Vinny's button, then `theirs`, in one row.
-unsafe fn with_button(theirs: Element) -> Element { unsafe {
+/// Vinny's buttons, then `theirs`, in one row.
+unsafe fn with_buttons(theirs: Element, bar: &Bar) -> Element { unsafe {
+    let mut row = ui::div();
+    ui::style(&mut row).flex_row().center().gap(8.0);
+    for b in BUTTONS.iter().filter(|b| (b.shown)()) {
+        if let Some(button) = (b.draw)(bar) { ui::add_div(&mut row, button); }
+    }
+    if theirs.0[0] != 0 { ui::add_element(&mut row, theirs); }
+    ui::finish(row)
+} }
+
+/// A button as Discord's are: 32 by 32, `inside` drawn in it, a tooltip above.
+unsafe fn bar_button(group: &'static str, tip: &'static str, action: u64, inside: impl FnOnce(&mut ui::Div)) -> ui::Div { unsafe {
+    let mut button = ui::div();
+    ui::style(&mut button).flex_row().center().justify_center().size(32.0, 32.0).radius(8.0);
+    inside(&mut button);
+    if let Some(hover) = ui::hover_style(&mut button) { hover.background(themed("control-icon-only-background-hover", HOVER)); }
+    if ui::group(&mut button, group) { add_tip(&mut button, group, tip); }
+    ui::block_mouse(&mut button);
+    ui::on_press(&mut button, action);
+    button
+} }
+
+/// SilentTyping's: the keyboard, with a red line across while typing is hidden.
+unsafe fn silent_button(_: &Bar) -> Option<ui::Div> { unsafe {
     let on = hiding();
     static SHOWN: AtomicU64 = AtomicU64::new(2);
     if SHOWN.swap(on as u64, Ordering::Relaxed) != on as u64 {
         crate::log(&format!("composer: drawing the button, SilentTyping {}", if on { "on" } else { "off" }));
     }
-    let mut row = ui::div();
-    ui::style(&mut row).flex_row().center().gap(8.0);
-    let mut button = ui::div();
-    ui::style(&mut button).flex_row().center().justify_center().size(32.0, 32.0).radius(8.0);
-    // Discord's bar icons: this colour, lighter while the mouse is on them.
-    ui::add_icon_hovered(&mut button, "icons/Keyboard.svg", 20.0, themed("interactive-icon-default", GREY),
-        GROUP, themed("interactive-icon-hover", GREY));
-    if on {
-        // The red line across: Discord's slash, over the whole button.
-        let mut line = ui::div();
-        ui::style(&mut line).cover().flex_row().center().justify_center();
-        ui::add_icon(&mut line, "icons/Slash.svg", 22.66, RED);
-        ui::add_div(&mut button, line);
-    }
-    if let Some(hover) = ui::hover_style(&mut button) { hover.background(themed("control-icon-only-background-hover", HOVER)); }
-    if ui::group(&mut button, GROUP) { add_tip(&mut button, if on { "Disable Silent Typing" } else { "Enable Silent Typing" }); }
-    ui::block_mouse(&mut button);
-    ui::on_press(&mut button, SILENT_TOGGLE);
-    ui::add_div(&mut row, button);
-    if theirs.0[0] != 0 { ui::add_element(&mut row, theirs); }
-    ui::finish(row)
+    Some(bar_button(GROUP, if on { "Disable Silent Typing" } else { "Enable Silent Typing" }, SILENT_TOGGLE, |button| {
+        // Discord's bar icons: this colour, lighter while the mouse is on them.
+        ui::add_icon_hovered(button, "icons/Keyboard.svg", 20.0, themed("interactive-icon-default", GREY),
+            GROUP, themed("interactive-icon-hover", GREY));
+        if on {
+            // The red line across: Discord's slash, over the whole button.
+            let mut line = ui::div();
+            ui::style(&mut line).cover().flex_row().center().justify_center();
+            ui::add_icon(&mut line, "icons/Slash.svg", 22.66, RED);
+            ui::add_div(button, line);
+        }
+    }))
 } }
+
+/// SendTimestamps': opens its picker for the chat this bar is in.
+unsafe fn timestamps_button(bar: &Bar) -> Option<ui::Div> { unsafe {
+    let action = crate::timestamp_picker::button_action(bar.pane, bar.window, bar.cx)?;
+    const NAME: &str = "vinny-send-timestamps";
+    Some(bar_button(NAME, "Insert Timestamp", action, |button| {
+        let (colour, hover) = (themed("interactive-icon-default", GREY), themed("interactive-icon-hover", GREY));
+        // The icon is 24 across, in the middle of the button's 32.
+        let place = |(x, y, w, h): (f32, f32, f32, f32), part: &mut ui::Div| { ui::style(part).absolute().left(4.0 + x).bottom(4.0 + 24.0 - y - h).size(w, h); };
+        let mut sheet = ui::div();
+        place(SHEET, &mut sheet);
+        ui::style(&mut sheet).radius(2.0).border(2.0, colour);
+        if let Some(over) = ui::group_hover_style(&mut sheet, NAME) { over.border(2.0, hover); }
+        ui::add_div(button, sheet);
+        for (area, radius) in CALENDAR {
+            let mut part = ui::div();
+            place(area, &mut part);
+            ui::style(&mut part).radius(radius).background(colour);
+            if let Some(over) = ui::group_hover_style(&mut part, NAME) { over.background(hover); }
+            ui::add_div(button, part);
+        }
+    }))
+} }
+
+/// Vencord's `SendTimestampIcon` as boxes (x, y, width, height), in its 24 by 24 view, which it
+/// draws at 20 px scaled by 1.2: one unit is one pixel. Its path has only straight edges and
+/// corners of 2: a sheet with an edge of 2, then (with their corners) its head, 5 tall, the two
+/// rings and the day.
+const SHEET: (f32, f32, f32, f32) = (3.0, 3.0, 18.0, 18.0);
+const CALENDAR: [((f32, f32, f32, f32), f32); 4] = [
+    ((3.0, 3.0, 18.0, 5.0), 2.0),
+    ((6.0, 1.0, 2.0, 2.0), 0.0),
+    ((16.0, 1.0, 2.0, 2.0), 0.0),
+    ((7.0, 10.0, 5.0, 5.0), 0.0),
+];
 
 /// The tooltip over the button: hidden, and shown by gpui itself while the
 /// mouse is on the button (a group hover style), so it needs no redraw.
-unsafe fn add_tip(button: &mut ui::Div, text: &'static str) { unsafe {
+unsafe fn add_tip(button: &mut ui::Div, group: &'static str, text: &'static str) { unsafe {
     // Wider than the button on both sides, so the bubble centres over it.
     let mut over = ui::div();
-    let Some(shown) = ui::group_hover_style(&mut over, GROUP) else { return };
+    let Some(shown) = ui::group_hover_style(&mut over, group) else { return };
     shown.opacity(1.0);
     ui::style(&mut over).absolute().left(-150.0).right(-150.0).bottom_fraction(1.0)
         .flex_row().justify_center().padding_bottom(8.0).opacity(0.0);
@@ -251,10 +323,10 @@ fn passes_pointer(before: &[u32]) -> bool {
 }
 
 /// What [`find`] read in this build (addresses as linked).
-struct Bar { view: u64, lookup: u64, by_pointer: bool, announcement_at: usize }
+struct Read { view: u64, lookup: u64, by_pointer: bool, announcement_at: usize }
 
 /// Finds the composer view, its button lookup and how the lookup is called.
-fn find(m: &vinny_hook::macho::MachO) -> Result<Bar, String> {
+fn find(m: &vinny_hook::macho::MachO) -> Result<Read, String> {
     let refs = vinny_hook::locate::Refs::build(m);
     let views = refs.functions_using(m, b"composer-send-fg");
     let [view] = views[..] else { return Err(format!("{} functions use composer-send-fg", views.len())) };
@@ -278,12 +350,12 @@ fn find(m: &vinny_hook::macho::MachO) -> Result<Bar, String> {
     }
     let [(target, by_pointer)] = found[..] else { return Err(format!("{} button lookups in the composer", found.len())) };
     let announcement_at = LOOPS.iter().find(|(l, _)| by_pointer && crate::settings_menu::section_hash(m, *l) == Some(l.2)).map_or(0, |&(_, at)| at);
-    Ok(Bar { view, lookup: target, by_pointer, announcement_at })
+    Ok(Read { view, lookup: target, by_pointer, announcement_at })
 }
 
 /// Hooks the lookup.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
-    let Bar { view, lookup: target, by_pointer, announcement_at } = find(m)?;
+    let Read { view, lookup: target, by_pointer, announcement_at } = find(m)?;
     vinny_hook::points::hookable(m, target)?;
     BY_POINTER.store(by_pointer, Ordering::Relaxed);
     ANNOUNCEMENT_AT.store(announcement_at, Ordering::Relaxed);
@@ -337,6 +409,15 @@ mod tests {
             assert_eq!((bar.view - m.text_base, bar.lookup - m.text_base, bar.by_pointer, bar.announcement_at), (view, lookup, true, 0x27), "{version}");
             vinny_hook::points::hookable(&m, bar.lookup).unwrap();
         }
+    }
+
+    #[test]
+    fn the_buttons_are_in_vencords_order_and_each_its_own_plugins() {
+        assert_eq!(BUTTONS.map(|b| b.plugin), ["SendTimestamps", "SilentTyping"]);
+        assert!(has_button("SilentTyping") && has_button("SendTimestamps") && !has_button("FakeNitro"));
+        // Without the picker's functions there is no button for it, whatever the other does.
+        assert!(!timestamps_shown());
+        assert_eq!(unsafe { crate::timestamp_picker::button_action(0, 0, 0) }, None);
     }
 
     static FLAG: AtomicU64 = AtomicU64::new(0);

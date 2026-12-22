@@ -2,7 +2,8 @@
 //! `` `13:37` `` or `` `3:51 PM` ``, and it is sent as a Discord timestamp (`<t:UNIX:t>`)
 //! for the next moment that time shows on your clock.
 //!
-//! Vencord's chat-bar button (the date picker) isn't ported: Vinny has no chat-bar buttons.
+//! Vencord's chat-bar button and its "Timestamp Picker" are the loader's (`composer.rs`,
+//! `timestamp_picker.rs`).
 //!
 //! Everything follows Vencord's `parseTime` and the way V8 reads the date string it builds:
 //! `new Date("Thu Dec 17 2026 13:37")`. V8's rules for that string are on [`parse_clock`].
@@ -41,7 +42,7 @@ fn parse_clock(time: &str) -> Option<i64> {
 /// happens twice (clocks going back) is the first one, and one that never happens (clocks
 /// going forward) is read with the offset from before the change, so it lands after the gap.
 /// `local` and the result are seconds; `offset` is the zone's offset in seconds at an instant.
-fn local_to_utc(local: i64, offset: &dyn Fn(i64) -> i64) -> i64 {
+pub fn local_to_utc(local: i64, offset: &dyn Fn(i64) -> i64) -> i64 {
     let before = offset(local - 86_400);
     let first = local - before;
     if offset(first) == before { return first; }
@@ -114,7 +115,7 @@ pub struct SendTimestamps;
 
 impl Plugin for SendTimestamps {
     fn name(&self) -> &'static str { "SendTimestamps" }
-    fn description(&self) -> &'static str { "Send timestamps easily via text shortcuts: write a time like `13:37` (with the backticks) and it is sent as a timestamp in your time zone" }
+    fn description(&self) -> &'static str { "Send timestamps easily via chat box button & text shortcuts: write a time like `13:37` (with the backticks) and it is sent as a timestamp in your time zone" }
     fn category(&self) -> Category { Category::Chat }
     fn vencord(&self) -> Option<&'static str> { Some("sendTimestamps") }
     fn options(&self) -> Vec<Opt> {

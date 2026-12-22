@@ -17,6 +17,7 @@ use serde_json::Value;
 use vinny::core::{Clock, Config, Effect, EmojiFacts, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Outgoing, Param, Place, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot, StickerFacts, Verdict};
 
 pub const STORE_PLUGINS: &str = "vinny.plugins";
+const BULK: &str = "MESSAGE_DELETE_BULK";
 const NOT_YET: &str = "not on Vinny's own hooks yet";
 
 /// Work for the vinny thread.
@@ -40,7 +41,7 @@ pub enum Work {
     /// Gateway events Discord is about to parse, as (name, json): for each, the
     /// new (name, json) if a plugin changed it, goes back on `reply`.
     /// Events to rewrite, and the account they came to (`gateway::me_here`).
-    Rewrite(Vec<(String, String)>, Option<u64>, std::sync::mpsc::SyncSender<Vec<Option<(String, String)>>>),
+    Rewrite(Vec<(String, String)>, Option<u64>, Reply),
     /// A context menu is opening on `subject`: what running plugins add to it
     /// and take out of it goes back on `reply`.
     MenuPlan(MenuSubject, std::sync::mpsc::SyncSender<MenuPlan>),
@@ -53,6 +54,49 @@ pub enum Work {
     /// Text about to be sent, or saved as an edit, with what Discord knows about
     /// its emoji and the sticker sent with it: what plugins make of it goes back on `reply`.
     Outgoing(Outgoing, String, Place, Option<EmojiFacts>, Option<StickerFacts>, Option<&'static str>, std::sync::mpsc::SyncSender<Verdict>),
+}
+
+/// New (name, json) for each event asked about; None: leave it.
+type Answers = Vec<Option<(String, String)>>;
+
+/// Where the plugins' answer about gateway events goes. The waiting thread may
+/// give up at the moment the answer comes, so one flag says which was first:
+/// the vinny thread knows for sure whether its answer is used, and nothing is
+/// drawn as deleted for a message Discord then took out.
+pub struct Reply { tx: std::sync::mpsc::SyncSender<Answers>, settled: std::sync::Arc<std::sync::atomic::AtomicBool> }
+
+/// The waiting side of a [`Reply`].
+struct Waiting { rx: Receiver<Answers>, settled: std::sync::Arc<std::sync::atomic::AtomicBool> }
+
+fn reply() -> (Reply, Waiting) {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let settled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    (Reply { tx, settled: settled.clone() }, Waiting { rx, settled })
+}
+
+impl Reply {
+    /// Gives the answer; true if it will be used.
+    fn give(self, answers: Answers) -> bool {
+        !self.settled.swap(true, std::sync::atomic::Ordering::AcqRel) && self.tx.try_send(answers).is_ok()
+    }
+}
+
+impl Waiting {
+    /// The answer, if it comes within `limit`.
+    fn wait(self, limit: Duration) -> Option<Answers> {
+        if let Ok(a) = self.rx.recv_timeout(limit) { return Some(a); }
+        // Settled by the other side: its answer is being put in the channel right now.
+        if self.settled.swap(true, std::sync::atomic::Ordering::AcqRel) { self.rx.recv().ok() } else { None }
+    }
+}
+
+/// What the plugins made of one event (see [`Vinny::rewriting`]).
+#[derive(Default)]
+struct Rewritten {
+    event: Option<(String, String)>,
+    /// To do in any case, and only if Discord gets `event`.
+    later: Vec<Effect>,
+    if_used: Vec<Effect>,
 }
 
 /// Whether a running plugin changes what you send, or the edits you save (kept
@@ -207,12 +251,15 @@ pub fn rewrite(events: Vec<(String, String)>) -> Vec<Option<(String, String)>> {
     rewrite_for(events, crate::gateway::me_here())
 }
 
+/// Shows plugins events without waiting: what they make of them isn't used.
+pub fn tell(events: Vec<(String, String)>, me: Option<u64>) { send(Work::Rewrite(events, me, reply().0)); }
+
 /// [`rewrite`] for events that came to the account `me`.
 pub fn rewrite_for(events: Vec<(String, String)>, me: Option<u64>) -> Vec<Option<(String, String)>> {
     let n = events.len();
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    send(Work::Rewrite(events, me, tx));
-    rx.recv_timeout(Duration::from_millis(150)).unwrap_or_else(|_| {
+    let (reply, waiting) = reply();
+    send(Work::Rewrite(events, me, reply));
+    waiting.wait(Duration::from_millis(150)).unwrap_or_else(|| {
         crate::log(&format!("gateway: plugins took over 150 ms; {} event(s) went by unchanged", n));
         vec![None; n]
     })
@@ -839,6 +886,8 @@ pub struct Vinny {
     store_seen: Option<SystemTime>,
     held: Held,
     timers: Vec<(Instant, Vec<Effect>)>,
+    /// How messages are to be drawn, not set yet, in the order asked (see [`Vinny::after_rewriting`]).
+    looks: std::collections::VecDeque<Effect>,
     /// The runtime's generation at the last [`Vinny::follow_plugins`] (`u64::MAX`: never looked).
     generation: u64,
     /// The last READY and READY_SUPPLEMENTAL (reduced, see `ready.rs`), for
@@ -858,7 +907,7 @@ impl Vinny {
         }
         let mut host = NativeHost { data: store_path.parent().map(|d| d.join("plugin-data")), ..NativeHost::default() };
         rt.start_enabled(&mut host);
-        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], generation: u64::MAX, ready: vec![], served: 0 }
+        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], looks: Default::default(), generation: u64::MAX, ready: vec![], served: 0 }
     }
 
     /// Writes only ever change one choice in what is on disk (`write_enabled`).
@@ -919,13 +968,15 @@ impl Vinny {
     }
 
     /// What the plugins make of one gateway event before Discord parses it:
-    /// the new (name, json), or None to leave it. An event can be changed or
-    /// turned into one other event; dropping events or adding more isn't
-    /// possible yet (they are kept, and the log says so).
-    pub fn rewrite_event(&mut self, event: &str, json: &str, me: Option<u64>) -> Option<(String, String)> {
+    /// the new (name, json), or None to leave it, with what they want done
+    /// after. An event can be changed or turned into one other event; dropping
+    /// events or adding more isn't possible (see [`vinny::core::Rewrite`]; they
+    /// are kept, and the log says so).
+    fn rewriting(&mut self, event: &str, json: &str, me: Option<u64>) -> Rewritten {
+        let mut out = Rewritten::default();
         let tags = self.host.tags_for_rewrite(event);
-        if tags.is_empty() || crate::ready::is_ready(event) { return None; }
-        let data: Value = serde_json::from_str(json).ok()?;
+        if tags.is_empty() || crate::ready::is_ready(event) { return out; }
+        let Ok(data) = serde_json::from_str::<Value>(json) else { return out };
         // Gateway payloads arrive whole ({"t","s","op","d"}) or as just "d".
         let whole = data.get("op").is_some() && data.get("d").is_some();
         let mut d = if whole { data["d"].clone() } else { data.clone() };
@@ -933,7 +984,12 @@ impl Vinny {
         let mut changed = false;
         for t in tags {
             let r = self.rt.on_rewrite(t, &name, &d, me);
-            self.apply(r.later);
+            match r.verdict {
+                RewriteVerdict::Keep => out.later.extend(r.later),
+                // It can't be dropped (below): what was to follow the drop isn't done either.
+                RewriteVerdict::Drop if r.enqueue.len() != 1 => {}
+                _ => out.if_used.extend(r.later),
+            }
             let extra = match r.verdict {
                 RewriteVerdict::Keep => r.enqueue.len(),
                 RewriteVerdict::Replace(v) => { d = v; changed = true; r.enqueue.len() }
@@ -949,16 +1005,54 @@ impl Vinny {
         }
         if !changed {
             if event == "MESSAGE_DELETE" { crate::log("gateway: a MESSAGE_DELETE went by unchanged: no plugin kept that message"); }
-            return None;
+            if event == BULK { crate::log("gateway: a MESSAGE_DELETE_BULK went by unchanged: no plugin kept any of its messages"); }
+            return out;
         }
-        let out = if whole {
+        if event == BULK {
+            // Counts only (D15).
+            let count = |v: &Value| v["ids"].as_array().map_or(0, Vec::len);
+            let (all, left) = (count(if whole { &data["d"] } else { &data }), if name == BULK { count(&d) } else { 0 });
+            crate::log(&format!("gateway: a MESSAGE_DELETE_BULK of {all}: plugins kept {}, {left} left to delete", all.saturating_sub(left)));
+        }
+        let json = if whole {
             let mut data = data;
             data["d"] = d;
             if data.get("t").is_some() { data["t"] = Value::String(name.clone()); }
             data
         } else { d };
-        Some((name, out.to_string()))
+        out.event = Some((name, json.to_string()));
+        out
     }
+
+    /// [`Vinny::rewriting`] with Discord getting the answer in time.
+    #[cfg(test)]
+    fn rewrite_event(&mut self, event: &str, json: &str, me: Option<u64>) -> Option<(String, String)> {
+        let mut r = self.rewriting(event, json, me);
+        let event = r.event.take();
+        self.after_rewriting(r, true);
+        self.finish_looks();
+        event
+    }
+
+    /// What plugins wanted done after an event, now that Discord's thread has
+    /// their answer (`used`) or went on without it.
+    fn after_rewriting(&mut self, r: Rewritten, used: bool) {
+        let fx = r.later.into_iter().chain(if used { r.if_used } else { vec![] });
+        // Each newly deleted message's look rewrites the file that remembers
+        // them. A purge brings a hundred, and the next event waits for this
+        // thread: the loop sets one look a turn.
+        let (looks, rest): (Vec<_>, Vec<_>) = fx.partition(|e| matches!(e, Effect::MessageLook { .. }));
+        self.looks.extend(looks);
+        self.apply(rest);
+    }
+
+    fn next_look(&mut self) {
+        if let Some(Effect::MessageLook { account, id, deleted, plain, edits, gone, gone_at }) = self.looks.pop_front() {
+            crate::message_row::set(account, id, crate::message_row::Look { deleted, plain, edits, gone, gone_at });
+        }
+    }
+
+    fn finish_looks(&mut self) { while !self.looks.is_empty() { self.next_look(); } }
 
     /// Carries out effects. Ones that need Discord's UI or API aren't on Vinny's own hooks yet.
     pub fn apply(&mut self, effects: Vec<Effect>) {
@@ -981,7 +1075,8 @@ impl Vinny {
                     self.apply(next);
                 }
                 Effect::Delay { ms, then } => self.timers.push((Instant::now() + Duration::from_millis(ms as u64), then)),
-                Effect::MessageLook { account, id, deleted, plain, edits, gone, gone_at } => crate::message_row::set(account, id, crate::message_row::Look { deleted, plain, edits, gone, gone_at }),
+                // After the ones still waiting: the last look asked for is the one that stays.
+                look @ Effect::MessageLook { .. } => { self.looks.push_back(look); self.finish_looks(); }
                 Effect::DropMessage { account, channel_id, message_id } => crate::forget::request(account, channel_id, message_id),
                 Effect::Remember { plugin, value } => {
                     let Some(dir) = self.host.data.clone() else { continue };
@@ -1003,10 +1098,13 @@ impl Vinny {
     /// running (D25): what switched-off plugins undo is done, CustomRPC's
     /// Streaming patch, MessageLogger's looks, and the hover toolbar's buttons.
     fn follow_plugins(&mut self) {
+        // A plugin that stopped leaves no look behind.
+        if self.rt.generation() != self.generation { self.finish_looks(); }
         let undone = self.rt.take_undone();
         if !undone.is_empty() { self.apply(undone); }
         crate::rpc::streaming(self.rt.is_running("CustomRPC"));
         crate::drive_upload::follow(self.rt.is_running("FakeNitro"));
+        crate::timestamp_picker::follow(self.rt.is_running("SendTimestamps"));
         crate::message_row::follow(self.rt.is_running("MessageLogger"));
         // A plugin started or stopped (or restarted, which resets what it
         // knows): the hover toolbar's buttons are asked again.
@@ -1047,10 +1145,12 @@ impl Vinny {
                 (seen, delivered, last_report) = (0, 0, Instant::now());
             }
             let wait = self.timers.iter().map(|(at, _)| at.saturating_duration_since(Instant::now())).min().unwrap_or(Duration::from_secs(2)).min(Duration::from_secs(2));
+            let wait = if self.looks.is_empty() { wait } else { Duration::ZERO };
             match rx.recv_timeout(wait) {
                 Ok(Work::Rewrite(events, me, reply)) => {
-                    let out = events.iter().map(|(name, json)| self.rewrite_event(name, json, me)).collect();
-                    let _ = reply.try_send(out);
+                    let mut done: Vec<Rewritten> = events.iter().map(|(name, json)| self.rewriting(name, json, me)).collect();
+                    let used = reply.give(done.iter_mut().map(|r| r.event.take()).collect());
+                    for r in done { self.after_rewriting(r, used); }
                 }
                 Ok(Work::MenuPlan(subject, reply)) => {
                     let _ = reply.try_send(self.rt.menu_plan(&subject));
@@ -1137,6 +1237,7 @@ impl Vinny {
             let now = Instant::now();
             let due: Vec<Vec<Effect>> = { let (due, keep) = std::mem::take(&mut self.timers).into_iter().partition(|(at, _)| *at <= now); self.timers = keep; due.into_iter().map(|(_, f)| f).collect() };
             for fx in due { self.apply(fx); }
+            self.next_look();
             self.reload_if_changed();
             self.follow_plugins();
         }
@@ -1493,6 +1594,118 @@ mod tests {
         assert_eq!((out["t"].as_str(), out["op"].as_i64(), out["d"]["id"].as_str()), (Some("MESSAGE_UPDATE"), Some(0), Some("1")));
         assert_eq!(v.rewrite_event("TYPING_START", "{}", None), None, "nobody rewrites it");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn with_message_logger(test: &str) -> (Vinny, PathBuf) { vinny_with(test, &["MessageLogger"]) }
+    /// (No account given: a look for any of them, as nobody is on screen here.)
+    fn deleted_look(id: u64) -> bool { crate::message_row::look(id).is_some_and(|l| l.deleted) }
+
+    /// A purge: what the logger knows stays and is drawn deleted, the rest goes.
+    #[test]
+    fn message_logger_keeps_what_a_bulk_delete_names() {
+        let (mut v, dir) = with_message_logger("bulk");
+        for id in [710_001, 710_002, 710_003] {
+            v.rewrite_event("MESSAGE_CREATE", &format!(r#"{{"id":"{id}","channel_id":"2","author":{{"id":"5"}},"content":"hi"}}"#), None);
+        }
+        let (name, json) = v.rewrite_event("MESSAGE_DELETE_BULK", r#"{"ids":["710001","710009"],"channel_id":"2","guild_id":"3"}"#, None).expect("shortened");
+        assert_eq!((name.as_str(), serde_json::from_str::<Value>(&json).unwrap()), ("MESSAGE_DELETE_BULK", serde_json::json!({"ids": ["710009"], "channel_id": "2", "guild_id": "3"})));
+        assert!(!deleted_look(710_009), "one Discord takes out has no look");
+        // All known, as a whole payload: one update in its place.
+        let (name, json) = v.rewrite_event("MESSAGE_DELETE_BULK", r#"{"t":"MESSAGE_DELETE_BULK","s":4,"op":0,"d":{"ids":["710002","710003"],"channel_id":"2"}}"#, None).expect("kept");
+        let out: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!((name.as_str(), out["t"].as_str(), out["d"]["id"].as_str()), ("MESSAGE_UPDATE", Some("MESSAGE_UPDATE"), Some("710002")));
+        for id in [710_001, 710_002, 710_003] { assert!(deleted_look(id), "{id}"); }
+        assert_eq!(v.rewrite_event("MESSAGE_DELETE_BULK", r#"{"ids":["710009"],"channel_id":"2"}"#, None), None, "none known");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Discord went on without the answer: the messages are gone, so nothing is drawn deleted.
+    #[test]
+    fn an_answer_that_came_too_late_draws_nothing() {
+        let (mut v, dir) = with_message_logger("late");
+        let create = |id: u64| format!(r#"{{"id":"{id}","channel_id":"2","author":{{"id":"5"}},"content":"hi"}}"#);
+        v.rewrite_event("MESSAGE_CREATE", &create(720_001), None);
+        let mut r = v.rewriting("MESSAGE_DELETE_BULK", r#"{"ids":["720001"],"channel_id":"2"}"#, None);
+        assert!(r.event.take().is_some());
+        assert!(!deleted_look(720_001), "not before Discord has the answer");
+        v.after_rewriting(r, false);
+        v.finish_looks();
+        assert!(!deleted_look(720_001));
+        // An edit went ahead as it was either way: its history still shows.
+        v.rewrite_event("MESSAGE_CREATE", &create(720_002), None);
+        let r = v.rewriting("MESSAGE_UPDATE", r#"{"id":"720002","channel_id":"2","content":"ho"}"#, None);
+        assert!(r.event.is_none());
+        v.after_rewriting(r, false);
+        v.finish_looks();
+        assert_eq!(crate::message_row::look(720_002).map(|l| l.edits), Some(vec!["hi".to_string()]));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Asks for each event to be dropped, with as many events after it as its text says.
+    struct Dropper;
+    impl vinny::core::Plugin for Dropper {
+        fn name(&self) -> &'static str { "Dropper" }
+        fn description(&self) -> &'static str { "" }
+        fn category(&self) -> vinny::core::Category { vinny::core::Category::Chat }
+        fn start(&mut self, ctx: &mut vinny::core::Ctx) -> Result<(), String> { ctx.rewrite(0, "TEST") }
+        fn on_rewrite(&self, _: u16, _: &str, d: &Value, _: Option<u64>, _: &vinny::core::Config) -> vinny::core::Rewrite {
+            let n = d["n"].as_u64().unwrap_or(0);
+            vinny::core::Rewrite { verdict: RewriteVerdict::Drop, enqueue: (0..n).map(|i| (format!("NEW_{i}"), Value::Null)).collect(), later: vec![Effect::Redraw(None)] }
+        }
+    }
+
+    /// Only a drop with one event to take its place can be done; any other
+    /// leaves the event, and nothing that was to follow the drop happens.
+    #[test]
+    fn a_drop_needs_one_event_in_its_place() {
+        let (mut v, dir) = vinny_with("drop", &[]);
+        v.rt = Runtime::new(vec![Box::new(Dropper)]);
+        v.rt.set_enabled(&mut v.host, "Dropper", true);
+        for (n, name) in [(0, None), (1, Some("NEW_0")), (2, None)] {
+            let r = v.rewriting("TEST", &format!(r#"{{"n":{n}}}"#), None);
+            assert_eq!(r.event.as_ref().map(|e| e.0.as_str()), name, "{n}");
+            assert_eq!((r.later.len(), r.if_used.len()), (0, name.is_some() as usize), "{n}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Looks wait their turn, but a later one for the same message always wins.
+    #[test]
+    fn looks_are_set_in_the_order_asked() {
+        let (mut v, dir) = with_message_logger("looks");
+        for id in [730_001, 730_002] {
+            v.rewrite_event("MESSAGE_CREATE", &format!(r#"{{"id":"{id}","channel_id":"2","author":{{"id":"5"}},"content":"hi"}}"#), None);
+        }
+        let r = v.rewriting("MESSAGE_DELETE_BULK", r#"{"ids":["730001","730002"],"channel_id":"2"}"#, None);
+        v.after_rewriting(r, true);
+        assert_eq!(v.looks.len(), 2);
+        v.next_look();
+        assert!(deleted_look(730_001) && !deleted_look(730_002), "one a turn");
+        // Cleared from the menu before its turn came: not drawn deleted afterwards.
+        v.apply(vec![Effect::MessageLook { account: None, id: 730_002, deleted: false, plain: false, edits: vec![], gone: vec![], gone_at: vec![] }]);
+        assert!(v.looks.is_empty() && !deleted_look(730_002));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_answer_is_used_or_known_not_to_be() {
+        let answer = || vec![Some(("A".to_string(), "{}".to_string()))];
+        let (r, w) = reply();
+        assert!(r.give(answer()));
+        assert_eq!(w.wait(Duration::ZERO), Some(answer()));
+        let (r, w) = reply();
+        assert_eq!(w.wait(Duration::ZERO), None);
+        assert!(!r.give(answer()), "too late, and it knows");
+        let (r, w) = reply();
+        drop(r);
+        assert_eq!(w.wait(Duration::from_secs(5)), None, "the vinny thread is gone: no waiting");
+        // Whichever is first, both sides agree.
+        for i in 0..2000u64 {
+            let (r, w) = reply();
+            let give = std::thread::spawn(move || { for _ in 0..i % 50 { std::hint::spin_loop(); } r.give(vec![None]) });
+            let got = w.wait(Duration::from_micros(i % 60)).is_some();
+            assert_eq!(give.join().unwrap(), got);
+        }
     }
 
     /// Ignore Self goes by the account the event came to. With two accounts

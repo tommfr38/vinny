@@ -2153,13 +2153,13 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
     } else if let Some(at) = action.checked_sub(SETTING) {
         let Some((name, key, on)) = native::toggle_setting((at >> 8) as usize, (at & 0xff) as usize) else { return };
         crate::log(&format!("settings: {name} {key} turned {}", on_off(on)));
-        if name == "SilentTyping" { crate::composer::redraw(args); }
+        if crate::composer::has_button(name) { crate::composer::redraw(args); }
     } else if let Some(n) = action.checked_sub(PLUGIN_SWITCH) {
         match native::toggle_plugin(n as usize) {
             Some((name, on)) => {
                 crate::log(&format!("settings: {name} turned {}", on_off(on)));
                 // Its button in the message bar comes and goes with it.
-                if name == "SilentTyping" { crate::composer::redraw(args); }
+                if crate::composer::has_button(name) { crate::composer::redraw(args); }
             }
             None => return,
         }

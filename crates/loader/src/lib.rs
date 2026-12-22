@@ -17,6 +17,7 @@ mod deleted_remove;
 mod account;
 mod ready;
 mod own_delete;
+mod cached_messages;
 mod attachment_requests;
 mod own_removal;
 mod auth_sessions;
@@ -24,6 +25,7 @@ mod link_stickers;
 mod link_transform;
 mod edit_last;
 mod send_hook;
+mod thread_send;
 mod edit_hook;
 mod emoji_facts;
 mod emoji_unlock;
@@ -33,6 +35,8 @@ mod sticker_send;
 mod sticker_unlock;
 mod question;
 mod drive_upload;
+mod timestamp_input;
+mod timestamp_picker;
 mod server_names;
 mod hover_bar;
 mod forget;
@@ -427,6 +431,10 @@ fn install_hooks() {
         Ok(()) => log("hooked Discord's reading of your login list: BetterSessions sees each login when Discord fetches it"),
         Err(e) => log(&format!("BetterSessions: Vinny can't read your login list: {e}")),
     }
+    match cached_messages::install(&m, slide) {
+        Ok(()) => log("found Discord's loaded messages: MessageLogger keeps deletes and edits of older messages too"),
+        Err(e) => log(&format!("MessageLogger: only messages that arrived since Vinny started are kept: {e}")),
+    }
     match own_delete::install(&m, slide) {
         Ok(()) => log("hooked Discord's own message drop: messages you delete can stay"),
         Err(e) => log(&format!("MessageLogger: messages you delete will vanish: {e}")),
@@ -442,6 +450,10 @@ fn install_hooks() {
     match send_hook::install(&m, slide) {
         Ok(()) => log("hooked message sending: plugins can change what you send"),
         Err(e) => log(&format!("send: plugins can't change what you send: {e}")),
+    }
+    match thread_send::install(&m, slide) {
+        Ok(()) => log("hooked creating a thread or forum post: plugins can change its first message"),
+        Err(e) => log(&format!("thread send: a new thread's or post's first message goes as typed: {e}")),
     }
     match edit_hook::install(&m, slide) {
         Ok(()) => log("hooked saving an edit: plugins can change the text you save"),
@@ -511,6 +523,11 @@ fn install_hooks() {
     match drive_upload::install(&m, slide) {
         Ok(()) => log("drive upload: hooked Discord's file add, its too-big popup and Enter; on only while FakeNitro runs with a Drive connected"),
         Err(e) => log(&format!("drive upload off (Discord's too-big popup stays its own): {e}")),
+    }
+    // SendTimestamps' picker: calls Discord's functions, hooks none.
+    match timestamp_picker::install(&m, slide) {
+        Ok(()) => log("timestamp picker: found Discord's timestamp text and the chat box's insert"),
+        Err(e) => log(&format!("timestamp picker off (no button in the message bar): {e}")),
     }
     // Which account is on screen (several can be signed in).
     match panel::install_store(&m, slide) {

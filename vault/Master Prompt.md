@@ -115,8 +115,8 @@ Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vault/R
 ## 5. Open items (2026-12-16)
 - Fixed 2026-12-16 (night): the hover toolbar on kept deletes (only "Clear history" now, as Vencord) and the Up arrow skipping kept deletes. Owner still to check: someone else's kept delete, Up when your only own message is a kept delete.
 - MessageLogger isn't live-toggleable (nor is it in Vencord: plugins with patches need a restart), so its new `undo` (drop kept deletes when switched off) is unit-tested only.
-- MessageLogger knows only messages that arrived while Vinny ran: editing an older message shows no earlier version or clock (Vencord reads Discord's store).
-- Bulk deletes (MESSAGE_DELETE_BULK) aren't kept yet. This was seen live.
+- Done 2026-12-22: MessageLogger keeps edits and deletes of messages from before Vinny started, if Discord has them loaded ([[Research/MessageLogger History]]).
+- Done 2026-12-22: bulk deletes are kept ([[Research/Bulk Deletes]]).
 - Threads: the owner tested them (2026-12-16); the message menu and Clear Message History work there. Not yet confirmed: "Clear Message Log" on the thread itself in the channel list (Vencord's `thread-context`).
 - Log lines from two threads can merge into one ([[Handoff Plugins]] Gotchas).
 - Full list: [[Roadmap]], [[Vencord Parity]].

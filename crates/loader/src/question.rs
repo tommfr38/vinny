@@ -312,19 +312,22 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let question = match shown { Some(Some(q)) => Some(q), _ => None };
     // FakeNitro's Drive popup and the chip of files waiting for a message (`drive_upload.rs`).
     let drive = ids.filter(|_| crate::drive_upload::draws_in(window)).map(|(app, _)| app);
-    if question.is_none() && drive.is_none() { return element; }
+    // SendTimestamps' picker (`timestamp_picker.rs`).
+    let picker = ids.filter(|_| crate::timestamp_picker::draws_in(window)).map(|(app, _)| app);
+    if question.is_none() && drive.is_none() && picker.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();
         ui::style(&mut screen).cover().flex_column();
         ui::add_element(&mut screen, element);
         let mut frames = false;
         if let Some(app) = drive { frames |= crate::drive_upload::draw(&mut screen, window, app); }
+        if let Some(app) = picker { frames |= crate::timestamp_picker::draw(&mut screen, window, app); }
         if let Some((question, shown, still, _)) = question {
             ui::add_div(&mut screen, dialog(&question, shown));
             frames |= !still;
         }
         // The root is the view being drawn here.
-        if frames && let Some(app) = question.map(|q| q.3).or(drive) { next_frame(window, app); }
+        if frames && let Some(app) = question.map(|q| q.3).or(drive).or(picker) { next_frame(window, app); }
         ui::finish(screen)
     }
 }
