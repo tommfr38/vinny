@@ -49,6 +49,9 @@
 //!   compared with 8 and with the env's open-button byte, and copied into
 //!   the two messages [V]. Variant 62 is the click; variant 71 is dropped.
 //!
+//! With a plugin that wants the message's text (Translate), the buttons are asked
+//! with it; it is read off this thread and kept per message (`message_text.rs`).
+//!
 //! Nothing is hooked unless every function still has the code measured here.
 
 use std::cell::Cell;
@@ -170,9 +173,11 @@ mod message {
     pub const KIND_IN_BOUNDS: usize = 0x28;
 }
 
-/// Vinny's kinds: `FIRST + slot`, one slot per plugin button tag.
+/// Vinny's kinds: `FIRST + slot`, one slot per plugin button tag. The last one
+/// is a translation's "Dismiss" (`translation_row::DISMISS_KIND`).
 const FIRST: u8 = 0xc0;
-const SLOTS: usize = 0x3f;
+const SLOTS: usize = 0x3e;
+const _: () = assert!(FIRST as usize + SLOTS == crate::translation_row::DISMISS_KIND as usize);
 
 /// Where `+0` of Discord's executable is loaded.
 static BASE: AtomicU64 = AtomicU64::new(0);
@@ -212,6 +217,8 @@ fn icon(icon: HoverIcon) -> u16 {
     match icon {
         // Discord's clock (Clock in the menus, which number icons as the bar does).
         HoverIcon::History => 0x88,
+        // The "文A" of Discord's own Translate menu item.
+        HoverIcon::Translate => crate::menus::TRANSLATE,
     }
 }
 
@@ -275,7 +282,11 @@ unsafe extern "C-unwind" fn bar(props: *mut u8, theme: u64, scale: u64) -> u64 {
     // into Discord's frames. If it fails, Discord's bar as it was.
     let decided = std::panic::catch_unwind(|| {
         let hide = crate::message_row::drawn_deleted(message);
-        let buttons = crate::native::hover_buttons(subject(message));
+        let mut s = subject(message);
+        // Not read yet: none, so the buttons that don't need it are there at once.
+        // The row is drawn again when the text is.
+        s.text = crate::message_text::for_hover(&s);
+        let buttons = crate::native::hover_buttons(s);
         (hide, if !hide && buttons.is_empty() { None } else { Some(plan(message, &buttons)) })
     });
     let (hide, plan) = match decided {
@@ -345,6 +356,8 @@ enum Ours {
     No,
     /// A plugin button's bounds report: dropped.
     Bounds,
+    /// A translation's "Dismiss", under this message.
+    Dismiss(u64),
     /// A plugin button's click: (message id, tag).
     Click(u64, u32),
 }
@@ -368,6 +381,7 @@ unsafe fn ours(message: *const u64) -> Ours {
     // is Vinny's, and Discord must never see it.
     if kind < FIRST || kind == 0xff { return Ours::No; }
     if !click { return Ours::Bounds; }
+    if kind == crate::translation_row::DISMISS_KIND { return Ours::Dismiss(unsafe { data.add(2).read() }); }
     match tag_of(kind) {
         Some(tag) => Ours::Click(unsafe { data.add(2).read() }, tag),
         None => Ours::Bounds,
@@ -383,9 +397,10 @@ unsafe fn caught(message: *const u64) -> bool {
     let caught = std::panic::catch_unwind(|| match unsafe { ours(message) } {
         Ours::Click(id, tag) => {
             crate::log("hover toolbar: a plugin button was clicked");
-            crate::native::hover_click(tag, subject(id));
+            crate::message_text::click(subject(id), move |s| crate::native::hover_click(tag, s));
             true
         }
+        Ours::Dismiss(id) => { crate::translation_row::dismissed(id); true }
         Ours::Bounds => true,
         Ours::No => false,
     });

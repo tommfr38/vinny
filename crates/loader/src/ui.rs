@@ -190,6 +190,8 @@ impl Style {
     /// Children in the middle along the row.
     pub unsafe fn justify_center(&self) -> &Self { self.byte(0x27c, 4); self }
     pub unsafe fn width(&self, px: f32) -> &Self { self.word(0x1e8, pixels(px)); self }
+    /// This wide, and never squeezed by what stands beside it (min_size.width too).
+    pub unsafe fn width_kept(&self, px: f32) -> &Self { for at in [0x1e8, 0x1f8] { self.word(at, pixels(px)); } self }
     pub unsafe fn text_color(&self, color: Color) -> &Self { self.half(0x88, 1); self.color_at(0x8c, color); self }
     /// Children centred across the row.
     pub unsafe fn center(&self) -> &Self { self.byte(0x279, 4); self }
@@ -635,7 +637,9 @@ pub unsafe fn switch(id: &'static str, on: bool, action: u64) -> Div {
     set_handler(&mut switch.0, a().layout.switch_change / 8, action);
     let mut boxed = into_div(&switch);
     // Discord pads it for a settings row, which would make a tile's top tall.
-    style(&mut boxed).padding(0.0);
+    // The switch is 40 wide, with 30 of nothing before it (an empty label). Left
+    // to itself the box grows, and the switch stands in the middle of its row.
+    style(&mut boxed).padding(0.0).width_kept(70.0);
     boxed
 }
 
@@ -742,6 +746,7 @@ unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::question::owns(*this) { return crate::question::clicked(*this, a2, a3); }
     if crate::drive_upload::owns(*this) { return crate::drive_upload::clicked(*this, a2, a3); }
     if crate::timestamp_picker::owns(*this) { return crate::timestamp_picker::clicked(*this, a2, a3); }
+    if crate::translate_dialog::owns(*this) { return crate::translate_dialog::clicked(*this, a2, a3); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
 }
 
@@ -781,6 +786,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::question::owns(*data) { return crate::question::clicked(*data, window, app); }
         if crate::drive_upload::owns(*data) { return crate::drive_upload::clicked(*data, window, app); }
         if crate::timestamp_picker::owns(*data) { return crate::timestamp_picker::clicked(*data, window, app); }
+        if crate::translate_dialog::owns(*data) { return crate::translate_dialog::clicked(*data, window, app); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }
 }
@@ -882,4 +888,10 @@ mod tests {
         drop(second);
         drop(handler);
     }
+}
+
+impl Style {
+    /// What doesn't fit below or above is cut off (overflow.y; 2 is gpui's Hidden, 3 its Scroll),
+    /// and so are presses on it. For a list that Vinny scrolls itself.
+    pub unsafe fn cut_off(&self) -> &Self { self.byte(0x271, 2); self }
 }

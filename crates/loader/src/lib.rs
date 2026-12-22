@@ -12,6 +12,7 @@ use std::sync::Mutex;
 pub mod builds;
 pub mod gateway;
 pub mod message_row;
+mod message_text;
 mod deleted_media;
 mod deleted_remove;
 mod account;
@@ -35,6 +36,9 @@ mod sticker_send;
 mod sticker_unlock;
 mod question;
 mod drive_upload;
+mod send_wait;
+mod overlay;
+mod translate_dialog;
 mod timestamp_input;
 mod timestamp_picker;
 mod server_names;
@@ -43,6 +47,7 @@ mod forget;
 mod inject;
 mod window_refresh;
 mod menus;
+mod translation_row;
 mod typing;
 mod composer;
 mod panel;
@@ -389,6 +394,10 @@ fn install_hooks() {
         Ok(()) => log("hooked message rows: MessageLogger can colour deleted messages"),
         Err(e) => log(&format!("message rows off: {e}")),
     }
+    match translation_row::install(&m, slide) {
+        Ok(()) => log("hooked the end of a message: Translate can draw a translation under it"),
+        Err(e) => log(&format!("Translate: translations won't be drawn under messages: {e}")),
+    }
     match deleted_media::install(&m, slide) {
         Ok(()) => log("hooked box ids: MessageLogger draws deleted attachments gray, in colour while hovered"),
         Err(e) => log(&format!("MessageLogger: deleted attachments stay in colour: {e}")),
@@ -523,6 +532,11 @@ fn install_hooks() {
     match drive_upload::install(&m, slide) {
         Ok(()) => log("drive upload: hooked Discord's file add, its too-big popup and Enter; on only while FakeNitro runs with a Drive connected"),
         Err(e) => log(&format!("drive upload off (Discord's too-big popup stays its own): {e}")),
+    }
+    // Translate's Auto Translate: needs the send hook, the pane updates and the box's readers above.
+    match send_wait::install(&m, slide) {
+        Ok(()) => log("a message can wait for a plugin's web answer and then go (Translate's Auto Translate)"),
+        Err(e) => log(&format!("Translate: a message to translate first isn't sent (Vinny can't wait with it here): {e}")),
     }
     // SendTimestamps' picker: calls Discord's functions, hooks none.
     match timestamp_picker::install(&m, slide) {

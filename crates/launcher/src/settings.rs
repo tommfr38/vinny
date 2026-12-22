@@ -115,7 +115,7 @@ pub(super) fn command(dir: &Path, args: &[&str]) -> Result<(), String> {
                 println!("No settings.");
             }
             for o in &p.options {
-                if o.kind == OptKind::Action {
+                if let OptKind::Action = o.kind {
                     println!("  {}   {} (a button in Vinny's settings in Discord)", o.key, o.title);
                     continue;
                 }

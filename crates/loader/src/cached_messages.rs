@@ -19,7 +19,9 @@
 //!   this thread, since the function about to run takes it itself. Vinny
 //!   takes it for reading and gives it back before any plugin is asked.
 //!
-//! Only while a running plugin asks for [`CACHED`]. Anything that isn't as
+//! [`message`] reads one for `message_text.rs`, which says where it may.
+//!
+//! The rest runs only while a running plugin asks for [`CACHED`]. Anything that isn't as
 //! expected means no facts. Only counts are logged (D15).
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -78,6 +80,11 @@ const CLIENT_CACHE: u64 = 0x7d8;
 const CHANNELS: u64 = 0x3af0;
 const CHANNEL_SERVER: usize = 0x0;
 const CHANNEL_PARENT: usize = 0x10;
+/// The messages in the cache, by channel: a hash table (control bytes, mask, room
+/// left, count), an entry's size, its key (the channel) first. As `FIND` reads it.
+const LISTS: u64 = 0xbe88;
+const LIST_SIZE: u64 = 0x2e8;
+const MOST_CHANNELS: u64 = 1 << 16;
 /// A message's id.
 const MESSAGE_ID: u64 = 0x1e8;
 /// `JSON`'s first word when it failed.
@@ -145,24 +152,79 @@ unsafe fn read(discord: &Discord, cache: u64, about: &About) -> Known {
     }).unwrap_or_default();
     let (mut messages, mut size) = (Vec::new(), 0);
     for &id in &about.messages {
-        let message = unsafe { (discord.find)(cache, about.channel, id) };
-        // Not loaded, or not a message as Vinny knows them.
-        if message == 0 || safe_read(message + MESSAGE_ID, 8).and_then(|b| word(&b, 0)) != Some(id) { continue; }
-        let mut out = [FAILED, 0, 0];
-        unsafe { (discord.json)(&mut out, message) };
-        if out[0] == FAILED {
-            if out[1] != 0 { unsafe { (discord.free_error)(out[1]) }; }
-            continue;
-        }
-        let text = careful(|| {
-            let fits = out[2] >= 2 && out[2] as usize <= LONGEST - size;
-            let bytes = if fits { safe_read(out[1], out[2] as usize) } else { None };
-            bytes.and_then(|b| String::from_utf8(b).ok()).filter(|t| t.starts_with('{') && t.ends_with('}')).ok_or("not JSON")
-        });
-        unsafe { (discord.free)(&mut out) };
-        if let Ok(text) = text { size += text.len(); messages.push(text); }
+        if let Some(text) = unsafe { json_of(discord, cache, about.channel, id, LONGEST - size) } { size += text.len(); messages.push(text); }
     }
     Known { guild, parent, messages }
+}
+
+/// One message as JSON of at most `longest` bytes, if it is loaded.
+///
+/// # Safety
+/// As [`read`].
+unsafe fn json_of(discord: &Discord, cache: u64, channel: u64, id: u64, longest: usize) -> Option<String> {
+    let message = unsafe { (discord.find)(cache, channel, id) };
+    // Not loaded, or not a message as Vinny knows them.
+    if message == 0 || safe_read(message + MESSAGE_ID, 8).and_then(|b| word(&b, 0)) != Some(id) { return None; }
+    let mut out = [FAILED, 0, 0];
+    unsafe { (discord.json)(&mut out, message) };
+    if out[0] == FAILED {
+        if out[1] != 0 { unsafe { (discord.free_error)(out[1]) }; }
+        return None;
+    }
+    let text = careful(|| {
+        let fits = out[2] >= 2 && out[2] as usize <= longest;
+        let bytes = if fits { safe_read(out[1], out[2] as usize) } else { None };
+        bytes.and_then(|b| String::from_utf8(b).ok()).filter(|t| t.starts_with('{') && t.ends_with('}')).ok_or("not JSON")
+    });
+    unsafe { (discord.free)(&mut out) };
+    text.ok()
+}
+
+/// The channels with messages loaded: the table `FIND` looks in. `None` if it
+/// doesn't look as it should. `cache` as in [`read`].
+fn channels(cache: u64) -> Option<Vec<u64>> {
+    let table = safe_read(cache + LISTS, 0x20)?;
+    let (control, mask, left, count) = (word(&table, 0)?, word(&table, 8)?, word(&table, 0x10)?, word(&table, 0x18)?);
+    if count == 0 { return Some(vec![]); }
+    let slots = mask.checked_add(1).filter(|n| n.is_power_of_two() && *n <= MOST_CHANNELS)?;
+    if count.checked_add(left)? > slots || control <= slots * LIST_SIZE { return None; }
+    // The top bit of a control byte is set where there is no entry. The entries lie before them, the first one last.
+    let full: Vec<u64> = (0u64..).zip(safe_read(control, slots as usize)?).filter(|(_, b)| b & 0x80 == 0).map(|(i, _)| i).collect();
+    if full.len() as u64 != count { return None; }
+    full.into_iter().map(|slot| word(&safe_read(control - (slot + 1) * LIST_SIZE, 8)?, 0)).collect()
+}
+
+/// `id` in `channel`, or, if `anywhere`, in any channel: its channel and JSON.
+///
+/// # Safety
+/// As [`read`].
+unsafe fn look(discord: &Discord, cache: u64, channel: u64, anywhere: bool, id: u64) -> Option<(u64, String)> {
+    let at = |c: u64| unsafe { json_of(discord, cache, c, id, LONGEST) }.map(|json| (c, json));
+    if channel != 0 && let Some(found) = at(channel) { return Some(found); }
+    if !anywhere { return None; }
+    careful(|| channels(cache).ok_or("no table")).ok()?.into_iter().filter(|c| *c != channel).find_map(at)
+}
+
+/// Whether messages can be read on this build.
+pub fn found() -> bool { DISCORD.get().is_some() }
+
+/// A message `client` (a `&Client`) has loaded, as JSON, with its channel: looked
+/// for in `channel`, then, if `anywhere`, in the others. Takes the cache's lock:
+/// never on a thread that has it. For `message_text.rs`.
+pub fn message(client: u64, channel: u64, anywhere: bool, id: u64) -> Option<(u64, String)> {
+    let discord = DISCORD.get()?;
+    let cache = cache_of(client)?;
+    // SAFETY: Discord's functions, checked by `install`; the lock is this thread's to take (see above).
+    unsafe {
+        let locked = Locked::new(discord.lock, discord.unlock, cache, &HERE);
+        look(discord, locked.cache(), channel, anywhere, id)
+    }
+}
+
+/// An edit is about to be applied: `message_text.rs` reads that message again. Never panics.
+fn note_edit(name: &str, json: &str) {
+    if name != "MESSAGE_UPDATE" || !crate::native::message_text_wanted() { return; }
+    let _ = catch_unwind(|| if let Some(a) = about(name, json) { a.messages.into_iter().for_each(crate::message_text::edited); });
 }
 
 /// [`CACHED`]'s JSON: `{"guild_id"?, "parent_id"?, "messages": [...]}`.
@@ -205,6 +267,7 @@ unsafe fn ask(discord: &Discord, cache: u64, held: Held, about: &About) -> Known
 /// before it what Discord has of the messages it is about. `client` is the
 /// `&Client` it is for. Never panics.
 pub fn with_facts(client: u64, held: Held, name: String, json: String) -> Vec<(String, String)> {
+    note_edit(&name, &json);
     let known = facts(client, held, &name, &json);
     known.into_iter().chain([(name, json)]).collect()
 }
@@ -213,6 +276,7 @@ pub fn with_facts(client: u64, held: Held, name: String, json: String) -> Vec<(S
 /// has the new text from then on, so the plugins get the message as it still
 /// is. Doesn't wait for them; what they answer counts for nothing. Never panics.
 pub fn before_your_edit(client: u64, json: &str, me: Option<u64>) {
+    note_edit("MESSAGE_UPDATE", json);
     if let Some(known) = facts(client, Held::No, "MESSAGE_UPDATE", json) {
         let _ = catch_unwind(AssertUnwindSafe(|| crate::native::tell(vec![known], me)));
     }
@@ -338,6 +402,48 @@ mod tests {
         assert!(asked(Held::Yes, CHANNEL_ID, &[1]).messages.is_empty());
     }
 
+    /// A cache whose table has these channels in these slots (of 8).
+    fn table(slots: &[(usize, u64)]) -> (Vec<u64>, Vec<u64>) {
+        let size = LIST_SIZE as usize / 8;
+        let mut entries = vec![0u64; 8 * size + 1];
+        let mut control = [0xffu8; 8];
+        for &(slot, channel) in slots { control[slot] = 0x11; entries[(7 - slot) * size] = channel; }
+        entries[8 * size] = u64::from_le_bytes(control);
+        let mut cache = vec![0u64; LISTS as usize / 8 + 4];
+        cache[LISTS as usize / 8..].copy_from_slice(&[&entries[8 * size] as *const u64 as u64, 7, 7 - slots.len() as u64, slots.len() as u64]);
+        (cache, entries)
+    }
+
+    #[test]
+    fn a_message_is_found_by_its_id_alone() {
+        seeded();
+        let (cache, _entries) = table(&[(0, CHANNEL_ID), (3, 0xd1), (7, THREAD)]);
+        let at = cache.as_ptr() as u64;
+        assert_eq!(channels(at), Some(vec![CHANNEL_ID, 0xd1, THREAD]));
+        let look = |channel, anywhere, id| unsafe { look(&FAKE, at, channel, anywhere, id) };
+        assert_eq!(look(CHANNEL_ID, false, 1), Some((CHANNEL_ID, r#"{"id":"1"}"#.into())));
+        assert_eq!(look(CHANNEL_ID, false, 4), None, "the menu knows its channel");
+        assert_eq!(look(CHANNEL_ID, true, 4), Some((THREAD, r#"{"id":"4"}"#.into())), "the toolbar doesn't");
+        assert_eq!(look(0, true, 5).map(|f| f.0), Some(0xd1));
+        assert_eq!(look(0, true, 99), None);
+        assert_eq!(look(0, false, 1), None);
+    }
+
+    #[test]
+    fn a_table_that_is_not_one_is_left_alone() {
+        let (mut cache, _entries) = table(&[(1, CHANNEL_ID)]);
+        let m = LISTS as usize / 8;
+        assert!(channels(cache.as_ptr() as u64).is_some());
+        for (word, wrong) in [(1, 6), (1, u64::MAX), (3, 2), (3, 9), (0, 8)] {
+            let was = std::mem::replace(&mut cache[m + word], wrong);
+            assert_eq!(channels(cache.as_ptr() as u64), None, "word {word} = {wrong}");
+            cache[m + word] = was;
+        }
+        cache[m + 3] = 0;
+        assert_eq!(channels(cache.as_ptr() as u64), Some(vec![]), "nothing loaded");
+        assert_eq!(super::message(0, 1, true, 1), None, "without Discord's functions");
+    }
+
     #[test]
     fn the_event_plugins_get() {
         let v = |k: &Known| serde_json::from_str::<Value>(&written(k)).unwrap();
@@ -369,6 +475,9 @@ mod tests {
         assert!(calls(0xbc10e18, FREE_ERROR.0), "and frees its error");
         assert!(calls(0xbc10ef8, FREE.0), "and its text");
         assert!(calls(0xde565c4, CHANNEL.0), "a thread's parent is looked up as a channel");
+        // FIND's table: `x20 = cache + 0xb000`, then control bytes, mask and count, and an entry's size.
+        let ldr = |at: u64, to: u32| 0xf940_0000 | (((LISTS - 0xb000 + at) as u32) / 8) << 10 | 20 << 5 | to;
+        assert_eq!([0xe1945c4, 0xe1945cc, 0xe1945ec, 0xe1945f0, 0xe1945fc].map(word), [0x9140_2c14, ldr(0x18, 8), ldr(8, 22), ldr(0, 23), 0x5280_0018 | (LIST_SIZE as u32) << 5]);
         for (off, at) in ranges {
             file[at] ^= 1;
             assert!(check(&vinny_hook::macho::MachO::parse(&file).unwrap()).is_err(), "+{off:#x}: one changed bit is refused");

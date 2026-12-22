@@ -1,6 +1,6 @@
 //! Vinny's buttons in the message bar, leftmost of the bar's: SendTimestamps'
-//! picker, then SilentTyping's on/off ([`BUTTONS`], in Vencord's order). Each is
-//! there only while its own plugin runs.
+//! picker, SilentTyping's on/off, then Translate's ([`BUTTONS`], in Vencord's order).
+//! Each is there only while its own plugin runs.
 //!
 //! How the bar is built (measured on stable 687742): the composer view (the one
 //! function using "composer-send-fg") loops over the button kinds 0..6 and, for
@@ -23,6 +23,26 @@ use crate::ui;
 
 /// The click action for the button (handled in settings_page::clicked).
 pub const SILENT_TOGGLE: u64 = 0x7a11_0001;
+
+/// Which kind a chat pane is, in the pane: gpui's `ChatPaneView` of a Main (0), Thread (1, beside
+/// its channel), Inline (2, a voice channel's chat), Call Popout (3) or Overlay (4), as Discord
+/// itself names them (`KINDS[2]`). The pane's constructor stores its first argument there
+/// (`+0x3be5a9c`), and the main pane's maker passes 0 (`+0x3884618`). Stable 2.0.101989;
+/// `vault/Research/Translate Dialog.md`.
+const PANE_KIND: u64 = 0x274a;
+const MAIN: u8 = 0;
+const KINDS: [(u64, u64, u64); 3] = [
+    (0x3be50e8, 0x3be62b8, 0x8908492297fbcd63),
+    (0x3884520, 0x3884800, 0x8c80335a6ecbbeab),
+    (0x3cc328c, 0x3cc32b4, 0x34c89ec8498916ea),
+];
+/// Whether this build has [`PANE_KIND`].
+static KIND_KNOWN: AtomicBool = AtomicBool::new(false);
+
+/// Vencord's `isMainChat`: the bar isn't a side panel's or a popout's.
+fn is_main(pane: u64) -> bool {
+    KIND_KNOWN.load(Ordering::Relaxed) && vinny_hook::inline::safe_read(pane + PANE_KIND, 1).is_some_and(|b| b[0] == MAIN)
+}
 
 static LOOKUP: AtomicU64 = AtomicU64::new(0);
 /// Kind 0's and kind 1's own draw functions, from the latest lookup of each
@@ -88,9 +108,10 @@ struct BarButton { plugin: &'static str, shown: fn() -> bool, draw: unsafe fn(&B
 struct Bar { pane: u64, window: u64, cx: u64 }
 
 /// Left to right. Vencord's order is the order its plugins start in: by name.
-const BUTTONS: [BarButton; 2] = [
+const BUTTONS: [BarButton; 3] = [
     BarButton { plugin: "SendTimestamps", shown: timestamps_shown, draw: timestamps_button },
     BarButton { plugin: "SilentTyping", shown: button_shown, draw: silent_button },
+    BarButton { plugin: "Translate", shown: translate_shown, draw: translate_button },
 ];
 
 fn any_shown() -> bool { BUTTONS.iter().any(|b| (b.shown)()) }
@@ -101,6 +122,8 @@ pub fn has_button(plugin: &str) -> bool { BUTTONS.iter().any(|b| b.plugin == plu
 fn timestamps_shown() -> bool {
     crate::timestamp_picker::ready() && crate::native::plugins().into_iter().any(|r| r.name == "SendTimestamps" && r.works && r.enabled)
 }
+
+fn translate_shown() -> bool { KIND_KNOWN.load(Ordering::Relaxed) && crate::translate_dialog::ready() && crate::translate_dialog::enabled() }
 
 fn silent_typing() -> Option<crate::native::PluginRow> {
     crate::native::plugins().into_iter().find(|r| r.name == "SilentTyping")
@@ -153,6 +176,8 @@ pub fn redraw(args: [u64; 3]) {
     // Marks the view changed; Discord draws it at the next screen refresh. (Its
     // "next frame" request may only be made while drawing: from a click it aborts.)
     if !crate::settings_page::notify_entity(app, id) { crate::log("composer: no redraw (not Discord's App)"); }
+    // A thread beside its channel has a bar too: that one may have drawn last.
+    unsafe { crate::overlay::redraw_bars(app) };
 }
 
 const GREY: ui::Color = ui::Color(0.0, 0.0, 0.72, 1.0);
@@ -202,24 +227,25 @@ unsafe fn original_button(kind: usize, a: [u64; 8]) -> Element {
     unsafe { std::mem::transmute::<u64, Draw>(at)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]) }
 }
 
-/// Vinny's buttons, then `theirs`, in one row.
+/// Vinny's buttons, then `theirs`, in one row. Just `theirs` where none of Vinny's goes in this bar.
 unsafe fn with_buttons(theirs: Element, bar: &Bar) -> Element { unsafe {
+    let ours: Vec<ui::Div> = BUTTONS.iter().filter(|b| (b.shown)()).filter_map(|b| (b.draw)(bar)).collect();
+    if ours.is_empty() { return theirs; }
     let mut row = ui::div();
     ui::style(&mut row).flex_row().center().gap(8.0);
-    for b in BUTTONS.iter().filter(|b| (b.shown)()) {
-        if let Some(button) = (b.draw)(bar) { ui::add_div(&mut row, button); }
-    }
+    for button in ours { ui::add_div(&mut row, button); }
     if theirs.0[0] != 0 { ui::add_element(&mut row, theirs); }
     ui::finish(row)
 } }
 
-/// A button as Discord's are: 32 by 32, `inside` drawn in it, a tooltip above.
-unsafe fn bar_button(group: &'static str, tip: &'static str, action: u64, inside: impl FnOnce(&mut ui::Div)) -> ui::Div { unsafe {
+/// A button as Discord's are: 32 by 32, `inside` drawn in it, a tooltip above (`open`: also
+/// without the mouse).
+unsafe fn bar_button(group: &'static str, tip: &'static str, open: bool, action: u64, inside: impl FnOnce(&mut ui::Div)) -> ui::Div { unsafe {
     let mut button = ui::div();
     ui::style(&mut button).flex_row().center().justify_center().size(32.0, 32.0).radius(8.0);
     inside(&mut button);
     if let Some(hover) = ui::hover_style(&mut button) { hover.background(themed("control-icon-only-background-hover", HOVER)); }
-    if ui::group(&mut button, group) { add_tip(&mut button, group, tip); }
+    if ui::group(&mut button, group) { add_tip(&mut button, group, tip, open); }
     ui::block_mouse(&mut button);
     ui::on_press(&mut button, action);
     button
@@ -232,7 +258,7 @@ unsafe fn silent_button(_: &Bar) -> Option<ui::Div> { unsafe {
     if SHOWN.swap(on as u64, Ordering::Relaxed) != on as u64 {
         crate::log(&format!("composer: drawing the button, SilentTyping {}", if on { "on" } else { "off" }));
     }
-    Some(bar_button(GROUP, if on { "Disable Silent Typing" } else { "Enable Silent Typing" }, SILENT_TOGGLE, |button| {
+    Some(bar_button(GROUP, if on { "Disable Silent Typing" } else { "Enable Silent Typing" }, false, SILENT_TOGGLE, |button| {
         // Discord's bar icons: this colour, lighter while the mouse is on them.
         ui::add_icon_hovered(button, "icons/Keyboard.svg", 20.0, themed("interactive-icon-default", GREY),
             GROUP, themed("interactive-icon-hover", GREY));
@@ -250,7 +276,7 @@ unsafe fn silent_button(_: &Bar) -> Option<ui::Div> { unsafe {
 unsafe fn timestamps_button(bar: &Bar) -> Option<ui::Div> { unsafe {
     let action = crate::timestamp_picker::button_action(bar.pane, bar.window, bar.cx)?;
     const NAME: &str = "vinny-send-timestamps";
-    Some(bar_button(NAME, "Insert Timestamp", action, |button| {
+    Some(bar_button(NAME, "Insert Timestamp", false, action, |button| {
         let (colour, hover) = (themed("interactive-icon-default", GREY), themed("interactive-icon-hover", GREY));
         // The icon is 24 across, in the middle of the button's 32.
         let place = |(x, y, w, h): (f32, f32, f32, f32), part: &mut ui::Div| { ui::style(part).absolute().left(4.0 + x).bottom(4.0 + 24.0 - y - h).size(w, h); };
@@ -269,6 +295,23 @@ unsafe fn timestamps_button(bar: &Bar) -> Option<ui::Div> { unsafe {
     }))
 } }
 
+/// Vencord's `--green-360`, Translate's colour while it translates what is sent.
+const GREEN: ui::Color = ui::Color(145.0 / 360.0, 0.65, 0.394, 1.0);
+
+/// Translate's, in the main chat only: opens its dialog; Shift+click or a right-click switches
+/// Auto Translate.
+unsafe fn translate_button(bar: &Bar) -> Option<ui::Div> { unsafe {
+    if !is_main(bar.pane) { return None; }
+    let action = crate::translate_dialog::button_action(bar.pane, bar.window, bar.cx)?;
+    const NAME: &str = "vinny-translate";
+    let told = crate::translate_dialog::tip_open();
+    let (colour, hover) = if crate::translate_dialog::auto() { (GREEN, GREEN) }
+        else { (themed("interactive-icon-default", GREY), themed("interactive-icon-hover", GREY)) };
+    Some(bar_button(NAME, if told { "Auto Translate Enabled" } else { "Open Translate Modal" }, told, action, |button| {
+        ui::add_icon_hovered(button, "icons/Language.svg", 20.0 * 1.085, colour, NAME, hover);
+    }))
+} }
+
 /// Vencord's `SendTimestampIcon` as boxes (x, y, width, height), in its 24 by 24 view, which it
 /// draws at 20 px scaled by 1.2: one unit is one pixel. Its path has only straight edges and
 /// corners of 2: a sheet with an edge of 2, then (with their corners) its head, 5 tall, the two
@@ -282,14 +325,14 @@ const CALENDAR: [((f32, f32, f32, f32), f32); 4] = [
 ];
 
 /// The tooltip over the button: hidden, and shown by gpui itself while the
-/// mouse is on the button (a group hover style), so it needs no redraw.
-unsafe fn add_tip(button: &mut ui::Div, group: &'static str, text: &'static str) { unsafe {
+/// mouse is on the button (a group hover style), so it needs no redraw. `open`: shown anyway.
+unsafe fn add_tip(button: &mut ui::Div, group: &'static str, text: &'static str, open: bool) { unsafe {
     // Wider than the button on both sides, so the bubble centres over it.
     let mut over = ui::div();
     let Some(shown) = ui::group_hover_style(&mut over, group) else { return };
     shown.opacity(1.0);
     ui::style(&mut over).absolute().left(-150.0).right(-150.0).bottom_fraction(1.0)
-        .flex_row().justify_center().padding_bottom(8.0).opacity(0.0);
+        .flex_row().justify_center().padding_bottom(8.0).opacity(if open { 1.0 } else { 0.0 });
     let mut bubble = ui::div();
     ui::style(&mut bubble).padding_sides(8.0, 12.0).radius(8.0)
         .background(themed("background-surface-higher", TIP_BACK))
@@ -353,12 +396,19 @@ fn find(m: &vinny_hook::macho::MachO) -> Result<Read, String> {
     Ok(Read { view, lookup: target, by_pointer, announcement_at })
 }
 
+/// Whether this build's chat panes have their kind at [`PANE_KIND`], and its bar's buttons get
+/// the pane first (the button loop's hash).
+fn kinds_match(m: &vinny_hook::macho::MachO) -> bool {
+    KINDS.into_iter().chain([LOOPS[1].0]).all(|r| crate::settings_menu::section_hash(m, r) == Some(r.2))
+}
+
 /// Hooks the lookup.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     let Read { view, lookup: target, by_pointer, announcement_at } = find(m)?;
     vinny_hook::points::hookable(m, target)?;
     BY_POINTER.store(by_pointer, Ordering::Relaxed);
     ANNOUNCEMENT_AT.store(announcement_at, Ordering::Relaxed);
+    KIND_KNOWN.store(kinds_match(m), Ordering::Relaxed);
     let hook = unsafe { vinny_hook::inline::install((target + slide) as usize, lookup as *const () as usize)? };
     LOOKUP.store(hook.original as u64, Ordering::Relaxed);
     std::mem::forget(hook);
@@ -368,6 +418,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     }
     crate::log(&format!("hooked the message bar's buttons at +{:#x} (kind {}, announcement channels {})", target - m.text_base,
         if by_pointer { "by pointer" } else { "by value" }, if announcement_at != 0 { "too" } else { "not read on this build" }));
+    if !KIND_KNOWN.load(Ordering::Relaxed) { crate::log("message bar: which chat is the main one isn't known on this build; Translate has no button there"); }
     Ok(())
 }
 
@@ -413,11 +464,43 @@ mod tests {
 
     #[test]
     fn the_buttons_are_in_vencords_order_and_each_its_own_plugins() {
-        assert_eq!(BUTTONS.map(|b| b.plugin), ["SendTimestamps", "SilentTyping"]);
-        assert!(has_button("SilentTyping") && has_button("SendTimestamps") && !has_button("FakeNitro"));
+        assert_eq!(BUTTONS.map(|b| b.plugin), ["SendTimestamps", "SilentTyping", "Translate"]);
+        assert!(has_button("SilentTyping") && has_button("SendTimestamps") && has_button("Translate") && !has_button("FakeNitro"));
         // Without the picker's functions there is no button for it, whatever the other does.
-        assert!(!timestamps_shown());
+        assert!(!timestamps_shown() && !translate_shown());
         assert_eq!(unsafe { crate::timestamp_picker::button_action(0, 0, 0) }, None);
+    }
+
+    #[test]
+    fn only_the_main_chat_is_the_main_chat() {
+        let mut pane = vec![0u8; PANE_KIND as usize + 1];
+        let at = pane.as_ptr() as u64;
+        assert!(!is_main(at), "a build it isn't known on: none is");
+        KIND_KNOWN.store(true, Ordering::Relaxed);
+        assert!(is_main(at));
+        for kind in 1..=4 { pane[PANE_KIND as usize] = kind; assert!(!is_main(std::hint::black_box(&pane).as_ptr() as u64), "{kind}"); }
+        assert!(!is_main(0));
+        KIND_KNOWN.store(false, Ordering::Relaxed);
+    }
+
+    /// Needs the frozen copy of stable 2.0.101989.
+    #[test]
+    #[ignore]
+    fn the_panes_kind_is_where_it_was_read() {
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        assert!(kinds_match(&m));
+        let text = m.section("__TEXT", "__text").unwrap();
+        let at = |o: u64| { let i = (text.offset + o + m.text_base - text.addr) as usize; u32::from_le_bytes(file[i..i + 4].try_into().unwrap()) };
+        assert_eq!(at(0x3884618), 0x52800000, "mov w0, #0 (the main pane's kind)");
+        assert_eq!(at(0x388461c), 0x940d82b3, "bl +0x3be50e8 (the pane's constructor)");
+        assert_eq!(at(0x3be5138), 0xaa0003fc, "mov x28, x0 (its first argument...)");
+        assert_eq!(at(0x3be5a88), 0x91400a96, "add x22, x20, #2, lsl #12");
+        assert_eq!(at(0x3be5a9c), 0x391d2ac9, "strb w9, [x22, #0x74a] (...is the kind)");
+        // What Discord's Debug for it prints: where each name starts, and the names end to end.
+        let names = b"Main Thread Inline CallPopout Overlay";
+        assert!(m.data.windows(names.len()).any(|w| w == names));
     }
 
     static FLAG: AtomicU64 = AtomicU64::new(0);

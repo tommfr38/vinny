@@ -53,8 +53,15 @@ pub enum Work {
     HoverClick(u32, MenuSubject),
     /// Text about to be sent, or saved as an edit, with what Discord knows about
     /// its emoji and the sticker sent with it: what plugins make of it goes back on `reply`.
-    Outgoing(Outgoing, String, Place, Option<EmojiFacts>, Option<StickerFacts>, Option<&'static str>, std::sync::mpsc::SyncSender<Verdict>),
+    Outgoing(Outgoing, String, Place, Option<EmojiFacts>, Option<StickerFacts>, Again, std::sync::mpsc::SyncSender<Verdict>),
+    /// The web's (status, body) for the [`Effect::Fetch`] of this number.
+    Fetched(u64, u16, String),
 }
+
+/// Why a message is being sent (or an edit saved) again, if it is: the plugin whose question was
+/// confirmed ([`Clock::confirmed`]), or what a plugin waited for ([`Clock::answer`]).
+#[derive(Clone, Default)]
+pub struct Again { pub confirmed: Option<&'static str>, pub answer: Option<vinny::core::Answer>, pub cant_wait: bool }
 
 /// New (name, json) for each event asked about; None: leave it.
 type Answers = Vec<Option<(String, String)>>;
@@ -103,6 +110,12 @@ struct Rewritten {
 /// by the host): with none, the hooks never ask the vinny thread (D25).
 static SEND_WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static EDIT_WATCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a running plugin wants menus and hover buttons to come with the message's text.
+static MESSAGE_TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The same, for the hooks: with none, no message is read.
+pub fn message_text_wanted() -> bool { MESSAGE_TEXT.load(std::sync::atomic::Ordering::Relaxed) }
 
 /// Whether a running plugin wants to know about the emoji in outgoing text.
 static EMOJI_FACTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -157,17 +170,38 @@ pub fn server_names_wanted() -> bool { SERVER_NAMES.load(std::sync::atomic::Orde
 /// hook to leave Discord's message unread when none does.
 pub fn sends_watched() -> bool { SEND_WATCHED.load(std::sync::atomic::Ordering::Relaxed) }
 
+/// Whether what you send must be translated first (Translate's Auto Translate is on): then a
+/// message Vinny couldn't ask about isn't sent as written.
+pub fn must_translate() -> bool {
+    named_setting("Translate", "autoTranslate") == Some(true) && plugins().iter().any(|p| p.name == "Translate" && p.works && p.enabled)
+}
+
+/// Says so.
+pub fn not_translated() {
+    crate::notifications::plugin("Vinny".into(), Some("Your message couldn't be translated, so it wasn't sent. Press Enter to try again.".into()), Some(Duration::from_secs(5)));
+}
+
 /// What plugins make of text about to be sent or saved, asked from Discord's
 /// thread before it uses the text. Waits a quarter of a second at most; if the
 /// vinny thread doesn't answer in time, the text goes out as it was written.
-/// The text is never logged (D15). `confirmed`: the plugin whose question the
-/// user just confirmed, for the message sent again because of it.
-pub fn outgoing(kind: Outgoing, text: &str, place: Place, emoji: Option<EmojiFacts>, sticker: Option<StickerFacts>, confirmed: Option<&'static str>) -> Verdict {
+/// The text is never logged (D15). `again`: why this message is sent again, if it is.
+pub fn outgoing(kind: Outgoing, text: &str, place: Place, emoji: Option<EmojiFacts>, sticker: Option<StickerFacts>, again: Again) -> Verdict {
     let watched = match kind { Outgoing::Send => &SEND_WATCHED, Outgoing::Edit => &EDIT_WATCHED };
     if !watched.load(std::sync::atomic::Ordering::Relaxed) { return Verdict::Keep; }
+    let cant_wait = again.cant_wait;
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    send(Work::Outgoing(kind, text.to_string(), place, emoji, sticker, confirmed, tx));
-    rx.recv_timeout(Duration::from_millis(250)).unwrap_or_else(|_| {
+    send(Work::Outgoing(kind, text.to_string(), place, emoji, sticker, again, tx));
+    let said = rx.recv_timeout(Duration::from_millis(250));
+    // No plugin stops a message by itself: Translate failed (`Runtime::outgoing`).
+    if said == Ok(Verdict::Drop) && kind == Outgoing::Send && !cant_wait && must_translate() && !crate::send_wait::sending() { not_translated(); }
+    said.unwrap_or_else(|_| {
+        // With Auto Translate on, a message sent as written is what the user asked not to send.
+        if kind == Outgoing::Send && !cant_wait && must_translate() {
+            crate::log("send: the plugins didn't answer in time, and Auto Translate is on: nothing was sent");
+            // A message sent again says why itself.
+            if !crate::send_wait::sending() { not_translated(); }
+            return Verdict::Drop;
+        }
         crate::log(match kind {
             Outgoing::Send => "send: the plugins didn't answer in time; the message went out as written",
             Outgoing::Edit => "edit: the plugins didn't answer in time; the edit was saved as written",
@@ -184,38 +218,51 @@ static HOVER_ANY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// toolbar is drawn on Discord's UI thread whenever a hovered message redraws,
 /// so it reads this instead of asking every time. A message's entry goes when
 /// its look changes ([`hover_changed`]); all go when the set of buttons
-/// running plugins registered changes.
-static HOVER: Mutex<Option<HashMap<u64, Vec<HoverButton>>>> = Mutex::new(None);
+/// running plugins registered changes. A message has two: with its text and
+/// without (it has none, or it isn't read yet), as plugins decide by it.
+static HOVER: Mutex<Option<Hover>> = Mutex::new(None);
+type Hover = HashMap<(u64, bool), Vec<HoverButton>>;
 
 /// Messages whose hover-toolbar buttons the vinny thread was asked for and hasn't answered yet.
-static HOVER_ASKED: Mutex<Option<BTreeSet<u64>>> = Mutex::new(None);
+static HOVER_ASKED: Mutex<Option<BTreeSet<(u64, bool)>>> = Mutex::new(None);
 
 /// The hover-toolbar buttons plugins show on the message `subject` (kind
 /// Message, with its ids), from Discord's UI thread. The vinny thread is asked
-/// once per message and answers into [`HOVER`]; this waits for it 5 ms at most,
-/// so a busy vinny thread never holds Discord's UI up. A later answer redraws
-/// the message's row.
+/// once per message (once more when its text is there) and answers into [`HOVER`];
+/// this waits for it 5 ms at most, so a busy vinny thread never holds Discord's
+/// UI up. A later answer redraws the message's row; until then the message's
+/// other answer counts, so a button doesn't go and come back.
 pub fn hover_buttons(subject: MenuSubject) -> Vec<HoverButton> {
     let Some(id) = subject.message_id else { return Vec::new() };
     if !HOVER_ANY.load(std::sync::atomic::Ordering::Relaxed) { return Vec::new(); }
-    if let Some(b) = HOVER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|m| m.get(&id)) { return b.clone(); }
-    if !HOVER_ASKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(BTreeSet::new).insert(id) { return Vec::new(); }
+    let key = (id, subject.text.is_some());
+    let other = match HOVER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|m| hover_known(m, key)) {
+        Some((b, true)) => return b,
+        Some((b, false)) => b,
+        None => Vec::new(),
+    };
+    if !HOVER_ASKED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(BTreeSet::new).insert(key) { return other; }
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     send(Work::HoverButtons(subject, tx));
     rx.recv_timeout(Duration::from_millis(5)).unwrap_or_else(|_| {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| crate::log("hover toolbar: the plugins answered after 5 ms; the row is redrawn when they do"));
-        Vec::new()
+        other
     })
 }
 
-/// The vinny thread's answer for one message's hover-toolbar buttons.
-fn hover_answer(id: u64, buttons: Vec<HoverButton>) {
+/// The buttons known for `key`, and true; else those of the same message's other answer, and false.
+fn hover_known(known: &Hover, key: (u64, bool)) -> (Vec<HoverButton>, bool) {
+    match known.get(&key) { Some(b) => (b.clone(), true), None => (known.get(&(key.0, !key.1)).cloned().unwrap_or_default(), false) }
+}
+
+/// The vinny thread's answer for one message's hover-toolbar buttons, asked with its text or without.
+fn hover_answer(key: (u64, bool), buttons: Vec<HoverButton>) {
     let mut cache = HOVER.lock().unwrap_or_else(|e| e.into_inner());
     let cache = cache.get_or_insert_with(HashMap::new);
     if cache.len() > 4096 { cache.clear(); }
-    cache.insert(id, buttons);
-    if let Some(asked) = HOVER_ASKED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { asked.remove(&id); }
+    cache.insert(key, buttons);
+    if let Some(asked) = HOVER_ASKED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() { asked.remove(&key); }
 }
 
 /// A message's look changed (or every message's, with `None`): its hover-toolbar
@@ -223,7 +270,7 @@ fn hover_answer(id: u64, buttons: Vec<HoverButton>) {
 pub fn hover_changed(id: Option<u64>) {
     let mut cache = HOVER.lock().unwrap_or_else(|e| e.into_inner());
     match (id, cache.as_mut()) {
-        (Some(id), Some(m)) => { m.remove(&id); }
+        (Some(id), Some(m)) => { m.remove(&(id, false)); m.remove(&(id, true)); }
         (None, _) => *cache = None,
         _ => {}
     }
@@ -307,6 +354,8 @@ pub enum Kind {
     Choice(&'static [(&'static str, &'static str)]),
     /// Numbers and anything else: not changeable on the page yet.
     Other,
+    /// Text that is saved but has no row on the page (Translate's languages).
+    Hidden,
     /// A button that saves nothing (FakeNitro's "Connect my Drive"): the settings page draws
     /// and runs it.
     Action,
@@ -314,7 +363,7 @@ pub enum Kind {
 
 impl Kind {
     /// Settings whose value the page keeps as text: boxes, choices and lists of rules.
-    pub fn holds_text(self) -> bool { matches!(self, Kind::Text | Kind::Rules | Kind::Choice(_)) }
+    pub fn holds_text(self) -> bool { matches!(self, Kind::Text | Kind::Rules | Kind::Choice(_) | Kind::Hidden) }
 }
 
 /// The text and choice settings' values, by (plugin, setting): what the page shows.
@@ -344,7 +393,7 @@ pub fn reset_settings(index: usize) -> Option<&'static str> {
                     s.value = value.as_bool();
                     if live { s.applied = s.value; }
                 }
-                Kind::Text | Kind::Rules | Kind::Choice(_) => {
+                Kind::Text | Kind::Rules | Kind::Choice(_) | Kind::Hidden => {
                     TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((name, s.key), value.as_str().unwrap_or_default().to_string());
                 }
                 Kind::Other => {}
@@ -425,7 +474,7 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// Plugins whose hooks follow their switches and settings at once (the rest
 /// wait for a restart). The last three are asked about every message anyway, and
 /// in Vencord they need no restart either (Unindent and FakeNitro do).
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps"];
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -511,6 +560,7 @@ fn describe(rt: &Runtime) -> Vec<PluginRow> {
                 vinny::core::OptKind::Rules => Kind::Rules,
                 vinny::core::OptKind::Number(_) => Kind::Other,
                 vinny::core::OptKind::Action => Kind::Action,
+                vinny::core::OptKind::Hidden(_) => Kind::Hidden,
             };
             DEFAULTS.lock().unwrap_or_else(|e| e.into_inner()).insert((p.name, o.key), o.default_value());
             if kind.holds_text() {
@@ -637,6 +687,10 @@ pub struct NativeHost {
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
+    /// Handles of plugins that want menus and hover buttons to come with the message's text.
+    message_text: BTreeSet<u32>,
+    /// Handles of plugins that draw under messages.
+    translations: BTreeSet<u32>,
     /// Where plugins' own data is kept ([`Effect::Remember`]); none: nothing is read or kept.
     data: Option<PathBuf>,
 }
@@ -708,6 +762,9 @@ impl NativeHost {
         if let Some(size) = self.sticker_bypass.values().max() { STICKER_GIF_SIZE.store(*size, std::sync::atomic::Ordering::Relaxed); }
         STICKER_UNLOCK.store(if on { STICKER_BYPASS } else { 0 }, std::sync::atomic::Ordering::Relaxed);
     }
+    fn publish_message_text(&self) {
+        if !self.quiet { MESSAGE_TEXT.store(!self.message_text.is_empty(), std::sync::atomic::Ordering::Relaxed); }
+    }
     fn publish_transforms(&self) {
         if self.quiet { return; }
         crate::link_transform::set(self.transforms.values().fold(0, |b, t| b | t.bits()));
@@ -775,6 +832,8 @@ impl Host for NativeHost {
         if self.emoji_facts.remove(&handle.0) { self.publish_emoji_facts(); }
         if self.emoji_unlock.remove(&handle.0).is_some() { self.publish_emoji_unlock(); }
         if self.sticker_bypass.remove(&handle.0).is_some() { self.publish_sticker_bypass(); }
+        self.translations.remove(&handle.0);
+        if self.message_text.remove(&handle.0) { self.publish_message_text(); }
         if self.transforms.remove(&handle.0).is_some() { self.publish_transforms(); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
@@ -787,6 +846,19 @@ impl Host for NativeHost {
     fn local_offset_ms(&self) -> i64 { crate::rpc::local_offset_ms() }
     fn decorate(&mut self, _: u32, _: Slot, _: i32) -> Result<Handle, String> { Err(NOT_YET.into()) }
     // The hooks go in after the plugins start; where one is refused the log says so.
+    fn message_text(&mut self, _: u32) -> Result<Handle, String> {
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.message_text.insert(h.0);
+        self.publish_message_text();
+        Ok(h)
+    }
+    fn translations(&mut self, _: u32) -> Result<Handle, String> {
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.translations.insert(h.0);
+        Ok(h)
+    }
     fn hook_send(&mut self, tag: u32) -> Result<Handle, String> { self.hook_outgoing(tag, Outgoing::Send) }
     fn hook_edit(&mut self, tag: u32) -> Result<Handle, String> { self.hook_outgoing(tag, Outgoing::Edit) }
     fn emoji_facts(&mut self, _: u32) -> Result<Handle, String> {
@@ -895,6 +967,12 @@ pub struct Vinny {
     ready: Vec<(String, String, Option<u64>)>, // (event, json, the account it came to)
     /// The newest handle when those were last given out.
     served: u32,
+    /// What to do with each answer still to come from the web, by number.
+    fetches: HashMap<u64, (&'static str, vinny::core::ThenFx)>,
+    /// The newest request each message's translation came from: an older one that answers late
+    /// doesn't take its place.
+    translated: HashMap<u64, u64>,
+    fetched: u64,
 }
 
 impl Vinny {
@@ -907,7 +985,7 @@ impl Vinny {
         }
         let mut host = NativeHost { data: store_path.parent().map(|d| d.join("plugin-data")), ..NativeHost::default() };
         rt.start_enabled(&mut host);
-        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], looks: Default::default(), generation: u64::MAX, ready: vec![], served: 0 }
+        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], looks: Default::default(), generation: u64::MAX, ready: vec![], served: 0, fetches: HashMap::new(), translated: HashMap::new(), fetched: 0 }
     }
 
     /// Writes only ever change one choice in what is on disk (`write_enabled`).
@@ -1069,13 +1147,26 @@ impl Vinny {
                 Effect::Toast(t) => crate::notifications::plugin("Vinny".into(), Some(t), Some(Duration::from_secs(3))),
                 Effect::Copy(t) => copy(&t),
                 Effect::OpenUrl(u) if u.starts_with("https://") || u.starts_with("http://") => { let _ = std::process::Command::new("/usr/bin/open").arg(&u).spawn(); }
-                Effect::Fetch { url, then } => {
-                    let (status, body) = fetch(&url);
-                    let next = (then.0)(status, &body);
-                    self.apply(next);
+                Effect::Fetch { .. } | Effect::Post { .. } => {
+                    let (by, url, form, then) = match e {
+                        Effect::Fetch { url, then } => ("", url, None, then),
+                        Effect::Post { by, url, form, then } => (by, url, Some(form), then),
+                        _ => continue,
+                    };
+                    // On a thread of its own: this one answers every plugin's hooks meanwhile.
+                    self.fetched += 1;
+                    let n = self.fetched;
+                    self.fetches.insert(n, (by, then));
+                    let asked = std::thread::Builder::new().name("vinny-fetch".into()).spawn(move || {
+                        let (status, body) = if form.is_some() && crate::send_wait::research_fails() { (0, String::new()) } else { fetch(&url, form.as_deref()) };
+                        send(Work::Fetched(n, status, body));
+                    });
+                    if asked.is_err() { send(Work::Fetched(n, 0, String::new())); }
                 }
                 Effect::Delay { ms, then } => self.timers.push((Instant::now() + Duration::from_millis(ms as u64), then)),
                 // After the ones still waiting: the last look asked for is the one that stays.
+                // One that comes after its plugin stopped is nobody's.
+                Effect::Translation { id, shown } if !self.host.translations.is_empty() => crate::translation_row::set(id, shown),
                 look @ Effect::MessageLook { .. } => { self.looks.push_back(look); self.finish_looks(); }
                 Effect::DropMessage { account, channel_id, message_id } => crate::forget::request(account, channel_id, message_id),
                 Effect::Remember { plugin, value } => {
@@ -1105,6 +1196,8 @@ impl Vinny {
         crate::rpc::streaming(self.rt.is_running("CustomRPC"));
         crate::drive_upload::follow(self.rt.is_running("FakeNitro"));
         crate::timestamp_picker::follow(self.rt.is_running("SendTimestamps"));
+        crate::translate_dialog::follow(self.rt.is_running("Translate"));
+        crate::translation_row::follow(!self.host.translations.is_empty());
         crate::message_row::follow(self.rt.is_running("MessageLogger"));
         // A plugin started or stopped (or restarted, which resets what it
         // knows): the hover toolbar's buttons are asked again.
@@ -1129,10 +1222,23 @@ impl Vinny {
         self.ready = kept;
     }
 
+    /// What is made of the web's answer to request `n`: nothing, if its plugin stopped meanwhile.
+    fn answered(&mut self, n: u64, status: u16, body: &str) -> Vec<Effect> {
+        let Some((by, then)) = self.fetches.remove(&n) else { return vec![] };
+        if !by.is_empty() && !self.rt.is_running(by) { return vec![]; }
+        let mut fx = (then.0)(status, body);
+        if self.translated.len() > 1000 { self.translated.clear(); }
+        fx.retain(|f| match f {
+            Effect::Translation { id, .. } => { let last = self.translated.entry(*id).or_insert(n); *last = n.max(*last); *last == n }
+            _ => true,
+        });
+        fx
+    }
+
     /// What running plugins make of outgoing text.
-    pub fn outgoing(&self, kind: Outgoing, text: &str, place: Place, emoji: Option<&EmojiFacts>, sticker: Option<&StickerFacts>, confirmed: Option<&'static str>) -> Verdict {
+    pub fn outgoing(&self, kind: Outgoing, text: &str, place: Place, emoji: Option<&EmojiFacts>, sticker: Option<&StickerFacts>, again: &Again) -> Verdict {
         let offset_min = |at_ms: u64| crate::rpc::local_offset_s((at_ms / 1000) as i64).map(|s| (s / 60) as i32);
-        let clock = Clock { now_ms: self.host.now_ms(), offset_min: &offset_min, place, emoji, sticker, confirmed };
+        let clock = Clock { now_ms: self.host.now_ms(), offset_min: &offset_min, place, emoji, sticker, confirmed: again.confirmed, answer: again.answer.as_ref(), cant_wait: again.cant_wait };
         self.rt.outgoing(kind, &self.host.tags_for_outgoing(kind), text, &clock)
     }
 
@@ -1162,7 +1268,7 @@ impl Vinny {
                 Ok(Work::HoverButtons(subject, reply)) => {
                     let buttons = self.rt.hover_buttons(&subject);
                     if let Some(id) = subject.message_id {
-                        hover_answer(id, buttons.clone());
+                        hover_answer((id, subject.text.is_some()), buttons.clone());
                         // The toolbar was drawn without them: draw it again.
                         if reply.try_send(buttons).is_err() { crate::message_row::redraw_soon(id); }
                     }
@@ -1187,7 +1293,11 @@ impl Vinny {
                         .unwrap_or(RequestVerdict::Keep);
                     let _ = reply.try_send(v);
                 }
-                Ok(Work::Outgoing(kind, text, place, emoji, sticker, confirmed, reply)) => { let _ = reply.try_send(self.outgoing(kind, &text, place, emoji.as_ref(), sticker.as_ref(), confirmed)); }
+                Ok(Work::Outgoing(kind, text, place, emoji, sticker, again, reply)) => { let _ = reply.try_send(self.outgoing(kind, &text, place, emoji.as_ref(), sticker.as_ref(), &again)); }
+                Ok(Work::Fetched(n, status, body)) => {
+                    let next = self.answered(n, status, &body);
+                    self.apply(next);
+                }
                 Ok(Work::Live(name, on)) => {
                     self.rt.set_enabled(&mut self.host, name, on);
                     self.held.remove(&(name, ""));
@@ -1264,7 +1374,7 @@ pub fn start(store_path: PathBuf) {
 fn effect_name(e: &Effect) -> &'static str {
     match e {
         Effect::Copy(_) => "Copy", Effect::Toast(_) => "Toast", Effect::InsertComposer(_) => "InsertComposer", Effect::OpenUrl(_) => "OpenUrl",
-        Effect::Notify { .. } => "Notify", Effect::Fetch { .. } => "Fetch", Effect::Sql { .. } => "Sql", Effect::Refresh => "Refresh",
+        Effect::Notify { .. } => "Notify", Effect::Translation { .. } => "Translation", Effect::Fetch { .. } => "Fetch", Effect::Post { .. } => "Post", Effect::Sql { .. } => "Sql", Effect::Refresh => "Refresh",
         Effect::SetOwnOption { .. } => "SetOwnOption", Effect::ShowImage { .. } => "ShowImage", Effect::ShowCode { .. } => "ShowCode",
         Effect::Delay { .. } => "Delay", Effect::Enqueue { .. } => "Enqueue", Effect::Redraw(_) => "Redraw", Effect::Request { .. } => "Request", Effect::MessageLook { .. } => "MessageLook",
         Effect::DropMessage { .. } => "DropMessage", Effect::Remember { .. } => "Remember",
@@ -1279,17 +1389,36 @@ fn copy(text: &str) {
     }
 }
 
-fn fetch(url: &str) -> (u16, String) {
-    match ureq::get(url).timeout(Duration::from_secs(15)).call() {
+/// The address is never logged: it can hold what someone wrote (D15).
+pub fn fetch(url: &str, form: Option<&str>) -> (u16, String) {
+    let asked = match form {
+        Some(form) => ureq::post(url).timeout(Duration::from_secs(15)).set("Content-Type", "application/x-www-form-urlencoded").send_string(form),
+        None => ureq::get(url).timeout(Duration::from_secs(15)).call(),
+    };
+    match asked {
         Ok(r) => (r.status(), r.into_string().unwrap_or_default()),
         Err(ureq::Error::Status(code, r)) => (code, r.into_string().unwrap_or_default()),
-        Err(e) => { crate::log(&format!("fetch {url}: {e}")); (0, String::new()) }
+        Err(e) => { { if let ureq::Error::Transport(t) = &e { crate::log(&format!("fetch: {:?}", t.kind())); } }; (0, String::new()) }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_answer_does_not_take_another_plugins_button_away() {
+        use vinny::core::HoverIcon;
+        let b = |plugin| HoverButton { plugin, tag: 1, label: "Test", icon: HoverIcon::History };
+        let mut known = Hover::new();
+        assert_eq!(hover_known(&known, (1, false)), (vec![], false));
+        known.insert((1, false), vec![b("MessageLogger")]);
+        assert_eq!(hover_known(&known, (1, false)), (vec![b("MessageLogger")], true), "while the text is read");
+        assert_eq!(hover_known(&known, (1, true)), (vec![b("MessageLogger")], false), "the text is there: asked again, meanwhile the same button");
+        known.insert((1, true), vec![b("MessageLogger"), b("Translate")]);
+        assert_eq!(hover_known(&known, (1, true)), (vec![b("MessageLogger"), b("Translate")], true));
+        assert_eq!(hover_known(&known, (2, true)), (vec![], false), "another message's");
+    }
 
     /// "Share my activity" is written to Discord only when you switch "Is
     /// enabled" on the settings page. Vinny setting it to match Discord (the
@@ -1314,6 +1443,20 @@ mod tests {
     }
 
     const READY: &str = r#"{"user":{"id":"1","premium_type":0},"relationships":[{"id":"9","type":2}],"guilds":[{"id":"100","emojis":[{"id":"500"}],"channels":[{"id":"201","nsfw":true}]},{"id":"101","emojis":[{"id":"600"}]}]}"#;
+
+    #[test]
+    fn a_late_answer_from_the_web_changes_nothing() {
+        let (mut v, path) = vinny_with("late", &["Translate"]);
+        let then = |text: &'static str| ("Translate", vinny::core::ThenFx::new(move |_, _| vec![Effect::Translation { id: 1, shown: Some(vinny::core::Translated { text: text.into(), from: "x".into() }) }]));
+        for (n, t) in [(1, "old"), (2, "new"), (3, "off")] { v.fetches.insert(n, then(t)); }
+        assert_eq!(v.answered(2, 200, "").len(), 1);
+        assert!(v.answered(1, 200, "").is_empty(), "asked earlier, answered later");
+        assert!(v.answered(1, 200, "").is_empty(), "answered once");
+        v.rt.set_enabled(&mut v.host, "Translate", false);
+        assert!(v.answered(3, 200, "").is_empty(), "its plugin was switched off");
+        assert!(v.fetches.is_empty());
+        let _ = std::fs::remove_file(path);
+    }
 
     /// Vinny with these plugins on, saving to a file of its own.
     fn vinny_with(test: &str, on: &[&str]) -> (Vinny, PathBuf) {
@@ -1372,7 +1515,7 @@ mod tests {
     fn fake_nitro_goes_by_what_discord_says() {
         let (mut v, dir) = vinny_with("emoji-facts", &[]);
         let facts = emoji_of_another_server();
-        let send = |v: &Vinny, facts| v.outgoing(Outgoing::Send, "<:x:600>", Place { channel: Some(201), guild: Some(100) }, facts, None, None);
+        let send = |v: &Vinny, facts| v.outgoing(Outgoing::Send, "<:x:600>", Place { channel: Some(201), guild: Some(100) }, facts, None, &Again::default());
         assert_eq!(send(&v, Some(&facts)), Verdict::Keep, "off");
         v.rt.set_enabled(&mut v.host, "FakeNitro", true);
         assert_eq!(v.host.emoji_facts.len(), 1, "it asks for the facts");
@@ -1400,7 +1543,7 @@ mod tests {
         let (mut v, dir) = vinny_with("sticker-bypass", &[]);
         let (emoji, sticker) = (emoji_of_another_server(), sticker_of_another_server());
         let place = Place { channel: Some(201), guild: Some(100) };
-        let send = |v: &Vinny, e: Option<&EmojiFacts>, s: Option<&StickerFacts>| v.outgoing(Outgoing::Send, "<:x:600>", place, e, s, None);
+        let send = |v: &Vinny, e: Option<&EmojiFacts>, s: Option<&StickerFacts>| v.outgoing(Outgoing::Send, "<:x:600>", place, e, s, &Again::default());
         let asked = |v: &Vinny| (v.host.emoji_facts.len(), v.host.sticker_bypass.len(), v.host.tags_for_outgoing(Outgoing::Send).len());
         assert_eq!(asked(&v), (0, 0, 0), "off: nothing asked");
         assert_eq!(send(&v, Some(&emoji), Some(&sticker)), Verdict::Keep);
@@ -1802,7 +1945,7 @@ mod tests {
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
         assert_eq!(works, ["BetterSessions", "ClearURLs", "CustomRPC", "FakeNitro", "GameActivityToggle", "MessageLogger",
-            "RelationshipNotifier", "SendTimestamps", "SilentTyping", "TextReplace", "Unindent"]);
+            "RelationshipNotifier", "SendTimestamps", "SilentTyping", "TextReplace", "Translate", "Unindent"]);
     }
 
     #[test]

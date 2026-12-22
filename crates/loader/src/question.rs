@@ -110,9 +110,20 @@ impl Waiting {
     }
 }
 
+/// What a question that isn't about a message does itself ([`tell`]): its "Don't show again"
+/// box (whether it is ticked now, and ticking it), and its confirm button `(window, app)`.
+#[derive(Clone, Copy)]
+pub struct Own {
+    pub ticked: fn() -> bool,
+    pub tick: fn(bool),
+    pub confirm: fn(u64, u64),
+}
+
 /// The question on screen.
 struct Open {
     question: Question,
+    /// For one that isn't about a message.
+    own: Option<Own>,
     /// Where the message waits, for a question whose confirm button sends it again.
     waiting: Option<Waiting>,
     window: u64,
@@ -150,10 +161,24 @@ pub fn at_once<T>(send: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Whether a sticker picked is being sent at once now ([`at_once`]).
+pub(crate) fn sending_at_once() -> bool { AT_ONCE.try_with(|c| c.get()).unwrap_or(false) }
+
 /// The plugin whose question the user just confirmed, while its message is sent (or its edit
 /// saved) again in `channel`. For the send and edit hooks, which pass it to the plugins.
 pub fn confirmed(kind: Outgoing, channel: u64) -> Option<&'static str> {
     CONFIRMED.try_with(|c| c.get()).ok().flatten().filter(|&(_, k, ch)| k == kind && ch == channel).map(|(by, _, _)| by)
+}
+
+/// Whether a question's "Send Anyway" is sending its message now.
+pub(crate) fn sending_confirmed() -> bool { CONFIRMED.try_with(|c| c.get()).ok().flatten().is_some_and(|(_, k, _)| k == Outgoing::Send) }
+
+/// Runs `f` as if a question's confirm button sent something (for the tests of what looks).
+#[cfg(test)]
+pub(crate) fn confirming(kind: Outgoing, f: impl FnOnce()) {
+    CONFIRMED.with(|c| c.set(Some(("Test", kind, 1))));
+    f();
+    CONFIRMED.with(|c| c.set(None));
 }
 
 /// Whether Vinny can ask here: the build is the one it knows, and Discord's UI pieces are there.
@@ -168,17 +193,34 @@ pub fn can_ask() -> bool { at(ORIGINAL) != 0 && ui::enabled() }
 /// # Safety
 /// From Discord's UI thread, with the `cx` of the hook that asks (gpui's `Context`, the app first).
 pub unsafe fn ask(question: Question, waiting: Option<Waiting>, window: u64, cx: u64) -> bool {
-    if !can_ask() || window == 0 { return false; }
     let Some(app) = vinny_hook::inline::safe_read(cx, 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes) else { return false };
+    unsafe { show(question, None, waiting, window, app) }
+}
+
+/// Shows a dialog that isn't about a message, from a press: its box and its confirm button do
+/// what `own` says. As [`ask`] otherwise.
+///
+/// # Safety
+/// From a press, on Discord's UI thread, with gpui's window and app.
+pub unsafe fn tell(question: Question, own: Own, window: u64, app: u64) -> bool {
+    unsafe { show(question, Some(own), None, window, app) }
+}
+
+/// Whether an open dialog stays when another is asked for. One about nothing being sent (`own`)
+/// gives way to a message's question, which must be seen.
+fn stays(open_here: bool, open_is_own: bool, new_is_own: bool) -> bool { open_here && (!open_is_own || new_is_own) }
+
+unsafe fn show(question: Question, own: Option<Own>, waiting: Option<Waiting>, window: u64, app: u64) -> bool {
+    if !can_ask() || window == 0 { return false; }
     let Some(root) = root_of(window, app) else {
         crate::log("question: this window's root hasn't drawn yet; nothing is asked");
         return false;
     };
     {
         let mut open = open();
-        if open.as_ref().is_some_and(|o| o.going.is_none() && o.window == window) { return true; }
+        if open.as_ref().is_some_and(|o| stays(o.going.is_none() && o.window == window, o.own.is_some(), own.is_some())) { return true; }
         let at_once = AT_ONCE.try_with(|c| c.get()).unwrap_or(false);
-        *open = Some(Open { question, waiting, window, app, since: Instant::now(), going: None, drawn: false, at_once });
+        *open = Some(Open { question, own, waiting, window, app, since: Instant::now(), going: None, drawn: false, at_once });
     }
     crate::log(&format!("question: {} asks \"{}\"", question.by, question.title));
     unsafe { notify(app, root) };
@@ -188,6 +230,9 @@ pub unsafe fn ask(question: Question, waiting: Option<Waiting>, window: u64, cx:
 fn root_of(window: u64, app: u64) -> Option<u64> {
     ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.0 == window && r.1 == app).map(|r| r.2)
 }
+
+/// Whether `window`'s root has been drawn, so that Vinny can draw over it.
+pub(crate) fn knows(window: u64, app: u64) -> bool { root_of(window, app).is_some() }
 
 /// The window whose root view is the entity `root` (a window's root is Discord's Workspace).
 /// With no match and exactly one window of `app` drawn so far, that one, and `false`.
@@ -302,7 +347,7 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
                     Some(None)
                 } else {
                     if !o.drawn { o.drawn = true; crate::log("question: drawn"); }
-                    Some(Some((o.question, shown, still, o.app)))
+                    Some(Some((o.question, o.own, shown, still, o.app)))
                 }
             }
         }
@@ -314,7 +359,9 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let drive = ids.filter(|_| crate::drive_upload::draws_in(window)).map(|(app, _)| app);
     // SendTimestamps' picker (`timestamp_picker.rs`).
     let picker = ids.filter(|_| crate::timestamp_picker::draws_in(window)).map(|(app, _)| app);
-    if question.is_none() && drive.is_none() && picker.is_none() { return element; }
+    // Translate's dialog (`translate_dialog.rs`).
+    let translate = ids.filter(|_| crate::translate_dialog::draws_in(window)).map(|(app, _)| app);
+    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();
         ui::style(&mut screen).cover().flex_column();
@@ -322,12 +369,13 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
         let mut frames = false;
         if let Some(app) = drive { frames |= crate::drive_upload::draw(&mut screen, window, app); }
         if let Some(app) = picker { frames |= crate::timestamp_picker::draw(&mut screen, window, app); }
-        if let Some((question, shown, still, _)) = question {
-            ui::add_div(&mut screen, dialog(&question, shown));
+        if let Some(app) = translate { frames |= crate::translate_dialog::draw(&mut screen, window, app); }
+        if let Some((question, own, shown, still, _)) = question {
+            ui::add_div(&mut screen, dialog(&question, own, shown));
             frames |= !still;
         }
         // The root is the view being drawn here.
-        if frames && let Some(app) = question.map(|q| q.3).or(drive).or(picker) { next_frame(window, app); }
+        if frames && let Some(app) = question.map(|q| q.4).or(drive).or(picker).or(translate) { next_frame(window, app); }
         ui::finish(screen)
     }
 }
@@ -371,7 +419,7 @@ pub(crate) unsafe fn line(parent: &mut ui::Div, text: &'static str, set: impl Fn
 }
 
 /// The open question, `shown` of the way in.
-unsafe fn dialog(q: &Question, shown: f32) -> ui::Div {
+unsafe fn dialog(q: &Question, own: Option<Own>, shown: f32) -> ui::Div {
     let mut shade = ui::div();
     ui::style(&mut shade).cover().flex_row().center().justify_center().background(SHADE).opacity(shown).padding_top((1.0 - shown) * 2.0 * RISE);
     ui::block_mouse(&mut shade);
@@ -398,8 +446,8 @@ unsafe fn dialog(q: &Question, shown: f32) -> ui::Div {
         line(&mut card, body, |s| { s.text_size(16.0).padding_top(24.0); });
     }
     // Discord's ModalCheckbox in the action bar: ticked while the setting is on.
-    if let Some(key) = q.dont_show_again {
-        let ticked = crate::native::named_setting(q.by, key).unwrap_or(false);
+    let ticked = own.map(|o| (o.ticked)()).or_else(|| Some(crate::native::named_setting(q.by, q.dont_show_again?).unwrap_or(false)));
+    if let Some(ticked) = ticked {
         let mut row = ui::div();
         ui::style(&mut row).flex_row().center().gap(8.0).padding_top(24.0);
         ui::on_press(&mut row, DONT_SHOW_AGAIN);
@@ -438,9 +486,16 @@ pub fn clicked(action: u64, window: u64, app: u64) {
     match action {
         CARD => {}
         DONT_SHOW_AGAIN => {
-            let Some((by, key)) = open().as_ref().and_then(|o| Some((o.question.by, o.question.dont_show_again?))) else { return };
-            let now = !crate::native::named_setting(by, key).unwrap_or(false);
-            crate::native::set_named_setting(by, key, now);
+            let Some((q, own)) = open().as_ref().map(|o| (o.question, o.own)) else { return };
+            let now = match (own, q.dont_show_again) {
+                (Some(own), _) => { let now = !(own.ticked)(); (own.tick)(now); now }
+                (None, Some(key)) => {
+                    let now = !crate::native::named_setting(q.by, key).unwrap_or(false);
+                    crate::native::set_named_setting(q.by, key, now);
+                    now
+                }
+                (None, None) => return,
+            };
             crate::log(&format!("question: \"Don't show again\" {}", if now { "ticked" } else { "unticked" }));
             if let Some(root) = root_of(window, app) { unsafe { notify(app, root) }; }
         }
@@ -450,22 +505,27 @@ pub fn clicked(action: u64, window: u64, app: u64) {
                 match open.as_mut().filter(|o| o.going.is_none() && o.window == window) {
                     Some(o) => {
                         o.going = Some(Instant::now());
-                        Some((o.question, o.waiting, o.at_once))
+                        Some((o.question, o.own, o.waiting, o.at_once))
                     }
                     None => None,
                 }
             };
-            let Some((question, waiting, at_once)) = taken else { return };
+            let Some((question, own, waiting, at_once)) = taken else { return };
             if let Some(root) = root_of(window, app) { unsafe { notify(app, root) }; }
             let confirmed = action == CONFIRM;
+            if let Some(own) = own {
+                crate::log(&format!("question: {}", if confirmed { "confirmed" } else { "closed" }));
+                if confirmed { (own.confirm)(window, app); }
+                return;
+            }
             crate::log(match (confirmed, question.resend) {
                 (true, true) => "question: confirmed",
                 (true, false) => "question: confirmed; nothing is sent (it only tells why)",
                 (false, _) => "question: closed; nothing was sent",
             });
             match (closing(confirmed, question.resend, at_once), waiting) {
-                (Some(Action::Again), Some(w)) => unsafe { run(Action::Again, Some(question.by), w, window, app) },
-                (Some(Action::TakeBack), Some(w)) => unsafe { run(Action::TakeBack, None, w, window, app) },
+                (Some(Action::Again), Some(w)) => unsafe { run(Action::Again, Some(question.by), at_once, w, window, app) },
+                (Some(Action::TakeBack), Some(w)) => unsafe { run(Action::TakeBack, None, at_once, w, window, app) },
                 (Some(_), None) => crate::log("question: but the chat it was asked in can't be found; nothing more is done"),
                 (None, _) => {}
             }
@@ -497,7 +557,7 @@ fn closing(confirmed: bool, resend: bool, at_once: bool) -> Option<Action> {
 /// What gpui's update hands the closure: the pane that asked, the window, its Context's handle,
 /// the message's kind and channel, what to do, and whether it ran.
 #[repr(C)]
-struct Again { pane: u64, window: u64, entity: [u64; 4], kind: Outgoing, channel: u64, action: Action, ran: bool }
+struct Again { pane: u64, window: u64, entity: [u64; 4], kind: Outgoing, channel: u64, action: Action, at_once: bool, ran: bool }
 
 #[repr(C)]
 struct VTable([*const (); 5]);
@@ -514,7 +574,11 @@ unsafe extern "C-unwind" fn run_again(env: *mut Again, data: u64, _vtable: u64, 
     match (env.action, env.kind) {
         (Action::Again, Outgoing::Send) => {
             let submit: Submit = unsafe { std::mem::transmute(at(5) as usize) };
-            unsafe { submit(data, 1, env.window, &cx) };
+            // Flag 0: the message got past Discord's own question about its files before the plugin
+            // asked, and that question's button would send it without this yes.
+            let send = || unsafe { submit(data, 0, env.window, &cx) };
+            // Still a sticker sent at once, for whoever holds the message next.
+            if env.at_once { at_once(send) } else { send() }
             env.ran = true;
         }
         (Action::Again, Outgoing::Edit) => {
@@ -544,7 +608,7 @@ static AGAIN: VTable = VTable([
 ///
 /// # Safety
 /// From a press, on Discord's UI thread, with gpui's window and app.
-unsafe fn run(action: Action, by: Option<&'static str>, w: Waiting, window: u64, app: u64) {
+unsafe fn run(action: Action, by: Option<&'static str>, at_once: bool, w: Waiting, window: u64, app: u64) {
     let (read, update) = (at(1), at(2));
     if read == 0 || update == 0 { return; }
     let read: Read = unsafe { std::mem::transmute(read as usize) };
@@ -558,7 +622,7 @@ unsafe fn run(action: Action, by: Option<&'static str>, w: Waiting, window: u64,
         crate::log("question: the chat shows another channel now; nothing was sent");
         return;
     }
-    let mut env = Again { pane: w.pane, window, entity: w.entity, kind: w.kind, channel: w.channel, action, ran: false };
+    let mut env = Again { pane: w.pane, window, entity: w.entity, kind: w.kind, channel: w.channel, action, at_once, ran: false };
     if let Some(by) = by { let _ = CONFIRMED.try_with(|c| c.set(Some((by, w.kind, w.channel)))); }
     let update: Update = unsafe { std::mem::transmute(update as usize) };
     unsafe { update(app, &w.entity, PANE_TYPE.as_ptr(), PANE_TYPE.len(), &mut env, &AGAIN) };
@@ -637,6 +701,14 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_messages_question_is_never_hidden_by_another_dialog() {
+        assert!(stays(true, false, false), "Enter pressed twice asks once");
+        assert!(stays(true, false, true) && stays(true, true, true));
+        assert!(!stays(true, true, false), "a message's question takes the place of one about a setting");
+        assert!(!stays(false, false, false));
+    }
 
     #[test]
     fn the_dialogs_presses_are_its_own() {

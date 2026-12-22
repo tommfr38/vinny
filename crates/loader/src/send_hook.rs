@@ -30,7 +30,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Once, OnceLock};
 
-use vinny::core::{EmojiFacts, Outgoing, Place, Question, StickerFacts, StickerGif, Verdict};
+use vinny::core::{EmojiFacts, Outgoing, Place, Question, StickerFacts, StickerGif, Verdict, Wait};
 use vinny::drive_queue::{self as dq, AtEnter, Held};
 
 use crate::sticker_file::Got;
@@ -138,6 +138,13 @@ struct Discord {
     /// Shows a plugin's question ([`crate::question::ask`]): `(question, where the message
     /// waits, window, cx) -> shown`.
     ask: unsafe fn(Question, Option<crate::question::Waiting>, u64, u64) -> bool,
+    /// Holds the message for a plugin that waits for the web, and sends it once the answer is
+    /// there ([`crate::send_wait::hold`]): `(wait, typed, where it waits, window, cx) -> it waits`.
+    wait: unsafe fn(Wait, &str, Option<crate::question::Waiting>, u64, u64) -> bool,
+    /// Whether a message in this channel may only go as the plugins made it, so not at all when
+    /// they couldn't be asked ([`crate::send_wait::must_change`]), and saying so.
+    must_change: fn(u64) -> bool,
+    refused: fn(),
     /// FakeNitro's Drive files waiting for a message (`drive_upload.rs`).
     drive: Drive,
     /// Research only (`VINNY_RESEARCH_STICKER_GIF_HOLD=1`): a message with a GIF
@@ -178,6 +185,8 @@ pub(crate) enum Plan {
     WithGif(String, StickerGif),
     /// Send nothing yet: a plugin asks this first. The box keeps its text and its sticker.
     Ask(Question),
+    /// Send nothing yet: a plugin waits for the web. The box keeps everything.
+    Wait(Wait),
 }
 
 /// Where the message keeps its string, and whether it has files.
@@ -243,6 +252,7 @@ pub(crate) fn plan(verdict: Verdict, typed: &str, files: bool, sticker: bool) ->
         // A file goes, so even no text is something to send.
         Verdict::WithStickerGif(new, gif) => Plan::WithGif(new, gif),
         Verdict::Ask(question) => Plan::Ask(question),
+        Verdict::Wait(wait) => Plan::Wait(wait),
     }
 }
 
@@ -314,6 +324,17 @@ unsafe fn server_of(discord: &Discord, cache: u64, channel: u64) -> Option<u64> 
     (found.some == 1 && found.value != 0).then_some(found.value)
 }
 
+/// Sends nothing, for a message that may only go as the plugins made it. Always `false`.
+///
+/// # Safety
+/// As [`go_on`].
+unsafe fn refuse(discord: &Discord, message: *mut u8, why: &str) -> bool {
+    unsafe { (discord.drop_message)(message) };
+    say(|| format!("{why}, and it may not go as written; nothing was sent and the box keeps everything"));
+    (discord.refused)();
+    false
+}
+
 /// Asks the plugins about the message and does what they say to it. `true`:
 /// go on and send it. `false`: nothing is sent, and the message is freed.
 ///
@@ -329,6 +350,7 @@ unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFac
     // Files sent without text, and nothing at all: not the plugins' to see.
     if unsafe { (*text).len } == 0 && staged.is_none() { return true; }
     let Some(typed) = catch_unwind(|| unsafe { copy(text) }).ok().flatten() else {
+        if (discord.must_change)(channel) { return unsafe { refuse(discord, message, "the text isn't where Vinny expects it") }; }
         static ONCE: Once = Once::new();
         ONCE.call_once(|| say(|| "the text isn't where Vinny expects it; messages go out as written".into()));
         return true;
@@ -337,10 +359,15 @@ unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFac
     let place = Place { channel: (channel != 0).then_some(channel), guild: cache.and_then(|c| unsafe { server_of(discord, c, channel) }) };
     let emoji = cache.and_then(|c| unsafe { (discord.emoji)(c, channel, &typed) });
     let sticker = staged.and_then(|(id, cache)| unsafe { (discord.sticker)(cache, channel, id) });
-    let planned = catch_unwind(AssertUnwindSafe(|| plan(ask(&typed, place, emoji, sticker), &typed, files, staged.is_some()))).unwrap_or_else(|_| {
-        say(|| "Vinny failed while asking the plugins; the message went out as written".into());
-        Plan::AsWritten
-    });
+    let planned = match catch_unwind(AssertUnwindSafe(|| plan(ask(&typed, place, emoji, sticker), &typed, files, staged.is_some()))) {
+        Ok(planned) => planned,
+        // Without text there is nothing to translate.
+        Err(_) if !blank(&typed) && (discord.must_change)(channel) => return unsafe { refuse(discord, message, "Vinny failed while asking the plugins") },
+        Err(_) => {
+            say(|| "Vinny failed while asking the plugins; the message went out as written".into());
+            Plan::AsWritten
+        }
+    };
     let (was, now, unstuck) = match planned {
         Plan::AsWritten => return true,
         Plan::Nothing(why) => {
@@ -358,6 +385,7 @@ unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFac
                 return false;
             }
             if !unsafe { put(discord, text, &new) } {
+                if (discord.must_change)(channel) { return unsafe { refuse(discord, message, "no memory for the changed text") }; }
                 say(|| "no memory for the changed text; the message went out as written".into());
                 return true;
             }
@@ -375,6 +403,17 @@ unsafe fn go_on(discord: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFac
                 say(|| format!("{} asks first (\"{}\"); nothing was sent yet and the box keeps {kept}", question.by, question.title));
             } else {
                 say(|| format!("{} would ask first, and Vinny can't ask here; nothing was sent and the box keeps {kept}", question.by));
+            }
+            return false;
+        }
+        Plan::Wait(wait) => {
+            unsafe { (discord.drop_message)(message) };
+            let waiting = unsafe { crate::question::Waiting::of(Outgoing::Send, pane, channel, cx) };
+            let by = wait.by;
+            if unsafe { (discord.wait)(wait, &typed, waiting, window, cx) } {
+                say(|| format!("{by} works on the text first ({} characters); nothing was sent yet and the box keeps everything", length(&typed)));
+            } else {
+                say(|| format!("{by} would work on the text first, and Vinny can't wait here; nothing was sent and the box keeps everything"));
             }
             return false;
         }
@@ -402,8 +441,14 @@ unsafe fn with_gif(discord: &Discord, pane: u64, channel: u64, message: *mut u8,
     };
     let bytes = match (discord.gif)(gif) {
         Got::Ready(bytes) => bytes,
-        Got::Making => return nothing("the animated sticker isn't a GIF yet (Vinny is making it): press Enter again in a moment"),
-        Got::Failed => return nothing("the animated sticker couldn't be made into a GIF (Vencord sends nothing then either)"),
+        Got::Making => {
+            crate::send_wait::tell("The animated sticker isn't a GIF yet, so your message wasn't sent. Press Enter again in a moment.");
+            return nothing("the animated sticker isn't a GIF yet (Vinny is making it): press Enter again in a moment");
+        }
+        Got::Failed => {
+            crate::send_wait::tell("The animated sticker couldn't be made into a GIF, so your message wasn't sent.");
+            return nothing("the animated sticker couldn't be made into a GIF (Vencord sends nothing then either)");
+        }
     };
     let hold = discord.hold || (!files && discord.drop_strings.is_none());
     let (was, now) = (length(typed), length(&new));
@@ -490,13 +535,22 @@ unsafe extern "C-unwind" fn send(pane: u64, channel: u64, typed: *const u8, type
     if drive { crate::drive_upload::reached(channel); }
     if drive && let Some(discord) = DISCORD.get() && !unsafe { drive_before(discord, channel, message) } { return; }
     // With no such plugin on this is one atomic load, and nothing is looked at.
-    if crate::native::sends_watched()
-        && let Some(discord) = DISCORD.get()
-        && !unsafe { go_on(discord, |text, place, emoji, sticker| crate::native::outgoing(Outgoing::Send, text, place, emoji, sticker, crate::question::confirmed(Outgoing::Send, channel)), pane, channel, message, window, cx) }
-    {
-        return;
+    let again = crate::send_wait::sending();
+    if (crate::native::sends_watched() || again) && let Some(discord) = DISCORD.get() {
+        let ask = |text: &str, place: Place, emoji: Option<EmojiFacts>, sticker: Option<StickerFacts>| {
+            let waiting = unsafe { crate::question::Waiting::of(Outgoing::Send, pane, channel, cx) };
+            let outgoing = |again| crate::native::outgoing(Outgoing::Send, text, place, emoji.clone(), sticker.clone(), again);
+            crate::send_wait::ask(waiting, text, crate::drive_upload::links_alone(channel), crate::question::confirmed(Outgoing::Send, channel), outgoing)
+        };
+        if !unsafe { go_on(discord, ask, pane, channel, message, window, cx) } { return; }
+        // Sent again by Vinny, and the plugins never saw it: it doesn't go as typed.
+        if !crate::send_wait::may_go() {
+            unsafe { refuse(discord, message, "the message sent again couldn't be read") };
+            return;
+        }
     }
     if drive && let Some(discord) = DISCORD.get() && !unsafe { drive_after(discord, pane, channel, message, cx) } { return; }
+    unsafe { crate::send_wait::gone(pane, channel, cx) };
     let original: Send = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Relaxed) as usize) };
     unsafe { original(pane, channel, typed, typed_len, message, window, cx) }
 }
@@ -529,6 +583,9 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
             add_file: crate::sticker_file::add,
             drop_strings: known(DROP_STRINGS).then(|| std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut [u64; 3])>(at(DROP_STRINGS))),
             ask: crate::question::ask,
+            wait: crate::send_wait::hold,
+            must_change: crate::send_wait::must_change,
+            refused: crate::send_wait::refused,
             drive: Drive { at_enter: crate::drive_upload::at_enter, sent: crate::drive_upload::sent },
             hold: std::env::var("VINNY_RESEARCH_STICKER_GIF_HOLD").is_ok_and(|v| v == "1"),
         }
@@ -575,12 +632,18 @@ mod tests {
         /// Questions shown: (question, where the message waits, window), and whether they can be.
         questions: Vec<(Question, Option<crate::question::Waiting>, u64)>,
         can_ask: bool,
+        /// Messages held for the web: (who waits, the text, window), and whether they can be.
+        waits: Vec<(Wait, String, u64)>,
+        can_wait: bool,
+        /// Auto Translate is on, and how often it was said that nothing was sent.
+        must_change: bool,
+        refused: usize,
     }
     thread_local!(static SEEN: RefCell<Seen> = RefCell::new(Seen {
         live: Default::default(), dropped: 0, asked_length: vec![], limit: 2000, no_memory: false,
         store: Box::new([0; 5]), client: Box::new([0; 0x7e0 / 8]), staged: None, unstaged: 0,
         gif: Got::Making, added: vec![], add_answer: Some(true), dropped_strings: vec![],
-        questions: vec![], can_ask: true,
+        questions: vec![], can_ask: true, waits: vec![], can_wait: true, must_change: false, refused: 0,
     }));
     fn seen<T>(f: impl FnOnce(&mut Seen) -> T) -> T { SEEN.with(|s| f(&mut s.borrow_mut())) }
 
@@ -636,6 +699,12 @@ mod tests {
         seen(|s| { s.questions.push((question, waiting, window)); s.can_ask })
     }
 
+    unsafe fn wait(wait: Wait, typed: &str, _: Option<crate::question::Waiting>, window: u64, cx: u64) -> bool {
+        assert_eq!(cx, 0xc0);
+        assert_eq!(seen(|s| s.dropped), 1, "Discord's message is freed first");
+        seen(|s| { s.waits.push((wait, typed.into(), window)); s.can_wait })
+    }
+
     unsafe fn unstage(cx: u64, channel: u64) -> bool {
         assert_eq!((cx, channel), (0xc0, CHANNEL));
         seen(|s| { s.unstaged += 1; s.staged.take().is_some() })
@@ -658,7 +727,8 @@ mod tests {
         });
         Discord {
             drop_message, too_long, alloc, free, server: Some(ServerOf { store, server_of: server }), emoji, staged, sticker, unstage,
-            gif, add_file, drop_strings: Some(drop_strings), hold: false, ask,
+            gif, add_file, drop_strings: Some(drop_strings), hold: false, ask, wait,
+            must_change: |channel| { assert_eq!(channel, CHANNEL); seen(|s| s.must_change) }, refused: || seen(|s| s.refused += 1),
             drive: Drive { at_enter: drive_at_enter, sent: drive_sent },
         }
     }
@@ -906,6 +976,36 @@ mod tests {
     }
 
     #[test]
+    fn with_auto_translate_on_nothing_goes_as_written_unasked() {
+        seen(|s| (s.must_change, s.dropped, s.refused) = (true, 0, 0));
+        let so_far = || seen(|s| (s.dropped, s.refused, s.live.len()));
+        // Not text.
+        let mut m = message(TEXT, "hi");
+        unsafe { (m[2] as *mut u8).write(0xff) };
+        assert!(!run(&mut m, |_, _| panic!("no plugin is asked")));
+        assert_eq!(so_far(), (1, 1, 0));
+        // A panic on Vinny's side.
+        assert!(!run(&mut message(TEXT, "hi"), |_, _| panic!("a bug")));
+        assert_eq!(so_far(), (2, 2, 0));
+        // No memory for the translation.
+        let mut m = message(TEXT, "hi");
+        seen(|s| s.no_memory = true);
+        assert!(!run(&mut m, |_, _| Verdict::Replace("yo".into())));
+        seen(|s| s.no_memory = false);
+        assert_eq!(so_far(), (3, 3, 0));
+        // What the plugins said still goes, and a sticker alone has no text to translate.
+        let mut m = message(TEXT, "hi");
+        assert!(run(&mut m, |_, _| Verdict::Keep));
+        finish(m);
+        seen(|s| s.staged = Some(STICKER));
+        let mut m = message(TEXT, "");
+        assert!(run(&mut m, |_, _| panic!("a bug")));
+        finish(m);
+        seen(|s| (s.staged, s.must_change) = (None, false));
+        assert_eq!(seen(|s| s.refused), 3);
+    }
+
+    #[test]
     fn a_channel_without_a_server() {
         let d = discord();
         let cache = unsafe { cache_of(&d, 0xc0) };
@@ -957,6 +1057,20 @@ mod tests {
         let (_, go, _, _) = with_sticker("hi", None, Verdict::Ask(Question { resend: true, ..q }));
         assert!(!go);
         seen(|s| s.can_ask = true);
+    }
+
+    #[test]
+    fn a_message_that_waits_for_the_web_leaves_everything_in_the_box() {
+        let w = Wait { url: "https://x/".into(), form: Some("q=hi".into()), read: vinny::core::Reading(|_, b| Ok(b.into())), by: "Translate" };
+        for can in [true, false] {
+            seen(|s| { s.waits.clear(); s.can_wait = can; s.asked_length.clear(); });
+            let (_, go, unstaged, _) = with_sticker("hi", Some(STICKER), Verdict::Wait(w.clone()));
+            assert!(!go, "never as typed, also where it can't wait");
+            assert_eq!((unstaged, seen(|s| (s.dropped, s.staged, s.asked_length.len()))), (0, (1, Some(STICKER), 0)), "freed once, the sticker stays");
+            assert_eq!(seen(|s| s.waits.clone()), vec![(w.clone(), "hi".to_string(), WINDOW)]);
+        }
+        seen(|s| s.can_wait = true);
+        assert!(seen(|s| s.live.is_empty()));
     }
 
     #[test]

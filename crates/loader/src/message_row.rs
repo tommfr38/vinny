@@ -141,7 +141,7 @@ fn remember_row(message: u64, cx: u64) {
     // An entity id: an odd version in the low half, a small slot above it.
     if entity & 1 == 0 || entity >> 48 != 0 || app == 0 {
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| crate::log(&format!("MessageLogger: a row's Context doesn't look like one (entity {entity:#x})")));
+        ONCE.call_once(|| crate::log(&format!("message rows: a row's Context doesn't look like one (entity {entity:#x})")));
         return;
     }
     let mut rows = ROWS.lock().unwrap_or_else(|e| e.into_inner());
@@ -190,7 +190,7 @@ pub fn redraw_soon(message: u64) {
             // Its cached child views (the reaction bar) replay unless the window is refreshed.
             if let Some((app, _)) = row { crate::window_refresh::soon(app); }
             if row.is_some_and(|(app, entity)| !crate::settings_page::notify_entity(app, entity)) {
-                crate::log("MessageLogger: Discord refused a row redraw");
+                crate::log("message rows: Discord refused a row redraw");
             }
         });
     }
@@ -368,7 +368,7 @@ fn kept(text: &str) -> &'static str {
     leaked
 }
 
-fn colour_of(c: u32, scale: f32) -> crate::ui::Color {
+pub(crate) fn colour_of(c: u32, scale: f32) -> crate::ui::Color {
     let ch = |shift: u32| ((((c >> shift) & 0xff) as f32 * scale).round() as u32).min(255) << shift;
     let h = crate::colours::Hsla::from_rgba(ch(24) | ch(16) | ch(8) | (c & 0xff));
     crate::ui::Color(h.h, h.s, h.l, h.a)
@@ -389,36 +389,36 @@ fn colour_of(c: u32, scale: f32) -> crate::ui::Color {
 // its own "(edited)" mark, so size, zoom and font scale are Discord's.
 
 /// A function of this build: where it starts and ends, and its code's FNV-1a.
-type Range = (u64, u64, u64);
+pub(crate) type Range = (u64, u64, u64);
 
-/// What the earlier versions need. Unless said otherwise a function takes a box
+/// What the earlier versions, and a translation (`translation_row`), are built with. Unless said otherwise a function takes a box
 /// and gives it back.
-struct Kit {
+pub(crate) struct Kit {
     /// (column, &[`Args`]) -> column: adds the message's text. Replaced.
     content: Range,
     /// () -> an empty box.
-    new: Range,
+    pub(crate) new: Range,
     /// (box, child box) -> box.
-    child: Range,
+    pub(crate) child: Range,
     /// (box, &SharedString) -> box: adds a text, moved in.
-    text: Range,
+    pub(crate) text: Range,
     /// (&SharedString) -> its copy, through x8. Used as Discord does, only for
     /// the counted kind (first byte 0x19); the others are copied as they are.
     copy_string: Range,
-    flex: Range,
-    column: Range,
-    wrap: Range,
+    pub(crate) flex: Range,
+    pub(crate) column: Range,
+    pub(crate) wrap: Range,
     items_end: Range,
-    full_width: Range,
+    pub(crate) full_width: Range,
     /// min-width 0: without it a long text wouldn't wrap in a flex row.
-    can_shrink: Range,
+    pub(crate) can_shrink: Range,
     /// flex: none.
-    flex_none: Range,
+    pub(crate) flex_none: Range,
     /// (box, px) -> box, each of these.
-    weight: Range,
-    text_size: Range,
-    line_height: Range,
-    margin_left: Range,
+    pub(crate) weight: Range,
+    pub(crate) text_size: Range,
+    pub(crate) line_height: Range,
+    pub(crate) margin_left: Range,
     /// (box, &[h, s, l, a]) -> box.
     colour: Range,
     /// () -> &f32 (null once its thread ends): the zoom, and the chat font scale.
@@ -431,7 +431,7 @@ struct Kit {
 }
 
 /// Stable 2.0.101989.
-static KIT: Kit = Kit {
+pub(crate) static KIT: Kit = Kit {
     content: (0x6697044, 0x6697548, 0xc5f777da00c6deaf),
     new: (0x9cec8a0, 0x9cec99c, 0xb0cca9e0a494e036),
     child: (0x916c898, 0x916c918, 0x3e7600f0ccb98ca6),
@@ -508,8 +508,8 @@ struct Args {
 }
 const _: () = assert!(size_of::<Args>() == 0x58 && std::mem::offset_of!(Args, env) == 0x20 && std::mem::offset_of!(Args, hang) == 0x38 && std::mem::offset_of!(Args, leading) == 0x48 && std::mem::offset_of!(Args, _mark) == 0x50);
 
-const ARGS_MESSAGE_ID: usize = 0x1f8;
-const ENV_WEIGHT: usize = 0x264;
+pub(crate) const ARGS_MESSAGE_ID: usize = 0x1f8;
+pub(crate) const ENV_WEIGHT: usize = 0x264;
 const ENV_EDITED: usize = 0x128;
 /// Discord's text: 16 px on 22 px lines; its "(edited)" 10 px, 4 px after the text.
 const TEXT_SIZE: f32 = 16.0;
@@ -521,30 +521,30 @@ const MARK_GAP: f32 = 4.0;
 static BASE: AtomicU64 = AtomicU64::new(0);
 static CONTENT: AtomicU64 = AtomicU64::new(0);
 
-unsafe fn f<F: Copy>(at: Range) -> F {
+pub(crate) unsafe fn f<F: Copy>(at: Range) -> F {
     let at = (BASE.load(Ordering::Relaxed) + at.0) as usize;
     std::mem::transmute_copy(&at)
 }
 
 /// A box through functions that take it and give it back.
 #[derive(Clone, Copy)]
-struct Node(u64);
+pub(crate) struct Node(pub(crate) u64);
 
 impl Node {
-    unsafe fn new() -> Node { Node(f::<unsafe extern "C-unwind" fn() -> u64>(KIT.new)()) }
-    unsafe fn with(self, set: Range) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64) -> u64>(set)(self.0)) }
-    unsafe fn px(self, set: Range, value: f32) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64, f32) -> u64>(set)(self.0, value)) }
-    unsafe fn colour(self, c: crate::ui::Color) -> Node {
+    pub(crate) unsafe fn new() -> Node { Node(f::<unsafe extern "C-unwind" fn() -> u64>(KIT.new)()) }
+    pub(crate) unsafe fn with(self, set: Range) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64) -> u64>(set)(self.0)) }
+    pub(crate) unsafe fn px(self, set: Range, value: f32) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64, f32) -> u64>(set)(self.0, value)) }
+    pub(crate) unsafe fn colour(self, c: crate::ui::Color) -> Node {
         let hsla = [c.0, c.1, c.2, c.3];
         Node(f::<unsafe extern "C-unwind" fn(u64, *const [f32; 4]) -> u64>(KIT.colour)(self.0, &hsla))
     }
-    unsafe fn child(self, child: Node) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64, u64) -> u64>(KIT.child)(self.0, child.0)) }
+    pub(crate) unsafe fn child(self, child: Node) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64, u64) -> u64>(KIT.child)(self.0, child.0)) }
     /// The string is moved in.
-    unsafe fn text(self, text: [u64; 3]) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64, *const [u64; 3]) -> u64>(KIT.text)(self.0, &text)) }
+    pub(crate) unsafe fn text(self, text: [u64; 3]) -> Node { Node(f::<unsafe extern "C-unwind" fn(u64, *const [u64; 3]) -> u64>(KIT.text)(self.0, &text)) }
 }
 
 /// Discord's scales for sizes in pixels here: (zoom, zoom with the chat font scale).
-unsafe fn scales() -> Option<(f32, f32)> {
+pub(crate) unsafe fn scales() -> Option<(f32, f32)> {
     let read = |at: Range| {
         let at = f::<unsafe extern "C-unwind" fn(u64) -> *const f32>(at)(0);
         (!at.is_null()).then(|| *at)
@@ -570,7 +570,7 @@ unsafe fn edited_label(env: *const u8) -> [u64; 3] {
 
 /// An earlier text as the lines it is drawn on. An empty one is a space: it
 /// keeps its height, and its "(edited)" stays in the text's place.
-fn lines(text: &'static str) -> impl Iterator<Item = &'static str> {
+pub(crate) fn lines(text: &str) -> impl Iterator<Item = &str> {
     text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).map(|l| if l.is_empty() { " " } else { l })
 }
 
@@ -646,17 +646,27 @@ fn edit_colours(deleted: bool) -> (crate::ui::Color, crate::ui::Color) {
     (colour_of(base, 0.8), label)
 }
 
-fn install_edits(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+/// Checks the code [`Node`], [`scales`] and `also` stand on, then lets them be
+/// used. Whoever draws with them asks for itself, so MessageLogger's earlier
+/// versions and a translation don't need each other's hook.
+pub(crate) fn prepare(m: &vinny_hook::macho::MachO, slide: u64, also: &[Range]) -> Result<(), String> {
     let k = &KIT;
-    let used = [k.content, k.new, k.child, k.text, k.copy_string, k.flex, k.column, k.wrap, k.items_end, k.full_width, k.can_shrink,
+    let used = [k.new, k.child, k.text, k.copy_string, k.flex, k.column, k.wrap, k.items_end, k.full_width, k.can_shrink,
         k.flex_none, k.weight, k.text_size, k.line_height, k.margin_left, k.colour, k.zoom, k.font_scale, k.font_fixed];
-    for range in used.into_iter().chain(k.relied.iter().copied()) {
+    for range in used.into_iter().chain(also.iter().copied()) {
         if crate::settings_menu::section_hash(m, range) != Some(range.2) {
             return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
         }
     }
-    vinny_hook::points::hookable(m, m.text_base + k.content.0)?;
     BASE.store(m.text_base + slide, Ordering::Relaxed);
+    Ok(())
+}
+
+fn install_edits(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    let k = &KIT;
+    prepare(m, slide, &[k.content])?;
+    prepare(m, slide, k.relied)?;
+    vinny_hook::points::hookable(m, m.text_base + k.content.0)?;
     let hook = unsafe { vinny_hook::inline::install((m.text_base + slide + k.content.0) as usize, content as *const () as usize)? };
     CONTENT.store(hook.original as u64, Ordering::Relaxed);
     std::mem::forget(hook);

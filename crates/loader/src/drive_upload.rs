@@ -65,6 +65,7 @@ use vinny::core::Outgoing;
 use vinny::drive_queue::{self as dq, AtEnter, Held, Queue, Refused};
 
 use crate::question::Waiting;
+use crate::send_wait::{on_main, Place};
 use crate::ui;
 
 type Range = (u64, u64, u64);
@@ -350,6 +351,31 @@ unsafe fn staged(cx: &[u64; 5], channel: u64, bytes_of: &[u64]) -> Option<Vec<Co
     drop_vec(&mut vec);
     out
 }
+
+/// The `&client` of a chat pane's Context, and the ids of the files in its tray for `channel`.
+/// `None`: not readable here.
+///
+/// # Safety
+/// As [`staged`].
+pub(crate) unsafe fn tray(cx: &[u64; 5], channel: u64) -> Option<(u64, Vec<u64>)> {
+    let fs = [at(F_STAGED), at(F_STAGED_DROP), at(F_CLIENT), at(F_CLIENT_REF)];
+    if fs.contains(&0) { return None; }
+    let read: StagedRead = std::mem::transmute(fs[0] as usize);
+    let drop_vec: StagedDrop = std::mem::transmute(fs[1] as usize);
+    let client: Client = std::mem::transmute(fs[2] as usize);
+    let client_ref: ClientRef = std::mem::transmute(fs[3] as usize);
+    let client = client_ref(client(cx));
+    let mut vec = read(client, channel);
+    let ids = if vec.len > 64 { None } else { (0..vec.len as u64).map(|i| word(vec.ptr + i * STAGED_ITEM + STAGED_ID)).collect() };
+    drop_vec(&mut vec);
+    Some((client, ids?))
+}
+
+/// How many Drive files wait for a message in `channel`.
+pub(crate) fn files_for(channel: u64) -> usize { if active() { lock(&QUEUE).get(channel).map_or(0, |e| e.files.len()) } else { 0 } }
+
+/// Whether the message being sent in `channel` is the links Vinny put in its empty box itself.
+pub(crate) fn links_alone(channel: u64) -> bool { IN_BOX.try_with(|c| c.get()).ok().flatten() == Some(channel) }
 
 unsafe extern "C-unwind" fn pane_add(pane: u64, channel: u64, items: u64, other: u64, cx: u64) -> u32 {
     let original: PaneAdd = std::mem::transmute(at(O_PANE_ADD) as usize);
@@ -1011,10 +1037,7 @@ impl dq::Upload for Job {
     }
 }
 
-/// Where the files were added: the chat pane (as Hold On keeps it) and its window.
-#[derive(Clone, Copy)]
-pub struct Place { waiting: Waiting, window: u64, app: u64 }
-
+/// The files, each entry with where it was added.
 static QUEUE: Mutex<Queue<Job, Place>> = Mutex::new(Queue { entries: Vec::new() });
 
 fn update_active() { ACTIVE.store(!lock(&QUEUE).is_empty(), Ordering::Relaxed); }
@@ -1034,7 +1057,7 @@ pub fn at_enter(channel: u64, how: Held) -> (AtEnter, bool) {
         (at, q.get(channel).map(|e| e.place))
     };
     if at == AtEnter::Hold && let Some(p) = place { on_main(Box::new(move || unsafe { crate::question::redraw(p.window, p.app) })); }
-    (at, IN_BOX.try_with(|c| c.get()).ok().flatten() == Some(channel))
+    (at, links_alone(channel))
 }
 
 /// The message carrying `channel`'s links went on to Discord's send: the files are done.
@@ -1104,7 +1127,10 @@ fn finished(event: dq::Event) {
                 }
             }
         }
-        dq::Event::Resend { channel, .. } => on_main(Box::new(move || unsafe { resend(channel, 0) })),
+        dq::Event::Resend { channel, .. } => on_main(Box::new(move || unsafe {
+            let Some(place) = lock(&QUEUE).get(channel).map(|e| e.place) else { return };
+            crate::send_wait::when_ready(place, 0, Box::new(move |ready| resend(channel, ready)));
+        })),
     }
 }
 
@@ -1114,24 +1140,13 @@ fn finished(event: dq::Event) {
 ///
 /// # Safety
 /// On the main queue: Discord's UI thread, outside any update.
-unsafe fn resend(channel: u64, tries: u32) {
+unsafe fn resend(channel: u64, ready: Result<(), &'static str>) {
     let Some(place) = lock(&QUEUE).get(channel).map(|e| e.place) else { return };
     let submit = at(O_SUBMIT);
-    let live = crate::window_refresh::is_idle(place.app, place.window);
-    // A window drawing or busy right now (or gone): again a frame later, ten times at most.
-    if !live && tries < 10 {
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(16));
-            on_main(Box::new(move || unsafe { resend(channel, tries + 1) }));
-        });
-        return;
-    }
-    let shows = crate::question::pane_channel(place.waiting.pane);
-    let pane_found = crate::question::entity(place.app, place.waiting.entity[0]).is_some_and(|(d, _)| d == place.waiting.pane);
-    if let Err(why) = dq::may_resend(pane_found, shows, channel, live).and(if submit == 0 { Err("Vinny can't press Enter here") } else { Ok(()) }) {
+    if let Err(why) = ready.and(if submit == 0 { Err("Vinny can't press Enter here") } else { Ok(()) }) {
         lock(&QUEUE).not_sent(channel);
         say(|| format!("the upload is done but the message wasn't sent: {why}; Enter in that chat sends it"));
-        if live { crate::question::redraw(place.window, place.app); }
+        if crate::window_refresh::is_idle(place.app, place.window) { crate::question::redraw(place.window, place.app); }
         return;
     }
     let submit: Submit = std::mem::transmute(submit as usize);
@@ -1149,7 +1164,7 @@ unsafe fn resend(channel: u64, tries: u32) {
     update_active();
     say(|| match (&done, left) {
         (Err(why), _) => format!("the upload is done but the message wasn't sent: {why}; Enter in that chat sends it"),
-        (Ok(()), true) => "the upload is done; Discord didn't send the message (it says why), and Enter in that chat sends it".into(),
+        (Ok(()), true) => "the upload is done; the message isn't sent yet (a plugin works on it, or Discord says why), and Enter in that chat sends it".into(),
         (Ok(()), false) => "the upload is done; the message went with its link(s)".into(),
     });
     crate::question::redraw(place.window, place.app);
@@ -1159,7 +1174,7 @@ unsafe fn resend(channel: u64, tries: u32) {
 ///
 /// # Safety
 /// On Discord's UI thread, with Discord's App.
-unsafe fn box_text(pane: u64, app: u64) -> Option<String> {
+pub(crate) unsafe fn box_text(pane: u64, app: u64) -> Option<String> {
     let (data, vtable) = rich_text(pane, app)?;
     let _ = vtable;
     let (ptr, len) = (word(data + BOX_TEXT)?, word(data + BOX_TEXT + 8)?);
@@ -1256,22 +1271,6 @@ fn stop_all(why: &str) {
     if !windows.is_empty() && !cfg!(test) {
         on_main(Box::new(move || for (w, a) in windows { unsafe { crate::question::redraw(w, a) }; }));
     }
-}
-
-#[link(name = "System")]
-unsafe extern "C" {
-    static _dispatch_main_q: u8;
-    fn dispatch_async_f(queue: *const u8, ctx: *mut u8, work: extern "C" fn(*mut u8));
-}
-
-/// Runs `work` on Discord's main queue (its UI thread, outside any update).
-fn on_main(work: Box<dyn FnOnce() + Send>) {
-    if cfg!(test) { return; }
-    extern "C" fn run(ctx: *mut u8) {
-        let work = unsafe { Box::from_raw(ctx as *mut Box<dyn FnOnce() + Send>) };
-        let _ = catch_unwind(AssertUnwindSafe(work));
-    }
-    unsafe { dispatch_async_f(&raw const _dispatch_main_q, Box::into_raw(Box::new(work)) as *mut u8, run) };
 }
 
 // ------------------------------------------------------------------ install

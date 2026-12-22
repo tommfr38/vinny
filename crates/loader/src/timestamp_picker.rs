@@ -16,19 +16,17 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use block2::RcBlock;
 use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
 use objc2_foundation::NSString;
-use vinny::core::Outgoing;
 use vinny::plugins::send_timestamps::local_to_utc;
 
 use crate::composer::themed;
+use crate::overlay::{from_queue, key_window_number, lock, pressable, redraw_soon, shown, stop_input, take_input, word, Input, Key};
 use crate::question::Waiting;
 use crate::timestamp_input::{date, days, grid_start, markdown, month_after, Fields, Locale, Part, Piece, Wall, FORMATS};
 use crate::ui;
@@ -94,19 +92,12 @@ static ON: AtomicBool = AtomicBool::new(false);
 /// The picker or its toast is on screen somewhere.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 fn say(line: &str) { crate::log(&format!("timestamp picker: {line}")); }
-fn word(at: u64) -> Option<u64> { vinny_hook::inline::safe_read(at, 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes) }
 
 /// Whether the picker works on this build.
 pub fn ready() -> bool { at(0) != 0 }
 
 // ------------------------------------------------------------------ the bars
-
-/// The chat panes whose bar has the button: (pane, window, app). Its place here is in the
-/// button's action, so a press knows whose bar it was in (a thread beside its channel has one).
-static BARS: Mutex<Vec<(Waiting, u64, u64)>> = Mutex::new(Vec::new());
-const BARS_KEPT: usize = 64;
 
 /// The action of the button in the bar being drawn, from what Discord gives the bar's own
 /// buttons. `None` where the picker can't work.
@@ -115,21 +106,7 @@ const BARS_KEPT: usize = 64;
 /// From the bar's draw, with its arguments.
 pub unsafe fn button_action(pane: u64, window: u64, cx: u64) -> Option<u64> {
     if at(0) == 0 { return None; }
-    let (channel, app) = (crate::question::pane_channel(pane)?, word(cx)?);
-    let w = Waiting::of(Outgoing::Send, pane, channel, cx)?;
-    let mut bars = lock(&BARS);
-    let i = match bars.iter().position(|b| b.0.entity[0] == w.entity[0]) {
-        Some(i) => { bars[i] = (w, window, app); i }
-        None if bars.len() < BARS_KEPT => { bars.push((w, window, app)); bars.len() - 1 }
-        // Closed panes stay in the list: the oldest places are used again.
-        None => {
-            static NEXT: AtomicU64 = AtomicU64::new(0);
-            let i = NEXT.fetch_add(1, Ordering::Relaxed) as usize % BARS_KEPT;
-            bars[i] = (w, window, app);
-            i
-        }
-    };
-    Some(OPEN | i as u64)
+    Some(OPEN | crate::overlay::bar(pane, window, cx)? as u64)
 }
 
 // ------------------------------------------------------------------ the picker's state
@@ -150,8 +127,8 @@ struct Picker {
     w: Waiting,
     window: u64,
     app: u64,
-    /// Its `NSWindow`, whose keys it takes.
-    ns_window: usize,
+    /// Its `NSWindow`'s number, whose keys it takes.
+    ns_window: isize,
     context: Context,
     form: Form,
     /// The time as last drawn: what Copy and Insert use, as Vencord's do.
@@ -168,9 +145,6 @@ static TOAST: Mutex<Option<(u64, u64, Instant)>> = Mutex::new(None);
 const TOAST_MS: f32 = 3000.0;
 
 fn update_active() { ACTIVE.store(lock(&PICKER).is_some() || lock(&TOAST).is_some(), Ordering::Relaxed); }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Key { Escape, Tab { back: bool }, Enter, Space, Left, Right, Up, Down, OpenCalendar, PageUp, PageDown, Erase, Char(char), Other }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Outcome { Nothing, Redraw, Close, Copy, Insert }
@@ -418,7 +392,7 @@ unsafe fn act(outcome: Outcome, window: u64, app: u64) {
 /// Starts closing it. The box gets the keyboard back if a button had taken it.
 unsafe fn close(window: u64, app: u64) {
     let closed = lock(&PICKER).as_mut().filter(|p| p.going.is_none()).map(|p| { p.going = Some(Instant::now()); p.form.popup = None; (p.w, p.refocus) });
-    stop_keys();
+    stop_input(NAME);
     if let Some((w, true)) = closed { let _ = crate::question::with_pane(app, &w, &mut |pane, _| { unsafe { in_box(pane, app, window, None) }; }); }
 }
 
@@ -468,25 +442,10 @@ fn copy(text: String, window: u64, app: u64) {
     });
 }
 
-fn redraw_soon(window: u64, app: u64) { from_queue(window, app, 0, Box::new(move || unsafe { crate::question::redraw(window, app) })); }
-
-/// Runs `work` on Discord's UI thread once `window` is idle (outside any update or draw), trying
-/// again for ten frames. Dropped if the window is gone.
-fn from_queue(window: u64, app: u64, tries: u32, work: Box<dyn FnOnce() + Send>) {
-    if cfg!(test) { return; }
-    dispatch2::DispatchQueue::main().exec_async(move || {
-        let _ = catch_unwind(AssertUnwindSafe(|| {
-            if crate::window_refresh::is_idle(app, window) { return work(); }
-            if tries < 10 { std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(16)); from_queue(window, app, tries + 1, work) }); }
-            else { say("the window was busy or gone; a key or redraw was dropped"); }
-        }));
-    });
-}
-
 /// The bar's button: opens the picker for the pane whose bar it is in.
 unsafe fn open(bar: usize, window: u64, app: u64) {
     if !ON.load(Ordering::Relaxed) || at(0) == 0 || !crate::question::can_ask() { return; }
-    let Some(w) = lock(&BARS).get(bar).filter(|b| b.1 == window && b.2 == app).map(|b| b.0) else { return say("the bar that was pressed isn't known; nothing opened") };
+    let Some(w) = crate::overlay::bar_pane(bar, window, app) else { return say("the bar that was pressed isn't known; nothing opened") };
     if lock(&PICKER).as_ref().is_some_and(|p| p.window == window && p.going.is_none()) { return; }
     let mut context = None;
     let ran = crate::question::with_pane(app, &w, &mut |_, cx| unsafe {
@@ -495,9 +454,9 @@ unsafe fn open(bar: usize, window: u64, app: u64) {
     });
     let (Ok(()), Some(context)) = (ran, context) else { return say(&format!("not opened: {}", ran.err().unwrap_or("no date format"))) };
     let form = Form::new(system_locale());
-    *lock(&PICKER) = Some(Picker { w, window, app, ns_window: key_window(), context, form, time: 0, refocus: false, since: Instant::now(), going: None });
+    *lock(&PICKER) = Some(Picker { w, window, app, ns_window: key_window_number(), context, form, time: 0, refocus: false, since: Instant::now(), going: None });
     update_active();
-    take_keys();
+    take_input(NAME, false, taken);
     say("opened");
     crate::question::redraw(window, app);
 }
@@ -509,54 +468,21 @@ pub fn follow(running: bool) {
     update_active();
     if let Some((window, app)) = gone {
         say("SendTimestamps was switched off; closed");
-        if !cfg!(test) { dispatch2::DispatchQueue::main().exec_async(|| { let _ = catch_unwind(stop_keys); }); }
+        if !cfg!(test) { dispatch2::DispatchQueue::main().exec_async(|| { let _ = catch_unwind(|| stop_input(NAME)); }); }
         redraw_soon(window, app);
     }
 }
 
 // ------------------------------------------------------------------ the Mac's side
 
-thread_local! {
-    /// The key monitor, while the picker is open (main thread only).
-    static KEYS: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
-}
+/// Whose keys the monitor takes.
+const NAME: &str = "timestamp picker";
 
-fn key_window() -> usize {
-    unsafe {
-        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-        if app.is_null() { return 0; }
-        let window: *mut AnyObject = msg_send![app, keyWindow];
-        window as usize
-    }
-}
-
-/// Hands the picker's window's key presses to the picker until [`stop_keys`].
-fn take_keys() {
-    stop_keys();
-    const KEY_DOWN: u64 = 1 << 10;
-    let handler = RcBlock::new(|event: *mut AnyObject| -> *mut AnyObject {
-        // Null: the key goes no further.
-        if catch_unwind(AssertUnwindSafe(|| unsafe { key_down(event) })).unwrap_or(false) { std::ptr::null_mut() } else { event }
-    });
-    let monitor: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: KEY_DOWN, handler: &*handler] };
-    if monitor.is_none() { say("macOS gave no key monitor; it works with the mouse only"); }
-    let _ = KEYS.try_with(|k| if let Ok(mut k) = k.try_borrow_mut() { *k = monitor; });
-}
-
-fn stop_keys() {
-    let monitor = KEYS.try_with(|k| k.try_borrow_mut().ok().and_then(|mut k| k.take())).ok().flatten();
-    if let Some(m) = monitor { let _: () = unsafe { msg_send![class!(NSEvent), removeMonitor: &*m] }; }
-}
-
-/// A key press anywhere in Discord. True: it was the picker's.
-unsafe fn key_down(event: *mut AnyObject) -> bool {
-    if event.is_null() { return false; }
-    let window: *mut AnyObject = msg_send![event, window];
-    let (code, flags, repeat): (u16, usize, bool) = (msg_send![event, keyCode], msg_send![event, modifierFlags], msg_send![event, isARepeat]);
-    let text: Option<Retained<NSString>> = msg_send![event, charactersIgnoringModifiers];
-    let Some(key) = key_of(code, flags, text.and_then(|t| t.to_string().chars().next())) else { return false };
+/// A key press in the Discord window `window`. True: it was the picker's.
+fn taken(window: isize, input: Input) -> bool {
+    let Input::Key { key, repeat } = input else { return false };
     let mut picker = lock(&PICKER);
-    let Some(p) = picker.as_mut().filter(|p| p.going.is_none() && p.ns_window == window as usize && p.ns_window != 0) else { return false };
+    let Some(p) = picker.as_mut().filter(|p| p.going.is_none() && p.ns_window == window && p.ns_window != 0) else { return false };
     // A question over it, or a held Enter or Space: not again.
     if crate::question::is_open_in(p.window) { return false; }
     if repeat && matches!(key, Key::Enter | Key::Space | Key::Escape) { return true; }
@@ -565,33 +491,6 @@ unsafe fn key_down(event: *mut AnyObject) -> bool {
     drop(picker);
     if outcome != Outcome::Nothing { from_queue(window, app, 0, Box::new(move || unsafe { act(outcome, window, app) })); }
     true
-}
-
-/// What a key means to the picker. `None`: the app's own shortcuts, which go on (quit, close,
-/// hide, minimise, switch windows). Any other key stops here, so nothing is typed behind it.
-fn key_of(code: u16, flags: usize, c: Option<char>) -> Option<Key> {
-    const SHIFT: usize = 1 << 17;
-    const CONTROL: usize = 1 << 18;
-    const OPTION: usize = 1 << 19;
-    const COMMAND: usize = 1 << 20;
-    if flags & COMMAND != 0 {
-        return if matches!(c.map(|c| c.to_ascii_lowercase()), Some('q' | 'w' | 'h' | 'm' | '`')) { None } else { Some(Key::Other) };
-    }
-    Some(match code {
-        53 => Key::Escape,
-        48 => Key::Tab { back: flags & SHIFT != 0 },
-        36 | 76 => Key::Enter,
-        49 => Key::Space,
-        123 => Key::Left,
-        124 => Key::Right,
-        125 if flags & OPTION != 0 => Key::OpenCalendar,
-        125 => Key::Down,
-        126 => Key::Up,
-        116 => Key::PageUp,
-        121 => Key::PageDown,
-        51 | 117 => Key::Erase,
-        _ => match c { Some(c) if flags & CONTROL == 0 && !c.is_control() => Key::Char(c), _ => Key::Other },
-    })
 }
 
 /// How this Mac writes dates (System Settings, Language & Region), its first weekday and names.
@@ -625,20 +524,6 @@ fn system_locale() -> Locale {
 }
 
 // ------------------------------------------------------------------ drawing
-
-/// Drawn text must be `'static`. This keeps the last 1024 pieces used and frees older ones: a
-/// frame draws under 200, and a piece is only read while its frame and the next are built.
-fn shown(text: &str) -> &'static str {
-    static KEPT: Mutex<std::collections::VecDeque<Box<str>>> = Mutex::new(std::collections::VecDeque::new());
-    let mut kept = lock(&KEPT);
-    let found = kept.iter().rposition(|k| &**k == text);
-    let string = found.and_then(|i| kept.remove(i)).unwrap_or_else(|| text.into());
-    if kept.len() >= 1024 { kept.pop_front(); }
-    // SAFETY: see above. The text is on the heap: moving its box doesn't move it.
-    let text: &'static str = unsafe { &*(&*string as *const str) };
-    kept.push_back(string);
-    text
-}
 
 /// Discord's own text for `<t:time:format>`, `now` being now.
 /// Only for times Discord's date library surely takes: it ends on 9999-12-30, and what its
@@ -711,14 +596,6 @@ const NONE: ui::Color = ui::Color(0.0, 0.0, 0.0, 0.0);
 const FIELD: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.06);
 const GREY: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.1);
 const GREEN: ui::Color = ui::Color(0.38, 0.6, 0.45, 1.0);
-
-/// A box that takes its own presses (the card behind doesn't see them).
-unsafe fn pressable(action: u64) -> ui::Div {
-    let mut b = ui::div();
-    ui::block_mouse(&mut b);
-    ui::on_press(&mut b, action);
-    b
-}
 
 /// The card's rows, in pixels: the calendar drops from under the field.
 const TITLE: f32 = 28.0;
@@ -1095,30 +972,11 @@ mod tests {
     }
 
     #[test]
-    fn keys_as_macos_names_them() {
-        assert_eq!(key_of(53, 0, Some('\u{1b}')), Some(Key::Escape));
-        assert_eq!(key_of(48, 1 << 17, Some('\u{19}')), Some(Key::Tab { back: true }));
-        assert_eq!(key_of(125, 1 << 19, None), Some(Key::OpenCalendar));
-        assert_eq!(key_of(18, 0, Some('1')), Some(Key::Char('1')));
-        assert_eq!(key_of(12, 1 << 20, Some('q')), None, "Command-Q still quits");
-        assert_eq!(key_of(9, 1 << 20, Some('v')), Some(Key::Other), "nothing is pasted in the box behind");
-        assert_eq!(key_of(0, 1 << 18, Some('a')), Some(Key::Other));
-    }
-
-    #[test]
     fn this_macs_own_locale_can_be_read() {
         let l = system_locale();
         assert_eq!(l.parts().len(), if l.h24 { 5 } else { 6 });
         assert_eq!((l.months.len(), l.weekdays.len()), (12, 7));
         assert!(l.first_weekday < 7);
-    }
-
-    #[test]
-    fn drawn_text_is_kept_and_reused() {
-        let a = shown("a made-up time");
-        assert_eq!(shown("a made-up time").as_ptr(), a.as_ptr());
-        for i in 0..1000 { shown(&format!("other {i}")); }
-        assert_eq!(a, "a made-up time");
     }
 
     /// The addresses are this build's, on the frozen Discord, and what the calls rest on.

@@ -63,7 +63,7 @@ pub enum MenuKind { #[default] Message, Channel, User, GroupDm, Guild }
 /// What was right-clicked, for [`Plugin::menu_item_visible`] and [`Plugin::on_menu_item`].
 /// Only the ids the host knows are set. (The names `MenuTarget` and `on_menu`
 /// already belong to the older user/channel/guild menu actions.)
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct MenuSubject {
     pub kind: MenuKind,
     pub message_id: Option<u64>,
@@ -74,15 +74,27 @@ pub struct MenuSubject {
     /// screen), if the host knows it: with several accounts signed in, each
     /// sees the same message through its own client.
     pub me: Option<u64>,
+    /// A message's own text as Discord has it now, for plugins that asked
+    /// ([`Ctx::message_text`]); read again for a click. `None`: nobody asked,
+    /// Discord hasn't the message loaded, or it has no text. Never logged (D15).
+    pub text: Option<String>,
 }
 
-/// An icon from Discord's own set, for a context-menu item.
+impl std::fmt::Debug for MenuSubject {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "MenuSubject({:?}, text: {})", self.kind, self.text.is_some()) }
+}
+
+/// An icon for a context-menu item: Discord's own, or `Translate`, Vencord's
+/// (drawn by Vinny if Discord has none like it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MenuIcon { Clock, Trash, Eye }
+pub enum MenuIcon { Clock, Trash, Eye, Translate }
 
 /// How a context-menu item looks: `danger` is Discord's red (as its Delete Message).
+/// `after`: the id of Discord's item it goes right after, in that item's group
+/// (Vencord's `findGroupChildrenByChildId`); if that item isn't there, neither is
+/// this one. `None`: the usual place for plugins' items.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MenuStyle { pub danger: bool, pub icon: Option<MenuIcon> }
+pub struct MenuStyle { pub danger: bool, pub icon: Option<MenuIcon>, pub after: Option<&'static str> }
 
 /// A registered context-menu item, as the host lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -96,7 +108,7 @@ pub struct MenuPlan { pub items: Vec<MenuItem>, pub hide: Vec<&'static str> }
 
 /// An icon for a message hover-toolbar button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HoverIcon { History }
+pub enum HoverIcon { History, Translate }
 
 /// A message hover-toolbar button a running plugin shows (Vencord's
 /// `messagePopoverButton`): `label` is its tooltip.
@@ -126,6 +138,44 @@ pub enum Verdict {
     /// [`Question::resend`] says so, and this plugin then sees [`Clock::confirmed`] with its name;
     /// any other way of closing it sends nothing, and the box keeps its text.
     Ask(Question),
+    /// Nothing is sent yet: a listener that awaits the web ([`Wait`]). The box keeps its text
+    /// meanwhile. Once the answer is there the loader sends the message again, and in that run
+    /// ([`Clock::answer`]) the text from the answer stands where this plugin waited; if the
+    /// message changed in between, it waits again. Only for a sent message: for an edit, and
+    /// where a message can't wait (a new thread's first), the text goes on as it was.
+    Wait(Wait),
+}
+
+/// What a [`Verdict::Wait`] makes of the web's answer: what its (status, body) means.
+#[derive(Clone, Copy)]
+pub struct Reading(pub fn(u16, &str) -> Result<String, String>);
+impl PartialEq for Reading { fn eq(&self, _: &Self) -> bool { true } }
+impl Eq for Reading {}
+impl std::fmt::Debug for Reading {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Reading(..)") }
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Wait {
+    pub url: String,
+    /// What is POSTed there as a form (GET without one). Has the message's text in it: never
+    /// logged, and neither is the address (D15).
+    pub form: Option<String>,
+    /// The new text, or what to tell the user (then nothing is sent, and the box keeps its text).
+    pub read: Reading,
+    /// The plugin that waits: the runtime fills it in.
+    pub by: &'static str,
+}
+impl std::fmt::Debug for Wait {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Wait({})", self.by) }
+}
+
+/// The text a [`Wait`] ended with, for the message sent again: it counts for the same plugin
+/// asking for the same `url` and `form`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Answer { pub by: &'static str, pub url: String, pub form: Option<String>, pub text: String }
+impl std::fmt::Debug for Answer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Answer({})", self.by) }
 }
 
 /// Vencord's `ConfirmModal` (Discord's `Modal` with two actions): a title, a line under it, a
@@ -245,6 +295,12 @@ pub struct Clock<'a> {
     /// The plugin whose [`Verdict::Ask`] the user confirmed: this is the message being sent (or
     /// the edit being saved) again because of it. `None` the first time.
     pub confirmed: Option<&'static str>,
+    /// What a [`Verdict::Wait`] ended with, for the message sent again because of it. The
+    /// runtime uses it; plugins needn't look.
+    pub answer: Option<&'a Answer>,
+    /// This text can't wait (a new thread's first message, or links Vinny itself sends): a
+    /// [`Verdict::Wait`] is passed over, and the other plugins still change the text.
+    pub cant_wait: bool,
 }
 
 /// What Discord itself knows about the custom emoji in outgoing text, and about
@@ -319,7 +375,7 @@ pub struct StickerFact {
 
 impl Clock<'_> {
     /// A fixed clock: `now_ms` in a zone `offset_min` from UTC (for tests).
-    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min, place: Place::default(), emoji: None, sticker: None, confirmed: None } }
+    pub fn fixed(now_ms: u64, offset_min: &'static (dyn Fn(u64) -> Option<i32> + 'static)) -> Clock<'static> { Clock { now_ms, offset_min, place: Place::default(), emoji: None, sticker: None, confirmed: None, answer: None, cant_wait: false } }
 }
 
 /// What a plugin does with an intercepted gateway event (before Discord sees it).
@@ -443,6 +499,11 @@ pub enum Effect {
     /// GETs an outside https URL (Sunbird asks the user for the http permission
     /// once), then applies `then(status, body)`.
     Fetch { url: String, then: ThenFx },
+    /// The same with a form POSTed (`a=b&c=d`, encoded), for text too long or too private for
+    /// an address.
+    /// `by` is the plugin that asks (the runtime sets it): once it stopped, nothing is made of
+    /// the answer.
+    Post { by: &'static str, url: String, form: String, then: ThenFx },
     /// Queries Discord's local cache (read-only SQLite), then applies `then(rows)`.
     /// Rows are empty if the query fails.
     Sql { query: String, args: Vec<String>, then: RowsFx },
@@ -480,10 +541,21 @@ pub enum Effect {
     /// Makes Discord forget a message locally (a deleted one MessageLogger
     /// kept), in `account`'s client (any, if none).
     DropMessage { account: Option<u64>, channel_id: u64, message_id: u64 },
+    /// Vencord's `TranslationAccessory`: what is drawn under the message `id`, or taken away
+    /// (`None`). Gone when its plugin stops, and when its Dismiss is clicked.
+    Translation { id: u64, shown: Option<Translated> },
     /// Saves the plugin's own data (one JSON value, Vencord's DataStore), on
     /// this computer only, for [`Ctx::remembered`] at its next start. `plugin`
     /// is the plugin's name; the runtime sets it to the emitting plugin's.
     Remember { plugin: &'static str, value: Value },
+}
+
+/// A translation, as it is drawn under its message: `text` (Discord's markdown), then
+/// "(translated from {from} - Dismiss)". Never logged (D15).
+#[derive(Clone, PartialEq, Eq)]
+pub struct Translated { pub text: String, pub from: String }
+impl std::fmt::Debug for Translated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Translated(..)") }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -520,6 +592,10 @@ pub trait Host {
     fn hook_send(&mut self, tag: u32) -> Result<Handle, String>;
     /// Text of an edit being saved goes to the plugin ([`Plugin::on_edit_at`]).
     fn hook_edit(&mut self, _tag: u32) -> Result<Handle, String> { Err("can't change edits here".into()) }
+    /// Menus and hover-toolbar buttons on a message come with its text ([`MenuSubject::text`]).
+    fn message_text(&mut self, _tag: u32) -> Result<Handle, String> { Err("can't read Discord's messages here".into()) }
+    /// Translations can be drawn under messages ([`Effect::Translation`]).
+    fn translations(&mut self, _tag: u32) -> Result<Handle, String> { Err("can't draw under messages here".into()) }
     /// Outgoing text with custom emoji comes with what Discord knows about them ([`Clock::emoji`]).
     fn emoji_facts(&mut self, _tag: u32) -> Result<Handle, String> { Err("can't ask Discord about emoji here".into()) }
     /// Discord's emoji checks as Vencord's FakeNitro patches them: role-subscription emoji count as
@@ -580,6 +656,9 @@ pub enum OptKind {
     /// A button, with nothing saved: the loader does what it does and labels it from the
     /// state it keeps (FakeNitro's "Connect my Drive" / "Disconnect").
     Action,
+    /// Text that is saved but not shown among the plugin's settings (Vencord's `hidden: true`):
+    /// changed elsewhere, as Translate's languages are in its own dialog.
+    Hidden(&'static str),
 }
 
 /// A plugin setting, shown in the Vinny menu.
@@ -590,7 +669,7 @@ impl Opt {
     pub fn default_value(&self) -> Value {
         match &self.kind {
             OptKind::Bool(b) => Value::Bool(*b),
-            OptKind::Text(s) | OptKind::Multiline(s) => Value::String((*s).into()),
+            OptKind::Text(s) | OptKind::Multiline(s) | OptKind::Hidden(s) => Value::String((*s).into()),
             OptKind::Rules => Value::String(String::new()),
             OptKind::Number(n) => serde_json::Number::from_f64(*n).map(Value::Number).unwrap_or(Value::Null),
             OptKind::Select { default, .. } => Value::String((*default).into()),
@@ -679,6 +758,16 @@ impl Ctx<'_> {
     /// Sees the text of an edit as it is saved; Vinny calls [`Plugin::on_edit_at`].
     pub fn hook_edit(&mut self, local_tag: u16) -> Result<(), String> {
         let r = self.host.hook_edit(self.tag(local_tag));
+        self.own(r)
+    }
+    /// Has [`MenuSubject::text`] filled in for messages.
+    pub fn message_text(&mut self) -> Result<(), String> {
+        let r = self.host.message_text(self.tag(0));
+        self.own(r)
+    }
+    /// For a plugin that draws under messages ([`Effect::Translation`]).
+    pub fn translations(&mut self) -> Result<(), String> {
+        let r = self.host.translations(self.tag(0));
         self.own(r)
     }
     /// Has [`Clock::emoji`] filled in for text with custom emoji.
@@ -844,6 +933,15 @@ pub trait Plugin {
     /// The hover-toolbar button `tag` was clicked on the message `target`.
     fn on_hover_button(&self, _tag: u16, _target: &MenuSubject, _cfg: &Config) -> Vec<Effect> { Vec::new() }
     fn on_message_action(&self, _tag: u16, _child: Option<u32>, _msg: &MessageInfo, _cfg: &Config) -> Vec<Effect> { Vec::new() }
+}
+
+/// Puts the plugin's name on the effects that carry it.
+fn signed(fx: Vec<Effect>, name: &'static str) -> Vec<Effect> {
+    fx.into_iter().map(|f| match f {
+        Effect::Remember { value, .. } => Effect::Remember { plugin: name, value },
+        Effect::Post { url, form, then, .. } => Effect::Post { by: name, url, form, then },
+        f => f,
+    }).collect()
 }
 
 // A host tag: plugin index in bits 16..31, the plugin's own tag in 0..15.
@@ -1133,7 +1231,8 @@ impl Runtime {
     /// seeing what the one before made of it (Vencord's `_handlePreSend` and
     /// `_handlePreEdit` loops). A `Drop` stops there: nothing is sent. So does an
     /// `Ask`, which carries the asking plugin's name. A plugin that panics is
-    /// passed over, as Vencord passes over a listener that throws.
+    /// passed over, as Vencord passes over a listener that throws; but not Translate
+    /// while it translates what you send, which stops the message.
     pub fn outgoing(&self, kind: Outgoing, tags: &[u32], text: &str, clock: &Clock) -> Verdict {
         let mut now: Option<String> = None;
         // A plugin took the sticker off (only a sent message with one has it to take),
@@ -1159,7 +1258,17 @@ impl Runtime {
                 }
                 Ok(Verdict::Drop) => return Verdict::Drop,
                 Ok(Verdict::Ask(question)) => return Verdict::Ask(Question { by: e.plugin.name(), ..question }),
-                Ok(Verdict::Keep) | Err(_) => {}
+                Ok(Verdict::Wait(w)) if kind == Outgoing::Send => {
+                    let by = e.plugin.name();
+                    match clock.answer.filter(|a| a.by == by && a.url == w.url && a.form == w.form) {
+                        Some(a) => now = Some(a.text.clone()),
+                        None if clock.cant_wait => {}
+                        None => return Verdict::Wait(Wait { by, ..w }),
+                    }
+                }
+                // Translate's Auto Translate: as typed is what the user asked not to send.
+                Err(_) if kind == Outgoing::Send && !clock.cant_wait && e.plugin.name() == "Translate" && e.config.bool("autoTranslate") => return Verdict::Drop,
+                Ok(Verdict::Keep | Verdict::Wait(_)) | Err(_) => {}
             }
         }
         match (now, gif) {
@@ -1190,10 +1299,7 @@ impl Runtime {
     pub fn on_gateway(&self, tag: u32, event: &str, data: &Value, me: Option<u64>) -> Vec<Effect> {
         let Some((e, local)) = self.running(tag) else { return vec![] };
         let name = e.plugin.name();
-        e.plugin.on_gateway(local, event, data, me, &e.config).into_iter().map(|f| match f {
-            Effect::Remember { value, .. } => Effect::Remember { plugin: name, value },
-            f => f,
-        }).collect()
+        signed(e.plugin.on_gateway(local, event, data, me, &e.config), name)
     }
 
     pub fn on_double_tap(&self, tag: u32, msg: &MessageInfo, me: Option<u64>) -> Option<Gesture> {
@@ -1221,7 +1327,7 @@ impl Runtime {
     }
 
     pub fn on_menu_item(&self, tag: u32, target: &MenuSubject) -> Vec<Effect> {
-        self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_menu_item(local, target, &e.config))
+        self.running(tag).map_or_else(Vec::new, |(e, local)| signed(e.plugin.on_menu_item(local, target, &e.config), e.plugin.name()))
     }
 
     /// Everything running plugins do to the menu opening on `target`: their
@@ -1258,7 +1364,7 @@ impl Runtime {
     }
 
     pub fn on_hover_button(&self, tag: u32, target: &MenuSubject) -> Vec<Effect> {
-        self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_hover_button(local, target, &e.config))
+        self.running(tag).map_or_else(Vec::new, |(e, local)| signed(e.plugin.on_hover_button(local, target, &e.config), e.plugin.name()))
     }
 
     pub fn on_message_action(&self, tag: u32, child: Option<u32>, msg: &MessageInfo) -> Vec<Effect> {
@@ -1444,6 +1550,50 @@ pub mod tests {
             match self.1 { "x" => Verdict::Drop, "p" => panic!("a plugin's bug"), l => Verdict::Replace(format!("{text}{l}")) }
         }
         fn on_edit_at(&self, _: u16, text: &str, _: &Clock, _: &Config) -> Verdict { Verdict::Replace(format!("{text}{}!", self.1)) }
+    }
+
+    #[test]
+    fn a_bug_in_auto_translate_sends_nothing() {
+        let mut rt = Runtime::new(vec![Box::new(Letter("A", "a", false)), Box::new(Letter("Translate", "p", false))]);
+        let mut h = FakeHost::default();
+        for p in ["A", "Translate"] { rt.set_enabled(&mut h, p, true); }
+        let tags = [encode_tag(0, 1), encode_tag(1, 1)];
+        let clock = Clock::fixed(0, &|_| Some(0));
+        assert_eq!(rt.outgoing(Outgoing::Send, &tags, "hi", &clock), Verdict::Replace("hia".into()), "Auto Translate off: passed over");
+        rt.set_option(&mut h, "Translate", "autoTranslate", Value::Bool(true));
+        assert_eq!(rt.outgoing(Outgoing::Send, &tags, "hi", &clock), Verdict::Drop);
+        assert_ne!(rt.outgoing(Outgoing::Edit, &tags, "hi", &clock), Verdict::Drop, "an edit is never translated");
+        assert_eq!(rt.outgoing(Outgoing::Send, &tags, "hi", &Clock { cant_wait: true, ..clock }), Verdict::Replace("hia".into()));
+    }
+
+    /// Waits for the web, asking for the text it was given.
+    struct Waiter;
+    impl Plugin for Waiter {
+        fn name(&self) -> &'static str { "Waiter" }
+        fn description(&self) -> &'static str { "" }
+        fn enabled_by_default(&self) -> bool { true }
+        fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.hook_send(0) }
+        fn on_send(&self, _: u16, text: &str, _: &Config) -> Verdict { Verdict::Wait(Wait { url: "https://x/".into(), form: Some(text.into()), read: Reading(|_, b| Ok(b.into())), by: "" }) }
+        fn on_edit_at(&self, _: u16, text: &str, _: &Clock, c: &Config) -> Verdict { self.on_send(0, text, c) }
+    }
+
+    #[test]
+    fn a_message_waits_for_the_web_and_goes_on_from_there() {
+        let mut rt = Runtime::new(vec![Box::new(Letter("A", "a", true)), Box::new(Waiter), Box::new(Letter("C", "c", true))]);
+        let mut h = FakeHost::default();
+        for p in ["A", "C"] { rt.set_enabled(&mut h, p, true); }
+        rt.start_enabled(&mut h);
+        let tags = [encode_tag(0, 0), encode_tag(1, 0), encode_tag(2, 0)];
+        let clock = Clock::fixed(0, &|_| Some(0));
+        let Verdict::Wait(w) = rt.outgoing(Outgoing::Send, &tags, "hi", &clock) else { panic!("nothing is sent yet") };
+        assert_eq!((w.by, w.form.as_deref()), ("Waiter", Some("hia")), "it sees the plugins before it");
+        let answer = Answer { by: "Waiter", url: w.url, form: w.form, text: "HI".into() };
+        let again = Clock { answer: Some(&answer), ..Clock::fixed(0, &|_| Some(0)) };
+        assert_eq!(rt.outgoing(Outgoing::Send, &tags, "hi", &again), Verdict::Replace("HIc".into()), "the plugins after it see the answer");
+        assert!(matches!(rt.outgoing(Outgoing::Send, &tags, "yo", &again), Verdict::Wait(_)), "another text: asked again");
+        assert!(matches!(rt.outgoing(Outgoing::Edit, &tags, "hi", &clock), Verdict::Replace(_)), "an edit never waits");
+        let cant = Clock { cant_wait: true, ..Clock::fixed(0, &|_| Some(0)) };
+        assert_eq!(rt.outgoing(Outgoing::Send, &tags, "hi", &cant), Verdict::Replace("hiac".into()), "where it can't wait, the others still count");
     }
 
     #[test]

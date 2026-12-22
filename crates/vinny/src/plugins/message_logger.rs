@@ -68,9 +68,9 @@ impl Logged {
     }
 }
 
-const MESSAGE_STYLE: MenuStyle = MenuStyle { danger: true, icon: Some(MenuIcon::Clock) };
-const CHANNEL_STYLE: MenuStyle = MenuStyle { danger: true, icon: None };
-const TOGGLE_STYLE: MenuStyle = MenuStyle { danger: false, icon: Some(MenuIcon::Eye) };
+const MESSAGE_STYLE: MenuStyle = MenuStyle { danger: true, icon: Some(MenuIcon::Clock), after: None };
+const CHANNEL_STYLE: MenuStyle = MenuStyle { danger: true, icon: None, after: None };
+const TOGGLE_STYLE: MenuStyle = MenuStyle { danger: false, icon: Some(MenuIcon::Eye), after: None };
 
 /// Discord's items Vencord takes off a deleted message's menu: its `buttonsToRemove`
 /// (Phoenix uses the same ids), and what its "Remove the first section if message
@@ -1047,7 +1047,7 @@ mod tests {
     fn dm(id: &str, channel: &str) -> Value { json!({"id": id, "channel_id": channel, "author": {"id": "5"}, "content": "x"}) }
     fn edit(p: &MessageLogger, id: &str, text: &str) { p.on_rewrite(0, "MESSAGE_UPDATE", &json!({"id": id, "content": text}), Some(9), &cfg()); }
     fn target(kind: MenuKind, message: Option<u64>, channel: Option<u64>, guild: Option<u64>) -> MenuSubject {
-        MenuSubject { kind, message_id: message, channel_id: channel, guild_id: guild, user_id: None, me: Some(9) }
+        MenuSubject { kind, message_id: message, channel_id: channel, guild_id: guild, user_id: None, me: Some(9), text: None }
     }
     fn reset(id: u64) -> Effect { Effect::MessageLook { account: Some(9), id, deleted: false, plain: false, edits: vec![], gone: vec![], gone_at: vec![] } }
     fn drop_in(channel_id: u64, message_id: u64) -> Effect { Effect::DropMessage { account: Some(9), channel_id, message_id } }

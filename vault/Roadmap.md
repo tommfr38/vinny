@@ -93,6 +93,8 @@
   - [x] SendTimestamps: the message bar's calendar button and Timestamp Picker (2026-12-22)
   - [x] The first message of a new thread goes through the plugins (2026-12-22)
   - [ ] The same for forum and media posts: built, not seen on screen (no forum channel to test in)
+  - [x] Translate with Google (2026-12-22), seen on screen ([[Research/Translate]])
+  - [ ] Translate: DeepL and Kagi
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
 
 ## Plugins on own hooks (2026-12-13, see [[Handoff Plugins]])

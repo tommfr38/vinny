@@ -13,7 +13,13 @@
 //! and colour written where Discord's setters write them, the click handler an
 //! `Rc<dyn Fn>` in Discord's allocator, pushed with Discord's `Vec::push`.
 //! Where Vencord puts them: in the group holding "Mark As Read" on the sidebar
-//! menus, in a group of their own at the end of the message menu.
+//! menus, in a group of their own at the end of the message menu, or right after
+//! one of Discord's items if the plugin names it (`MenuStyle::after`).
+//!
+//! With a plugin that wants the message's text (Translate), a message menu's
+//! subject has it: the text selected in the message if there is one (the menu's
+//! props carry it, for Discord's own "Search with Google"), else the message's
+//! (`message_text.rs`). `Research/Translate Menu.md`.
 //!
 //! A click sends the item and its target to the vinny thread; what the plugin
 //! does then (dropping messages from Discord's cache) runs off the UI thread.
@@ -46,6 +52,12 @@ const DANGER: u8 = 2;
 
 /// The channel and message ids in the message menu's props (also the quick row's).
 const MESSAGE_PROPS_IDS: u64 = 0x90;
+/// In the message menu's props: the text selected in the message, an
+/// `Option<String>` (capacity -1: none, pointer, length). Discord makes "Search
+/// with Google" of it, and leaves the quick reactions out if there is one.
+const MESSAGE_PROPS_SELECTED: u64 = 0x10;
+/// More than a message can have.
+const LONGEST_SELECTED: u64 = 1 << 20;
 
 struct Builder { name: &'static str, kind: MenuKind, range: (u64, u64, u64) }
 const BUILDERS: [Builder; 5] = [
@@ -83,6 +95,20 @@ const LAYOUT_WITNESSES: [(u64, u64, u64); 4] = [
     (0x71ff8f8, 0x71ff93c, 0xd1b31de706aaaa8b),
 ];
 
+/// Not called, but read for the message menu: Discord's "Search with Google"
+/// address, which the builder makes of the selected text; whether the quick
+/// reactions show; and the first step of the builder that takes the cache's lock,
+/// which shows that nobody holds it when the builder starts.
+const MESSAGE_WITNESSES: [(u64, u64, u64); 5] = [
+    (0xa8fc5f0, 0xa8fc684, 0xd861849350684f37),
+    (0x3c3df10, 0x3c3df9c, 0x6e4caa59d5d31171),
+    (0x3a30934, 0x3a309b0, 0xacd4f698b69a985e),
+    (0x7c1a734, 0x7c1a738, 0xacfa9e92632a736b),
+    (0xbc73ac4, 0xbc73ad4, 0xe4fc3e516754011e),
+];
+/// Whether [`MESSAGE_WITNESSES`] are as known. Without them menus have no text.
+static TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The message menu's quick-reaction row: `row(&message, _, _, cx) -> Vec<MenuItem>`
 /// (x8), the message's channel and id at +0x90 and +0x98 of x0, as in the
 /// builder's props. Its callers append the menu's items to the row's Vec (0x220 a piece).
@@ -117,8 +143,9 @@ struct Fns { entry_new: u64, push: u64, alloc: u64, drop_item: Option<u64>, mark
 static FNS: OnceLock<Fns> = OnceLock::new();
 
 thread_local! {
-    /// Builder calls under way on this thread: (which, out Vec, target), innermost last.
-    static CALLS: RefCell<Vec<(u64, u64, Option<MenuSubject>)>> = const { RefCell::new(Vec::new()) };
+    /// Builder calls under way on this thread: (which, out Vec, target,
+    /// whether its text is a selection), innermost last.
+    static CALLS: RefCell<Vec<(u64, u64, Option<MenuSubject>, bool)>> = const { RefCell::new(Vec::new()) };
 }
 
 fn word(b: &[u8], i: usize) -> u64 { u64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()) }
@@ -148,14 +175,35 @@ fn subject(kind: MenuKind, r: &[u64; 9]) -> Option<MenuSubject> {
     Some(s)
 }
 
+/// The text selected in the message a menu opens on, from the menu's props.
+fn selected(props: u64) -> Option<String> {
+    let s = safe_read(props.checked_add(MESSAGE_PROPS_SELECTED)?, 24)?;
+    let (cap, ptr, len) = (word(&s, 0), word(&s, 1), word(&s, 2));
+    if cap == u64::MAX || len == 0 || len > cap || len > LONGEST_SELECTED { return None; }
+    String::from_utf8(safe_read(ptr, len as usize)?).ok()
+}
+
+/// Puts the text in a message menu's subject, if a plugin wants it: the selected
+/// text (then true), else the message's. Before the builder runs: it takes the
+/// cache's lock itself, so this thread doesn't hold it yet.
+fn with_text(s: &mut MenuSubject, props: u64) -> bool {
+    if s.kind != MenuKind::Message || !TEXT.load(std::sync::atomic::Ordering::Relaxed) || !crate::native::message_text_wanted() { return false; }
+    s.text = selected(props);
+    if s.text.is_some() { return true; }
+    s.text = crate::message_text::for_menu(s);
+    false
+}
+
 extern "C" fn before(which: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
         let regs = unsafe { &*regs };
-        let s = BUILDERS.get(which as usize).and_then(|b| subject(b.kind, regs));
+        let mut s = BUILDERS.get(which as usize).and_then(|b| subject(b.kind, regs));
+        // A failure here must not lose the call below: the menu would go without its items.
+        let selected = s.as_mut().is_some_and(|s| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_text(s, regs[0]))).unwrap_or(false));
         CALLS.with(|c| {
             let mut c = c.borrow_mut();
             if c.len() > 32 { c.remove(0); }
-            c.push((which, regs[8], s));
+            c.push((which, regs[8], s, selected));
         });
     });
 }
@@ -167,7 +215,7 @@ extern "C" fn row_before(_: u64, regs: *const [u64; 9]) {
         CALLS.with(|c| {
             let mut c = c.borrow_mut();
             if c.len() > 32 { c.remove(0); }
-            c.push((ROW, regs[8], s));
+            c.push((ROW, regs[8], s, false));
         });
     });
 }
@@ -175,7 +223,7 @@ extern "C" fn row_before(_: u64, regs: *const [u64; 9]) {
 /// The quick-reaction row is built: empty it if a plugin hides it.
 extern "C" fn row_after(_: u64, _: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
-        let Some((ROW, out, Some(s))) = CALLS.with(|c| c.borrow_mut().pop()) else { return };
+        let Some((ROW, out, Some(s), _)) = CALLS.with(|c| c.borrow_mut().pop()) else { return };
         let Some(drop) = FNS.get().and_then(|f| f.drop_item) else { return };
         if !vec_at(out).is_some_and(|(_, len)| len > 0) { return; }
         if !crate::native::menu_plan(s).hide.contains(&QUICK_REACTIONS) { return; }
@@ -186,7 +234,7 @@ extern "C" fn row_after(_: u64, _: *const [u64; 9]) {
 
 extern "C" fn after(_: u64, _: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
-        let Some((which, out, s)) = CALLS.with(|c| c.borrow_mut().pop()) else { return };
+        let Some((which, out, s, selected)) = CALLS.with(|c| c.borrow_mut().pop()) else { return };
         let Some(f) = FNS.get() else { return };
         let first = first_open(which as usize);
         let built = if first { shape(out, &f.mark_read) } else { String::new() };
@@ -199,7 +247,7 @@ extern "C" fn after(_: u64, _: *const [u64; 9]) {
             Some(d) if !plan.hide.is_empty() => unsafe { hide_items(std::mem::transmute::<usize, DropItem>(d as usize), out, &plan.hide) },
             _ => 0,
         };
-        let added = match &s { Some(s) => unsafe { add_items(f, out, s, &plan.items) }, None => 0 };
+        let added = match &s { Some(s) => unsafe { add_items(f, out, s, selected, &plan.items) }, None => 0 };
         let first_hidden = hidden > 0 && first_hide();
         if first { log_first(which as usize, &s, &built, added, hidden); }
         else if first_hidden { crate::log(&format!("menu: took {hidden} of Discord's items out of a menu for the first time")); }
@@ -337,34 +385,50 @@ unsafe fn take_items(drop: DropItem, out: u64, pick: impl Fn(u64) -> bool) -> us
     count
 }}
 
-/// Adds `items` (for `s`) to the menu in `out`; how many items went in.
-unsafe fn add_items(f: &Fns, out: u64, s: &MenuSubject, items: &[MenuItem]) -> usize { unsafe {
+/// Adds `items` (for `s`, whose text is a selection or not) to the menu in
+/// `out`; how many items went in.
+unsafe fn add_items(f: &Fns, out: u64, s: &MenuSubject, selected: bool, items: &[MenuItem]) -> usize { unsafe {
     let Some((ptr, len)) = vec_at(out) else { return 0 };
     if len == 0 || items.is_empty() { return 0; }
+    let (placed, usual): (Vec<&MenuItem>, Vec<&MenuItem>) = items.iter().partition(|i| i.style.after.is_some());
     let push: Push = std::mem::transmute(f.push as usize);
     let place = if s.kind == MenuKind::Message { None } else { end_of_mark_read_group(ptr, len, &f.mark_read) };
     let mut added = 0;
-    if place.is_none() {
+    if place.is_none() && !usual.is_empty() {
         // A group of their own at the end.
         let mut sep = Item([0; ITEM / 8]);
         sep.0[0] = SEPARATOR;
         push(out as *mut [u64; 3], &sep);
         added += 1;
     }
-    for i in items {
-        let Some(item) = action(f, i, s) else { continue };
+    for i in usual {
+        let Some(item) = action(f, i, s, selected) else { continue };
         push(out as *mut [u64; 3], &item);
         std::mem::forget(item); // moved into the Vec
         added += 1;
     }
     // Into the "Mark As Read" group: what was added moves from the end to there.
-    if let (Some(at), Some((ptr, now))) = (place, vec_at(out)) {
-        if now == len + added && added > 0 && at < len {
-            let all = std::slice::from_raw_parts_mut(ptr as *mut u8, now * ITEM);
-            all[at * ITEM..].rotate_right(added * ITEM);
-        }
+    if let Some(at) = place && added > 0 { last_to(out, at, added, len + added); }
+    // Right after one of Discord's items, each as Vencord's `splice` puts it: the
+    // last one is nearest. Without Discord's item, none.
+    for i in placed {
+        let Some((ptr, len)) = vec_at(out) else { break };
+        let Some(at) = i.style.after.and_then(|after| (0..len).find(|&n| item_id(ptr + (n * ITEM) as u64).as_deref() == Some(after))) else { continue };
+        let Some(item) = action(f, i, s, selected) else { continue };
+        push(out as *mut [u64; 3], &item);
+        std::mem::forget(item); // moved into the Vec
+        last_to(out, at + 1, 1, len + 1);
+        added += 1;
     }
     added
+}}
+
+/// Moves the last `n` items of the menu in `out` to the place `at`, if it has `len` items.
+unsafe fn last_to(out: u64, at: usize, n: usize, len: usize) { unsafe {
+    if let Some((ptr, now)) = vec_at(out) && now == len && at + n < len {
+        let all = std::slice::from_raw_parts_mut(ptr as *mut u8, now * ITEM);
+        all[at * ITEM..].rotate_right(n * ITEM);
+    }
 }}
 
 /// Element ids of the items, one per tag, kept for good (Discord's entries hold them as static strings).
@@ -375,10 +439,13 @@ fn element_id(tag: u32) -> &'static str {
     ids.get_or_insert_with(HashMap::new).entry(tag).or_insert_with(|| Box::leak(format!("vinny-menu-{tag}").into_boxed_str()))
 }
 
+/// `icons/Language.svg`, the "文A" of Discord's own Translate item.
+pub const TRANSLATE: u16 = 0x178;
+
 /// Discord's icon numbers: the place in its alphabetical list of icon names.
 /// Clock and Trash are also what its own items use (Reminder, Delete Message).
 fn icon(i: MenuIcon) -> u16 {
-    match i { MenuIcon::Clock => 0x88, MenuIcon::Trash => 0x288, MenuIcon::Eye => 0x11f }
+    match i { MenuIcon::Clock => 0x88, MenuIcon::Trash => 0x288, MenuIcon::Eye => 0x11f, MenuIcon::Translate => TRANSLATE }
 }
 
 /// Sets an entry's id, icon and colour where Discord's setters put them.
@@ -394,7 +461,12 @@ fn style_entry(entry: &mut [u64; ENTRY / 8], id: &'static str, style: MenuStyle)
 
 /// What a Vinny item's click handler holds: its plugin item and the menu's target.
 #[repr(C)]
-struct Click { tag: u64, kind: u64, message: u64, channel: u64, guild: u64, user: u64 }
+struct Click {
+    tag: u64, kind: u64, message: u64, channel: u64, guild: u64, user: u64,
+    /// The text the menu opened with, and whether it is a selection. Vinny's own
+    /// memory, freed by [`drop_click`] when Discord drops the handler.
+    text: Option<Box<str>>, selected: bool,
+}
 /// An `Rc<dyn Fn>`'s allocation: the counts, then the closure.
 #[repr(C)]
 struct RcBox { strong: u64, weak: u64, click: Click }
@@ -402,7 +474,7 @@ struct RcBox { strong: u64, weak: u64, click: Click }
 const KINDS: [MenuKind; 5] = [MenuKind::Message, MenuKind::Channel, MenuKind::User, MenuKind::GroupDm, MenuKind::Guild];
 
 /// One action item: Discord's entry with the label and style, Vinny's click handler.
-unsafe fn action(f: &Fns, i: &MenuItem, s: &MenuSubject) -> Option<Item> { unsafe {
+unsafe fn action(f: &Fns, i: &MenuItem, s: &MenuSubject, selected: bool) -> Option<Item> { unsafe {
     let entry_new: EntryNew = std::mem::transmute(f.entry_new as usize);
     let alloc: Alloc = std::mem::transmute(f.alloc as usize);
     // Discord frees it (Rc drop → its dealloc with the vtable's size and align), so it allocates it.
@@ -418,6 +490,8 @@ unsafe fn action(f: &Fns, i: &MenuItem, s: &MenuSubject) -> Option<Item> { unsaf
             channel: s.channel_id.unwrap_or(0),
             guild: s.guild_id.unwrap_or(0),
             user: s.user_id.unwrap_or(0),
+            text: s.text.as_deref().map(Into::into),
+            selected,
         },
     });
     let label = crate::settings_page::static_string(i.label);
@@ -437,21 +511,26 @@ unsafe fn action(f: &Fns, i: &MenuItem, s: &MenuSubject) -> Option<Item> { unsaf
 
 #[repr(C)] struct VTable([*const (); 6]);
 unsafe impl Sync for VTable {}
-unsafe extern "C" fn nothing_to_drop(_: *mut u8) {}
+unsafe extern "C" fn drop_click(click: *mut Click) {
+    let _ = std::panic::catch_unwind(|| unsafe { std::ptr::drop_in_place(click) });
+}
 /// A click on a Vinny item; after the closure come gpui's arguments (x3 = `&mut App`).
 /// 687742's handlers answered true when they handled it; this build's leave no answer.
 unsafe extern "C-unwind" fn clicked(data: *const Click, _: u64, _: u64, _: u64) -> bool {
     std::panic::catch_unwind(|| {
-        let c = unsafe { data.read() };
+        let c = unsafe { &*data };
         let some = |v: u64| (v != 0).then_some(v);
-        let s = MenuSubject { kind: KINDS[c.kind as usize % KINDS.len()], message_id: some(c.message), channel_id: some(c.channel), guild_id: some(c.guild), user_id: some(c.user), me: crate::gateway::screen_account() };
+        let s = MenuSubject { kind: KINDS[c.kind as usize % KINDS.len()], message_id: some(c.message), channel_id: some(c.channel), guild_id: some(c.guild), user_id: some(c.user), me: crate::gateway::screen_account(), text: c.text.as_deref().map(str::to_string) };
         crate::log(&format!("menu: a Vinny item was clicked ({:?} menu)", s.kind));
-        crate::native::send(crate::native::Work::MenuClick(c.tag as u32, s));
+        let tag = c.tag as u32;
+        let pass = move |s| crate::native::send(crate::native::Work::MenuClick(tag, s));
+        // The message's own text is read again (it may have been edited since); a selection is what it was.
+        if s.text.is_some() && !c.selected { crate::message_text::click(s, pass) } else { pass(s) }
     }).is_ok()
 }
 /// drop, size, align (of the closure), call_once, call_mut, call.
 static CLICK: VTable = VTable([
-    nothing_to_drop as *const (), std::mem::size_of::<Click>() as *const (), std::mem::align_of::<Click>() as *const (),
+    drop_click as *const (), std::mem::size_of::<Click>() as *const (), std::mem::align_of::<Click>() as *const (),
     clicked as *const (), clicked as *const (), clicked as *const (),
 ]);
 
@@ -473,6 +552,9 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<Vec<&'static 
         crate::log(&format!("menus: Discord's menu item drop at +{:#x} isn't what Vinny knows; plugins can't take items out", DROP_ITEM.0));
         None
     };
+    let text = MESSAGE_WITNESSES.iter().find(|r| crate::settings_menu::section_hash(m, **r) != Some(r.2));
+    if let Some(r) = text { crate::log(&format!("menus: code at +{:#x} isn't what Vinny knows; plugins don't get a message's text (no Translate in its menu)", r.0)); }
+    TEXT.store(text.is_none(), std::sync::atomic::Ordering::Relaxed);
     let _ = FNS.set(Fns { entry_new: at(ENTRY_NEW.0), push: at(PUSH.0), alloc: at(ALLOC.0), drop_item, mark_read });
     let mut hooked = vec![];
     for (i, b) in BUILDERS.iter().enumerate() {
@@ -655,7 +737,7 @@ mod tests {
         let mut e = [0u64; ENTRY / 8];
         e[ENTRY_ID / 8] = 0xff;
         e[ENTRY_ICON / 8] = 0xffff;
-        style_entry(&mut e, "vinny-menu-1", MenuStyle { danger: true, icon: Some(MenuIcon::Clock) });
+        style_entry(&mut e, "vinny-menu-1", MenuStyle { danger: true, icon: Some(MenuIcon::Clock), after: None });
         assert_eq!(shared_string(e.as_ptr() as u64 + ENTRY_ID as u64).as_deref(), Some("vinny-menu-1"));
         let b = unsafe { std::slice::from_raw_parts(e.as_ptr() as *const u8, ENTRY) };
         assert_eq!(u16::from_le_bytes([b[ENTRY_ICON], b[ENTRY_ICON + 1]]), 0x88);
@@ -677,6 +759,84 @@ mod tests {
     }
 
     #[test]
+    fn the_selected_text_is_read_from_the_menus_props() {
+        let text = "part of a message";
+        let mut props = [0u64; 0xd0 / 8];
+        let at = props.as_ptr() as u64;
+        props[2..5].copy_from_slice(&[64, text.as_ptr() as u64, text.len() as u64]);
+        assert_eq!(selected(at).as_deref(), Some(text));
+        for none in [[u64::MAX, 0, 0], [0, 1, 0], [4, text.as_ptr() as u64, 5], [u64::MAX, text.as_ptr() as u64, 4], [64, 8, 4], [1 << 40, text.as_ptr() as u64, 1 << 30]] {
+            props[2..5].copy_from_slice(&none);
+            assert_eq!(selected(at), None, "{none:?}");
+        }
+    }
+
+    unsafe extern "C-unwind" fn test_entry(label: *const [u64; 3], _: u32, _: u32) -> Entry {
+        let mut e = Entry([0; ENTRY / 8]);
+        e.0[0x90 / 8..0x90 / 8 + 3].copy_from_slice(unsafe { &*label });
+        e.0[ENTRY_ID / 8] = 0xff;
+        e
+    }
+    unsafe extern "C-unwind" fn test_push(vec: *mut [u64; 3], item: *const Item) { unsafe {
+        let v = &mut *vec;
+        assert!(v[2] < v[0], "room for it");
+        ((v[1] + v[2] * ITEM as u64) as *mut Item).write(item.read());
+        v[2] += 1;
+    }}
+    unsafe extern "C-unwind" fn test_alloc(size: usize, align: usize) -> *mut u8 { unsafe { std::alloc::alloc_zeroed(std::alloc::Layout::from_size_align(size, align).unwrap()) } }
+
+    /// The menu `spec` with `items` added: "|", Discord's ids, and the added items' tags as "+1".
+    fn adding(kind: MenuKind, spec: &[&'static str], items: &[(u32, Option<&'static str>)]) -> (Vec<String>, usize) {
+        let f = Fns { entry_new: test_entry as *const () as u64, push: test_push as *const () as u64, alloc: test_alloc as *const () as u64, drop_item: None, mark_read: vec![] };
+        let (mut menu, mut vec) = build(spec);
+        menu.resize((spec.len() + 8) * ITEM / 8, 0);
+        (vec[0], vec[1]) = (spec.len() as u64 + 8, menu.as_ptr() as u64);
+        let items: Vec<MenuItem> = items.iter().map(|&(tag, after)| MenuItem { plugin: "Test", tag, label: "Test", style: MenuStyle { after, ..Default::default() } }).collect();
+        let s = MenuSubject { kind, message_id: Some(CH), text: Some("text".into()), ..Default::default() };
+        let added = unsafe { add_items(&f, vec.as_mut_ptr() as u64, &s, false, &items) };
+        let names = (0..vec[2] as usize).map(|i| {
+            let at = vec[1] + (i * ITEM) as u64;
+            if kind_of(at) == Some(SEPARATOR) { return "|".into(); }
+            let id = item_id(at).unwrap_or("-".into());
+            id.strip_prefix("vinny-menu-").map_or(id.clone(), |tag| format!("+{tag}"))
+        }).collect();
+        (names, added)
+    }
+
+    #[test]
+    fn an_item_goes_right_after_the_one_it_names() {
+        const COPY: Option<&str> = Some("copy-text");
+        let message = ["add-reaction", "|", "reply", "|", "copy-text", "pin", "|", "delete"];
+        let add = |items: &[(u32, Option<&'static str>)]| adding(MenuKind::Message, &message, items);
+        assert_eq!(add(&[(1, COPY)]), (vec!["add-reaction", "|", "reply", "|", "copy-text", "+1", "pin", "|", "delete"].into_iter().map(String::from).collect(), 1), "alone: no separator, no group");
+        assert_eq!(add(&[(2, None), (3, None)]).0[8..], ["|", "+2", "+3"], "the others as ever");
+        // Both kinds, whichever plugin comes first.
+        for items in [[(1, COPY), (2, None), (3, None)], [(2, None), (3, None), (1, COPY)]] {
+            let (names, added) = add(&items);
+            assert_eq!(names, ["add-reaction", "|", "reply", "|", "copy-text", "+1", "pin", "|", "delete", "|", "+2", "+3"]);
+            assert_eq!(added, 4);
+        }
+        // Two after the same one: Vencord's second splice pushes the first down.
+        assert_eq!(add(&[(1, COPY), (4, COPY)]).0[4..8], ["copy-text", "+4", "+1", "pin"]);
+        // No Copy Text: not there, and nothing else changes.
+        assert_eq!(adding(MenuKind::Message, &["reply", "|", "copy-id"], &[(1, COPY)]), (vec!["reply".into(), "|".into(), "copy-id".into()], 0));
+        assert_eq!(adding(MenuKind::Message, &["reply"], &[(1, COPY), (2, None)]).0, ["reply", "|", "+2"]);
+        // The last item, and the only one.
+        assert_eq!(adding(MenuKind::Message, &["reply", "copy-text"], &[(1, COPY)]).0, ["reply", "copy-text", "+1"]);
+        // On a kept delete, what MessageLogger leaves.
+        assert_eq!(adding(MenuKind::Message, &["copy-text", "copy-link", "|", "copy-id"], &[(2, None), (1, COPY)]).0, ["copy-text", "+1", "copy-link", "|", "copy-id", "|", "+2"]);
+        // A sidebar menu keeps its place for the others too.
+        assert_eq!(adding(MenuKind::Channel, &["mark-channel-read", "|", "copy-id"], &[(2, None), (1, Some("copy-id"))]).0, ["mark-channel-read", "+2", "|", "copy-id", "+1"]);
+    }
+
+    #[test]
+    fn a_dropped_handler_frees_its_text() {
+        let mut click = std::mem::ManuallyDrop::new(Click { tag: 1, kind: 0, message: CH, channel: CH, guild: 0, user: 0, text: Some("text".into()), selected: true });
+        assert!(CLICK.0[0] as usize == drop_click as *const () as usize && CLICK.0[1] as usize == std::mem::size_of::<Click>());
+        unsafe { drop_click(&mut *click) }; // once, as Discord does; leaks or a second free show under the allocator's checks
+    }
+
+    #[test]
     fn short_ids_are_inline() {
         let mut s = [0u8; 24];
         s[0] = 4;
@@ -693,7 +853,7 @@ mod tests {
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let builders = BUILDERS.iter().map(|b| b.range);
         let all = [ENTRY_NEW, PUSH, ALLOC, QUICK_ROW, DROP_ITEM].into_iter()
-            .chain(RC_WITNESSES).chain(LAYOUT_WITNESSES).chain(MARK_READ_HANDLERS).chain(builders.clone());
+            .chain(RC_WITNESSES).chain(LAYOUT_WITNESSES).chain(MARK_READ_HANDLERS).chain(MESSAGE_WITNESSES).chain(builders.clone());
         for range in all { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in builders.chain([QUICK_ROW]) { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
         // The sizes and places the witnesses show, decoded.
@@ -708,6 +868,17 @@ mod tests {
         assert!(words(PUSH).contains(&mov_w2(ITEM)), "push copies an item");
         assert!(words(LAYOUT_WITNESSES[2]).contains(&(0x7900_0101 | (ENTRY_ICON as u32 / 2) << 10)), "strh w1, [x8, icon]");
         assert!(words(LAYOUT_WITNESSES[3]).contains(&(0x3900_0101 | (ENTRY_COLOUR as u32) << 10)), "strb w1, [x8, colour]");
+        // The builder: `ldr x8, [x19, #0x10]`, then `ldp x0, x1, [x19, #0x18]` (pointer, length)
+        // into the "Search with Google" address; its first cache lock, before any branch around it.
+        let builder = words(BUILDERS[4].range);
+        let word_at = |at: u64| builder[((at - BUILDERS[4].range.0) / 4) as usize];
+        let calls = |at: u64, to: u64| word_at(at) >> 26 == 0b100101 && (at as i64 + (((word_at(at) << 6) as i32) >> 6) as i64 * 4) as u64 == to;
+        assert_eq!([word_at(0x3c3e90c), word_at(0x3c3e918)], [0xf940_0000 | (MESSAGE_PROPS_SELECTED as u32 / 8) << 10 | 19 << 5 | 8, 0xa940_0000 | (MESSAGE_PROPS_SELECTED as u32 / 8 + 1) << 15 | 1 << 10 | 19 << 5]);
+        assert!(calls(0x3c3e920, MESSAGE_WITNESSES[0].0) && calls(0x3c3e71c, MESSAGE_WITNESSES[2].0));
+        // Discord's own names: "copy-text", and its Translate item's icon.
+        let at = |off: u64, len: usize| &file[off as usize..off as usize + len];
+        assert_eq!((at(0x10cc8212, 9), at(0x10cc0d6e + 6, 1), at(0x10cc0d6e + 7, 1)), (&b"copy-text"[..], &[((0x3bdb440 - 0x3bdb2fc) / 4) as u8][..], &[((0x3bdb3c8 - 0x3bdb2fc) / 4) as u8][..]));
+        assert_eq!(at(0x3bdb588, 4), (0x5280_0000u32 | (TRANSLATE as u32) << 5).to_le_bytes());
         // ldp x24, x8, [x0, #ids]: the quick row reads the channel and the message.
         assert!(words(QUICK_ROW).contains(&(0xa940_0000 | (MESSAGE_PROPS_IDS as u32 / 8) << 15 | 8 << 10 | 24)), "the ids in the message props");
     }

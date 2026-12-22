@@ -418,6 +418,7 @@ pub fn parse(regs: &[u64; 9]) {
     CLIENT.with(|c| c.set(regs[0]));
     crate::forget::seen(regs[0]);
     research_bulk(regs[1]);
+    research_delete(regs[1]);
     let wanted = REWRITTEN.lock().map(|w| w.clone()).unwrap_or_default();
     if wanted.is_empty() { return; }
     first(regs[1], &wanted, &crate::native::rewrite);
@@ -445,6 +446,7 @@ pub fn dispatch(regs: &[u64; 9]) {
         crate::server_names::before(CLIENT.with(|c| c.get()), &name, || words(event).and_then(|w| json_of(&w)));
     }
     research_bulk(event);
+    research_delete(event);
     let wanted = REWRITTEN.lock().map(|w| w.clone()).unwrap_or_default();
     if wanted.is_empty() { return; }
     in_loop(event, &wanted, &crate::native::rewrite);
@@ -528,6 +530,26 @@ fn research_bulk(event: u64) {
     }
 }
 
+/// Research (VINNY_RESEARCH_DELETE=<ending>): editing a message so that its text ends with
+/// this makes the gateway's MESSAGE_UPDATE a MESSAGE_DELETE. This Discord takes the message for
+/// deleted until it starts again; nothing is deleted on the server.
+fn research_delete(event: u64) {
+    static ENDING: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let Some(ending) = ENDING.get_or_init(|| std::env::var("VINNY_RESEARCH_DELETE").ok().filter(|e| !e.is_empty())) else { return };
+    let Some(w) = words(event) else { return };
+    if name_of(&w).as_deref() != Some("MESSAGE_UPDATE") { return; }
+    let Some(made) = json_of(&w).and_then(|json| as_delete(&json, ending)) else { return };
+    if unsafe { replace(event, "MESSAGE_DELETE", &made) } { crate::log("research: a MESSAGE_UPDATE became a MESSAGE_DELETE"); }
+}
+
+fn as_delete(json: &str, ending: &str) -> Option<String> {
+    let d: serde_json::Value = serde_json::from_str(json).ok()?;
+    if !d.get("content")?.as_str()?.ends_with(ending) { return None; }
+    let mut made = serde_json::Map::new();
+    for k in ["id", "channel_id", "guild_id"] { if let Some(v) = d.get(k).filter(|v| v.is_string()) { made.insert(k.into(), v.clone()); } }
+    (made.contains_key("id") && made.contains_key("channel_id")).then(|| serde_json::Value::Object(made).to_string())
+}
+
 /// Deletes held for a made-up bulk delete: (client, channel), message ids.
 type Held = ((u64, String), Vec<String>);
 
@@ -587,6 +609,14 @@ mod tests {
         assert_eq!(pick(&accounts, 0, 6), None, "no client on this thread");
         assert_eq!(pick(&[], 0xa0, 6), Some(6), "none known by client yet: the last READY's");
         assert_eq!(pick(&[], 0xa0, 0), None);
+    }
+
+    #[test]
+    fn a_pretend_delete() {
+        let made = as_delete(r#"{"id":"1","channel_id":"2","guild_id":null,"content":"hola borrar","author":{"id":"3"}}"#, "borrar").unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&made).unwrap(), serde_json::json!({ "id": "1", "channel_id": "2" }));
+        assert_eq!(as_delete(r#"{"id":"1","channel_id":"2","content":"hola"}"#, "borrar"), None);
+        assert_eq!(as_delete(r#"{"id":"1","channel_id":"2"}"#, "borrar"), None, "an embed that loaded");
     }
 
     #[test]

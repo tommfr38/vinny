@@ -376,6 +376,8 @@ impl Discord {
                     Got::Failed => { say(|| format!("the animated sticker couldn't be made into a GIF, so no {what} was created (Vencord sends nothing then either)")); Do::Nothing }
                 }
             }
+            // Not reached: the runtime passes over a plugin that waits here (`ask` below says so).
+            Plan::Wait(w) => { say(|| format!("{} can't wait for a new {what}'s first message; it goes as typed", w.by)); Do::AsTyped }
             Plan::Ask(q) if sticker.is_none() && q.resend => {
                 say(|| format!("{} would ask first, and can't for a new {what}: the first message goes as typed", q.by));
                 Do::AsTyped
@@ -405,6 +407,19 @@ impl Discord {
         if waiting { unsafe { (self.unstage)(at.client, at.channel, KIND) }; }
         Some(text)
     }
+}
+
+/// The sticker waiting above the chat box in `channel` (kind 0), for `send_wait.rs`: `Some(None)`
+/// if there is none, `None` if it can't be read here.
+///
+/// # Safety
+/// On Discord's UI thread, with the `&client` of a chat pane.
+pub(crate) unsafe fn chat_sticker(client: u64, channel: u64) -> Option<Option<u64>> {
+    let d = DISCORD.get()?;
+    let mut item = unsafe { (d.peek)(client, channel, 0) }.0;
+    if item[0] == NONE { return Some(None); }
+    unsafe { (d.drop_item)(&mut item) };
+    Some(Some(item[3]))
 }
 
 /// `true`: go on with Discord's submit, with `text` and `stickers` as they are now. `false`:
@@ -497,8 +512,11 @@ unsafe fn forum_go(d: &Discord, ask: impl FnOnce(&str, Place, Option<EmojiFacts>
     if item[0] != NONE { unsafe { (d.stage)(client, channel, KIND, &mut item) }; }
 }
 
+/// The plugins, for a text that can't wait: Vencord's listeners don't see a new thread's or
+/// post's first message at all, so a plugin that waits for the web (Translate) leaves it as it is,
+/// and the plugins before and after it still change it.
 fn ask(text: &str, place: Place, emoji: Option<EmojiFacts>, sticker: Option<StickerFacts>) -> Verdict {
-    crate::native::outgoing(Outgoing::Send, text, place, emoji, sticker, None)
+    crate::native::outgoing(Outgoing::Send, text, place, emoji, sticker, crate::native::Again { cant_wait: true, ..Default::default() })
 }
 
 unsafe extern "C-unwind" fn thread(this: u64, text: *mut Words, stickers: *mut Words, cx: u64) {

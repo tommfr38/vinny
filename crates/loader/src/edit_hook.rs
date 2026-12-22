@@ -137,7 +137,8 @@ unsafe fn stand_in(original: Prepare, ask: impl FnOnce(&str) -> Verdict, questio
     // nothing here may panic in the first place.)
     let verdict = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| verdict(bytes, ask))).unwrap_or(Verdict::Keep);
     match verdict {
-        Verdict::Keep => as_written(),
+        // An edit never waits (the runtime sees to that).
+        Verdict::Keep | Verdict::Wait(_) => as_written(),
         Verdict::Drop => {
             crate::log("edit: a plugin cancelled an edit; nothing was saved and the box stays open");
             let _ = CANCELLED.try_with(|c| c.set(Some(Instant::now())));
@@ -196,7 +197,7 @@ unsafe extern "C-unwind" fn prepare(client: u64, channel: u64, message: u64, tex
         let waiting = unsafe { crate::question::Waiting::of(Outgoing::Edit, pane, channel, cx) };
         unsafe { crate::question::ask(q, waiting, window, cx) }
     };
-    unsafe { stand_in(original, |t| crate::native::outgoing(Outgoing::Edit, t, place, emoji, None, confirmed), question, client, channel, message, text, len) }
+    unsafe { stand_in(original, |t| crate::native::outgoing(Outgoing::Edit, t, place, emoji, None, crate::native::Again { confirmed, answer: None, cant_wait: false }), question, client, channel, message, text, len) }
 }
 
 /// `SAVE`, noting what it was given while it runs.

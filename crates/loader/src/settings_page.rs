@@ -1310,7 +1310,7 @@ unsafe fn tile(n: usize, plugin: &native::PluginRow) -> ui::Div {
     let mut right = ui::div();
     ui::style(&mut right).flex_row().center().gap(8.0);
     if popups() {
-        let icon = if plugin.settings.is_empty() { "icons/CircleInformation.svg" } else { "icons/Settings.svg" };
+        let icon = if rows_of(plugin).next().is_none() { "icons/CircleInformation.svg" } else { "icons/Settings.svg" };
         let mut details = ui::div();
         ui::add_icon(&mut details, icon, 20.0, ICON);
         // On a greyed tile the tile itself takes the press.
@@ -1408,7 +1408,7 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     let mut settings = ui::column(16.0);
     ui::style(&mut settings).padding_top(12.0);
     title_sized(&mut settings, "Settings", 18.0);
-    if plugin.settings.is_empty() { note(&mut settings, "This mod has no settings."); }
+    if rows_of(plugin).next().is_none() { note(&mut settings, "This mod has no settings."); }
     // Big plugins split their settings over tabs.
     let tabs = tabs_of(plugin.name);
     let mut open_tab = "";
@@ -1440,7 +1440,7 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
                 key => plugin.settings.iter().enumerate().find(|(_, s)| s.key == key).map(|(k, s)| (k, Some(s))),
             }).collect()
         }
-        None => plugin.settings.iter().enumerate().map(|(k, s)| (k, Some(s))).collect(),
+        None => rows_of(plugin).map(|(k, s)| (k, Some(s))).collect(),
     };
     let is_text = |item: &(usize, Option<&native::Setting>)| item.1.is_some_and(|s| s.kind == native::Kind::Text);
     let app = view().map(|v| v.app);
@@ -1532,6 +1532,13 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     ui::add_div(window, body);
 }
 
+/// The settings that have a row in the popup, each with its place among them all (which the
+/// actions use): a hidden one is saved and reset like the others, but never shown.
+fn rows_of(plugin: &native::PluginRow) -> impl Iterator<Item = (usize, &native::Setting)> {
+    plugin.settings.iter().enumerate().filter(|(_, s)| has_row(s.kind))
+}
+fn has_row(kind: native::Kind) -> bool { kind != native::Kind::Hidden }
+
 /// A button setting's (plugin, setting) from its action.
 fn action_of(action: u64) -> Option<(usize, usize)> {
     let at = action.checked_sub(BUTTON_SETTING).filter(|_| action < BUTTON_SETTING_END)?;
@@ -1542,6 +1549,7 @@ fn action_of(action: u64) -> Option<(usize, usize)> {
 fn action_button(plugin: &str, key: &str) -> Option<crate::drive::Button> {
     match (plugin, key) {
         ("FakeNitro", vinny::plugins::fake_nitro::DRIVE_KEY) => Some(crate::drive::button()),
+        ("Translate", "manageTranslateSettings") => Some(crate::translate_dialog::settings_button()),
         _ => None,
     }
 }
@@ -1973,6 +1981,10 @@ fn setting_action(action: u64, args: [u64; 3]) -> bool {
         // Saves nothing: no restart banner, nothing written to storage.json.
         match s {
             ("FakeNitro", vinny::plugins::fake_nitro::DRIVE_KEY) => crate::drive::press(),
+            ("Translate", "manageTranslateSettings") => match click_context(args) {
+                Some((app, window)) => crate::translate_dialog::open_from_settings(window, app),
+                None => crate::log("settings: Translate's languages didn't open (the window isn't known)"),
+            },
             (name, key) => crate::log(&format!("settings: {name} {key} does nothing here")),
         }
     } else if let Some(t) = action.checked_sub(TAB_PICK).filter(|&t| t < 8) {
@@ -1987,6 +1999,7 @@ fn setting_action(action: u64, args: [u64; 3]) -> bool {
             crate::log(&format!("settings: {name} reset to its defaults"));
             // The boxes show what is saved now.
             make_fields(n as usize, args);
+            if crate::composer::has_button(name) { crate::composer::redraw(args); }
         }
     } else if let Some(at) = action.checked_sub(CHOICE_PICK).filter(|&a| a < 0x1000 * 0x400) {
         let (n, k, c) = ((at / 0x1000) as usize, ((at % 0x1000) / 0x40) as usize, (at % 0x40) as usize);
@@ -2054,6 +2067,7 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     let open = POPUP.load(Ordering::Relaxed);
     // The Updater page keeps drawing while it has news (see `updater::wants_frames`).
     let ticking = updater_ticking();
+    if open == 0 { crate::translate_dialog::settings_gone(window); }
     if open == 0 && !ticking { return original(state, window, cx); }
     // Whether settings are on screen: see `LAYER_DREW`.
     const UNTOUCHED: u8 = 0xee;
@@ -2063,10 +2077,11 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     let settings = original(state, window, cx);
     if drew.read() == UNTOUCHED {
         drew.write(before);
+        crate::translate_dialog::settings_gone(window);
         return settings;
     }
     let row = view().and_then(|v| open_row(v.state));
-    if row.is_none() { return settings; }
+    if row.is_none() { crate::translate_dialog::settings_gone(window); return settings; }
     let next_frame = NEXT_FRAME.load(Ordering::Relaxed);
     // gpui's Context starts with the App.
     let app = words::<1>(cx).map(|w| w[0]).filter(|&app| next_frame != 0 && view().is_some_and(|v| v.app == app));
@@ -2095,6 +2110,7 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     };
     if going && still {
         POPUP.store(0, Ordering::Relaxed);
+        crate::translate_dialog::settings_gone(window);
         return settings;
     }
     // Fading, or a button's job (the Drive's sign-in) changed what the popup shows.
@@ -2106,6 +2122,14 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     ui::style(&mut screen).cover().flex_column();
     ui::add_element(&mut screen, settings);
     ui::add_div(&mut screen, popup(open, shown));
+    // Translate's languages, opened from its popup.
+    if crate::translate_dialog::draws_over_settings(window) && let Some([its_app]) = words::<1>(cx) {
+        let fading = crate::translate_dialog::draw(&mut screen, window, its_app);
+        if fading && let Some(app) = app {
+            let next: NextFrame = std::mem::transmute(next_frame as usize);
+            next(window, app);
+        }
+    }
     if !SHOWN_LOGGED.swap(true, Ordering::Relaxed) { crate::log("settings: popup drawn"); }
     ui::finish(screen)
 }
@@ -2394,6 +2418,13 @@ mod tests {
     }
 
     fn rd(find: &str) -> RuleData { RuleData { find: find.into(), ..RuleData::default() } }
+
+    #[test]
+    fn hidden_settings_have_no_row() {
+        use native::Kind::*;
+        assert!(!has_row(Hidden));
+        for kind in [Switch, Text, Rules, Choice(&[]), Other, Action] { assert!(has_row(kind), "{kind:?}"); }
+    }
 
     #[test]
     fn rule_actions_have_a_range_of_their_own() {

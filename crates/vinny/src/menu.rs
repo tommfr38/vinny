@@ -233,7 +233,7 @@ impl Menu {
                     options.iter().map(|(value, label)| pill(*label, current.as_str() == Some(value), Action::OptSelect(p.name, opt.key, value))).collect(),
                 )),
                 // A button the loader draws and runs (it keeps the state behind its label).
-                OptKind::Action => {}
+                OptKind::Action | OptKind::Hidden(_) => {}
                 OptKind::Text(_) | OptKind::Multiline(_) | OptKind::Rules | OptKind::Number(_) => {
                     let shown = match &current {
                         Value::String(s) => s.clone(),
