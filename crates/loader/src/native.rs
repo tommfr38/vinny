@@ -692,8 +692,6 @@ pub struct NativeHost {
     server_list: HashMap<u32, vinny::core::ServerListItem>,
     /// Whose pictures stand in reactions (WhoReacted).
     reaction_faces: HashMap<u32, vinny::core::ReactionFaces>,
-    /// Handles that leave blocked people out of those (NoBlockedMessages).
-    without_blocked: BTreeSet<u32>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -797,9 +795,6 @@ impl NativeHost {
     fn publish_reaction_faces(&self) {
         if !self.quiet { crate::who_reacted::set(self.reaction_faces.values().next().copied()); }
     }
-    fn publish_without_blocked(&self) {
-        if !self.quiet { crate::who_reacted::leave_out_blocked(!self.without_blocked.is_empty()); }
-    }
     fn publish_server_names(&self) {
         if self.quiet { return; }
         let names = [crate::server_names::LOST, crate::server_names::NAMES].iter().any(|e| !self.tags_for(e).is_empty());
@@ -869,7 +864,6 @@ impl Host for NativeHost {
         if self.plain_folders.remove(&handle.0) { self.publish_plain_folders(); }
         if self.server_list.remove(&handle.0).is_some() { self.publish_server_list(); }
         if self.reaction_faces.remove(&handle.0).is_some() { self.publish_reaction_faces(); }
-        if self.without_blocked.remove(&handle.0) { self.publish_without_blocked(); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -949,12 +943,6 @@ impl Host for NativeHost {
         let h = self.grant();
         self.reaction_faces.insert(h.0, faces);
         self.publish_reaction_faces();
-        Ok(h)
-    }
-    fn leave_out_blocked(&mut self, _: u32) -> Result<Handle, String> {
-        let h = self.grant();
-        self.without_blocked.insert(h.0);
-        self.publish_without_blocked();
         Ok(h)
     }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {

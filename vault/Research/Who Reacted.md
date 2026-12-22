@@ -42,7 +42,7 @@ Discord stable 2.0.101989. Code: `crates/loader/src/who_reacted.rs`, `crates/vin
 ## Differences from Vencord
 - At most 3 pictures, then "+N", as the owner asked (first 4, changed the same day). Vencord shows up to 5.
 - Discord is asked for 4 people, not 100: one spare. If two of them remove their reaction, 2 pictures and "+N" stay.
-- Blocked people are left out, and out of "+N", only while NoBlockedMessages is on, as in Vencord. Only those among the 4 people asked for can be left out of the number. Unit tests only, not seen.
+- **Hide Blocked People** (off) is a fifth switch, Vinny's own: Vencord leaves blocked people out while NoBlockedMessages is on, but no plugin of Vinny's needs another. They are left out of "+N" too, as far as they are among the 4 people asked for; the spare moves up. Who is blocked comes from the gateway (`friends.rs`). Seen with one person taken as blocked in a test build, on and off at once [L]; the owner's account has nobody blocked as far as Vinny knows, so not with a real one.
 - A forum card only knows its own reaction, so the Reaction Limit counts 1 there until the post was opened.
 - A super reaction's emoji in a post's bar is sometimes missing until the post is opened again. Discord does this too with all plugins off [L]. About as often either way: 1 of 6 times Vinny rebuilt the bar, 1 of 4 openings with all plugins off (few tries).
 - The chat's timeline view draws its reactions its own way and has no pictures.

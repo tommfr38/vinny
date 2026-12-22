@@ -139,7 +139,7 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | mutedServersActivityBadge | 🔒 Blocked | Keeps the servers activity badge visible even when server is muted. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | mutualGroupDMs | ✅ Vinny | Shows mutual group dms in profiles | ported |
 | newGuildSettings | ✅ Vinny | Mute Guild automatically | ported |
-| noBlockedMessages | ✅ Vinny | Completely ignores incoming messages from blocked and ignored (if enabled) users | ported |
+| noBlockedMessages | ✅ Vinny | Completely ignores incoming messages from blocked and ignored (if enabled) users | ported, needs hooks: can't start yet |
 | noDeepLinks | 🔒 Blocked | Disables Discord's stupid deep linking feature which tries to force you to use their Deskt | no hook on `discord://` links opened from outside |
 | noDevtoolsWarning | ⛔ N/A | Disables the 'HOLD UP' banner in the console. As a side effect, also prevents Discord from | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | noF1 | ✅ Vinny | Disables F1 help bind. |  |

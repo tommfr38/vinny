@@ -273,8 +273,6 @@ static CARD_BEFORE: AtomicU64 = AtomicU64::new(0);
 static PILL_BEFORE: AtomicU64 = AtomicU64::new(0);
 static COUNT_BEFORE: AtomicU64 = AtomicU64::new(0);
 static APP: AtomicU64 = AtomicU64::new(0);
-/// NoBlockedMessages is on.
-static WITHOUT_BLOCKED: AtomicBool = AtomicBool::new(false);
 static LOOKING: AtomicBool = AtomicBool::new(false);
 static HERE: Location = Location::of(b"vinny/who_reacted.rs\0");
 
@@ -302,21 +300,24 @@ fn wanted() -> Option<ReactionFaces> { *WANTED.lock().unwrap_or_else(|e| e.into_
 pub fn set(faces: Option<ReactionFaces>) {
     let mut now = WANTED.lock().unwrap_or_else(|e| e.into_inner());
     if *now == faces { return; }
+    let again = others(*now, faces);
     *now = faces;
     drop(now);
+    if again { look_again(); }
     PEOPLE_ASKED.store(if faces.is_some() { ASKED as u64 } else { 3 }, Ordering::Relaxed);
     let app = APP.load(Ordering::Relaxed);
     // Nothing was drawn yet: there is nothing to draw again.
     if app != 0 { redraw(app); }
 }
 
-/// Whether people you've blocked stay out, as in Vencord with NoBlockedMessages on.
-pub fn leave_out_blocked(on: bool) {
-    if WITHOUT_BLOCKED.swap(on, Ordering::Relaxed) != on { look_again(); }
+/// Whether other people may be shown now. A setting changes by a stop and a start, and while it
+/// is off nobody follows who is blocked: so after every start too.
+fn others(before: Option<ReactionFaces>, now: Option<ReactionFaces>) -> bool {
+    now.is_some() && before.map(|f| f.without_blocked) != now.map(|f| f.without_blocked)
 }
 
 /// Someone was blocked or unblocked.
-pub fn blocked_changed() { if WITHOUT_BLOCKED.load(Ordering::Relaxed) { look_again(); } }
+pub fn blocked_changed() { if wanted().is_some_and(|w| w.without_blocked) { look_again(); } }
 
 /// Looks at everything known again.
 fn look_again() {
@@ -906,7 +907,7 @@ fn look() {
         let Some(known) = STORE.with_borrow(|s| s.known.get(&reaction).cloned()) else { continue };
         let Some((_, client)) = (unsafe { client(&known.place) }) else { continue };
         let ids = unsafe { people(client, &reaction) };
-        let blocked = if WITHOUT_BLOCKED.load(Ordering::Relaxed) { crate::friends::blocked(reaction.account) } else { HashSet::new() };
+        let blocked = if wanted.without_blocked { crate::friends::blocked(reaction.account) } else { HashSet::new() };
         let (kept, hidden) = without(ids.as_deref().unwrap_or(&[]), &blocked);
         let Some((server, writable, there)) = (unsafe { cached(client, known.place.channel, &kept) }) else { continue };
         let faces: Vec<Face> = there.iter().filter_map(|&user| Some(Face { user, picture: unsafe { picture(client, server, user) }? })).collect();
@@ -1206,8 +1207,19 @@ mod tests {
     }
 
     #[test]
+    fn hide_blocked_people_works_both_ways_at_once() {
+        let shown = Some(ReactionFaces::default());
+        let hidden = Some(ReactionFaces { without_blocked: true, ..ReactionFaces::default() });
+        assert!(others(shown, hidden) && others(hidden, shown));
+        // As a setting really changes: off, then on with the new one.
+        assert!(!others(hidden, None) && others(None, shown) && others(None, hidden));
+        let clickable = Some(ReactionFaces { clickable: true, ..ReactionFaces::default() });
+        assert!(!others(shown, clickable), "another setting shows the same people");
+    }
+
+    #[test]
     fn the_settings_decide_where_pictures_stand() {
-        let w = ReactionFaces { clickable: true, reactions: 8, reactors: 0, writable_only: false };
+        let w = ReactionFaces { clickable: true, reactions: 8, reactors: 0, writable_only: false, without_blocked: false };
         assert!(shown(&w, 8, 5000, false));
         assert!(!shown(&w, 9, 1, true), "too many different reactions");
         assert!(crosses(&w, 8, 9) && crosses(&w, 9, 8) && !crosses(&w, 7, 8) && !crosses(&w, 9, 10));

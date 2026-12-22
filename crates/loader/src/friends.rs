@@ -6,7 +6,7 @@
 //! from the events Discord itself goes by, which Vinny's thread gets anyway. They
 //! are followed with the plugin off too, or a friend who came or went meanwhile
 //! would be counted wrongly when it is switched on. Kept in memory, ids only. So are
-//! the people you've blocked, for WhoReacted's pictures with NoBlockedMessages on.
+//! the people you've blocked, for WhoReacted's Hide Blocked People.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;

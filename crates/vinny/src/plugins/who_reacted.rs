@@ -23,6 +23,8 @@ impl Plugin for WhoReacted {
             Opt { key: "reactionLimit", title: "Reaction Limit", description: "Only show for messages with at most this many reactions", kind: OptKind::Number(8.0) },
             Opt { key: "reactorLimit", title: "Reactor Limit", description: "Only show for reactions with at most this many users who reacted (0 to always show)", kind: OptKind::Number(0.0) },
             Opt { key: "disableReadOnlyChannels", title: "Disable Read Only Channels", description: "Disable showing for messages sent in channels that you cannot send messages, such as announcement channels", kind: OptKind::Bool(false) },
+            // Vencord does this while its NoBlockedMessages is on. No plugin of Vinny's needs another.
+            Opt { key: "hideBlockedPeople", title: "Hide Blocked People", description: "Leave out the avatars of people you've blocked", kind: OptKind::Bool(false) },
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
@@ -32,6 +34,7 @@ impl Plugin for WhoReacted {
             reactions: whole(ctx.config, "reactionLimit", 1).min(10),
             reactors: whole(ctx.config, "reactorLimit", 0),
             writable_only: ctx.config.bool("disableReadOnlyChannels"),
+            without_blocked: ctx.config.bool("hideBlockedPeople"),
         };
         ctx.reaction_faces(faces)
     }
@@ -53,7 +56,7 @@ mod tests {
         rt.start_enabled(&mut host);
         assert!(shown(&host).is_empty(), "off until you switch it on");
         rt.set_enabled(&mut host, "WhoReacted", true);
-        let first = ReactionFaces { clickable: true, reactions: 8, reactors: 0, writable_only: false };
+        let first = ReactionFaces { clickable: true, reactions: 8, reactors: 0, writable_only: false, without_blocked: false };
         assert_eq!(shown(&host), [first], "Vencord's defaults");
         for (key, value, now) in [
             ("clickableAvatars", json!(false), ReactionFaces { clickable: false, ..first }),
@@ -63,6 +66,7 @@ mod tests {
             ("reactorLimit", json!(5), ReactionFaces { clickable: false, reactions: 10, reactors: 5, ..first }),
             ("reactorLimit", json!(-5), ReactionFaces { clickable: false, reactions: 10, ..first }),
             ("disableReadOnlyChannels", json!(true), ReactionFaces { clickable: false, reactions: 10, writable_only: true, ..first }),
+            ("hideBlockedPeople", json!(true), ReactionFaces { clickable: false, reactions: 10, writable_only: true, without_blocked: true, ..first }),
         ] {
             rt.set_option(&mut host, "WhoReacted", key, value);
             assert_eq!(shown(&host), [now], "{key}");

@@ -96,7 +96,8 @@
   - [x] Translate with Google (2026-12-22), seen on screen ([[Research/Translate]])
   - [x] PlainFolderIcon (2026-12-22), seen on screen ([[Research/Folder Icon]])
   - [x] ReadAllNotificationsButton and ServerListIndicators (2026-12-22), seen on screen ([[Research/Server List]])
-  - [x] WhoReacted (2026-12-22), seen on screen ([[Research/Who Reacted]])
+  - [x] WhoReacted (2026-12-22), seen on screen, forums too ([[Research/Who Reacted]])
+  - [x] WhoReacted: Hide Blocked People, its own switch, needs no other plugin (2026-12-22); not yet seen with someone really blocked
   - [ ] Translate: DeepL and Kagi
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
 
