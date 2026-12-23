@@ -1,75 +1,46 @@
 # Vinny architecture
 
-> **Update 2026-12-16:** what Vinny hooks today, all hash-guarded and found per build: `gateway.apply` and `gateway.parse` + its per-event dispatch (watch and rewrite events), READY's user (your account, for any plugin, `account.rs`), `ops.typing` (SilentTyping), the settings sidebar and headings (Vinny's pages), the message bar (buttons), Rich Presence (`discord-ipc`; the Streaming patch only while CustomRPC runs), the message row draw and message box (MessageLogger's look), Discord's own message drop (your deletes can stay), a cache remove run on a Vinny thread (`forget.rs`), and the server, channel, DM, group DM and message menu builders plus the quick-reaction row (`menus.rs`: plugins add items and take Discord's out). How to work on it: [[Master Prompt]].
->
-> **Update 2026-12-13:** no Sunbird at all ([[Decisions]] D18). Vinny's UI is drawn with Discord's own gpui builders inside Discord's settings and message bar; see [[Handoff Plugins]] and [[Handoff Settings Pages]].
->
-> **Update 2026-12-12:** Vinny is 100% native Rust and independent of Sunbird ([[Decisions]] D12–D14). Layers today: `vinny` launcher → `vinny-loader` (injected dylib) → `vinny-hook` (finds and hooks Phoenix functions) → native `Host` → `core` Runtime + plugins. The diagram below is the original plan; read "TypeScript SDK" as the Rust `core`, and "Host adapter" as `crates/loader/src/native.rs`. See [[Code]] and [[Handoff 2026-12-12]].
+How Vinny works today (2026-12-22, Discord stable 2.0.101989). File by file: [[Code]]. How to work on it: [[Master Prompt]].
 
-Goal: what Vencord gives Electron users (curated plugins, themes, a settings tab, safe updates), but for Phoenix. Built in layers so the fragile native part stays small and replaceable.
+Goal: what Vencord gives Electron users (curated plugins, themes, a settings section, safe updates), but for Phoenix. All native Rust, macOS on Apple Silicon, no Sunbird ([[Decisions]] D6, D12–D14, D18). Built in layers so the part that depends on Discord's build stays separate from the plugins.
 
 ```
-┌─────────────────────────────────────────────┐
-│  Vinny plugins (TypeScript → JS)            │  ← most work happens here
-│  definePlugin({ name, settings, start, ... })│
-├─────────────────────────────────────────────┤
-│  Vinny API (TS SDK, "@vinny/api")           │  messages, commands, gateway,
-│  stable surface; hides host differences     │  settings, UI, themes, storage
-├─────────────────────────────────────────────┤
-│  Host adapter                               │
-│   A) Sunbird: uses phoenix.* + Sunbird hooks │  ← phase 1
-│   B) vinny-core: our own Rust dylib          │  ← phase 3 (optional)
-├─────────────────────────────────────────────┤
-│  Discord Phoenix (Rust + GPUI)              │
-└─────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────┐
+│ Plugins              crates/vinny/src/plugins    │  what each feature does
+├──────────────────────────────────────────────────┤
+│ Core                 crates/vinny/src/core.rs    │  Runtime, Plugin, Ctx, Host trait
+├──────────────────────────────────────────────────┤
+│ Native host + hooks  crates/loader               │  Discord's functions, UI, settings
+├──────────────────────────────────────────────────┤
+│ Hook engine          crates/hook                 │  finds functions, arm64 inline hooks
+├──────────────────────────────────────────────────┤
+│ Discord Phoenix (Rust + gpui)                    │
+└──────────────────────────────────────────────────┘
+  started by the launcher, crates/launcher (`vinny`)
 ```
 
-## Layer 1: Host (injection + hooks)
-**Phase 1:** run *on* Sunbird. Vinny ships as a Sunbird plugin pack, the "Vinny" bundle, which uses `phoenix.discord` and `phoenix.gateway`. We don't own any native code yet.
+## Starting
+1. `vinny` makes its own copy of Discord's Phoenix app (`Vinny.app`, id `com.tommfr38.vinny`), adds `DYLD_INSERT_LIBRARIES` to its Info.plist and signs it again without the hardened runtime. Discord's own app is never changed.
+2. `libvinny_loader.dylib` runs before Discord's `main()`, picks the address table for this build, puts the hooks in, and starts the core and plugins on a "vinny" thread.
 
-**Phase 3 (if needed):** `vinny-core`, our own Rust `cdylib`, same technique as Sunbird:
-- Launcher: clone the app, set `DYLD_INSERT_LIBRARIES`, ad-hoc sign without hardened runtime. On Windows, inject a DLL (proxy DLL such as `version.dll`, or `CreateRemoteThread`).
-- Hooking: inline hooks (e.g. the `retour` or `frida-gum` crates) on functions found by **byte-signature scanning**, not fixed offsets.
-- **Locators file per Discord build**: signature → function. CI downloads each new Phoenix build, runs the scanner, and flags broken signatures. This is the Phoenix equivalent of Vencord's `find:` strings and the core maintenance job.
-- Embedded JS runtime: `rquickjs` (small, proven by Sunbird). Optionally `wasmtime` for sandboxed plugins.
+## Hook engine
+Finds functions by strings in the binary (`locate.rs`) or by their address for that build. Each build has a table (`builds.rs`, or a reviewed JSON file in `builds/`). Before hooking, the code there is checked against a hash: if it changed, that part stays off instead of crashing. After a Discord update the Patch Helper finds moved functions again.
 
-## Layer 2: Vinny API (TypeScript SDK)
-Same feel as Vencord, so plugin authors feel at home:
-```ts
-import { definePlugin, settings, messages, commands, gateway, ui } from "@vinny/api";
+## Native host
+Carries out what plugins ask for, on Discord's own functions. What is hooked:
+- **Gateway:** `gateway.apply` (watch events), `gateway.parse` and its per-event dispatch (change events), READY's user (your account, for any plugin).
+- **Sending:** messages, edits, the first message of a thread or post, stickers, Drive uploads, typing (SilentTyping).
+- **Drawing:** settings sidebar and pages, message bar, message rows, hover toolbar, context menus, reactions, server list and folders, theme colours. Vinny's UI uses Discord's own gpui builders (`ui.rs`).
+- **Other:** Rich Presence over `discord-ipc` (the Streaming patch only while CustomRPC runs), Discord's message cache.
 
-export default definePlugin({
-  name: "SilentTyping",
-  description: "Don't send typing indicators",
-  settings: settings.define({ enabled: { type: "boolean", default: true } }),
-  start() {
-    this.off = gateway.intercept("TYPING_START", () => this.settings.enabled ? "drop" : "pass");
-  },
-  stop() { this.off(); },
-});
-```
-Modules:
-- `gateway`: observe and filter gateway events (the closest thing to Flux).
-- `messages`: pre-send and pre-render hooks (edit, block, decorate).
-- `commands`: slash/local commands.
-- `settings`: typed per-plugin settings, persisted as JSON, with a UI generated automatically.
-- `ui`: a **declarative** description (settings rows, buttons, badges, context menu items) that the host renders natively in GPUI. Plugins can't draw arbitrary GPUI.
-- `themes`: token-based themes (colors, radii, fonts) mapped onto GPUI theme values. A Vinny theme is JSON, not CSS.
-- `storage`, `log`, `net` (with permissions).
+## Core
+Knows nothing about Discord's build, so it is unit-tested on its own. A plugin implements `Plugin`, asks for what it needs through `Ctx` in `start`, and answers with values (keep, replace, drop, or a list of `Effect`s) that the host carries out. A plugin whose hooks don't exist yet can't start and shows as "needs hooks". Everything it registered is released when it is switched off.
 
-## Layer 3: Plugins
-- Built-in plugins are compiled in at build time (esbuild bundles TS into one JS file), as Vencord does. No arbitrary remote code by default.
-- Each plugin declares **permissions** (`gateway:read`, `messages:write`, `net:<host>`), shown to the user. Native plugins stay off-limits in Vinny by default.
+## Rules that shape it
+- Every plugin works on its own ([[Decisions]] D25); off means Discord is untouched.
+- Plugins are compiled in; there are no downloaded or native plugins.
+- Logs hold no personal data ([[Decisions]] D15, D23).
+- Updates are signed GitHub releases (ed25519). Signed, downloadable build tables are planned ([[Roadmap]]).
 
-## Repo layout (proposed)
-```
-vinny/
-  packages/api/        @vinny/api: TS types + host adapter interface
-  packages/host-sunbird/  adapter that maps @vinny/api → phoenix.*
-  plugins/             built-in plugins
-  themes/              built-in themes (JSON)
-  scripts/build.ts     esbuild → dist/vinny.js (+ Sunbird plugin manifest)
-  core/                (phase 3) Rust dylib: loader, hooks, rquickjs
-  launcher/            (phase 3) macOS script / Windows injector
-  locators/            (phase 3) per-build signatures + CI scanner
-```
+## The original plan
+This page used to describe TypeScript plugins on Sunbird, with our own Rust loader as a later phase. That was dropped on 2026-12-12 and 2026-12-13; the reasons are in [[Decisions]] (D1, D2, D6, D12–D14, D18) and the old text is in git history.

@@ -41,8 +41,8 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
 - `crates/vinny/src/drive_queue.rs`: the Drive upload's queue and texts, unit-tested: when Vinny takes over the popup, which files go to Drive and which back to the tray, which tray files go to Drive at Enter (`over_limit`, `held_for`, `send_when_done`), the links after the text (one per line, bare), Enter's hold/send per channel, failure, the chip's words, a safe file name.
 - `crates/vinny/src/drive.rs`: the Drive upload's pure half, unit-tested: PKCE, the auth URL, the loopback redirect, token answers, the upload session state machine (256 KiB chunks, `Range` from 308), the folder query, error sorting, and the link per media kind.
 - `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu (pure view tree) and themes. Not shown anywhere yet: the settings pages still show placeholders.
-- `crates/vinny/src/plugins/`: 58 registered plugins, including 57 Vencord ports (see [[Vencord Parity]]).
-- `crates/xtask`: `test | install | icons`.
+- `crates/vinny/src/plugins/`: 60 registered plugins, including 59 Vencord ports (see [[Vencord Parity]]).
+- `crates/xtask`: `test | install | icons | keygen | release`.
 - `wit/sunbird.wit`: reference copy of Sunbird's plugin API (not used by the build).
 
 ## Hook points (Phoenix build on disk, 2026-12-12)

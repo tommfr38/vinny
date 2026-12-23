@@ -2,8 +2,8 @@
 
 A client mod for **Discord Phoenix** (Discord's native Rust client), written **100% in Rust**. It gets into Phoenix with **its own launcher, loader and hook engine**; no Sunbird needed.
 
-- **Vinny Settings** in a standalone macOS window or the terminal with search, toggles, settings, and native support status. The in-client menu and themes still need Phoenix UI integration.
-- **60 plugins**, 59 of them ports of Vencord's: AccountAge, AlwaysExpandRoles, AnonymiseFileNames, BetterSessions, BiggerStreamPreview, BlurNSFW, CallTimer, ClearURLs, CopyEmojiMarkdown, CopyUserURLs, CustomRPC, Dearrow, DisableCallIdle, FakeNitro, ForceOwnerCrown, FriendInvites, GameActivityToggle, GifPaste, GifProviderSwitcher, MemberCount, MessageClickActions, MessageLatency, MessageLogger, MoreQuickReactions, MutualGroupDMs, NewGuildSettings, NoBlockedMessages, NoF1, NoPendingCount, NoProfileThemes, NoReplyMention, NotificationVolume, PermissionsViewer, PlainFolderIcon, PlatformIndicators, QuickMention, ReadAllNotificationsButton, RelationshipNotifier, ReplaceGoogleSearch, ReverseImageSearch, SendTimestamps, ServerInfo, ServerListIndicators, ShikiCodeblocks, ShowConnections, ShowMeYourName, ShowTimeoutDuration, SilentMessageToggle, SilentTyping, SpotifyShareCommands, TextReplace, Translate, TypingIndicator, Unindent, UnsuppressEmbeds, UserMessagesPronouns, ValidUser, ViewIcons, ViewRaw, WhoReacted. Progress on all 168 of Vencord's plugins is tracked in `vault/Vencord Parity.md`.
+- **Vinny Settings** inside Discord's own settings: Vinny, Plugins, Themes, Updater, Backup & Restore and Patch Helper. Plugins can also be searched, switched and set up from the terminal.
+- **60 plugins** (16 work so far, see [Plugin settings](#plugin-settings)), 59 of them ports of Vencord's: AccountAge, AlwaysExpandRoles, AnonymiseFileNames, BetterSessions, BiggerStreamPreview, BlurNSFW, CallTimer, ClearURLs, CopyEmojiMarkdown, CopyUserURLs, CustomRPC, Dearrow, DisableCallIdle, FakeNitro, ForceOwnerCrown, FriendInvites, GameActivityToggle, GifPaste, GifProviderSwitcher, MemberCount, MessageClickActions, MessageLatency, MessageLogger, MoreQuickReactions, MutualGroupDMs, NewGuildSettings, NoBlockedMessages, NoF1, NoPendingCount, NoProfileThemes, NoReplyMention, NotificationVolume, PermissionsViewer, PlainFolderIcon, PlatformIndicators, QuickMention, ReadAllNotificationsButton, RelationshipNotifier, ReplaceGoogleSearch, ReverseImageSearch, SendTimestamps, ServerInfo, ServerListIndicators, ShikiCodeblocks, ShowConnections, ShowMeYourName, ShowTimeoutDuration, SilentMessageToggle, SilentTyping, SpotifyShareCommands, TextReplace, Translate, TypingIndicator, Unindent, UnsuppressEmbeds, UserMessagesPronouns, ValidUser, ViewIcons, ViewRaw, WhoReacted. Progress on all 168 of Vencord's plugins is tracked in `vault/Vencord Parity.md`.
 - **Your branding**: `icons/` are the sources; `cargo xtask icons` removes the black background and writes `icons/out/` plus the small copies embedded in the plugin.
 
 > Client mods break Discord's Terms of Service. Phoenix is staff-only and unreleased. Use at your own risk.
@@ -35,7 +35,7 @@ This requests consent without starting a recording. If you already declined a pr
 
 ## Plugin settings
 
-Plugin settings are in Discord: Settings → Vinny.
+Plugin settings are in Discord: User Settings → Vinny Settings → Plugins.
 
 For the terminal menu, run `cargo run -p vinny-launcher -- menu` from the repo or use `vinny menu` after installing the updated launcher. Enter one command per line. Each command also works directly as `vinny <command>`.
 
@@ -50,7 +50,7 @@ quit
 
 Search matches names, categories and descriptions. Use `settings NAME` to see keys, defaults and valid choices. For multiline values, pass a quoted argument to `vinny set` from the shell. The updated loader picks up saved changes within its normal two-second polling cycle.
 
-**On** records your preference. **Available** means the plugin can start on the native host. BetterSessions and RelationshipNotifier are available. NewGuildSettings needs Discord API access. The other 54 plugins need additional hooks. You can configure them in advance.
+**On** records your preference. **Available** means the plugin can start on the native host. 16 of the 60 are available: BetterSessions, ClearURLs, CustomRPC, FakeNitro, GameActivityToggle, MessageLogger, PlainFolderIcon, ReadAllNotificationsButton, RelationshipNotifier, SendTimestamps, ServerListIndicators, SilentTyping, TextReplace, Translate, Unindent and WhoReacted. NewGuildSettings and ValidUser need Discord API access. The other 42 need additional hooks. You can configure them in advance. `vinny plugins` shows the current list.
 
 Start command details: (`--rebuild` after a Discord update, `--probe` to count calls at Vinny's hook points). Logs: `~/Library/Application Support/Vinny/loader.log`.
 
@@ -59,7 +59,9 @@ Vinny is **not** a Sunbird plugin: it gets into Phoenix with its own loader and 
 ## Layout
 - `wit/sunbird.wit`: Sunbird's plugin interface (`sunbird:plugin@0.1.0`), recovered by merging the WIT embedded in all 70 of Sunbird's published plugins
 - `crates/vinny/src/core.rs`: plugin runtime behind a `Host` trait (tested natively)
-- `crates/launcher/src/window.rs` renders Vinny Settings with egui. `settings.rs` handles the terminal menu and shared settings commands.
+- `crates/launcher/src/`: `main.rs` makes and starts the Vinny copy of Discord, `settings.rs` handles the terminal menu and settings commands
+- `crates/loader/src/`: the part that runs inside Discord. `settings_menu.rs` and `settings_page.rs` draw Vinny Settings; most other files are one hook or feature each (see `vault/Code.md`)
+- `crates/hook/src/`: finds Discord's functions and hooks them
 - `crates/vinny/src/plugins/`: built-in plugins; register new ones in `mod.rs`
 - `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu and theme settings (pure, tested)
 - `crates/xtask/` runs tests, installs the launcher and loader, and processes icons
@@ -82,8 +84,9 @@ impl Plugin for Example {
     }
 }
 ```
-## Cannot add
-
--Unlocked streaming quality to FakeNitro
 
 Hooks a plugin can use through `Ctx`: `decorate`, `hook_send`, `intercept`, `command` (with async Discord requests via `Outcome::Request`; menu and message actions can do the same with `Effect::Request`), `menu_action`, `message_action`, `double_tap`, `subscribe` (gateway events), `tweak`. Settings come from `options()` and show up in the Vinny menu automatically. Everything a plugin registers is released when it's turned off.
+
+## Cannot add
+
+- Unlocked streaming quality to FakeNitro
