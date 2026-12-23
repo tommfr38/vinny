@@ -18,13 +18,23 @@
 //! had at Enter, and then empties the box, whatever was typed meanwhile. Vinny can't send one text
 //! and keep another, so where the box changed nothing is sent and it says so: no text is lost and
 //! nothing goes that wasn't asked for. The same with another chat, account or a closed window. An
-//! answer that couldn't be used is kept, so the next Enter with the same text goes at once.
+//! answer that couldn't be used is kept: the next Enter with the same text goes at once if the plugin
+//! still asks the same thing. (After a DeepL without a key it doesn't: the languages were put back
+//! with the service, so the text is translated anew, as in Vencord.)
 //!
 //! The submit is run with flag 0, as Discord's own "send the files anyway" runs it, and its "this
 //! pings everyone?" check ([`PINGS`]) is answered "no" while it runs: the user said yes to both
 //! before the message got here, and Vencord's listeners come after them too.
 //!
-//! With no message waiting this is one atomic load per send. Texts, forms and addresses are never
+//! **A second request.** Where the plugin says so ([`Read::Instead`]: DeepL's quota is used up), the
+//! same thread asks [`Wait::instead`] and its answer counts. The ticket stays the first question's.
+//!
+//! **The plugin's own settings** that change with a wait ([`Wait::after`]: back to Google) change
+//! once it is over, however it ended ([`Over`]), and once no other message of that plugin waits:
+//! changed earlier, the plugin would ask something else for those, and they wouldn't go. One it
+//! changes for another reason (a clicked translation) waits as well ([`own_setting`]).
+//!
+//! With no message waiting this is a lock nobody else wants and one atomic load per send. Texts, forms and addresses are never
 //! logged (D15).
 
 use std::cell::{Cell, RefCell};
@@ -34,7 +44,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use vinny::core::{Answer, Outgoing, Verdict, Wait};
+use vinny::core::{Answer, Body, Outgoing, Read, Verdict, Wait};
 use vinny::drive_queue as dq;
 
 use crate::native::Again;
@@ -130,10 +140,10 @@ pub(crate) struct Shown {
 
 /// What was asked of the web. Two are the same question when all of it is.
 #[derive(Clone, PartialEq, Eq)]
-struct Asked { by: &'static str, url: String, form: Option<String> }
+struct Asked { by: &'static str, url: String, body: Option<Body> }
 
 impl Asked {
-    fn of(w: &Wait) -> Asked { Asked { by: w.by, url: w.url.clone(), form: w.form.clone() } }
+    fn of(w: &Wait) -> Asked { Asked { by: w.by, url: w.url.clone(), body: w.body.clone() } }
 }
 
 /// One message that waits, or whose answer is kept for the next Enter.
@@ -153,18 +163,39 @@ struct Ticket {
     at_once: bool,
     /// The answer, once it is there.
     answer: Option<String>,
+    /// What changes once it is over.
+    after: Vec<After>,
+    /// Until it was sent again, or it is sure that it won't be by itself.
+    under_way: bool,
+}
+
+/// One of [`Wait::after`]'s settings. The value may be the user's own: never logged.
+#[derive(Clone, PartialEq)]
+struct After {
+    by: &'static str,
+    key: &'static str,
+    value: serde_json::Value,
+    /// What it was when the message began to wait: what the user chose since stays.
+    was: Option<serde_json::Value>,
 }
 
 impl Ticket {
     fn is_for(&self, pane: &Waiting) -> bool { self.place.waiting.entity[0] == pane.entity[0] && self.place.waiting.pane == pane.pane && self.place.waiting.channel == pane.channel }
     fn answer(&self) -> Option<Answer> {
-        Some(Answer { by: self.asked.by, url: self.asked.url.clone(), form: self.asked.form.clone(), text: self.answer.clone()? })
+        Some(Answer { by: self.asked.by, url: self.asked.url.clone(), body: self.asked.body.clone(), text: self.answer.clone()? })
     }
 }
 
 /// The messages that wait, one for each pane and channel.
 #[derive(Default)]
-struct Tickets { all: Vec<Ticket>, last: u64 }
+struct Tickets {
+    all: Vec<Ticket>,
+    last: u64,
+    /// Settings to change as soon as they may ([`Tickets::due`]).
+    left: Vec<After>,
+    /// The plugins are being asked about a message now, or one that is to wait has no ticket yet.
+    asking: bool,
+}
 
 /// What a new wait means for what waits already.
 #[derive(Debug, PartialEq, Eq)]
@@ -191,10 +222,10 @@ impl Tickets {
                 return New::Already;
             }
         }
-        self.all.retain(|t| !t.is_for(&new.place.waiting));
-        if self.all.len() >= MOST { self.all.remove(0); }
+        self.forget(|t| t.is_for(&new.place.waiting));
+        if self.all.len() >= MOST { let oldest = self.all.remove(0); self.left.extend(oldest.after); }
         self.last += 1;
-        self.all.push(Ticket { id: self.last, ..new });
+        self.all.push(Ticket { id: self.last, under_way: true, ..new });
         New::Ask(self.last)
     }
 
@@ -202,23 +233,92 @@ impl Tickets {
 
     fn take(&mut self, id: u64) -> Option<Ticket> {
         let i = self.all.iter().position(|t| t.id == id)?;
-        Some(self.all.remove(i))
+        let mut t = self.all.remove(i);
+        self.left.append(&mut t.after);
+        Some(t)
+    }
+
+    /// Forgets the tickets `which` says.
+    fn forget(&mut self, which: impl Fn(&Ticket) -> bool) {
+        let left = &mut self.left;
+        self.all.retain_mut(|t| {
+            let goes = which(t);
+            if goes { left.append(&mut t.after); }
+            !goes
+        });
+    }
+
+    /// The message was sent again, or won't be by itself. Its answer stays for the next Enter.
+    fn over(&mut self, id: u64) {
+        let Some(t) = self.all.iter_mut().find(|t| t.id == id) else { return };
+        t.under_way = false;
+        self.left.append(&mut t.after);
+    }
+
+    /// The settings to change now, each given out once: those of plugins that no message still
+    /// under way waits for (it is only sent if its plugin asks the very same thing again). None
+    /// while a message may be about to wait.
+    fn due(&mut self) -> Vec<After> {
+        if self.asking { return vec![]; }
+        let (later, now) = std::mem::take(&mut self.left).into_iter().partition(|a| self.all.iter().any(|t| t.under_way && t.asked.by == a.by));
+        self.left = later;
+        now
     }
 
     /// The answer kept for a message in this pane.
     fn kept(&self, pane: &Waiting) -> Option<Answer> { self.all.iter().find(|t| t.is_for(pane))?.answer() }
 }
 
-static TICKETS: Mutex<Tickets> = Mutex::new(Tickets { all: Vec::new(), last: 0 });
+static TICKETS: Mutex<Tickets> = Mutex::new(Tickets { all: Vec::new(), last: 0, left: Vec::new(), asking: false });
 /// Some ticket is there (the send hook's one load while none is).
 static ANY: AtomicBool = AtomicBool::new(false);
 
-/// Runs `f` on the tickets. Nothing of Discord's may be called in it.
+/// Runs `f` on the tickets, then changes the settings that waited for what `f` ended. Nothing of
+/// Discord's may be called in it.
+///
+/// Still locked while they change (this lock comes before all of `native.rs`'s): a message asked
+/// about from then on is asked with the new ones.
 fn tickets<T>(f: impl FnOnce(&mut Tickets) -> T) -> T {
     let mut t: MutexGuard<Tickets> = TICKETS.lock().unwrap_or_else(|e| e.into_inner());
     let out = f(&mut t);
     ANY.store(!t.all.is_empty(), Ordering::Relaxed);
+    let due = t.due();
+    if !due.is_empty() { let _ = catch_unwind(AssertUnwindSafe(|| settings_change(due))); }
     out
+}
+
+/// Changes plugins' own settings, each plugin's in one go.
+fn settings_change(mut due: Vec<After>) {
+    while let Some(by) = due.first().map(|a| a.by) {
+        let (its, rest) = due.into_iter().partition::<Vec<_>, _>(|a| a.by == by);
+        due = rest;
+        say(|| format!("{by}'s own settings change ({} of them)", its.len()));
+        crate::native::change_own(by, its.into_iter().map(|a| (a.key, a.value, a.was)).collect());
+    }
+}
+
+/// A plugin changes a setting of its own (`Effect::SetOwnOption`): at once, or, while a message of
+/// that plugin waits, once that is over. What the user chooses until then stays.
+pub(crate) fn own_setting(by: &'static str, key: &'static str, value: serde_json::Value) {
+    let was = crate::native::shown_value(by, key);
+    tickets(|t| t.left.push(After { by, key, value, was }));
+}
+
+/// From before the plugins are asked about a message until it has its ticket, or needs none. Only
+/// Discord's UI thread has one, so one that a bug left behind ends with the next message.
+struct Asking;
+impl Asking {
+    fn start() -> Asking { tickets(|t| t.asking = true); Asking }
+}
+impl Drop for Asking {
+    fn drop(&mut self) { tickets(|t| t.asking = false); }
+}
+
+/// Held from the moment the web is asked for a ticket until it is over: goes along from thread to
+/// thread, so wherever that ends (a thread that can't start and a bug as well) the ticket is over.
+struct Over(u64);
+impl Drop for Over {
+    fn drop(&mut self) { tickets(|t| t.over(self.0)); }
 }
 
 fn say(line: impl FnOnce() -> String) { let _ = catch_unwind(AssertUnwindSafe(|| crate::log(&format!("send wait: {}", line())))); }
@@ -296,8 +396,12 @@ impl Drop for Sending {
 /// `links`: the text is Vinny's own (FakeNitro's Drive links alone), not to be waited for.
 pub(crate) fn ask(pane: Option<Waiting>, typed: &str, links: bool, confirmed: Option<&'static str>, outgoing: impl Fn(Again) -> Verdict) -> Verdict {
     let Some(t) = AGAIN.try_with(|a| a.borrow().clone()).ok().flatten() else {
+        let asking = Asking::start();
         let answer = pane.filter(|_| ANY.load(Ordering::Relaxed)).and_then(|p| tickets(|t| t.kept(&p)));
-        return outgoing(Again { confirmed, answer, cant_wait: links });
+        let said = outgoing(Again { confirmed, answer, cant_wait: links });
+        // It goes on until `hold` has made the ticket.
+        if matches!(said, Verdict::Wait(_)) { std::mem::forget(asking); }
+        return said;
     };
     let held = |why| { went(Went::Held(why)); Verdict::Drop };
     if typed != t.typed { return held(Why::Changed); }
@@ -346,7 +450,7 @@ pub(crate) unsafe fn gone(pane: u64, channel: u64, cx: u64) {
     if sending() { went(Went::Sent); }
     if !ANY.load(Ordering::Relaxed) { return; }
     let Some(p) = (unsafe { Waiting::of(Outgoing::Send, pane, channel, cx) }) else { return };
-    tickets(|t| t.all.retain(|t| !t.is_for(&p)));
+    tickets(|t| t.forget(|t| t.is_for(&p)));
 }
 
 /// Tells something about the message Vinny is sending again (what a user who pressed Enter
@@ -377,6 +481,8 @@ unsafe fn shown(pane: u64, channel: u64, cx: &[u64; 5]) -> Option<Shown> {
 /// # Safety
 /// From the send hook, with its arguments, on Discord's UI thread.
 pub(crate) unsafe fn hold(wait: Wait, typed: &str, waiting: Option<Waiting>, window: u64, cx: u64) -> bool {
+    // Since `ask`; it ends with this.
+    let _asking = Asking;
     let asked = Asked::of(&wait);
     let place = vinny_hook::inline::safe_read(cx, 40).and_then(|words| {
         let mut c = [0u64; 5];
@@ -391,15 +497,17 @@ pub(crate) unsafe fn hold(wait: Wait, typed: &str, waiting: Option<Waiting>, win
         toast(format!("{} can't work on your message here, so it wasn't sent.", asked.by));
         return false;
     };
+    let after = wait.after.iter().map(|(key, value)| After { by: wait.by, key, value: value.clone(), was: crate::native::shown_value(wait.by, key) }).collect();
     let new = Ticket {
         id: 0, place: Place { waiting, window, app }, account: crate::gateway::screen_account(), shown, typed: typed.into(), asked,
-        confirmed: crate::question::confirmed(Outgoing::Send, waiting.channel), at_once: crate::question::sending_at_once(), answer: None,
+        confirmed: crate::question::confirmed(Outgoing::Send, waiting.channel), at_once: crate::question::sending_at_once(), answer: None, after, under_way: false,
     };
     match tickets(|t| t.wait(new)) {
         New::Already => say(|| format!("Enter again while {} still works on this message: it goes once, when the answer is there", wait.by)),
         New::Ask(id) => {
             // Vencord shows it as the wait starts, whatever comes of it.
             if wait.by == "Translate" { crate::translate_dialog::auto_translated(); }
+            if let Some(text) = &wait.tell { toast(text.clone()); }
             ask_web(id, wait);
         }
     }
@@ -408,30 +516,43 @@ pub(crate) unsafe fn hold(wait: Wait, typed: &str, waiting: Option<Waiting>, win
 
 /// Asks the web on a thread of its own, and goes on on Discord's UI thread.
 fn ask_web(id: u64, wait: Wait) {
-    let by = wait.by;
+    let (by, over) = (wait.by, Over(id));
     let asked = std::thread::Builder::new().name("vinny-send-wait".into()).spawn(move || {
-        let (status, body) = match research() {
-            Some(Research::Fail) => (0, String::new()),
+        let get = |w: &Wait| match research() {
+            Some(Research::Fail) => (0, crate::native::NO_ANSWER.into()),
             r => {
-                let got = crate::native::fetch(&wait.url, wait.form.as_deref());
+                let got = crate::native::fetch(&w.url, w.body.as_ref());
                 if let Some(Research::Delay(ms)) = r { std::thread::sleep(Duration::from_millis(ms)); }
                 got
             }
         };
-        let read = read(&wait, status, &body);
-        on_main(Box::new(move || unsafe { answered(id, read) }));
+        let read = catch_unwind(AssertUnwindSafe(|| settle(&wait, &get, &toast))).unwrap_or_else(|_| Err(failed(by)));
+        on_main(Box::new(move || unsafe { answered(id, read, over) }));
     });
-    if asked.is_err() { on_main(Box::new(move || unsafe { answered(id, Err(failed(by))) })); }
+    // `over` went with the thread that didn't start.
+    if asked.is_err() { on_main(Box::new(move || unsafe { answered(id, Err(failed(by)), Over(id)) })); }
 }
 
 fn failed(by: &str) -> String { format!("{by} couldn't finish your message, so it wasn't sent.") }
 
-/// The plugin's reading of the web's answer. A bug in it, or no text at all, is a failure.
-fn read(wait: &Wait, status: u16, body: &str) -> Result<String, String> {
-    match catch_unwind(AssertUnwindSafe(|| (wait.read.0)(status, body))) {
-        Ok(Ok(text)) if dq::blank(&text) => Err(failed(wait.by)),
-        Ok(read) => read,
-        Err(_) => Err(failed(wait.by)),
+/// What a wait ends with: the new text, or what to tell the user. `get` asks the web, once, and
+/// once more for [`Wait::instead`] where the plugin's reading says so (`tell` says why). A bug in
+/// that reading, or no text at all, is a failure. Of `instead` only the question and the reading
+/// count.
+fn settle(wait: &Wait, get: &dyn Fn(&Wait) -> (u16, String), tell: &dyn Fn(String)) -> Result<String, String> {
+    let ask = |w: &Wait| {
+        let (status, body) = get(w);
+        catch_unwind(AssertUnwindSafe(|| (w.read.0)(status, &body))).unwrap_or_else(|_| Read::Failed(failed(wait.by)))
+    };
+    let mut read = ask(wait);
+    if let (Read::Instead(_), Some(next)) = (&read, &wait.instead) {
+        if let Read::Instead(Some(text)) = read { tell(text); }
+        read = ask(next);
+    }
+    match read {
+        Read::Text(text) if !dq::blank(&text) => Ok(text),
+        Read::Failed(why) => Err(why),
+        Read::Text(_) | Read::Instead(_) => Err(failed(wait.by)),
     }
 }
 
@@ -462,7 +583,7 @@ fn research() -> Option<Research> {
 
 /// # Safety
 /// On the main queue: Discord's UI thread, outside any update.
-unsafe fn answered(id: u64, read: Result<String, String>) {
+unsafe fn answered(id: u64, read: Result<String, String>, over: Over) {
     match read {
         Err(why) => {
             let Some(t) = tickets(|t| t.take(id)) else { return say(|| "an answer nobody waits for any more".into()) };
@@ -479,7 +600,7 @@ unsafe fn answered(id: u64, read: Result<String, String>) {
             });
             let Some((place, by, (was, now))) = found else { return say(|| "an answer nobody waits for any more".into()) };
             say(|| format!("{by} answered ({was} to {now} characters); sending the message again"));
-            unsafe { when_ready(place, 0, Box::new(move |ready| again(id, ready))) };
+            unsafe { when_ready(place, 0, Box::new(move |ready| again(id, ready, over))) };
         }
     }
 }
@@ -488,7 +609,7 @@ unsafe fn answered(id: u64, read: Result<String, String>) {
 ///
 /// # Safety
 /// As [`answered`].
-unsafe fn again(id: u64, ready: Result<(), &'static str>) {
+unsafe fn again(id: u64, ready: Result<(), &'static str>, over: Over) {
     // Gone meanwhile: the user pressed Enter again, and it went with the answer.
     let Some(t) = tickets(|x| x.get(id).cloned()) else { return };
     let submit = SUBMIT_AT.load(Ordering::Relaxed);
@@ -509,7 +630,7 @@ unsafe fn again(id: u64, ready: Result<(), &'static str>) {
     match out {
         Went::Sent => say(|| format!("the message went as {} made it", t.asked.by)),
         Went::Asks => say(|| "a plugin asks first; its own button sends it".into()),
-        Went::NotReached | Went::Stopped => say(|| "Discord or a plugin kept the message (it says why); the box keeps it, and Enter sends it with the same answer".into()),
+        Went::NotReached | Went::Stopped => say(|| "Discord or a plugin kept the message (it says why); the box keeps it and Vinny the answer, for an Enter that asks the same thing".into()),
         Went::Held(why) => {
             say(|| format!("nothing was sent: {}; the box keeps everything", done.err().unwrap_or(match why {
                 Why::Changed => "the box changed while it waited",
@@ -521,7 +642,20 @@ unsafe fn again(id: u64, ready: Result<(), &'static str>) {
             toast(told(why, t.asked.by));
         }
     }
-    if !matches!(out, Went::Sent | Went::Asks) { unsafe { take_back(&t) }; }
+    match out {
+        Went::Sent => {}
+        Went::Asks => over_when_answered(over, t.place.window, 1200),
+        _ => unsafe { take_back(&t) },
+    }
+}
+
+/// A plugin's question holds the message now, and its button sends it with the same answer: it is
+/// over once the question is closed (looked at twice a second, `left` times at most).
+fn over_when_answered(over: Over, window: u64, left: u32) {
+    on_main_after(Duration::from_millis(500), Box::new(move || {
+        let waits = left > 0 && crate::question::is_open_in(window) && tickets(|t| t.get(over.0).is_some());
+        if waits { over_when_answered(over, window, left - 1) }
+    }));
 }
 
 /// A sticker sent at once that didn't go leaves the box again, if it is still the one.
@@ -670,12 +804,12 @@ mod tests {
     use vinny::core::{Question, Reading};
 
     fn pane(n: u64, channel: u64) -> Waiting { Waiting { kind: Outgoing::Send, pane: n * 0x100, entity: [n, 0, 0, 0], channel } }
-    fn wait(form: &str) -> Wait { Wait { url: "https://x/".into(), form: Some(form.into()), read: Reading(|s, b| if s == 200 { Ok(b.into()) } else { Err("no".into()) }), by: "Translate" } }
+    fn wait(form: &str) -> Wait { Wait { url: "https://x/".into(), body: Some(Body::Form(form.into())), read: Reading(|s, b| if s == 200 { Read::Text(b.into()) } else { Read::Failed("no".into()) }), instead: None, tell: None, after: vec![], by: "Translate" } }
     fn ticket(p: Waiting, typed: &str) -> Ticket {
         Ticket {
             id: 0, place: Place { waiting: p, window: 1, app: 2 }, account: Some(9),
             shown: Shown { text: typed.into(), sticker: None, files: vec![], drive: 0, reply: None, later: None }, typed: typed.into(),
-            asked: Asked::of(&wait(typed)), confirmed: None, at_once: false, answer: None,
+            asked: Asked::of(&wait(typed)), confirmed: None, at_once: false, answer: None, after: vec![], under_way: false,
         }
     }
 
@@ -745,14 +879,14 @@ mod tests {
         t.wait(ticket(pane(1, 10), "hi"));
         assert_eq!(t.kept(&pane(1, 10)), None, "not there yet");
         t.all[0].answer = Some("hallo".into());
-        assert_eq!(t.kept(&pane(1, 10)).map(|a| (a.by, a.form, a.text)), Some(("Translate", Some("hi".into()), "hallo".into())));
+        assert_eq!(t.kept(&pane(1, 10)).map(|a| (a.by, a.body, a.text)), Some(("Translate", Some(Body::Form("hi".into())), "hallo".into())));
         assert_eq!((t.kept(&pane(1, 11)), t.kept(&pane(2, 10))), (None, None));
     }
 
     /// The plugins, with a Translate that waits for the typed text.
     fn plugins(typed: &'static str) -> impl Fn(Again) -> Verdict {
         move |a| match a.answer {
-            Some(x) if x.form.as_deref() == Some(typed) => Verdict::Replace(x.text),
+            Some(x) if x.body == Some(Body::Form(typed.into())) => Verdict::Replace(x.text),
             _ if a.cant_wait => Verdict::Keep,
             _ => Verdict::Wait(wait(typed)),
         }
@@ -819,11 +953,141 @@ mod tests {
     #[test]
     fn what_the_web_said() {
         let w = wait("hi");
+        let read = |w: &Wait, status: u16, body: &str| settle(w, &|_| (status, body.to_string()), &|_| panic!("nothing to tell"));
         assert_eq!(read(&w, 200, "hallo"), Ok("hallo".into()));
         assert_eq!(read(&w, 500, ""), Err("no".into()), "the plugin's own words");
         assert_eq!(read(&w, 200, " \n"), Err(failed("Translate")), "nothing to send");
-        assert_eq!(read(&Wait { read: Reading(|_, _| panic!("a bug")), ..w }, 200, "x"), Err(failed("Translate")));
+        assert_eq!(read(&Wait { read: Reading(|_, _| panic!("a bug")), ..w.clone() }, 200, "x"), Err(failed("Translate")));
+        // Something else to ask, and nothing that says what.
+        assert_eq!(read(&Wait { read: Reading(|_, _| Read::Instead(Some("falling back".into()))), ..w }, 456, ""), Err(failed("Translate")), "not told of a fallback there isn't");
         assert_eq!((research_of("fail"), research_of("3000"), research_of("x"), research_of("999999")), (Some(Research::Fail), Some(Research::Delay(3000)), None, None));
+    }
+
+    #[test]
+    fn a_second_question_is_asked_once_and_read_by_its_own_reading() {
+        // As the runtime gives it: only the first knows whose it is.
+        let google = Wait { by: "", read: Reading(|s, b| match s { 200 => Read::Text(format!("google: {b}")), 456 => Read::Instead(Some("again".into())), 1 => panic!("a bug"), _ => Read::Failed("google failed".into()) }), ..wait("google") };
+        let deepl = Wait { read: Reading(|s, b| match s { 456 => Read::Instead(if b.is_empty() { None } else { Some(b.into()) }), _ => Read::Text(b.into()) }), instead: Some(Box::new(google)), ..wait("deepl") };
+        let run = |first: (u16, &str), second: (u16, &str)| {
+            let (asked, told) = (RefCell::new(vec![]), RefCell::new(vec![]));
+            let get = |w: &Wait| {
+                let Some(Body::Form(f)) = &w.body else { panic!() };
+                asked.borrow_mut().push(f.clone());
+                let (s, b) = if f == "deepl" { first } else { second };
+                (s, b.to_string())
+            };
+            let out = settle(&deepl, &get, &|t| told.borrow_mut().push(t));
+            (out, asked.into_inner().join(" "), told.into_inner().join(" "))
+        };
+        let both = |out, told: &str| (out, "deepl google".to_string(), told.to_string());
+        assert_eq!(run((200, "hallo"), (200, "x")), (Ok("hallo".into()), "deepl".into(), String::new()), "no need of it");
+        assert_eq!(run((456, "quota"), (200, "hallo")), both(Ok("google: hallo".into()), "quota"));
+        assert_eq!(run((456, ""), (200, "hallo")), both(Ok("google: hallo".into()), ""), "nothing to tell");
+        assert_eq!(run((456, "quota"), (0, "")), both(Err("google failed".into()), "quota"));
+        assert_eq!(run((456, "quota"), (456, "")), both(Err(failed("Translate")), "quota"), "never a third time, nor told of one");
+        assert_eq!(run((456, "quota"), (1, "")), both(Err(failed("Translate")), "quota"));
+    }
+
+    fn after(key: &'static str) -> After { After { by: "Translate", key, value: "google".into(), was: Some("deepl".into()) } }
+    fn with_after(p: Waiting, typed: &str, key: &'static str) -> Ticket { Ticket { after: vec![after(key)], ..ticket(p, typed) } }
+    fn keys(due: Vec<After>) -> Vec<&'static str> { due.iter().map(|a| a.key).collect() }
+
+    #[test]
+    fn a_waits_settings_change_once_when_it_is_over() {
+        const NONE: [&str; 0] = [];
+        let p = pane(1, 10);
+        // Each way one ends.
+        type End = fn(&mut Tickets, u64);
+        let ends: [(&str, End); 3] = [
+            ("held or stopped: its answer stays", |t, id| t.over(id)),
+            ("failed", |t, id| { t.take(id); }),
+            ("sent, by Vinny or by the user", |t, _| t.forget(|t| t.is_for(&pane(1, 10)))),
+        ];
+        for (how, end) in ends {
+            let mut t = Tickets::default();
+            assert_eq!(t.wait(with_after(p, "hi", "a")), New::Ask(1));
+            t.all[0].answer = Some("hallo".into());
+            assert_eq!(keys(t.due()), NONE, "not while it is sent again: {how}");
+            end(&mut t, 1);
+            assert_eq!(keys(t.due()), ["a"], "{how}");
+            // The guard goes last, whatever happened before.
+            t.over(1);
+            t.take(1);
+            assert_eq!(keys(t.due()), NONE, "once: {how}");
+        }
+        // Enter twice is one wait.
+        let mut t = Tickets::default();
+        t.wait(with_after(p, "hi", "a"));
+        assert_eq!(t.wait(with_after(p, "hi", "a")), New::Already);
+        assert_eq!(keys(t.due()), NONE);
+        t.over(1);
+        assert_eq!(keys(t.due()), ["a"]);
+    }
+
+    #[test]
+    fn settings_stay_while_another_message_of_the_plugin_waits() {
+        const NONE: [&str; 0] = [];
+        let mut t = Tickets::default();
+        // Another text in the same box takes its place: that one was asked with the same settings.
+        t.wait(with_after(pane(1, 10), "hi", "a"));
+        t.wait(with_after(pane(1, 10), "hi there", "b"));
+        assert_eq!(keys(t.due()), NONE, "it would be held: its plugin would ask something else");
+        // One in another chat, and another plugin's.
+        t.wait(with_after(pane(2, 20), "yo", "c"));
+        let mut other = ticket(pane(3, 30), "x");
+        other.asked.by = "Other";
+        t.wait(other);
+        t.over(2);
+        assert_eq!(keys(t.due()), NONE);
+        t.take(3);
+        assert_eq!(keys(t.due()), ["a", "b", "c"], "the other plugin's doesn't hold them up, nor does a kept answer");
+        // Pushed out by too many.
+        let mut t = Tickets::default();
+        t.wait(with_after(pane(1, 10), "hi", "a"));
+        for n in 2..2 + MOST as u64 { t.wait(ticket(pane(n, 1), "x")); }
+        assert!(t.get(1).is_none());
+        for t in &mut t.all { t.under_way = false; }
+        assert_eq!(keys(t.due()), ["a"]);
+    }
+
+    #[test]
+    fn a_plugins_own_change_waits_for_its_message_too() {
+        const NONE: [&str; 0] = [];
+        let own = |t: &mut Tickets, key| { t.left.push(after(key)); keys(t.due()) };
+        let mut t = Tickets::default();
+        assert_eq!(own(&mut t, "a"), ["a"], "nothing waits: at once");
+        // The plugins are asked about a message: this one may be about to wait.
+        t.asking = true;
+        assert_eq!(own(&mut t, "b"), NONE);
+        t.asking = false;
+        assert_eq!(keys(t.due()), ["b"], "it didn't");
+        // It did, and a click comes before its ticket, and one after.
+        t.asking = true;
+        assert_eq!(own(&mut t, "c"), NONE);
+        t.wait(with_after(pane(1, 10), "hi", "a"));
+        t.asking = false;
+        assert_eq!(own(&mut t, "d"), NONE);
+        t.over(1);
+        assert_eq!(keys(t.due()), ["c", "d", "a"]);
+        assert_eq!(own(&mut t, "e"), ["e"], "a kept answer holds nothing up");
+    }
+
+    #[test]
+    fn a_ticket_is_over_wherever_its_guard_ends() {
+        let p = pane(1, 78);
+        let under_way = |id| tickets(|x| x.get(id).map(|t| t.under_way));
+        let start = || { let New::Ask(id) = tickets(|x| x.wait(ticket(p, "hi"))) else { panic!() }; id };
+        let id = start();
+        let over = Over(id);
+        assert_eq!(under_way(id), Some(true));
+        // Work that never ran, and a bug in it.
+        drop(Box::new(move || { let _over = over; }) as Box<dyn FnOnce()>);
+        assert_eq!(under_way(id), Some(false));
+        tickets(|x| x.take(id));
+        let id = start();
+        let _ = catch_unwind(AssertUnwindSafe(|| { let _over = Over(id); panic!("a bug") }));
+        assert_eq!(under_way(id), Some(false));
+        tickets(|x| x.take(id));
     }
 
     /// Stands in for Discord's check: answers 7 where x8 points, from its four arguments.

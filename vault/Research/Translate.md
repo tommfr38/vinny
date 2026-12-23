@@ -1,6 +1,6 @@
 # Translate: plan (2026-12-22)
 
-Goal: Vencord's Translate, 1:1, on Vinny's own hooks. Source: `Vendicated/Vencord` `src/plugins/translate` (read 2026-12-22). Google only for now; DeepL and Kagi later (owner agreed).
+Goal: Vencord's Translate, 1:1, on Vinny's own hooks. Source: `Vendicated/Vencord` `src/plugins/translate` (read 2026-12-22). Google first (owner agreed); DeepL and Kagi came on 2026-12-23: [[Research/Translate DeepL and Kagi]].
 
 ## What Vencord does
 - **Message menu:** "Translate" right after "Copy Text" (`copy-text`), in its group; not there when the message has no text or Discord has no Copy Text. Translates the selected text if there is one, else the message's (content, else the forwarded message's, else an AutoMod embed's `rawDescription`).

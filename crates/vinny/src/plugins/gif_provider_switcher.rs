@@ -113,7 +113,7 @@ impl Plugin for GifProviderSwitcher {
     }
     fn on_widget(&self, tag: u16, _: &Config) -> Vec<Effect> {
         let Some((id, _)) = PROVIDERS.get(usize::from(tag).wrapping_sub(1)) else { return vec![] };
-        vec![Effect::SetOwnOption { key: "provider", value: Value::String((*id).into()) }]
+        vec![Effect::SetOwnOption { by: "", key: "provider", value: Value::String((*id).into()) }]
     }
 }
 
@@ -149,6 +149,6 @@ mod tests {
         let cfg = Config::new(&p.options(), None);
         let Some(Widget::Row(b)) = p.widget(0, &cfg) else { panic!() };
         assert_eq!(b[0], Widget::Button { tag: 1, label: "Tenor".into(), active: true });
-        assert_eq!(p.on_widget(2, &cfg), vec![Effect::SetOwnOption { key: "provider", value: "giphy".into() }]);
+        assert_eq!(p.on_widget(2, &cfg), vec![Effect::SetOwnOption { by: "", key: "provider", value: "giphy".into() }]);
     }
 }

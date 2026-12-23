@@ -98,7 +98,9 @@
   - [x] ReadAllNotificationsButton and ServerListIndicators (2026-12-22), seen on screen ([[Research/Server List]])
   - [x] WhoReacted (2026-12-22), seen on screen, forums too ([[Research/Who Reacted]])
   - [x] WhoReacted: Hide Blocked People, its own switch, needs no other plugin (2026-12-22); not yet seen with someone really blocked
-  - [ ] Translate: DeepL and Kagi
+  - [x] Translate: DeepL and Kagi (2026-12-23), seen on screen with a stand-in server and the real refusals ([[Research/Translate DeepL and Kagi]])
+  - [ ] Translate: a real translation by DeepL and by Kagi, with the owner's own key and session (owner)
+  - [ ] The launcher says "Discord Phoenix isn't installed" when macOS refuses it Discord's folder: say what it is ([[Log/2026-12-23]])
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
 
 ## Plugins on own hooks (2026-12-13, see [[Handoff Plugins]])

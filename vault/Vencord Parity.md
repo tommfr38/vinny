@@ -202,7 +202,7 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | superReactionTweaks | 🔒 Blocked | Reaction picker will default to Super Reactions | needs a hook Phoenix/Sunbird doesn't expose yet |
 | textReplace | ✅ Vinny | Rules for replacing text using string matching. | works natively, with Vencord's rule editor and Rule Tester. Difference: a regex with look-around, a back-reference or `\p{…}` shows an error (Vinny's regex engine has none, and in return no pattern can hang Discord) |
 | themeAttributes | ⛔ N/A | Adds data attributes to various elements for theming purposes | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| translate | ✅ Vinny | Translate messages with Google Translate, DeepL or Kagi. | works natively with Google (2026-12-22); DeepL and Kagi not built. A failed translation sends nothing (Vencord sends the text as it was) |
+| translate | ✅ Vinny | Translate messages with Google Translate, DeepL or Kagi. | works natively with Google (2026-12-22), DeepL and Kagi (2026-12-23; not yet with a real key, [[Research/Translate DeepL and Kagi]]). A failed translation sends nothing (Vencord sends the text as it was) |
 | typingIndicator | ✅ Vinny | Whether to show the typing indicator for the currently selected channel | ported |
 | typingTweaks | 🔒 Blocked | Show avatars in the typing indicator | needs a hook Phoenix/Sunbird doesn't expose yet |
 | unindent | ✅ Vinny | Trims leading indentation from codeblocks | works natively (sends and edits). Missing: Vencord also unindents code blocks it shows |

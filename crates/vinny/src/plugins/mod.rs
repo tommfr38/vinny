@@ -49,6 +49,7 @@ pub mod sticker_gif;
 pub mod text_replace;
 pub mod tweaks;
 pub mod translate;
+pub mod translate_languages;
 pub mod typing_indicator;
 pub mod unindent;
 pub mod unsuppress_embeds;

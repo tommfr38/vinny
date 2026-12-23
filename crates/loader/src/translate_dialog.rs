@@ -18,7 +18,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use vinny::core::Question;
-use vinny::plugins::translate::GOOGLE_LANGUAGES;
+use vinny::plugins::translate;
 
 use crate::composer::themed;
 use crate::overlay::{self, from_queue, lock, pressable, shown, stop_input, take_input, Button, Input, Key};
@@ -52,18 +52,26 @@ pub fn auto() -> bool { crate::native::named_setting(PLUGIN, AUTO) == Some(true)
 
 // ------------------------------------------------------------------ the lists
 
-fn languages(list: usize) -> &'static [Language] {
-    // Vencord's `options.shift()`.
-    if LISTS[list].2 { GOOGLE_LANGUAGES } else { &GOOGLE_LANGUAGES[1..] }
+/// The nth list, of a service (Vencord's `getLanguages`).
+fn languages(service: &str, list: usize) -> &'static [Language] {
+    let all = translate::languages(service);
+    // Vencord's `options.shift()`: "Detect language" comes first in each.
+    if LISTS[list].2 { all } else { all.get(1..).unwrap_or(&[]) }
 }
 
-/// The language a list has now. `None`: nothing it knows (Vencord then shows its placeholder).
-fn chosen(list: usize) -> Option<Language> {
-    let saved = crate::native::text_setting(PLUGIN, LISTS[list].0);
-    languages(list).iter().find(|l| l.0 == saved).copied()
+/// The nth list of the service chosen now.
+fn languages_now(list: usize) -> &'static [Language] { languages(&crate::native::text_setting(PLUGIN, "service"), list) }
+
+/// `text` as it is looked for: lower case, and without accents, as `match-sorter` does (only those
+/// a keyboard for Latin letters has: "bokmal" finds "Bokmål").
+fn plain(text: &str) -> String {
+    text.to_lowercase().chars().map(|c| match c {
+        'à'..='å' => 'a', 'ç' => 'c', 'è'..='ë' => 'e', 'ì'..='ï' => 'i', 'ñ' => 'n', 'ò'..='ö' | 'ø' => 'o', 'ù'..='ü' => 'u', 'ý' | 'ÿ' => 'y',
+        c => c,
+    }).collect()
 }
 
-/// How well `label` answers `query`, both lower case: the tiers of `match-sorter`, best first.
+/// How well `label` answers `query`, both [`plain`]: the tiers of `match-sorter`, best first.
 /// `None`: not at all.
 fn rank(label: &str, query: &str) -> Option<f32> {
     if query.chars().count() > label.chars().count() { return None; }
@@ -85,11 +93,11 @@ fn rank(label: &str, query: &str) -> Option<f32> {
 }
 
 /// What a list shows for what is typed.
-fn matching(list: usize, query: &str) -> Vec<Language> {
-    let query = query.trim_start().to_lowercase();
-    if query.is_empty() { return languages(list).to_vec(); }
-    let mut found: Vec<(f32, Language)> = languages(list).iter().filter_map(|&l| Some((rank(&l.1.to_lowercase(), &query)?, l))).collect();
-    // As good as each other: in the list's order, which is the alphabet's.
+fn matching(languages: &[Language], query: &str) -> Vec<Language> {
+    let query = plain(query.trim_start());
+    if query.is_empty() { return languages.to_vec(); }
+    let mut found: Vec<(f32, Language)> = languages.iter().filter_map(|&l| Some((rank(&plain(l.1), &query)?, l))).collect();
+    // As good as each other: in the list's order.
     found.sort_by(|a, b| b.0.total_cmp(&a.0));
     found.into_iter().map(|f| f.1).collect()
 }
@@ -109,6 +117,8 @@ const STOPS: [Stop; 6] = [Stop::List(0), Stop::List(1), Stop::List(2), Stop::Lis
 #[derive(Clone, Debug, PartialEq)]
 struct Menu {
     list: usize,
+    /// What was in it as it opened: `at` and `scroll` are places in these.
+    languages: &'static [Language],
     query: String,
     /// The one the arrow keys are on.
     at: usize,
@@ -125,14 +135,14 @@ struct Form { stop: Stop, ring: bool, menu: Option<Menu> }
 enum Outcome { Nothing, Redraw, Close, Pick(usize, Language), Switch }
 
 impl Menu {
-    fn new(list: usize, now: Option<Language>, above: bool) -> Menu {
-        let at = now.and_then(|n| languages(list).iter().position(|l| *l == n)).unwrap_or(0);
-        let mut menu = Menu { list, query: String::new(), at, scroll: 0.0, above };
+    fn new(list: usize, languages: &'static [Language], now: Option<Language>, above: bool) -> Menu {
+        let at = now.and_then(|n| languages.iter().position(|l| *l == n)).unwrap_or(0);
+        let mut menu = Menu { list, languages, query: String::new(), at, scroll: 0.0, above };
         // The chosen one in the middle.
         menu.scroll_to((at as f32 - (VISIBLE / 2) as f32) * ROW);
         menu
     }
-    fn found(&self) -> Vec<Language> { matching(self.list, &self.query) }
+    fn found(&self) -> Vec<Language> { matching(self.languages, &self.query) }
     fn scroll_to(&mut self, to: f32) {
         self.scroll = to.clamp(0.0, (self.found().len() as f32 - VISIBLE as f32).max(0.0) * ROW);
     }
@@ -151,17 +161,23 @@ impl Menu {
 impl Form {
     fn new() -> Form { Form { stop: Stop::List(0), ring: false, menu: None } }
 
-    /// Opens a list, or closes it. `now`: the languages chosen; `above`: which lists have no room
-    /// under their field.
+    /// Closes a list that is another service's: the service was changed meanwhile, so what is on
+    /// screen isn't what can be chosen any more. True: it did.
+    fn follow(&mut self, look: &Look) -> bool {
+        self.menu.take_if(|m| look.lists[m.list] != m.languages).is_some()
+    }
+
+    /// Opens a list, or closes it.
     fn toggle(&mut self, list: usize, look: &Look) {
         self.menu = match &self.menu {
             Some(m) if m.list == list => None,
-            _ => Some(Menu::new(list, look.now[list], look.above[list])),
+            _ => Some(Menu::new(list, look.lists[list], look.now[list], look.above[list])),
         };
     }
 
     fn key(&mut self, key: Key, look: &Look) -> Outcome {
         self.ring = true;
+        if self.follow(look) { return Outcome::Redraw; }
         if let Some(menu) = &mut self.menu {
             match key {
                 // Escape closes what is on top first.
@@ -205,6 +221,7 @@ impl Form {
     fn press(&mut self, action: u64, look: &Look) -> Outcome {
         self.ring = false;
         let n = (action & 0xffff) as usize;
+        if self.follow(look) && !matches!(action, CLOSE | AROUND | SWITCH) { return Outcome::Redraw; }
         match action & !0xffff {
             CLOSE | AROUND => return Outcome::Close,
             // Beside an open list: it closes.
@@ -222,14 +239,25 @@ impl Form {
     }
 }
 
-/// What the dialog is over: the languages chosen now, and which lists open upwards.
-struct Look { now: [Option<Language>; 4], above: [bool; 4] }
+/// What the dialog is over: the chosen service's lists, the languages chosen now, and which lists
+/// have no room under their field and open upwards.
+struct Look { lists: [&'static [Language]; 4], now: [Option<Language>; 4], above: [bool; 4] }
 
 impl Look {
+    /// `saved`: the plugin's settings.
+    fn of(saved: impl Fn(&str) -> String, above: [bool; 4]) -> Look {
+        let service = saved("service");
+        let lists: [&'static [Language]; 4] = std::array::from_fn(|i| languages(&service, i));
+        // `None`: a language the list hasn't, for which Vencord shows its placeholder (Kagi has no
+        // "en"). DeepL's "" is a language like the others: "Detect language".
+        let now = std::array::from_fn(|i| { let code = saved(LISTS[i].0); lists[i].iter().find(|l| l.0 == code).copied() });
+        Look { lists, now, above }
+    }
+    fn saved(above: [bool; 4]) -> Look { Look::of(|key| crate::native::text_setting(PLUGIN, key), above) }
     /// On Discord's UI thread.
     fn now(tight: bool) -> Look {
         let height = if cfg!(test) { None } else { overlay::key_window_height() };
-        Look { now: std::array::from_fn(chosen), above: std::array::from_fn(|i| height.is_some_and(|h| opens_up(h, i, tight))) }
+        Look::saved(std::array::from_fn(|i| height.is_some_and(|h| opens_up(h, i, tight))))
     }
 }
 
@@ -383,6 +411,8 @@ unsafe fn act(outcome: Outcome, window: u64, app: u64) {
             if let Some(d) = lock(&DIALOG).as_mut().filter(|d| d.going.is_none()) { d.going = Some(Instant::now()); d.form.menu = None; }
             stop_input(NAME);
         }
+        // A key's work comes a moment later: the service may have changed since.
+        Outcome::Pick(list, language) if !languages_now(list).contains(&language) => say("the service was changed meanwhile; nothing was set"),
         Outcome::Pick(list, language) => {
             crate::native::set_text_setting(PLUGIN, LISTS[list].0, language.0.into());
             say(&format!("{} set", LISTS[list].0));
@@ -490,9 +520,10 @@ pub unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) -> bool {
     use crate::question::fade_at;
     let ms = |since: Instant| since.elapsed().as_secs_f32() * 1000.0;
     let on = enabled();
+    let look = Look::saved([false; 4]);
     let (form, tight, seen, still) = {
         let mut dialog = lock(&DIALOG);
-        let Some(d) = dialog.as_ref().filter(|d| d.window == window && d.app == app) else { return false };
+        let Some(d) = dialog.as_mut().filter(|d| d.window == window && d.app == app) else { return false };
         let (seen, still) = d.going.map_or_else(|| fade_at(ms(d.since), false), |g| fade_at(ms(g), true));
         if d.going.is_some() && still || d.from_bar && !on {
             *dialog = None;
@@ -500,9 +531,10 @@ pub unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) -> bool {
             stop_input(NAME);
             return false;
         }
+        d.form.follow(&look);
         (d.form.clone(), d.tight, seen, still)
     };
-    ui::add_div(screen, dialog(&form, std::array::from_fn(chosen), auto(), tight, seen));
+    ui::add_div(screen, dialog(&form, look.now, auto(), tight, seen));
     !still
 }
 
@@ -669,9 +701,17 @@ mod tests {
     use super::*;
 
     const EN: Language = ("en", "English");
-    fn look() -> Look { Look { now: [Some(GOOGLE_LANGUAGES[0]), Some(EN), None, Some(EN)], above: [false, false, false, true] } }
+    const DETECT: &str = "Detect language";
+    /// Each service, what its "Detect language" is saved as, and what choosing it sets (from, to).
+    const SERVICES: [(&str, &str, &str); 4] = [("google", "auto", "en"), ("deepl", "", "en-us"), ("deepl-pro", "", "en-us"), ("kagi", "auto", "en")];
+    /// The dialog's look with this service and these languages saved.
+    fn saved(service: &'static str, codes: [&'static str; 4]) -> Look {
+        Look::of(|key| LISTS.iter().position(|l| l.0 == key).map_or(service, |i| codes[i]).into(), [false, false, false, true])
+    }
+    fn look() -> Look { saved("google", ["auto", "en", "nonsense", "en"]) }
     fn typed(f: &mut Form, text: &str) { for c in text.chars() { f.key(if c == ' ' { Key::Space } else { Key::Char(c) }, &look()); } }
-    fn names(list: usize, query: &str) -> Vec<&'static str> { matching(list, query).into_iter().map(|l| l.1).collect() }
+    fn found(service: &str, list: usize, query: &str) -> Vec<&'static str> { matching(languages(service, list), query).into_iter().map(|l| l.1).collect() }
+    fn names(list: usize, query: &str) -> Vec<&'static str> { found("google", list, query) }
 
     #[test]
     fn its_presses_are_its_own() {
@@ -691,8 +731,10 @@ mod tests {
             assert_eq!(option(key).title, heading);
             assert_eq!(has_auto, key.ends_with("Input"));
             let OptKind::Hidden(default) = option(key).kind else { panic!("{key} is hidden") };
-            assert!(languages(LISTS.iter().position(|l| l.0 == key).unwrap()).iter().any(|l| l.0 == default), "{key}'s default is in its list");
+            assert!(languages("google", LISTS.iter().position(|l| l.0 == key).unwrap()).iter().any(|l| l.0 == default), "{key}'s default is in its list");
         }
+        let OptKind::Select { options: services, default } = option("service").kind else { panic!("a choice") };
+        assert_eq!((services.iter().map(|s| s.0).collect::<Vec<_>>(), default), (SERVICES.map(|s| s.0).to_vec(), "google"));
         assert_eq!(option(AUTO).description, AUTO_TEXT);
         assert!(matches!(option(DISMISSED).kind, OptKind::Hidden("")));
         assert!(matches!(option("showAutoTranslateTooltip").kind, OptKind::Bool(true)));
@@ -701,8 +743,95 @@ mod tests {
 
     #[test]
     fn only_the_from_lists_can_detect() {
-        for i in 0..4 { assert_eq!(names(i, "detect").contains(&"Detect language"), LISTS[i].2, "{i}"); }
-        assert_eq!(languages(0).len(), languages(1).len() + 1);
+        for (service, detect, _) in SERVICES {
+            for i in 0..4 {
+                assert_eq!(found(service, i, "detect").contains(&DETECT), LISTS[i].2, "{service} {i}");
+                assert_eq!(languages(service, i).iter().any(|l| l.0 == detect), LISTS[i].2, "{service} {i}");
+            }
+            assert_eq!(languages(service, 0)[0], (detect, DETECT));
+            assert_eq!(languages(service, 0)[1..], *languages(service, 1));
+        }
+    }
+
+    #[test]
+    fn the_lists_are_the_services() {
+        let count = |service: &str| languages(service, 0).len();
+        assert!(count("google") != count("deepl") && count("deepl") != count("kagi") && count("google") != count("kagi"));
+        assert_eq!(languages("deepl", 0), languages("deepl-pro", 0));
+        for (service, detect, to) in SERVICES {
+            let l = saved(service, [detect, to, detect, to]);
+            assert_eq!([l.now[0], l.now[2]], [Some((detect, DETECT)); 2], "{service}: \"\" is a language too");
+            // Vencord's Kagi list has two Englishes, and no "en".
+            let english = match service { "google" => Some(EN), "kagi" => None, _ => Some(("en-us", "English (American)")) };
+            assert_eq!([l.now[1], l.now[3]], [english; 2], "{service}");
+            assert_eq!(saved(service, ["nonsense"; 4]).now, [None; 4]);
+        }
+        // Nothing saved is "Detect language" only where that is what "" means, and never in a "to" list.
+        assert_eq!(saved("google", [""; 4]).now, [None; 4]);
+        assert_eq!(saved("deepl", [""; 4]).now, [Some(("", DETECT)), None, Some(("", DETECT)), None]);
+    }
+
+    #[test]
+    fn detect_language_of_deepl_can_be_chosen() {
+        let l = saved("deepl", ["de", "de", "", "en-us"]);
+        let mut f = Form::new();
+        f.press(FIELD, &l);
+        assert_eq!(f.press(ITEM, &l), Outcome::Pick(0, ("", DETECT)));
+        f.press(FIELD | 2, &l);
+        assert_eq!(f.menu.as_ref().map(|m| m.at), Some(0));
+        f.key(Key::Down, &l);
+        assert_eq!(f.key(Key::Up, &l), Outcome::Redraw);
+        assert_eq!(f.key(Key::Enter, &l), Outcome::Pick(2, ("", DETECT)));
+    }
+
+    #[test]
+    fn another_service_closes_an_open_list() {
+        let (kagi, google) = (saved("kagi", ["auto", "zu", "auto", "zu"]), look());
+        let open = || { let mut f = Form::new(); f.press(FIELD | 1, &kagi); assert_eq!(f.menu.as_ref().unwrap().at, kagi.lists[1].len() - 1); f };
+        // Its last place is past the end of Google's list: nothing is picked by that number.
+        let last = ITEM | (kagi.lists[1].len() - 1) as u64;
+        for a in [last, ITEM, MENU, CARD, FIELD | 1, FIELD | 2] {
+            let mut f = open();
+            assert_eq!((f.press(a, &google), f.menu), (Outcome::Redraw, None), "{a:#x}");
+        }
+        for (a, does) in [(CLOSE, Outcome::Close), (AROUND, Outcome::Close), (SWITCH, Outcome::Switch)] {
+            let mut f = open();
+            assert_eq!((f.press(a, &google), f.menu), (does, None), "{a:#x}");
+        }
+        for k in [Key::Enter, Key::Down, Key::PageDown, Key::Escape, Key::Tab { back: false }, Key::Char('a'), Key::Erase] {
+            let mut f = open();
+            assert_eq!((f.key(k, &google), f.menu), (Outcome::Redraw, None), "{k:?}");
+        }
+        // As the next draw does.
+        let mut f = open();
+        assert!(!f.follow(&kagi) && f.menu.is_some());
+        assert!(f.follow(&google) && f.menu.is_none() && !f.follow(&google));
+        // The two DeepLs have one list: it stays open.
+        let (free, pro) = (saved("deepl", ["", "de", "", "de"]), saved("deepl-pro", ["", "de", "", "de"]));
+        f.press(FIELD | 1, &free);
+        assert!(!f.follow(&pro));
+        assert_eq!(f.key(Key::Enter, &pro), Outcome::Pick(1, ("de", "German")));
+    }
+
+    #[test]
+    fn odd_names_are_found() {
+        for q in ["(afan", "AFAN", "oromoor", "/oriya"] { assert_eq!(found("kagi", 1, q)[0], "(Afan)/Oromoor/Oriya", "{q}"); }
+        assert_eq!(found("kagi", 1, "oriya")[0], "Oriya");
+        for q in ["bokmal", "bokmål", "BOKMÅL"] { for s in ["deepl", "kagi"] { assert_eq!(found(s, 1, q), ["Norwegian (Bokmål)"], "{s} {q}"); } }
+        assert_eq!((found("kagi", 1, "voro"), found("kagi", 1, "baoule")), (vec!["Võro"], vec!["Baoulé"]));
+        for q in ["qʼeq", "qeqchi"] { assert_eq!(found("kagi", 1, q), ["Qʼeqchiʼ"], "{q}"); }
+        assert_eq!(found("deepl", 1, "spanish"), ["Spanish", "Spanish (Latin American)"]);
+        // Every name finds itself, first.
+        for (service, ..) in SERVICES { for l in languages(service, 0) { assert_eq!(found(service, 0, l.1)[0], l.1); } }
+    }
+
+    #[test]
+    fn every_name_fits_its_row() {
+        // Beside the tick, the scroll bar and the padding; in the field, beside its arrow.
+        let inside = crate::question::WIDTH - 2.0 - 2.0 * crate::question::PADDING;
+        let room = (inside - 2.0 * MENU_EDGE - 8.0 - 16.0 - 20.0).min(inside - 2.0 - 24.0 - 20.0);
+        // 12 pixels a letter is well over what 16 pixel text takes on average.
+        for (service, ..) in SERVICES { for l in languages(service, 0) { assert!(l.1.chars().count() as f32 * 12.0 < room, "{}", l.1); } }
     }
 
     #[test]
@@ -715,8 +844,8 @@ mod tests {
         assert_eq!(names(1, "ish")[..2], ["Danish", "English"], "as good as each other: in the list's order");
         assert_eq!(names(1, "en")[0], "English", "the start before the middle");
         assert!(names(1, "xqz").is_empty());
-        assert_eq!(names(1, "").len(), languages(1).len());
-        assert_eq!(names(1, "  ").len(), languages(1).len());
+        assert_eq!(names(1, "").len(), languages("google", 1).len());
+        assert_eq!(names(1, "  ").len(), languages("google", 1).len());
         assert!(names(1, "z").iter().all(|n| n.to_lowercase().contains('z')), "one letter isn't looked for loosely");
     }
 
@@ -757,7 +886,10 @@ mod tests {
 
     #[test]
     fn the_arrow_keys_stay_in_view_and_in_the_list() {
-        let mut m = Menu::new(0, None, false);
+        for (service, ..) in SERVICES { arrows(languages(service, 0)); }
+    }
+    fn arrows(languages: &'static [Language]) {
+        let mut m = Menu::new(0, languages, None, false);
         let count = m.found().len();
         let seen = |m: &Menu| { let r = m.at as f32 * ROW; m.scroll <= r && r + ROW <= m.scroll + VISIBLE as f32 * ROW };
         m.go(-1);
@@ -769,7 +901,7 @@ mod tests {
         m.scroll_to(0.0);
         m.go(-1);
         assert!(seen(&m));
-        m.type_in(|q| q.push_str("german"));
+        m.type_in(|q| q.push_str("zulu"));
         m.scroll_to(500.0);
         assert_eq!((m.at, m.scroll), (0, 0.0), "one language doesn't scroll");
         m.go(5);

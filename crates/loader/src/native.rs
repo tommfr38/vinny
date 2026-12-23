@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use vinny::core::{Clock, Config, Effect, EmojiFacts, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Outgoing, Param, Place, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot, StickerFacts, Verdict};
+use vinny::core::{Body, Clock, Config, Effect, EmojiFacts, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Outgoing, Param, Place, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot, StickerFacts, Verdict};
 
 pub const STORE_PLUGINS: &str = "vinny.plugins";
 const BULK: &str = "MESSAGE_DELETE_BULK";
@@ -26,16 +26,12 @@ pub enum Work {
     Gateway(Vec<(String, String)>, Option<u64>),
     /// Save that a plugin is on or off, and apply it.
     SetEnabled(&'static str, bool),
-    /// Save one of a plugin's on/off settings, and apply it.
-    SetSetting(&'static str, &'static str, bool),
     /// Turn a plugin on or off now, without waiting for a restart.
     Live(&'static str, bool),
-    /// Change one of a plugin's on/off settings now, without waiting for a restart.
-    LiveSetting(&'static str, &'static str, bool),
     /// Put a plugin's settings back to these defaults, now if `live`.
     Reset(&'static str, Vec<(&'static str, Value)>, bool),
-    /// Save one of a plugin's text or choice settings, and apply it now if `live`.
-    SetValue(&'static str, &'static str, Value, bool),
+    /// Save these settings of a plugin in one go, and apply now those that are live.
+    SetValues(&'static str, Vec<Change>),
     /// A request Discord is about to make: the plugins' verdict goes back on `reply`.
     Request(Route, std::sync::mpsc::SyncSender<RequestVerdict>),
     /// Gateway events Discord is about to parse, as (name, json): for each, the
@@ -57,6 +53,10 @@ pub enum Work {
     /// The web's (status, body) for the [`Effect::Fetch`] of this number.
     Fetched(u64, u16, String),
 }
+
+/// A setting's new value. `live`: it applies at once, else it waits for a restart.
+#[derive(Clone, PartialEq)]
+pub struct Change { key: &'static str, value: Value, live: bool }
 
 /// Why a message is being sent (or an edit saved) again, if it is: the plugin whose question was
 /// confirmed ([`Clock::confirmed`]), or what a plugin waited for ([`Clock::answer`]).
@@ -339,6 +339,8 @@ pub struct Setting {
     default: Option<bool>,
     /// The plugin reads it at each use: a change applies at once, without a restart.
     live: bool,
+    /// Shown only while this other setting has one of these values.
+    pub shown_when: Option<(&'static str, &'static [&'static str])>,
     /// How it is changed: a switch, a text box or a list of choices.
     pub kind: Kind,
 }
@@ -367,7 +369,25 @@ impl Kind {
 }
 
 /// The text and choice settings' values, by (plugin, setting): what the page shows.
-static TEXTS: Mutex<BTreeMap<(&'static str, &'static str), String>> = Mutex::new(BTreeMap::new());
+///
+/// Locks are taken in this order: `send_wait.rs`'s tickets, [`SHOWN`], this, [`DEFAULTS`], [`UNSAVED`], [`TX`]. No plugin is
+/// called with one.
+static TEXTS: Mutex<Texts> = Mutex::new(BTreeMap::new());
+type Texts = BTreeMap<(&'static str, &'static str), String>;
+
+fn texts() -> std::sync::MutexGuard<'static, Texts> { TEXTS.lock().unwrap_or_else(|e| e.into_inner()) }
+
+/// Settings changed here that aren't on disk yet, once for each change on its way: what is on
+/// disk doesn't count for them.
+static UNSAVED: Mutex<Vec<(&'static str, &'static str)>> = Mutex::new(Vec::new());
+
+fn unsaved() -> std::sync::MutexGuard<'static, Vec<(&'static str, &'static str)>> { UNSAVED.lock().unwrap_or_else(|e| e.into_inner()) }
+
+/// These changes were written (or couldn't be: then the disk counts again).
+fn written(name: &'static str, keys: impl Iterator<Item = &'static str>) {
+    let mut all = unsaved();
+    for key in keys { if let Some(i) = all.iter().position(|u| *u == (name, key)) { all.swap_remove(i); } }
+}
 
 /// Whether a text or choice setting of a plugin that only reads its settings at
 /// start was changed: it waits for a restart.
@@ -378,53 +398,111 @@ static DEFAULTS: Mutex<BTreeMap<(&'static str, &'static str), Value>> = Mutex::n
 
 /// Puts all of a plugin's settings back to their defaults: saved, and at once
 /// where the plugin follows its settings live. False if there is no such plugin.
+/// What follows a setting ([`vinny::core::Plugin::option_follows`]) isn't asked for here: every
+/// setting gets its own default.
 pub fn reset_settings(index: usize) -> Option<&'static str> {
     let defaults = DEFAULTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let (name, values) = {
-        let mut rows = shown();
-        let row = rows.get_mut(index)?;
-        let name = row.name;
-        let live = LIVE.contains(&name);
-        let mut values = vec![];
-        for s in &mut row.settings {
-            let Some(value) = defaults.get(&(name, s.key)).cloned() else { continue };
-            match s.kind {
-                Kind::Switch => {
-                    s.value = value.as_bool();
-                    if live { s.applied = s.value; }
-                }
-                Kind::Text | Kind::Rules | Kind::Choice(_) | Kind::Hidden => {
-                    TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((name, s.key), value.as_str().unwrap_or_default().to_string());
-                }
-                Kind::Other => {}
-                // Nothing saved, nothing to put back.
-                Kind::Action => continue,
+    let (mut rows, mut texts) = (shown(), texts());
+    let row = rows.get_mut(index)?;
+    let name = row.name;
+    let live = LIVE.contains(&name);
+    let mut values = vec![];
+    for s in &mut row.settings {
+        let Some(value) = defaults.get(&(name, s.key)).cloned() else { continue };
+        match s.kind {
+            Kind::Switch => {
+                s.value = value.as_bool();
+                if live { s.applied = s.value; }
             }
-            values.push((s.key, value));
+            Kind::Text | Kind::Rules | Kind::Choice(_) | Kind::Hidden => {
+                texts.insert((name, s.key), value.as_str().unwrap_or_default().to_string());
+            }
+            Kind::Other => {}
+            // Nothing saved, nothing to put back.
+            Kind::Action => continue,
         }
-        if !live { TEXT_HELD.store(true, std::sync::atomic::Ordering::Relaxed); }
-        (name, values)
-    };
-    send(Work::Reset(name, values, LIVE.contains(&name)));
+        values.push((s.key, value));
+    }
+    unsaved().extend(values.iter().map(|(key, _)| (name, *key)));
+    if !live { TEXT_HELD.store(true, std::sync::atomic::Ordering::Relaxed); }
+    // Still locked, as in [`change`].
+    send(Work::Reset(name, values, live));
     Some(name)
 }
 
 /// A text or choice setting's value as the page shows it.
 pub fn text_setting(name: &str, key: &str) -> String {
-    TEXTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|((n, k), _)| *n == name && *k == key).map(|(_, v)| v.clone()).unwrap_or_default()
+    texts().iter().find(|((n, k), _)| *n == name && *k == key).map(|(_, v)| v.clone()).unwrap_or_default()
 }
 
-/// Sets a text or choice setting: saved, and at once where the plugin follows
-/// its settings live. Nothing happens if it is already that.
-pub fn set_text_setting(name: &'static str, key: &'static str, value: String) {
-    {
-        let mut texts = TEXTS.lock().unwrap_or_else(|e| e.into_inner());
-        if texts.get(&(name, key)) == Some(&value) { return; }
-        texts.insert((name, key), value.clone());
+/// Sets a text or choice setting, and what follows it: saved, and at once where the plugin
+/// follows its settings live. Nothing happens if it is already that.
+pub fn set_text_setting(name: &'static str, key: &'static str, value: String) { change(name, vec![(key, Value::String(value))]); }
+
+/// A setting's value as it is shown: a switch's, or a text's.
+pub fn shown_value(name: &str, key: &str) -> Option<Value> {
+    if let Some(on) = named_setting(name, key) { return Some(on.into()); }
+    texts().iter().find(|((n, k), _)| *n == name && *k == key).map(|(_, v)| v.clone().into())
+}
+
+/// Changes settings of a plugin's own, each only if it still is what it was when the plugin
+/// decided it (key, new value, value then): what the user chose since stays.
+pub fn change_own(name: &'static str, values: Vec<(&'static str, Value, Option<Value>)>) {
+    change(name, values.into_iter().filter(|(key, _, was)| shown_value(name, key) == *was).map(|(key, value, _)| (key, value)).collect());
+}
+
+/// What the plugin says changes with its setting `key` set to `value`.
+fn follows(name: &str, key: &str, value: &Value) -> Vec<(&'static str, Value)> {
+    let asked = || vinny::plugins::all().iter().find(|p| p.name() == name).map(|p| p.option_follows(key, value));
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(asked)).ok().flatten().unwrap_or_default()
+}
+
+/// The one way settings change while Discord runs (but for a reset): shown at once with what
+/// follows them, then applied and saved together by the vinny thread. From any thread. Values
+/// are never logged: one can be the user's key.
+fn change(name: &'static str, values: Vec<(&'static str, Value)>) {
+    // The plugin is asked before anything is locked.
+    let asked = values.into_iter().map(|(key, value)| { let then = follows(name, key, &value); (key, value, then) }).collect();
+    let (mut rows, mut texts) = (shown(), texts());
+    let changes = take_in(&mut rows, &mut texts, name, asked);
+    if changes.is_empty() { return; }
+    if changes.iter().any(|c| c.value.is_string() && !c.live) { TEXT_HELD.store(true, std::sync::atomic::Ordering::Relaxed); }
+    unsaved().extend(changes.iter().map(|c| (name, c.key)));
+    // Still locked: two threads' changes are saved in the order they are shown.
+    send(Work::SetValues(name, changes));
+}
+
+/// Takes new values, each with what follows it, into what is shown; gives back what changed. One
+/// that is already that changes nothing, and nothing follows it. A follower's own followers
+/// aren't asked for. Of two values for one setting the later counts.
+///
+/// A follower can be a switch as well. A number has no value on the page: it is only saved.
+fn take_in(rows: &mut [PluginRow], texts: &mut Texts, name: &'static str, asked: Vec<(&'static str, Value, Vec<(&'static str, Value)>)>) -> Vec<Change> {
+    let mut settings = rows.iter_mut().find(|r| r.name == name).map(|r| &mut r.settings);
+    let mut changes: Vec<Change> = vec![];
+    for (key, value, follow) in asked {
+        let already = match &value {
+            Value::String(v) => texts.get(&(name, key)) == Some(v),
+            Value::Bool(on) => settings.as_ref().is_some_and(|s| s.iter().any(|s| s.key == key && s.value == Some(*on))),
+            _ => false,
+        };
+        if already { continue; }
+        for (key, value) in std::iter::once((key, value)).chain(follow) {
+            let mut live = LIVE.contains(&name);
+            if let Value::String(v) = &value {
+                texts.insert((name, key), v.clone());
+            } else if let Some(s) = settings.as_mut().and_then(|s| s.iter_mut().find(|s| s.key == key)) {
+                live |= s.live;
+                if let (Some(_), Some(on)) = (s.value, value.as_bool()) {
+                    s.value = Some(on);
+                    if live { s.applied = Some(on); }
+                }
+            }
+            changes.retain(|c| c.key != key);
+            changes.push(Change { key, value, live });
+        }
     }
-    let live = LIVE.contains(&name);
-    if !live { TEXT_HELD.store(true, std::sync::atomic::Ordering::Relaxed); }
-    send(Work::SetValue(name, key, Value::String(value), live));
+    changes
 }
 
 /// A plugin as the settings page shows it.
@@ -503,20 +581,15 @@ pub fn toggle_setting(index: usize, k: usize) -> Option<(&'static str, &'static 
     Some((name, key, on))
 }
 
-/// Switches the nth plugin's kth setting and has the vinny thread save it.
+/// Switches the nth plugin's kth setting, with what follows it, and has the vinny thread save it.
 fn flip(index: usize, k: usize) -> Option<(&'static str, &'static str, bool)> {
-    let (name, key, on, live) = {
-        let mut rows = shown();
-        let row = rows.get_mut(index).filter(|r| r.works)?;
-        let name = row.name;
-        let setting = row.settings.get_mut(k)?;
-        let on = !setting.value?;
-        setting.value = Some(on);
-        let live = LIVE.contains(&name) || setting.live;
-        if live { setting.applied = Some(on); }
-        (name, setting.key, on, live)
+    let (name, key, on) = {
+        let rows = shown();
+        let row = rows.get(index).filter(|r| r.works)?;
+        let setting = row.settings.get(k)?;
+        (row.name, setting.key, !setting.value?)
     };
-    send(if live { Work::LiveSetting(name, key, on) } else { Work::SetSetting(name, key, on) });
+    change(name, vec![(key, on.into())]);
     Some((name, key, on))
 }
 
@@ -545,6 +618,11 @@ pub fn toggle_named_setting(plugin: &str, key: &str) -> Option<bool> {
     flip(index, k).map(|(_, _, on)| on)
 }
 
+/// What a setting's row on the page depends on, as its plugin says.
+fn shown_when(plugin: &str, key: &str) -> Option<(&'static str, &'static [&'static str])> {
+    vinny::plugins::all().iter().find(|p| p.name() == plugin)?.option_shown_when(key)
+}
+
 /// The rows of the settings page, with everything but the choices made once.
 fn describe(rt: &Runtime) -> Vec<PluginRow> {
     let leak = |s: String| &*Box::leak(s.into_boxed_str());
@@ -568,7 +646,7 @@ fn describe(rt: &Runtime) -> Vec<PluginRow> {
             if kind.holds_text() {
                 TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((p.name, o.key), p.config.str(o.key).to_string());
             }
-            Setting { key: o.key, title: o.title, description: o.description, id: leak(format!("vinny-setting-{}-{}", p.name, o.key)), value, applied: value, default, live: p.live.contains(&o.key), kind }
+            Setting { key: o.key, title: o.title, description: o.description, id: leak(format!("vinny-setting-{}-{}", p.name, o.key)), value, applied: value, default, live: p.live.contains(&o.key), shown_when: shown_when(p.name, o.key), kind }
         }).collect();
         PluginRow { name: p.name, id: leak(format!("vinny-plugin-{}", p.name)), settings, tag: p.category.label(), description: p.description, enabled: p.enabled, works: probe.is_running(p.name), applied: p.enabled }
     }).collect();
@@ -582,7 +660,11 @@ type Held = BTreeSet<(&'static str, &'static str)>;
 
 /// Takes the choices on disk into the rows. Those made on the page (`held`)
 /// wait for a restart, so `saved` is given back with them as they were applied.
-fn refresh(rows: &mut [PluginRow], saved: &mut Value, held: &Held) {
+///
+/// `texts` is locked for all of it: settings changed together (a service and its languages) show
+/// together. Those in `unsaved` keep what they show: their change is on its way to the disk.
+fn refresh(rows: &mut [PluginRow], texts: &mut Texts, saved: &mut Value, held: &Held, unsaved: &[(&'static str, &'static str)]) {
+    let defaults = DEFAULTS.lock().unwrap_or_else(|e| e.into_inner());
     for row in rows {
         if let Some(on) = saved["enabled"][row.name].as_bool() { row.enabled = on; }
         if held.contains(&(row.name, "")) {
@@ -592,12 +674,16 @@ fn refresh(rows: &mut [PluginRow], saved: &mut Value, held: &Held) {
         }
         for s in &mut row.settings {
             if s.kind.holds_text() {
+                if unsaved.contains(&(row.name, s.key)) { continue; }
                 // A list of rules saved as nothing leaves what the page shows: an older Vinny's
                 // lines are read (and turned into JSON) when the settings are loaded, not here.
-                let saved_text = saved["options"][row.name][s.key].as_str().filter(|v| s.kind != Kind::Rules || !v.is_empty());
-                if let Some(v) = saved_text {
-                    TEXTS.lock().unwrap_or_else(|e| e.into_inner()).insert((row.name, s.key), v.to_string());
-                }
+                // Anything else not on disk is its default (`vinny reset`), as the plugin has it.
+                let on_disk = saved["options"][row.name][s.key].as_str();
+                let text = match s.kind {
+                    Kind::Rules => on_disk.filter(|v| !v.is_empty()),
+                    _ => on_disk.or_else(|| defaults.get(&(row.name, s.key))?.as_str()),
+                };
+                if let Some(v) = text { texts.insert((row.name, s.key), v.to_string()); }
                 continue;
             }
             s.value = saved["options"][row.name][s.key].as_bool().or(s.default);
@@ -1020,8 +1106,11 @@ pub struct Vinny {
     ready: Vec<(String, String, Option<u64>)>, // (event, json, the account it came to)
     /// The newest handle when those were last given out.
     served: u32,
-    /// What to do with each answer still to come from the web, by number.
-    fetches: HashMap<u64, (&'static str, vinny::core::ThenFx)>,
+    /// What to do with each answer still to come from the web, by number: who asked, and the
+    /// number of the first request, for one that follows on another's answer.
+    fetches: HashMap<u64, (&'static str, u64, vinny::core::ThenFx)>,
+    /// The first request whose answer is being carried out now.
+    following: Option<u64>,
     /// The newest request each message's translation came from: an older one that answers late
     /// doesn't take its place.
     translated: HashMap<u64, u64>,
@@ -1038,7 +1127,7 @@ impl Vinny {
         }
         let mut host = NativeHost { data: store_path.parent().map(|d| d.join("plugin-data")), ..NativeHost::default() };
         rt.start_enabled(&mut host);
-        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], looks: Default::default(), generation: u64::MAX, ready: vec![], served: 0, fetches: HashMap::new(), translated: HashMap::new(), fetched: 0 }
+        Vinny { rt, host, store_path, store_seen, held: BTreeSet::new(), timers: vec![], looks: Default::default(), generation: u64::MAX, ready: vec![], served: 0, fetches: HashMap::new(), following: None, translated: HashMap::new(), fetched: 0 }
     }
 
     /// Writes only ever change one choice in what is on disk (`write_enabled`).
@@ -1058,11 +1147,26 @@ impl Vinny {
         }
     }
 
+    /// Puts what the plugins have now in place of the settings that wait for a restart. (Switches
+    /// are that already: [`refresh`].)
+    fn hold_back(&self, saved: &mut Value) {
+        for (name, key) in self.held.iter().filter(|(_, key)| !key.is_empty()) {
+            let now = self.rt.plugins().find(|p| p.name == *name).and_then(|p| p.config.get(key).cloned());
+            if let Some(now) = now { saved["options"][*name][*key] = now; }
+        }
+    }
+
     /// Shows what is on disk and applies it, except what waits for a restart.
     fn reload(&mut self) {
         match load_store(&self.store_path) {
             Ok((_, mut saved)) => {
-                refresh(&mut shown(), &mut saved, &self.held);
+                {
+                    let (mut rows, mut texts) = (shown(), texts());
+                    // Read with those locked: no change can come between. Its own lock isn't kept.
+                    let unsaved = unsaved().clone();
+                    refresh(&mut rows, &mut texts, &mut saved, &self.held, &unsaved);
+                }
+                self.hold_back(&mut saved);
                 self.rt.reload(&mut self.host, &saved);
             }
             Err(e) => crate::log(&e),
@@ -1203,21 +1307,25 @@ impl Vinny {
                 Effect::Copy(t) => copy(&t),
                 Effect::OpenUrl(u) if u.starts_with("https://") || u.starts_with("http://") => { let _ = std::process::Command::new("/usr/bin/open").arg(&u).spawn(); }
                 Effect::Fetch { .. } | Effect::Post { .. } => {
-                    let (by, url, form, then) = match e {
+                    let (by, url, sends, then) = match e {
                         Effect::Fetch { url, then } => ("", url, None, then),
-                        Effect::Post { by, url, form, then } => (by, url, Some(form), then),
+                        Effect::Post { by, url, body, then } => (by, url, Some(body), then),
                         _ => continue,
                     };
                     // On a thread of its own: this one answers every plugin's hooks meanwhile.
                     self.fetched += 1;
                     let n = self.fetched;
-                    self.fetches.insert(n, (by, then));
+                    self.fetches.insert(n, (by, self.following.unwrap_or(n), then));
                     let asked = std::thread::Builder::new().name("vinny-fetch".into()).spawn(move || {
-                        let (status, body) = if form.is_some() && crate::send_wait::research_fails() { (0, String::new()) } else { fetch(&url, form.as_deref()) };
+                        let (status, body) = if sends.is_some() && crate::send_wait::research_fails() { (0, NO_ANSWER.into()) } else { fetch(&url, sends.as_ref()) };
                         send(Work::Fetched(n, status, body));
                     });
-                    if asked.is_err() { send(Work::Fetched(n, 0, String::new())); }
+                    if asked.is_err() { send(Work::Fetched(n, 0, NO_ANSWER.into())); }
                 }
+                // Not while a message of the plugin's waits: it would ask something else for it.
+                // Then shown at once; applied and saved with the work after this, as a change on
+                // the page is.
+                Effect::SetOwnOption { by, key, value } if !by.is_empty() => crate::send_wait::own_setting(by, key, value),
                 Effect::Delay { ms, then } => self.timers.push((Instant::now() + Duration::from_millis(ms as u64), then)),
                 // After the ones still waiting: the last look asked for is the one that stays.
                 // One that comes after its plugin stopped is nobody's.
@@ -1279,15 +1387,41 @@ impl Vinny {
 
     /// What is made of the web's answer to request `n`: nothing, if its plugin stopped meanwhile.
     fn answered(&mut self, n: u64, status: u16, body: &str) -> Vec<Effect> {
-        let Some((by, then)) = self.fetches.remove(&n) else { return vec![] };
+        let Some((by, first, then)) = self.fetches.remove(&n) else { return vec![] };
         if !by.is_empty() && !self.rt.is_running(by) { return vec![]; }
         let mut fx = (then.0)(status, body);
+        // The runtime signs what a plugin returns, but not what its `then` does.
+        for f in &mut fx {
+            if let Effect::Post { by: whose, .. } | Effect::SetOwnOption { by: whose, .. } = f { if whose.is_empty() { *whose = by; } }
+        }
+        self.following = Some(first);
         if self.translated.len() > 1000 { self.translated.clear(); }
         fx.retain(|f| match f {
-            Effect::Translation { id, .. } => { let last = self.translated.entry(*id).or_insert(n); *last = n.max(*last); *last == n }
+            Effect::Translation { id, .. } => { let last = self.translated.entry(*id).or_insert(first); *last = first.max(*last); *last == first }
             _ => true,
         });
         fx
+    }
+
+    /// Applies changed settings, or holds them back for a restart, and saves them in one write.
+    fn set_values(&mut self, name: &'static str, changes: Vec<Change>) {
+        for c in &changes {
+            if c.live { self.held.remove(&(name, c.key)); } else { self.held.insert((name, c.key)); }
+        }
+        let live: Vec<&Change> = changes.iter().filter(|c| c.live).collect();
+        let read_at_use = self.rt.plugins().find(|p| p.name == name).map(|p| p.live).unwrap_or_default();
+        if live.iter().filter(|c| !read_at_use.contains(&c.key)).count() > 1 {
+            // All at once: the plugin restarts once, and never runs with only some of them.
+            let mut all = self.rt.save();
+            for c in live { all["options"][name][c.key] = c.value.clone(); }
+            self.rt.reload(&mut self.host, &all);
+        } else {
+            for c in live { self.rt.set_option(&mut self.host, name, c.key, c.value.clone()); }
+        }
+        let keys: Vec<_> = changes.iter().map(|c| c.key).collect();
+        let wrote = write_options(&self.store_path, name, changes.into_iter().map(|c| (c.key, c.value)).collect());
+        written(name, keys.into_iter());
+        self.saved(wrote);
     }
 
     /// What running plugins make of outgoing text.
@@ -1352,17 +1486,12 @@ impl Vinny {
                 Ok(Work::Fetched(n, status, body)) => {
                     let next = self.answered(n, status, &body);
                     self.apply(next);
+                    self.following = None;
                 }
                 Ok(Work::Live(name, on)) => {
                     self.rt.set_enabled(&mut self.host, name, on);
                     self.held.remove(&(name, ""));
                     let wrote = write_enabled(&self.store_path, name, on);
-                    self.saved(wrote);
-                }
-                Ok(Work::LiveSetting(name, key, on)) => {
-                    self.rt.set_option(&mut self.host, name, key, on.into());
-                    self.held.remove(&(name, key));
-                    let wrote = write_options(&self.store_path, name, vec![(key, on.into())]);
                     self.saved(wrote);
                 }
                 Ok(Work::Reset(name, values, live)) => {
@@ -1374,26 +1503,15 @@ impl Vinny {
                             self.held.insert((name, *key));
                         }
                     }
+                    let keys: Vec<_> = values.iter().map(|(key, _)| *key).collect();
                     let wrote = write_options(&self.store_path, name, values);
+                    written(name, keys.into_iter());
                     self.saved(wrote);
                 }
-                Ok(Work::SetValue(name, key, value, live)) => {
-                    if live {
-                        self.rt.set_option(&mut self.host, name, key, value.clone());
-                    } else {
-                        self.held.insert((name, key));
-                    }
-                    let wrote = write_options(&self.store_path, name, vec![(key, value)]);
-                    self.saved(wrote);
-                }
+                Ok(Work::SetValues(name, changes)) => self.set_values(name, changes),
                 Ok(Work::SetEnabled(name, on)) => {
                     self.held.insert((name, ""));
                     let wrote = write_enabled(&self.store_path, name, on);
-                    self.saved(wrote);
-                }
-                Ok(Work::SetSetting(name, key, on)) => {
-                    self.held.insert((name, key));
-                    let wrote = write_options(&self.store_path, name, vec![(key, on.into())]);
                     self.saved(wrote);
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -1444,17 +1562,87 @@ fn copy(text: &str) {
     }
 }
 
-/// The address is never logged: it can hold what someone wrote (D15).
-pub fn fetch(url: &str, form: Option<&str>) -> (u16, String) {
-    let asked = match form {
-        Some(form) => ureq::post(url).timeout(Duration::from_secs(15)).set("Content-Type", "application/x-www-form-urlencoded").send_string(form),
-        None => ureq::get(url).timeout(Duration::from_secs(15)).call(),
+/// Why there is no answer, where nothing more is known.
+pub(crate) const NO_ANSWER: &str = "no answer";
+
+/// Asks the web: its (status, body). Without an answer the status is 0 and the body says why, in
+/// words of Vinny's own. The address is never logged or told: it can hold what someone wrote
+/// (D15). Neither is the key a [`Body::Json`] goes with.
+pub fn fetch(url: &str, body: Option<&Body>) -> (u16, String) {
+    let asked = || match body {
+        Some(Body::Json { json, secret }) => match research_origin() {
+            Some(origin) => ask_json(&at_origin(url, origin), json, secret),
+            None => ask_json(url, json, secret),
+        },
+        Some(Body::Form(form)) => answer(ureq::post(url).timeout(WEB_LIMIT).set("Content-Type", "application/x-www-form-urlencoded").send_string(form)),
+        None => answer(ureq::get(url).timeout(WEB_LIMIT).call()),
     };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(asked)).unwrap_or_else(|_| (0, NO_ANSWER.into()))
+}
+
+const WEB_LIMIT: Duration = Duration::from_secs(15);
+
+fn answer(asked: Result<ureq::Response, ureq::Error>) -> (u16, String) {
     match asked {
         Ok(r) => (r.status(), r.into_string().unwrap_or_default()),
         Err(ureq::Error::Status(code, r)) => (code, r.into_string().unwrap_or_default()),
-        Err(e) => { { if let ureq::Error::Transport(t) = &e { crate::log(&format!("fetch: {:?}", t.kind())); } }; (0, String::new()) }
+        Err(ureq::Error::Transport(t)) => {
+            // Only its kind: the rest of the error can hold the address or a header.
+            crate::log(&format!("fetch: {:?}", t.kind()));
+            (0, no_answer(t.kind()).into())
+        }
     }
+}
+
+/// POSTs JSON with the user's key in a header. A redirect isn't followed, as the key would go
+/// along to wherever it points: it comes back as the answer (3xx).
+fn ask_json(url: &str, json: &str, (header, key): &(&'static str, String)) -> (u16, String) {
+    // What ureq takes in a header; it would refuse the rest with the key in its error.
+    if !key.bytes().all(|b| matches!(b, b' '..=b'~' | b'\t')) {
+        crate::log("fetch: the key has characters no header can have; nothing was asked");
+        return (0, "the key has characters that can't be sent".into());
+    }
+    answer(ureq::AgentBuilder::new().redirects(0).build().post(url).timeout(WEB_LIMIT).set("Content-Type", "application/json").set(header, key).send_string(json))
+}
+
+fn no_answer(kind: ureq::ErrorKind) -> &'static str {
+    use ureq::ErrorKind::*;
+    match kind {
+        Dns => "the server wasn't found",
+        ConnectionFailed => "the server couldn't be reached",
+        Io => "the connection was lost or took too long",
+        BadStatus | BadHeader => "the server's answer couldn't be read",
+        InvalidProxyUrl | ProxyConnect | ProxyUnauthorized => "the proxy couldn't be used",
+        _ => NO_ANSWER,
+    }
+}
+
+/// `http://127.0.0.1:<port>` or `http://localhost:<port>`, and nothing else: no path, no user, no
+/// other host.
+fn local_origin(value: &str) -> Option<&str> {
+    let value = value.trim();
+    let port = value.strip_prefix("http://127.0.0.1:").or_else(|| value.strip_prefix("http://localhost:"))?;
+    let fine = (1..=5).contains(&port.len()) && port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|p| p != 0);
+    fine.then_some(value)
+}
+
+/// `url` with `origin` in place of its own: the path stays.
+fn at_origin(url: &str, origin: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    format!("{origin}{}", rest.find('/').map_or("/", |i| &rest[i..]))
+}
+
+/// Research only: `VINNY_RESEARCH_TRANSLATE=http://127.0.0.1:<port>` sends the requests that go
+/// with a key (DeepL, Kagi) to a stand-in on this Mac. Unset in a plain launch: nothing changes.
+fn research_origin() -> Option<&'static str> {
+    static ORIGIN: OnceLock<Option<String>> = OnceLock::new();
+    ORIGIN.get_or_init(|| {
+        let set = std::env::var("VINNY_RESEARCH_TRANSLATE").ok()?;
+        let origin = local_origin(&set).map(String::from);
+        crate::log(if origin.is_some() { "research: VINNY_RESEARCH_TRANSLATE: DeepL and Kagi are asked on this Mac instead" }
+            else { "research: VINNY_RESEARCH_TRANSLATE isn't http://127.0.0.1:<port>: ignored" });
+        origin
+    }).as_deref()
 }
 
 #[cfg(test)]
@@ -1484,7 +1672,7 @@ mod tests {
     fn only_your_switch_writes_activity_sharing() {
         let mut row = PluginRow::sample("GameActivityToggle", "", "", true, false);
         row.settings.push(Setting { key: "isEnabled", title: "", description: "", id: "", value: Some(true), applied: Some(true),
-            default: Some(true), live: true, kind: Kind::Switch });
+            default: Some(true), live: true, shown_when: None, kind: Kind::Switch });
         *shown() = vec![row];
         let asked = || crate::panel::APPLY_ASKED.load(std::sync::atomic::Ordering::Relaxed);
         let before = asked();
@@ -1502,8 +1690,8 @@ mod tests {
     #[test]
     fn a_late_answer_from_the_web_changes_nothing() {
         let (mut v, path) = vinny_with("late-web", &["Translate"]);
-        let then = |text: &'static str| ("Translate", vinny::core::ThenFx::new(move |_, _| vec![Effect::Translation { id: 1, shown: Some(vinny::core::Translated { text: text.into(), from: "x".into() }) }]));
-        for (n, t) in [(1, "old"), (2, "new"), (3, "off")] { v.fetches.insert(n, then(t)); }
+        let then = |n: u64, text: &'static str| ("Translate", n, vinny::core::ThenFx::new(move |_, _| vec![Effect::Translation { id: 1, shown: Some(vinny::core::Translated { text: text.into(), from: "x".into() }) }]));
+        for (n, t) in [(1, "old"), (2, "new"), (3, "off")] { v.fetches.insert(n, then(n, t)); }
         assert_eq!(v.answered(2, 200, "").len(), 1);
         assert!(v.answered(1, 200, "").is_empty(), "asked earlier, answered later");
         assert!(v.answered(1, 200, "").is_empty(), "answered once");
@@ -2008,12 +2196,12 @@ mod tests {
         let mut rows = describe(&Runtime::new(vinny::plugins::all()));
         let (a, b) = (rows[0].name, rows[1].name);
         let mut saved = serde_json::json!({"enabled": {a: true, b: true}});
-        refresh(&mut rows, &mut saved, &BTreeSet::from([(a, "")]));
+        refresh(&mut rows, &mut Texts::new(), &mut saved, &BTreeSet::from([(a, "")]), &[]);
         assert_eq!(saved["enabled"][a], false, "held back from the runtime");
         assert_eq!(saved["enabled"][b], true);
         assert!(rows[0].enabled && restart_needed(&rows));
         let mut saved = serde_json::json!({"enabled": {a: false, b: true}});
-        refresh(&mut rows, &mut saved, &BTreeSet::from([(a, "")]));
+        refresh(&mut rows, &mut Texts::new(), &mut saved, &BTreeSet::from([(a, "")]), &[]);
         assert!(!restart_needed(&rows), "switched back");
     }
 
@@ -2024,10 +2212,264 @@ mod tests {
         let friends = rows[at].settings.iter().position(|s| s.key == "friends").unwrap();
         assert_eq!(rows[at].settings[friends].value, Some(true), "its default");
         let mut saved = serde_json::json!({"options": {"RelationshipNotifier": {"friends": false}}});
-        refresh(&mut rows, &mut saved, &BTreeSet::from([("RelationshipNotifier", "friends")]));
+        refresh(&mut rows, &mut Texts::new(), &mut saved, &BTreeSet::from([("RelationshipNotifier", "friends")]), &[]);
         assert_eq!(saved["options"]["RelationshipNotifier"]["friends"], true, "held back from the runtime");
         assert_eq!(rows[at].settings[friends].value, Some(false));
         assert!(restart_needed(&rows));
+    }
+
+    fn row(name: &'static str, settings: Vec<(&'static str, Kind, Option<bool>, bool)>) -> PluginRow {
+        let mut row = PluginRow::sample(name, "", "", true, true);
+        row.settings = settings.into_iter().map(|(key, kind, value, live)| Setting { key, title: "", description: "", id: "", value, applied: value, default: value, live, shown_when: None, kind }).collect();
+        row
+    }
+
+    #[test]
+    fn what_follows_a_setting_changes_with_it() {
+        let own = |row: &PluginRow| row.settings.iter().map(|s| (s.value, s.applied)).collect::<Vec<_>>();
+        let follow = || vec![("lang", Value::from("auto")), ("loud", true.into()), ("size", 3.into())];
+        let mut rows = [row("Translate", vec![("service", Kind::Hidden, None, false), ("lang", Kind::Hidden, None, false), ("loud", Kind::Switch, Some(false), false), ("size", Kind::Other, None, false)])];
+        let mut texts = Texts::from([(("Translate", "service"), "deepl".into()), (("Translate", "lang"), "de".into())]);
+        let live = |key, value: Value| Change { key, value, live: true };
+        // Already that: nothing, and nothing follows.
+        assert!(take_in(&mut rows, &mut texts, "Translate", vec![("service", "deepl".into(), follow())]).is_empty());
+        assert_eq!((texts[&("Translate", "lang")].as_str(), own(&rows[0])[2]), ("de", (Some(false), Some(false))));
+        // Changed: every one is shown and handed on together.
+        let now = take_in(&mut rows, &mut texts, "Translate", vec![("service", "google".into(), follow())]);
+        assert!(now == [live("service", "google".into()), live("lang", "auto".into()), live("loud", true.into()), live("size", 3.into())]);
+        assert_eq!((texts[&("Translate", "service")].as_str(), texts[&("Translate", "lang")].as_str()), ("google", "auto"));
+        assert_eq!(own(&rows[0])[2], (Some(true), Some(true)));
+        // Several at once: one named after what it follows wins.
+        let now = take_in(&mut rows, &mut texts, "Translate", vec![("service", "kagi".into(), vec![("lang", "auto".into())]), ("lang", "fr".into(), vec![])]);
+        assert!(now == [live("service", "kagi".into()), live("lang", "fr".into())]);
+        assert_eq!(texts[&("Translate", "lang")], "fr");
+        // A plugin that waits for a restart: only what it reads at each use is live.
+        let mut rows = [row("Slow", vec![("kind", Kind::Text, None, false), ("a", Kind::Switch, Some(false), false), ("b", Kind::Switch, Some(false), true)])];
+        let now = take_in(&mut rows, &mut texts, "Slow", vec![("kind", "x".into(), vec![("a", true.into()), ("b", true.into())])]);
+        assert_eq!(now.iter().map(|c| (c.key, c.live)).collect::<Vec<_>>(), [("kind", false), ("a", false), ("b", true)]);
+        assert_eq!(own(&rows[0])[1..], [(Some(true), Some(false)), (Some(true), Some(true))]);
+    }
+
+    /// Notes the settings it starts with.
+    struct Starts(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+    impl vinny::core::Plugin for Starts {
+        fn name(&self) -> &'static str { "Starts" }
+        fn description(&self) -> &'static str { "" }
+        fn category(&self) -> vinny::core::Category { vinny::core::Category::Chat }
+        fn options(&self) -> Vec<vinny::core::Opt> {
+            ["service", "from", "to", "used"].map(|key| vinny::core::Opt { key, title: "", description: "", kind: vinny::core::OptKind::Hidden("-") }).into()
+        }
+        fn live_option(&self, key: &str) -> bool { key == "used" }
+        fn start(&mut self, ctx: &mut vinny::core::Ctx) -> Result<(), String> {
+            self.0.borrow_mut().push(["service", "from", "to", "used"].map(|k| ctx.config.str(k).to_string()).join(" "));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn settings_that_change_together_restart_their_plugin_once_and_are_all_saved() {
+        let (mut v, dir) = vinny_with("together", &[]);
+        let starts = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+        v.rt = Runtime::new(vec![Box::new(Starts(starts.clone()))]);
+        v.rt.set_enabled(&mut v.host, "Starts", true);
+        let took = || std::mem::take(&mut *starts.borrow_mut());
+        took();
+        let to = |list: &[(&'static str, &str, bool)]| list.iter().map(|&(key, value, live)| Change { key, value: value.into(), live }).collect::<Vec<_>>();
+        v.set_values("Starts", to(&[("service", "google", true), ("from", "auto", true), ("to", "en", true)]));
+        assert_eq!(took(), ["google auto en -"], "never with only some of them");
+        assert_eq!(load_store(&v.store_path).unwrap().1["options"]["Starts"], serde_json::json!({"service": "google", "from": "auto", "to": "en"}));
+        v.set_values("Starts", to(&[("used", "x", true)]));
+        assert!(took().is_empty(), "read at each use");
+        v.set_values("Starts", to(&[("to", "de", true), ("used", "y", true)]));
+        assert_eq!(took().len(), 1);
+        // One that waits for a restart is only saved.
+        v.set_values("Starts", to(&[("to", "fr", false)]));
+        assert!(took().is_empty() && v.held.contains(&("Starts", "to")));
+        let config = v.rt.plugins().next().unwrap().config.clone();
+        assert_eq!((config.str("to"), config.str("used")), ("de", "y"));
+        let mut saved = load_store(&v.store_path).unwrap().1;
+        assert_eq!(saved["options"]["Starts"]["to"], "fr");
+        // Reading the file again, as after every write, doesn't apply it either; the rest it does.
+        saved["options"]["Starts"]["from"] = "nl".into();
+        saved["enabled"]["Starts"] = true.into();
+        v.hold_back(&mut saved);
+        v.rt.reload(&mut v.host, &saved);
+        assert_eq!(took(), ["google nl de y"]);
+        // Nor one held that was never saved before: its default stays.
+        v.held.insert(("Starts", "service"));
+        let mut saved = serde_json::json!({"enabled": {"Starts": true}});
+        v.hold_back(&mut saved);
+        assert_eq!(saved["options"]["Starts"], serde_json::json!({"to": "de", "service": "google"}));
+        // The next start has it.
+        let mut next = Runtime::new(vec![Box::new(Starts(starts.clone()))]);
+        next.load(&load_store(&v.store_path).unwrap().1);
+        assert_eq!(next.plugins().next().unwrap().config.str("to"), "fr");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// `vinny set` and `vinny reset` write what they change to disk in one go.
+    #[test]
+    fn texts_changed_on_disk_show_as_the_plugin_has_them() {
+        let mut rows = describe(&Runtime::new(vinny::plugins::all()));
+        let mut texts = Texts::new();
+        let show = |texts: &Texts| ["sentInput", "sentOutput"].map(|k| texts.get(&("Translate", k)).cloned().unwrap_or_default());
+        let mut saved = serde_json::json!({"options": {"Translate": {"sentInput": "fr", "sentOutput": "de"}, "TextReplace": {"stringRules": "[1]"}}});
+        refresh(&mut rows, &mut texts, &mut saved, &BTreeSet::new(), &[]);
+        assert_eq!(show(&texts), ["fr", "de"]);
+        let without = || serde_json::json!({"options": {"Translate": {"sentInput": "fr"}}});
+        // Set on the page, and something else was written before it: it stays, on disk before or not.
+        for key in ["sentInput", "sentOutput"] { texts.insert(("Translate", key), "ja".into()); }
+        refresh(&mut rows, &mut texts, &mut without(), &BTreeSet::new(), &[("Translate", "sentInput"), ("Translate", "sentOutput")]);
+        assert_eq!(show(&texts), ["ja", "ja"]);
+        // One that waits for a restart is on disk already.
+        let held = BTreeSet::from([("Translate", "sentOutput")]);
+        refresh(&mut rows, &mut texts, &mut serde_json::json!({"options": {"Translate": {"sentOutput": "ja"}}}), &held, &[]);
+        assert_eq!(show(&texts)[1], "ja");
+        refresh(&mut rows, &mut texts, &mut without(), &BTreeSet::new(), &[]);
+        assert_eq!(show(&texts), ["fr", "en"], "taken off the disk: its default, not what it was");
+        assert_eq!(texts[&("TextReplace", "stringRules")], "[1]", "rules stay: an older form may be what is on disk");
+    }
+
+    /// The real Translate: choosing a service puts its languages back.
+    #[test]
+    fn a_service_brings_its_own_languages() {
+        let with = |service: &str| follows("Translate", "service", &service.into());
+        let lang = |from: &str, to: &str| [("receivedInput", from), ("receivedOutput", to), ("sentInput", from), ("sentOutput", to)].map(|(k, v)| (k, Value::from(v)));
+        assert_eq!((with("google"), with("deepl")), (lang("auto", "en").into(), lang("", "en-us").into()));
+        assert!(follows("Translate", "sentInput", &"de".into()).is_empty() && follows("Nobody", "service", &"google".into()).is_empty());
+        let mut rows = describe(&Runtime::new(vinny::plugins::all()));
+        let mut texts = Texts::from([(("Translate", "service"), "deepl".into()), (("Translate", "sentOutput"), "de".into())]);
+        assert_eq!(take_in(&mut rows, &mut texts, "Translate", vec![("service", "google".into(), with("google"))]).len(), 5);
+        assert_eq!((texts[&("Translate", "service")].as_str(), texts[&("Translate", "sentOutput")].as_str()), ("google", "en"));
+    }
+
+    #[test]
+    fn a_change_is_unsaved_until_its_own_write() {
+        let count = || unsaved().iter().filter(|u| u.1 == "test-a").count();
+        change("Translate", vec![("test-a", "1".into())]);
+        change("Translate", vec![("test-a", "2".into())]);
+        change("Translate", vec![("test-a", "2".into())]);
+        assert_eq!(count(), 2, "set twice, and once to what it was");
+        written("Translate", ["test-a"].into_iter());
+        assert_eq!(count(), 1, "the second is still on its way");
+        written("Translate", ["test-a", "b"].into_iter());
+        assert_eq!((count(), text_setting("Translate", "test-a").as_str()), (0, "2"));
+        // (A plugin that isn't live would mark a restart as needed, for every test.)
+        // A plugin's own change, decided while it was something else: the user's stays.
+        change_own("Translate", vec![("test-a", "3".into(), Some("1".into()))]);
+        assert_eq!(text_setting("Translate", "test-a"), "2");
+        change_own("Translate", vec![("test-a", "3".into(), Some("2".into()))]);
+        assert_eq!(text_setting("Translate", "test-a"), "3");
+        written("Translate", ["test-a"].into_iter());
+    }
+
+    #[test]
+    fn what_follows_a_plugins_answer_is_its_own_and_keeps_its_place() {
+        let (mut v, dir) = vinny_with("follow-up", &["Translate"]);
+        let shows = |t: &'static str| vinny::core::ThenFx::new(move |_, _| vec![Effect::Translation { id: 1, shown: Some(vinny::core::Translated { text: t.into(), from: "x".into() }) }]);
+        let old = shows("old");
+        let again = vinny::core::ThenFx::new(move |_, _| vec![
+            Effect::SetOwnOption { by: "", key: "service", value: "google".into() },
+            Effect::Post { by: "", url: "https://x/".into(), body: Body::Form("a".into()), then: old.clone() },
+        ]);
+        v.fetches.insert(1, ("Translate", 1, again));
+        v.fetches.insert(2, ("Translate", 2, shows("new")));
+        let fx = v.answered(1, 456, "");
+        assert!(matches!(&fx[..], [Effect::SetOwnOption { by: "Translate", .. }, Effect::Post { by: "Translate", .. }]), "stopped meanwhile, nothing is made of it");
+        assert_eq!(v.following, Some(1));
+        // The second request of the first click answers after the second click's.
+        v.fetches.insert(3, ("Translate", 1, shows("old")));
+        assert_eq!(v.answered(2, 200, "").len(), 1);
+        assert!(v.answered(3, 200, "").is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A server on this Mac that answers one request with `answer`: its port, and what it was sent.
+    fn stand_in(answer: String) -> (u16, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        (port, std::thread::spawn(move || {
+            let (mut to, _) = server.accept().unwrap();
+            to.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let (mut got, mut part) = (vec![], [0; 4096]);
+            loop {
+                let n = to.read(&mut part).unwrap();
+                got.extend_from_slice(&part[..n]);
+                let text = String::from_utf8_lossy(&got);
+                let Some((head, body)) = text.split_once("\r\n\r\n") else { assert!(n > 0); continue };
+                let length = head.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("content-length: ")?.parse().ok()).unwrap_or(0);
+                if body.len() >= length || n == 0 { break; }
+            }
+            to.write_all(answer.as_bytes()).unwrap();
+            String::from_utf8(got).unwrap()
+        }))
+    }
+    fn says(status: &str, more: &str, body: &str) -> String { format!("HTTP/1.1 {status}\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()) }
+    fn json(key: &str) -> Body { Body::Json { json: r#"{"text":["hé"]}"#.into(), secret: ("Authorization", format!("DeepL-Auth-Key {key}")) } }
+
+    #[test]
+    fn json_goes_with_its_key_and_every_status_comes_back() {
+        for (status, code) in [("200 OK", 200), ("403 Forbidden", 403), ("456 Quota exceeded", 456), ("500 Oh", 500)] {
+            let (port, server) = stand_in(says(status, "", "said"));
+            assert_eq!(fetch(&format!("http://127.0.0.1:{port}/v2/translate"), Some(&json("made-up"))), (code, "said".into()));
+            let sent = server.join().unwrap();
+            let (head, body) = sent.split_once("\r\n\r\n").unwrap();
+            let has = |line: &str| head.lines().filter(|l| l.eq_ignore_ascii_case(line)).count() == 1;
+            assert!(head.starts_with("POST /v2/translate HTTP/1.1\r\n") && has("Content-Type: application/json") && has("Authorization: DeepL-Auth-Key made-up"), "{head}");
+            assert_eq!(body, r#"{"text":["hé"]}"#);
+        }
+        // A form, as before.
+        let (port, server) = stand_in(says("200 OK", "", "said"));
+        assert_eq!(fetch(&format!("http://127.0.0.1:{port}/"), Some(&Body::Form("q=a".into()))), (200, "said".into()));
+        let sent = server.join().unwrap();
+        assert!(sent.contains("application/x-www-form-urlencoded") && sent.ends_with("\r\n\r\nq=a"));
+    }
+
+    #[test]
+    fn a_key_never_follows_a_redirect() {
+        for status in ["301 Moved", "302 Found", "303 See", "307 Temporary", "308 Permanent"] {
+            let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            other.set_nonblocking(true).unwrap();
+            let to = format!("Location: http://{}/\r\n", other.local_addr().unwrap());
+            let (port, server) = stand_in(says(status, &to, ""));
+            assert_eq!(fetch(&format!("http://127.0.0.1:{port}/"), Some(&json("made-up"))).0.to_string(), status[..3]);
+            server.join().unwrap();
+            assert_eq!(other.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock, "nobody came");
+        }
+    }
+
+    #[test]
+    fn without_an_answer_only_vinnys_own_words_say_why() {
+        let gone = { let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); l.local_addr().unwrap().port() };
+        let url = format!("http://127.0.0.1:{gone}/secret-path");
+        for body in [Some(json("made-up")), Some(Body::Form("q=a".into())), None] {
+            assert_eq!(fetch(&url, body.as_ref()), (0, "the server couldn't be reached".into()));
+        }
+        // Hung up without a word.
+        let (port, server) = stand_in(String::new());
+        let (status, why) = fetch(&format!("http://127.0.0.1:{port}/secret-path"), Some(&json("made-up")));
+        server.join().unwrap();
+        assert!(status == 0 && !why.is_empty() && !why.contains("secret") && !why.contains("127") && !why.contains("made-up"), "{why}");
+        // Not a key a header can hold: nobody is asked.
+        for key in ["a\r\nX-Other: b", "a\nb", "ключ", "a\0"] {
+            assert_eq!(fetch(&url, Some(&json(key))), (0, "the key has characters that can't be sent".into()));
+        }
+        assert_eq!(fetch("not an address", Some(&json("made-up"))), (0, NO_ANSWER.into()));
+    }
+
+    #[test]
+    fn the_research_server_is_on_this_mac_only() {
+        for fine in ["http://127.0.0.1:8080", "http://localhost:1", " http://127.0.0.1:65535\n"] { assert_eq!(local_origin(fine), Some(fine.trim())); }
+        for other in ["", "1", "http://127.0.0.1", "http://127.0.0.1:", "http://127.0.0.1:0", "http://127.0.0.1:65536", "http://127.0.0.1:+80", "http://127.0.0.1:80/", "http://127.0.0.1:80/x",
+            "http://127.0.0.1:1@evil.com", "http://localhost:1@evil.com", "http://127.0.0.1:80#@evil.com", "http://127.0.0.1.evil.com:80", "http://localhost.evil.com:80", "http://evil.com:80",
+            "http://a@127.0.0.1:80", "https://127.0.0.1:80", "HTTP://127.0.0.1:80", "http://127.0.0.1:80 http://evil.com", "http://[::1]:80", "http://0.0.0.0:80"] {
+            assert_eq!(local_origin(other), None, "{other}");
+        }
+        assert_eq!(at_origin("https://api-free.deepl.com/v2/translate", "http://127.0.0.1:80"), "http://127.0.0.1:80/v2/translate");
+        assert_eq!(at_origin("https://translate.kagi.com/api/translate?a=/b", "http://localhost:9"), "http://localhost:9/api/translate?a=/b");
+        assert_eq!(at_origin("https://x.com", "http://localhost:9"), "http://localhost:9/");
+        assert_eq!(research_origin(), None, "unset: nothing changes");
     }
 
     #[test]

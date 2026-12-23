@@ -170,9 +170,42 @@ pub enum Verdict {
     Wait(Wait),
 }
 
-/// What a [`Verdict::Wait`] makes of the web's answer: what its (status, body) means.
+/// What a request to the web sends. Its `Debug` says only which kind it is: the message's text and
+/// the user's own keys are never logged (D15).
+#[derive(Clone, PartialEq, Eq)]
+pub enum Body {
+    /// `a=b&c=d`, encoded.
+    Form(String),
+    /// JSON, with one header that says who asks (name, value): the user's key or session.
+    Json { json: String, secret: (&'static str, String) },
+}
+impl std::fmt::Debug for Body {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self { Body::Form(_) => "Form(..)", Body::Json { .. } => "Json(..)" })
+    }
+}
+
+/// What the web's answer to a [`Wait`] means. Its `Debug` leaves the text out (D15).
+#[derive(Clone, PartialEq, Eq)]
+pub enum Read {
+    /// The new text.
+    Text(String),
+    /// What to tell the user: nothing is sent, and the box keeps its text.
+    Failed(String),
+    /// Ask [`Wait::instead`], after telling the user this (if anything). Without one: a failure.
+    Instead(Option<String>),
+}
+
+impl std::fmt::Debug for Read {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self { Read::Text(_) => "Text(..)", Read::Failed(_) => "Failed(..)", Read::Instead(_) => "Instead(..)" })
+    }
+}
+
+/// What a [`Verdict::Wait`] makes of the web's answer: what its (status, body) means. Status 0:
+/// there was no answer, and the body says why.
 #[derive(Clone, Copy)]
-pub struct Reading(pub fn(u16, &str) -> Result<String, String>);
+pub struct Reading(pub fn(u16, &str) -> Read);
 impl PartialEq for Reading { fn eq(&self, _: &Self) -> bool { true } }
 impl Eq for Reading {}
 impl std::fmt::Debug for Reading {
@@ -182,11 +215,18 @@ impl std::fmt::Debug for Reading {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Wait {
     pub url: String,
-    /// What is POSTed there as a form (GET without one). Has the message's text in it: never
-    /// logged, and neither is the address (D15).
-    pub form: Option<String>,
-    /// The new text, or what to tell the user (then nothing is sent, and the box keeps its text).
+    /// What is POSTed there (GET without one). Has the message's text in it: never logged, and
+    /// neither is the address (D15).
+    pub body: Option<Body>,
+    /// What the answer means.
     pub read: Reading,
+    /// What is asked when `read` says [`Read::Instead`]. Its answer counts as this one's.
+    pub instead: Option<Box<Wait>>,
+    /// Told the user as the wait starts.
+    pub tell: Option<String>,
+    /// The plugin's own settings that change (key, value) once the message was sent again, or
+    /// wasn't: not before, as the plugin is asked again for the very same wait then.
+    pub after: Vec<(&'static str, Value)>,
     /// The plugin that waits: the runtime fills it in.
     pub by: &'static str,
 }
@@ -195,9 +235,9 @@ impl std::fmt::Debug for Wait {
 }
 
 /// The text a [`Wait`] ended with, for the message sent again: it counts for the same plugin
-/// asking for the same `url` and `form`.
+/// asking for the same `url` and `body`.
 #[derive(Clone, PartialEq, Eq)]
-pub struct Answer { pub by: &'static str, pub url: String, pub form: Option<String>, pub text: String }
+pub struct Answer { pub by: &'static str, pub url: String, pub body: Option<Body>, pub text: String }
 impl std::fmt::Debug for Answer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "Answer({})", self.by) }
 }
@@ -523,18 +563,18 @@ pub enum Effect {
     /// GETs an outside https URL (Sunbird asks the user for the http permission
     /// once), then applies `then(status, body)`.
     Fetch { url: String, then: ThenFx },
-    /// The same with a form POSTed (`a=b&c=d`, encoded), for text too long or too private for
-    /// an address.
+    /// The same with something POSTed, for text too long or too private for an address.
     /// `by` is the plugin that asks (the runtime sets it): once it stopped, nothing is made of
     /// the answer.
-    Post { by: &'static str, url: String, form: String, then: ThenFx },
+    Post { by: &'static str, url: String, body: Body, then: ThenFx },
     /// Queries Discord's local cache (read-only SQLite), then applies `then(rows)`.
     /// Rows are empty if the query fails.
     Sql { query: String, args: Vec<String>, then: RowsFx },
     /// Redraws every mounted widget and panel.
     Refresh,
     /// Changes one of the emitting plugin's own settings (from a widget button).
-    SetOwnOption { key: &'static str, value: Value },
+    /// `by`: that plugin (the runtime sets it).
+    SetOwnOption { by: &'static str, key: &'static str, value: Value },
     /// Opens a page showing an image (e.g. a stream preview).
     ShowImage { title: String, url: String },
     /// Opens a page of syntax-highlighted code blocks: (language, code).
@@ -712,8 +752,12 @@ impl Opt {
 }
 
 /// A plugin's settings: what the user set, falling back to each option's default.
-#[derive(Clone, Debug, Default)]
+/// Its `Debug` shows nothing: it can hold the user's own keys (D15).
+#[derive(Clone, Default)]
 pub struct Config { values: Map<String, Value>, defaults: Map<String, Value> }
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Config(..)") }
+}
 
 impl Config {
     pub fn new(opts: &[Opt], saved: Option<&Value>) -> Self {
@@ -980,6 +1024,13 @@ pub trait Plugin {
     fn hover_button_visible(&self, _tag: u16, _target: &MenuSubject, _cfg: &Config) -> bool { true }
     /// The hover-toolbar button `tag` was clicked on the message `target`.
     fn on_hover_button(&self, _tag: u16, _target: &MenuSubject, _cfg: &Config) -> Vec<Effect> { Vec::new() }
+    /// Settings that change with this one (Vencord's `onChange`): what they become once `key`
+    /// was changed to `value`, wherever it was changed.
+    fn option_follows(&self, _key: &str, _value: &Value) -> Vec<(&'static str, Value)> { Vec::new() }
+    /// A setting that is only shown while another has one of these values (Vencord's `hidden()`).
+    fn option_shown_when(&self, _key: &str) -> Option<(&'static str, &'static [&'static str])> { None }
+    /// A setting that holds the user's own key: never printed.
+    fn option_secret(&self, _key: &str) -> bool { false }
     fn on_message_action(&self, _tag: u16, _child: Option<u32>, _msg: &MessageInfo, _cfg: &Config) -> Vec<Effect> { Vec::new() }
 }
 
@@ -987,7 +1038,8 @@ pub trait Plugin {
 fn signed(fx: Vec<Effect>, name: &'static str) -> Vec<Effect> {
     fx.into_iter().map(|f| match f {
         Effect::Remember { value, .. } => Effect::Remember { plugin: name, value },
-        Effect::Post { url, form, then, .. } => Effect::Post { by: name, url, form, then },
+        Effect::Post { url, body, then, .. } => Effect::Post { by: name, url, body, then },
+        Effect::SetOwnOption { key, value, .. } => Effect::SetOwnOption { by: name, key, value },
         f => f,
     }).collect()
 }
@@ -1247,7 +1299,7 @@ impl Runtime {
         let Some((e, local)) = self.running(tag) else { return vec![] };
         let name = e.plugin.name();
         let (sets, rest): (Vec<_>, Vec<_>) = e.plugin.on_widget(local, &e.config).into_iter().partition(|f| matches!(f, Effect::SetOwnOption { .. }));
-        for f in sets { if let Effect::SetOwnOption { key, value } = f { self.set_option(host, name, key, value); } }
+        for f in sets { if let Effect::SetOwnOption { key, value, .. } = f { self.set_option(host, name, key, value); } }
         rest
     }
 
@@ -1308,7 +1360,7 @@ impl Runtime {
                 Ok(Verdict::Ask(question)) => return Verdict::Ask(Question { by: e.plugin.name(), ..question }),
                 Ok(Verdict::Wait(w)) if kind == Outgoing::Send => {
                     let by = e.plugin.name();
-                    match clock.answer.filter(|a| a.by == by && a.url == w.url && a.form == w.form) {
+                    match clock.answer.filter(|a| a.by == by && a.url == w.url && a.body == w.body) {
                         Some(a) => now = Some(a.text.clone()),
                         None if clock.cant_wait => {}
                         None => return Verdict::Wait(Wait { by, ..w }),
@@ -1647,7 +1699,7 @@ pub mod tests {
         fn description(&self) -> &'static str { "" }
         fn enabled_by_default(&self) -> bool { true }
         fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.hook_send(0) }
-        fn on_send(&self, _: u16, text: &str, _: &Config) -> Verdict { Verdict::Wait(Wait { url: "https://x/".into(), form: Some(text.into()), read: Reading(|_, b| Ok(b.into())), by: "" }) }
+        fn on_send(&self, _: u16, text: &str, _: &Config) -> Verdict { Verdict::Wait(Wait { url: "https://x/".into(), body: Some(Body::Form(text.into())), read: Reading(|_, b| Read::Text(b.into())), instead: None, tell: None, after: vec![], by: "" }) }
         fn on_edit_at(&self, _: u16, text: &str, _: &Clock, c: &Config) -> Verdict { self.on_send(0, text, c) }
     }
 
@@ -1660,8 +1712,8 @@ pub mod tests {
         let tags = [encode_tag(0, 0), encode_tag(1, 0), encode_tag(2, 0)];
         let clock = Clock::fixed(0, &|_| Some(0));
         let Verdict::Wait(w) = rt.outgoing(Outgoing::Send, &tags, "hi", &clock) else { panic!("nothing is sent yet") };
-        assert_eq!((w.by, w.form.as_deref()), ("Waiter", Some("hia")), "it sees the plugins before it");
-        let answer = Answer { by: "Waiter", url: w.url, form: w.form, text: "HI".into() };
+        assert_eq!((w.by, &w.body), ("Waiter", &Some(Body::Form("hia".into()))), "it sees the plugins before it");
+        let answer = Answer { by: "Waiter", url: w.url, body: w.body, text: "HI".into() };
         let again = Clock { answer: Some(&answer), ..Clock::fixed(0, &|_| Some(0)) };
         assert_eq!(rt.outgoing(Outgoing::Send, &tags, "hi", &again), Verdict::Replace("HIc".into()), "the plugins after it see the answer");
         assert!(matches!(rt.outgoing(Outgoing::Send, &tags, "yo", &again), Verdict::Wait(_)), "another text: asked again");

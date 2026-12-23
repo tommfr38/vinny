@@ -1201,7 +1201,7 @@ unsafe fn backup_page() -> Element {
     let mut intro = card(OUTLINE);
     title_sized(&mut intro, "Backup & Restore", 16.0);
     ui::add_text(&mut intro, "Save Vinny's settings to a file, or bring them back from one.");
-    note(&mut intro, "A backup holds which plugins are on and their settings, your theme colours, your themes and the updater's settings.");
+    note(&mut intro, "A backup holds which plugins are on and their settings, your theme colours, your themes and the updater's settings. Keys you gave a plugin (Translate's DeepL key or Kagi session) are in it too: don't share it.");
     let mut warn = card(RED);
     ui::style(&mut warn).background(RED_DARK);
     ui::add_text(&mut warn, "Restoring replaces those settings with the backup's. Vinny saves the current ones first, so you can undo it.");
@@ -1437,7 +1437,7 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
             // In the tab's order, which pairs the boxes that belong together.
             tabs[tab].1.iter().filter_map(|key| match *key {
                 RESET_ROW => Some((0, None)),
-                key => plugin.settings.iter().enumerate().find(|(_, s)| s.key == key).map(|(k, s)| (k, Some(s))),
+                key => rows_of(plugin).find(|(_, s)| s.key == key).map(|(k, s)| (k, Some(s))),
             }).collect()
         }
         None => rows_of(plugin).map(|(k, s)| (k, Some(s))).collect(),
@@ -1533,11 +1533,15 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
 }
 
 /// The settings that have a row in the popup, each with its place among them all (which the
-/// actions use): a hidden one is saved and reset like the others, but never shown.
+/// actions use): a hidden one is saved and reset like the others, but never shown. Nor is one
+/// that is only for another choice of a setting (Translate's DeepL key, while it uses Google).
 fn rows_of(plugin: &native::PluginRow) -> impl Iterator<Item = (usize, &native::Setting)> {
-    plugin.settings.iter().enumerate().filter(|(_, s)| has_row(s.kind))
+    plugin.settings.iter().enumerate().filter(|(_, s)| has_row(s.kind, s.shown_when, |key| native::text_setting(plugin.name, key)))
 }
-fn has_row(kind: native::Kind) -> bool { kind != native::Kind::Hidden }
+/// `now`: what the plugin's setting of this key is now.
+fn has_row(kind: native::Kind, when: Option<(&'static str, &'static [&'static str])>, now: impl Fn(&str) -> String) -> bool {
+    kind != native::Kind::Hidden && when.is_none_or(|(key, values)| values.contains(&now(key).as_str()))
+}
 
 /// A button setting's (plugin, setting) from its action.
 fn action_of(action: u64) -> Option<(usize, usize)> {
@@ -1579,20 +1583,25 @@ unsafe fn action_setting(settings: &mut ui::Div, plugin: &'static str, n: u64, k
 }
 
 /// A text setting: its title over its box. What is typed is saved as it is
-/// drawn (the box redraws the page on each key).
+/// drawn (the box redraws the page on each key), so a box that isn't drawn saves nothing.
 unsafe fn text_setting(plugin: &'static str, setting: &native::Setting, app: Option<u64>) -> ui::Div {
     let mut block = ui::column(6.0);
     ui::style(&mut block).width_fraction(0.5);
     ui::add_text(&mut block, setting.title);
-    let field = FIELDS.lock().unwrap_or_else(|e| e.into_inner()).get(&(plugin, setting.key)).copied();
-    match (field, app) {
-        (Some(field), Some(app)) if field.filled => {
-            let typed = ui::field_text(&field.input, app);
-            native::set_text_setting(plugin, setting.key, typed);
-            ui::add_field(&mut block, &field.input, "Enter a value");
+    let mut fields = FIELDS.lock().unwrap_or_else(|e| e.into_inner());
+    match (fields.get_mut(&(plugin, setting.key)), app) {
+        (Some(b), Some(app)) if b.field.filled => {
+            let typed = ui::field_text(&b.field.input, app);
+            match b.news(&typed, &native::text_setting(plugin, setting.key)) {
+                News::None => {}
+                News::Typed => b.save(plugin, setting.key, typed),
+                News::Changed => refill_soon(app),
+            }
+            ui::add_field(&mut block, &b.field.input, "Enter a value");
         }
         _ => note(&mut block, "Can't be edited here on this Discord yet"),
     }
+    drop(fields);
     if !setting.description.is_empty() { note(&mut block, setting.description); }
     block
 }
@@ -1938,13 +1947,84 @@ fn tabs_of(plugin: &str) -> Option<&'static [(&'static str, &'static [&'static s
 #[derive(Clone, Copy)]
 struct Field { input: ui::Entity, filled: bool }
 
-static FIELDS: Mutex<std::collections::BTreeMap<(&'static str, &'static str), Field>> = Mutex::new(std::collections::BTreeMap::new());
+/// A text setting's box, and what it and its setting said when they last agreed: which of the
+/// two changed since is the one that counts. No `Debug`: it can hold the user's own key (D15).
+struct TextBox { field: Field, text: String, saved: String }
+
+/// What happened to a box or its setting since they last agreed.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum News {
+    None,
+    /// Something was typed in the box.
+    Typed,
+    /// The setting was changed elsewhere (`vinny set`, a backup, the plugin itself).
+    Changed,
+}
+
+impl TextBox {
+    fn news(&self, typed: &str, setting: &str) -> News {
+        if typed != self.text { News::Typed } else if setting != self.saved { News::Changed } else { News::None }
+    }
+    /// Saves what was typed.
+    fn save(&mut self, plugin: &'static str, key: &'static str, typed: String) {
+        (self.text, self.saved) = (typed.clone(), typed.clone());
+        native::set_text_setting(plugin, key, typed);
+    }
+    /// Puts the setting's value in the box. Outside any draw.
+    unsafe fn fill(&mut self, setting: String, app: u64, window: u64) {
+        self.field.filled = ui::set_field_text(&self.field.input, app, window, &setting);
+        // What the box makes of it (it may leave out a line break) isn't something typed.
+        self.text = if self.field.filled { ui::field_text(&self.field.input, app) } else { String::new() };
+        self.saved = setting;
+    }
+}
+
+static FIELDS: Mutex<std::collections::BTreeMap<(&'static str, &'static str), TextBox>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// The boxes of the open popup get what their settings became elsewhere: all of the plugin's,
+/// also those that aren't shown now, so a box is right when it appears. One that isn't there yet
+/// or couldn't be filled is tried again. What was typed and isn't saved yet stays.
+/// Outside any draw.
+fn refill(app: u64, window: u64) {
+    let Some(n) = POPUP.load(Ordering::Relaxed).checked_sub(2) else { return };
+    let plugins = native::plugins();
+    let Some(p) = plugins.get(n as usize) else { return };
+    let mut fields = FIELDS.lock().unwrap_or_else(|e| e.into_inner());
+    for s in p.settings.iter().filter(|s| s.kind == native::Kind::Text) {
+        let setting = native::text_setting(p.name, s.key);
+        let b = fields.entry((p.name, s.key)).or_insert_with(|| new_box(app, window));
+        let stale = !b.field.filled || b.news(&unsafe { ui::field_text(&b.field.input, app) }, &setting) == News::Changed;
+        if stale { unsafe { b.fill(setting, app, window) }; }
+    }
+}
+
+/// [`refill`], then a redraw, once the window is idle: from the draw that saw a setting changed.
+fn refill_soon(app: u64) {
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    let window = SETTINGS_WINDOW.load(Ordering::Relaxed);
+    if window == 0 || window == app || ASKED.swap(true, Ordering::Relaxed) { return; }
+    // Dropped with the work, whether it ran or not (the window was busy or gone): the next draw may ask again.
+    struct Asked;
+    impl Drop for Asked { fn drop(&mut self) { ASKED.store(false, Ordering::Relaxed); } }
+    let asked = Asked;
+    crate::overlay::from_queue(window, app, 0, Box::new(move || {
+        let _asked = asked;
+        refill(app, window);
+        redraw([0, window, app]);
+    }));
+}
+
+/// A text setting's box with nothing in it yet.
+fn new_box(app: u64, window: u64) -> TextBox {
+    TextBox { field: Field { input: unsafe { ui::new_input(app, window) }, filled: false }, text: String::new(), saved: String::new() }
+}
 
 /// The tab open in a plugin's popup.
 static TAB: AtomicU64 = AtomicU64::new(0);
 
 /// Makes (once) and fills the text boxes of the nth plugin's popup, from the
-/// click that opens it (event, window, app).
+/// click that opens it (event, window, app). Those that aren't shown now too: choosing another
+/// service shows its key's box at once.
 fn make_fields(n: usize, args: [u64; 3]) {
     let window = SETTINGS_WINDOW.load(Ordering::Relaxed);
     let Some(app) = view().map(|v| v.app) else { return };
@@ -1955,9 +2035,9 @@ fn make_fields(n: usize, args: [u64; 3]) {
     let mut fields = FIELDS.lock().unwrap_or_else(|e| e.into_inner());
     let mut unfilled = 0;
     for s in p.settings.iter().filter(|s| s.kind == native::Kind::Text) {
-        let field = fields.entry((p.name, s.key)).or_insert_with(|| Field { input: unsafe { ui::new_input(app, window) }, filled: false });
-        field.filled = unsafe { ui::set_field_text(&field.input, app, window, &native::text_setting(p.name, s.key)) };
-        if !field.filled { unfilled += 1; }
+        let b = fields.entry((p.name, s.key)).or_insert_with(|| new_box(app, window));
+        unsafe { b.fill(native::text_setting(p.name, s.key), app, window) };
+        if !b.field.filled { unfilled += 1; }
     }
     if unfilled > 0 { crate::log(&format!("settings: {unfilled} text box(es) of {} couldn't be filled", p.name)); }
     drop(fields);
@@ -2188,6 +2268,8 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
             None => return,
         }
     }
+    // A box the click made appear is there and right before it is drawn.
+    if POPUP.load(Ordering::Relaxed) > 1 && let Some((app, window)) = click_context(args) { refill(app, window); }
     redraw(args);
 }
 
@@ -2422,8 +2504,46 @@ mod tests {
     #[test]
     fn hidden_settings_have_no_row() {
         use native::Kind::*;
-        assert!(!has_row(Hidden));
-        for kind in [Switch, Text, Rules, Choice(&[]), Other, Action] { assert!(has_row(kind), "{kind:?}"); }
+        let nothing = |_: &str| String::new();
+        assert!(!has_row(Hidden, None, nothing));
+        for kind in [Switch, Text, Rules, Choice(&[]), Other, Action] { assert!(has_row(kind, None, nothing), "{kind:?}"); }
+        let when = Some(("a", &["x", "y"][..]));
+        for (now, shown) in [("x", true), ("y", true), ("z", false), ("", false)] {
+            assert_eq!(has_row(Text, when, |key| { assert_eq!(key, "a"); now.into() }), shown, "{now}");
+            assert!(!has_row(Hidden, when, |_| now.into()), "hidden is hidden");
+        }
+    }
+
+    /// Translate's own settings, with each service chosen.
+    #[test]
+    fn a_service_shows_only_its_own_key() {
+        use vinny::core::{OptKind, Plugin};
+        let translate = vinny::plugins::translate::Translate;
+        let kind = |k: &OptKind| match k { OptKind::Hidden(_) => native::Kind::Hidden, OptKind::Text(_) => native::Kind::Text, _ => native::Kind::Other };
+        let options = translate.options();
+        for (service, key) in [("google", None), ("deepl", Some("deeplApiKey")), ("deepl-pro", Some("deeplApiKey")), ("kagi", Some("kagiSession"))] {
+            let rows: Vec<_> = options.iter().filter(|o| has_row(kind(&o.kind), translate.option_shown_when(o.key), |k| if k == "service" { service.into() } else { String::new() })).collect();
+            let boxes: Vec<_> = rows.iter().filter(|o| matches!(o.kind, OptKind::Text(_))).map(|o| o.key).collect();
+            assert_eq!(boxes, Vec::from_iter(key), "{service}");
+            for always in ["service", "autoTranslate", "showAutoTranslateTooltip", "manageTranslateSettings"] { assert!(rows.iter().any(|o| o.key == always), "{service}: {always}"); }
+        }
+    }
+
+    #[test]
+    fn a_box_only_saves_what_was_typed_in_it() {
+        let b = |text: &str, saved: &str| TextBox { field: Field { input: ui::Entity::sample(1), filled: true }, text: text.into(), saved: saved.into() };
+        assert_eq!(b("a", "a").news("a", "a"), News::None);
+        assert_eq!(b("a", "a").news("ab", "a"), News::Typed);
+        assert_eq!(b("a", "a").news("", "a"), News::Typed, "emptied");
+        assert_eq!(b("a", "a").news("a", "new"), News::Changed, "the old text isn't put back over it");
+        assert_eq!(b("a", "a").news("a", ""), News::Changed, "a reset");
+        assert_eq!(b("a", "a").news("ab", "new"), News::Typed, "what you type counts");
+        assert_eq!(b("ab", "a\nb").news("ab", "a\nb"), News::None, "a box that leaves something out changes nothing by itself");
+        // Saved: they agree again.
+        let mut typed = b("", "");
+        typed.save("a made-up plugin", "a key", "typed".into());
+        assert_eq!(native::text_setting("a made-up plugin", "a key"), "typed");
+        assert_eq!(typed.news("typed", "typed"), News::None);
     }
 
     #[test]

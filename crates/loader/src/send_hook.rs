@@ -1061,7 +1061,7 @@ mod tests {
 
     #[test]
     fn a_message_that_waits_for_the_web_leaves_everything_in_the_box() {
-        let w = Wait { url: "https://x/".into(), form: Some("q=hi".into()), read: vinny::core::Reading(|_, b| Ok(b.into())), by: "Translate" };
+        let w = Wait { url: "https://x/".into(), body: Some(vinny::core::Body::Form("q=hi".into())), read: vinny::core::Reading(|_, b| vinny::core::Read::Text(b.into())), instead: None, tell: None, after: vec![], by: "Translate" };
         for can in [true, false] {
             seen(|s| { s.waits.clear(); s.can_wait = can; s.asked_length.clear(); });
             let (_, go, unstaged, _) = with_sticker("hi", Some(STICKER), Verdict::Wait(w.clone()));
