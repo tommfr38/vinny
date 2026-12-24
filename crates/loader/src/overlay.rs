@@ -119,6 +119,15 @@ pub fn key_window_height() -> Option<f32> {
     (frame.size.height > 0.0).then_some(frame.size.height as f32)
 }
 
+/// When the event AppKit is handling happened, in seconds since the Mac started. Main thread.
+pub fn event_time() -> Option<f64> {
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let event: *mut AnyObject = if app.is_null() { std::ptr::null_mut() } else { msg_send![app, currentEvent] };
+        if event.is_null() { None } else { Some(msg_send![event, timestamp]) }
+    }
+}
+
 /// How a box was pressed, from the event AppKit is handling: gpui calls a press from inside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button { Left { shift: bool }, Right, Other }

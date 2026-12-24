@@ -1003,11 +1003,18 @@ fn parts(action: u64) -> (u64, u8, usize, usize) { (action >> 24 & 0xff, (action
 /// Whether a press is the popup's.
 pub fn owns(action: u64) -> bool { action & 0xffff_ffff_0000_0000 == TAG }
 
+/// Whether this is the first press from the event of that time: gpui calls the top box first.
+fn first_of_event(time: f64) -> bool {
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    LAST.swap(time.to_bits(), Ordering::Relaxed) != time.to_bits()
+}
+
 /// Its box's or button's press, with gpui's window and app.
 pub fn clicked(action: u64, window: u64, app: u64) {
     // The question's buttons are Discord's, which only the left button presses.
     let button = matches!(parts(action).0, CANCEL | CONFIRM | APPEAL);
     if !button && matches!(overlay::pressed_with(), overlay::Button::Right | overlay::Button::Other) { return; }
+    if !button && !overlay::event_time().is_none_or(first_of_event) { return; }
     let done = catch_unwind(AssertUnwindSafe(|| unsafe {
         let Some(account) = lock(&DIALOG).as_ref().filter(|d| d.window == window && d.app == app && d.going.is_none() && !d.away).map(|d| d.account) else { return };
         let me = Me::of(account);
@@ -1142,10 +1149,10 @@ const ROWS: usize = 64;
 /// The row, its two arrows, its three buttons, the blocked badge, then its badges.
 const THINGS: usize = 16;
 
-/// A box in the scrolling list that takes presses, and leaves the wheel to the list.
+/// A box in the scrolling list that takes presses. It blocks nothing: the review around it stays
+/// hovered, with its buttons. Of boxes over each other [`clicked`] takes only the top one's press.
 unsafe fn touch(action: u64) -> ui::Div {
     let mut b = ui::div();
-    ui::block_presses(&mut b);
     ui::on_press(&mut b, action);
     b
 }
@@ -1633,6 +1640,13 @@ mod tests {
     fn on(d: &Dialog, what: u64, n: usize, sub: usize) -> u64 { on_row(what, d.reviews.as_ref().unwrap().version, n, sub) }
     fn text(look: Look, t: &str) -> Piece { Piece { look, what: What::Text(t.into()) } }
     fn is(got: Outcome, want: Outcome) { assert!(got == want, "another outcome") }
+
+    #[test]
+    fn one_event_presses_one_box() {
+        assert!(first_of_event(1.5));
+        assert!(!first_of_event(1.5));
+        assert!(first_of_event(2.0));
+    }
 
     #[test]
     fn its_presses_are_its_own_and_fit() {
