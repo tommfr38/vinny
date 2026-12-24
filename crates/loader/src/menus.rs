@@ -31,6 +31,11 @@
 //! right-click and the "..." button) into the Vec the items are appended to; a
 //! hook on it empties it when a plugin hides [`QUICK_REACTIONS`].
 //!
+//! An opener ([`MenuOpener`]: ReviewDB's "View Reviews") stands in a group of its own at the end
+//! of the menus of users and servers. More of Discord's builders are hooked for it alone
+//! ([`PEOPLE`], [`HEADER`]); plugins' other items don't know those menus. Its click runs here,
+//! on Discord's UI thread, with the window. `Research/ReviewDB - Menus.md`.
+//!
 //! PinDMs has lines of its own: a "Pin DMs" submenu in the DM menus, and a menu Vinny opens on
 //! a category's header (`Research/Pin DMs - Menus.md`).
 
@@ -38,8 +43,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use vinny::core::{MenuIcon, MenuItem, MenuKind, MenuPlan, MenuStyle, MenuSubject, QUICK_REACTIONS};
+use vinny::core::{MenuIcon, MenuItem, MenuKind, MenuOpener, MenuPlan, MenuStyle, MenuSubject, QUICK_REACTIONS};
 use vinny_hook::inline::safe_read;
+
+use crate::emoji_facts::{servers, shared_text, Location, Lock, Locked, Unlock, LOCK, UNLOCK};
 
 const ITEM: usize = 0x220;
 const ENTRY: usize = 0x1f0;
@@ -203,7 +210,8 @@ fn with_text(s: &mut MenuSubject, props: u64) -> bool {
 extern "C" fn before(which: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
         let regs = unsafe { &*regs };
-        let mut s = BUILDERS.get(which as usize).and_then(|b| subject(b.kind, regs));
+        let kind = BUILDERS.get(which as usize).map_or(MenuKind::User, |b| b.kind);
+        let mut s = if which < ROW { subject(kind, regs) } else { person(regs) };
         // A failure here must not lose the call below: the menu would go without its items.
         let selected = s.as_mut().is_some_and(|s| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_text(s, regs[0]))).unwrap_or(false));
         CALLS.with(|c| {
@@ -212,6 +220,11 @@ extern "C" fn before(which: u64, regs: *const [u64; 9]) {
             c.push((which, regs[8], s, selected));
         });
     });
+}
+
+/// Whom a menu of [`PEOPLE`] is about.
+fn person(r: &[u64; 9]) -> Option<MenuSubject> {
+    Some(MenuSubject { kind: MenuKind::User, user_id: Some(id(r[0])?), me: crate::gateway::screen_account(), ..MenuSubject::default() })
 }
 
 extern "C" fn row_before(_: u64, regs: *const [u64; 9]) {
@@ -244,9 +257,9 @@ extern "C" fn after(_: u64, _: *const [u64; 9]) {
         let Some(f) = FNS.get() else { return };
         let first = first_open(which as usize);
         let built = if first { shape(out, &f.mark_read) } else { String::new() };
-        // An empty menu: the builder had nothing to show (no such channel...).
+        // An empty menu: the builder had nothing to show (no such channel...). Plugins don't know [`PEOPLE`]'s.
         let plan = match &s {
-            Some(s) if vec_at(out).is_some_and(|(_, len)| len > 0) => crate::native::menu_plan(s.clone()),
+            Some(s) if which < ROW && vec_at(out).is_some_and(|(_, len)| len > 0) => crate::native::menu_plan(s.clone()),
             _ => MenuPlan::default(),
         };
         let hidden = match f.drop_item {
@@ -255,6 +268,7 @@ extern "C" fn after(_: u64, _: *const [u64; 9]) {
         };
         let mut added = match &s { Some(s) => unsafe { add_items(f, out, s, selected, &plan.items) }, None => 0 };
         if let Some(s) = &s { added += unsafe { add_pins(f, out, s) }; }
+        if let Some((id, server)) = s.as_ref().and_then(about) { added += unsafe { add_openers(f, out, id, server) }; }
         let first_hidden = hidden > 0 && first_hide();
         if first { log_first(which as usize, &s, &built, added, hidden); }
         else if first_hidden { crate::log(&format!("menu: took {hidden} of Discord's items out of a menu for the first time")); }
@@ -296,13 +310,13 @@ fn handler_call(item: u64) -> Option<u64> {
 
 /// Logs a menu's first opening: whether its target was read (no ids), its shape, what changed.
 fn log_first(which: usize, s: &Option<MenuSubject>, built: &str, added: usize, hidden: usize) {
-    let Some(b) = BUILDERS.get(which) else { return };
+    let Some(name) = BUILDERS.get(which).map(|b| b.name).or_else(|| PEOPLE.get(which.checked_sub(FIRST_PERSON as usize)?).map(|b| b.0)) else { return };
     let read = match s {
         None => "not read".to_string(),
         Some(s) => [("channel", s.channel_id), ("message", s.message_id), ("server", s.guild_id), ("user", s.user_id)]
             .iter().filter(|(_, v)| v.is_some()).map(|(n, _)| *n).collect::<Vec<_>>().join(" + "),
     };
-    crate::log(&format!("menu: first {} menu: target {read}; {built}; {added} added, {hidden} taken out", b.name));
+    crate::log(&format!("menu: first {name} menu: target {read}; {built}; {added} added, {hidden} taken out"));
 }
 
 /// The `{cap, ptr, len}` of the Vec at `out`.
@@ -449,10 +463,13 @@ fn element_id(tag: u32) -> &'static str {
 /// `icons/Language.svg`, the "文A" of Discord's own Translate item.
 pub const TRANSLATE: u16 = 0x178;
 
+/// `icons/LinkExternalMedium.svg`, the box with an arrow out of it (Vencord's `OpenExternalIcon`).
+const OPEN_EXTERNAL: u16 = 0x17f;
+
 /// Discord's icon numbers: the place in its alphabetical list of icon names.
 /// Clock and Trash are also what its own items use (Reminder, Delete Message).
 fn icon(i: MenuIcon) -> u16 {
-    match i { MenuIcon::Clock => 0x88, MenuIcon::Trash => 0x288, MenuIcon::Eye => 0x11f, MenuIcon::Translate => TRANSLATE }
+    match i { MenuIcon::Clock => 0x88, MenuIcon::Trash => 0x288, MenuIcon::Eye => 0x11f, MenuIcon::Translate => TRANSLATE, MenuIcon::OpenExternal => OPEN_EXTERNAL }
 }
 
 /// Sets an entry's id, icon and colour where Discord's setters put them.
@@ -583,22 +600,28 @@ static LINES: VTable = VTable([
     content as *const (), content as *const (), content as *const (),
 ]);
 
-unsafe fn line(f: &Fns, l: &Line) -> Option<Item> { unsafe {
+/// An action item that does `act`; the entry takes the label (a `SharedString`) over.
+unsafe fn act_item(f: &Fns, label: impl FnOnce() -> [u64; 3], act: Act) -> Option<Item> { unsafe {
+    let entry_new: EntryNew = std::mem::transmute(f.entry_new as usize);
+    let alloc: Alloc = std::mem::transmute(f.alloc as usize);
+    let rc = alloc(std::mem::size_of::<RcAct>(), std::mem::align_of::<RcAct>()) as *mut RcAct;
+    if rc.is_null() { return None; }
+    rc.write(RcAct { strong: 1, weak: 1, act });
+    let entry = entry_new(&label(), 0, 0);
     let mut item = Item([0; ITEM / 8]);
+    item.0[..4].copy_from_slice(&[ACTION, 0, rc as u64, &ACT as *const VTable as u64]);
+    item.0[4..4 + ENTRY / 8].copy_from_slice(&entry.0);
+    Some(item)
+}}
+
+unsafe fn line(f: &Fns, l: &Line) -> Option<Item> { unsafe {
     let Line::Item(label, colour, act) = l else {
+        let mut item = Item([0; ITEM / 8]);
         item.0[0] = SEPARATOR;
         return Some(item);
     };
-    let entry_new: EntryNew = std::mem::transmute(f.entry_new as usize);
-    let alloc: Alloc = std::mem::transmute(f.alloc as usize);
     let string: unsafe extern "C-unwind" fn(*const u8, usize) -> [u64; 3] = std::mem::transmute(f.own.as_ref()?.string as usize);
-    let rc = alloc(std::mem::size_of::<RcAct>(), std::mem::align_of::<RcAct>()) as *mut RcAct;
-    if rc.is_null() { return None; }
-    rc.write(RcAct { strong: 1, weak: 1, act: act.clone() });
-    // The entry takes the label over.
-    let entry = entry_new(&string(label.as_ptr(), label.len()), 0, 0);
-    item.0[..4].copy_from_slice(&[ACTION, 0, rc as u64, &ACT as *const VTable as u64]);
-    item.0[4..4 + ENTRY / 8].copy_from_slice(&entry.0);
+    let mut item = act_item(f, || string(label.as_ptr(), label.len()), act.clone())?;
     (item.0.as_mut_ptr() as *mut u8).add(0x20 + ENTRY_COLOUR).write(*colour as u8);
     Some(item)
 }}
@@ -657,6 +680,328 @@ unsafe fn add_pins(f: &Fns, out: u64, s: &MenuSubject) -> usize { unsafe {
     last_to(out, place, 1, len + 1);
     1
 }}
+
+// ------------------------------------------------------------------ openers
+
+/// Menus of a user that only openers go in, each from its builder: the user's id in x0, the Vec
+/// through x8, no arguments on the stack. None of them calls another or one of [`BUILDERS`].
+/// The three dots' own builder (`+0xf15ce4`) does take one on the stack: this is its only way in
+/// but for the actions', which calls it itself.
+const PEOPLE: [(&str, (u64, u64, u64)); 5] = [
+    ("profile actions", (0xf16e9c, 0xf17248, 0x85683bfffee1f16f)),
+    ("profile's three dots", (0x725b314, 0x725b394, 0x7c17cf93568d1c9c)),
+    ("server settings member", (0xf15a04, 0xf15ce4, 0xe31afacf21d8509c)),
+    ("audit log user", (0xf2871c, 0xf28b44, 0xbfeac34bdc105f70)),
+    ("banned user", (0xf13f68, 0xf143b0, 0x7454ceb8c5722a82)),
+];
+/// `CALLS` entries for [`PEOPLE`] and the server header (past the row).
+const FIRST_PERSON: u64 = ROW + 1;
+const HEADER: u64 = FIRST_PERSON + PEOPLE.len() as u64;
+/// Relied on: the builder behind the three dots and what calls it; what makes these menus'
+/// handlers ones that are called as [`acted`] is; and the handler of Discord's own items there,
+/// which takes the cache's lock: nobody holds it when an item is clicked.
+const PEOPLE_WITNESSES: [(u64, u64, u64); 5] = [
+    (0xf15ce4, 0xf16e9c, 0x87849cd20d0dd3b8),
+    (0x7137c88, 0x7137da0, 0xe3952c0df7339e2a),
+    (0x7133fb4, 0x71342b8, 0xab0c420ebcd4166b),
+    (0x71c51e0, 0x71c5294, 0x46e5df28756f0c73),
+    (0xe6ff80, 0xe7062c, 0xad25d47811014b71),
+];
+
+/// Who has an opener in the menus, by the handle that has it there.
+static OPENERS: Mutex<Vec<(u32, MenuOpener)>> = Mutex::new(Vec::new());
+
+/// Puts `opener` in the menus for `handle`, or takes it out.
+pub fn set_opener(handle: u32, opener: Option<MenuOpener>) {
+    let mut all = OPENERS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(h, _)| *h != handle);
+    all.extend(opener.map(|o| (handle, o)));
+}
+fn openers() -> Vec<MenuOpener> { OPENERS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(_, o)| *o).collect() }
+
+/// What an opener's click was about. The name (a username, or a server's) is only drawn, never
+/// logged (D15); `None` if Discord's cache has none.
+pub struct MenuAbout { pub id: u64, pub name: Option<String>, pub server: bool }
+
+/// The user or server (then true) an opener in this menu is about.
+fn about(s: &MenuSubject) -> Option<(u64, bool)> {
+    match s.kind {
+        MenuKind::User => s.user_id.map(|id| (id, false)),
+        MenuKind::Guild => s.guild_id.map(|id| (id, true)),
+        _ => None,
+    }
+}
+
+fn open_it(o: MenuOpener, about: MenuAbout, window: u64, app: u64) {
+    crate::log(&format!("menu: {o:?} clicked in a {} menu{}", if about.server { "server" } else { "user" }, if about.name.is_none() { "; its name can't be read" } else { "" }));
+    crate::native::menu_opened(o, window, app, about);
+}
+
+/// The openers in a group of their own at the end of the menu in `out`, as Vencord pushes its
+/// own; how many items went in. A menu that has one already gets no second.
+unsafe fn add_openers(f: &Fns, out: u64, id: u64, server: bool) -> usize { unsafe {
+    let push: Push = std::mem::transmute(f.push as usize);
+    let mut added = 0;
+    for o in openers() {
+        let Some((ptr, len)) = vec_at(out) else { break };
+        if len == 0 || (0..len).any(|i| item_id(ptr + (i * ITEM) as u64).as_deref() == Some(o.id())) { continue; }
+        // This thread mustn't hold the cache's lock while a name is read. It doesn't right after
+        // the server menu's builder, which takes that lock; nor at a click in a user's menu.
+        let open_name = if server { name_of(id, true) } else { None };
+        let act: Act = std::rc::Rc::new(move |window, app| {
+            let name = if server { open_name.clone() } else { name_of(id, false) };
+            open_it(o, MenuAbout { id, name, server }, window, app)
+        });
+        let Some(mut item) = act_item(f, || [0x18, o.label().as_ptr() as u64, o.label().len() as u64], act) else { continue };
+        let entry: &mut [u64; ENTRY / 8] = (&mut item.0[4..4 + ENTRY / 8]).try_into().expect("an entry's size");
+        style_entry(entry, o.id(), MenuStyle { icon: Some(o.icon()), ..MenuStyle::default() });
+        if added == 0 {
+            let mut sep = Item([0; ITEM / 8]);
+            sep.0[0] = SEPARATOR;
+            push(out as *mut [u64; 3], &sep);
+            added += 1;
+        }
+        push(out as *mut [u64; 3], &item); // moved into the Vec
+        added += 1;
+    }
+    added
+}}
+
+/// The client's cache; its users; a user's username and a server's name, each a pointer and a
+/// length: the username from the user's start, the server's name back from its entry's end.
+const CLIENT_CACHE: u64 = 0x7d8;
+const USERS: u64 = 0x3a90;
+const USERNAME: u64 = 0x18;
+const SERVER_NAME: u64 = 0x228;
+const LONGEST_NAME: u64 = 1 << 10;
+/// Relied on: Discord's menu of a friend, which reads the username; its "name of this server";
+/// and what the server menu's builder makes its items with, whose first step takes the cache's lock.
+const NAME_WITNESSES: [(u64, u64, u64); 4] = [
+    (0xf15728, 0xf15a04, 0xf761570f73fe952c),
+    (0xe15f9b4, 0xe15faec, 0x8a2ee09f4f12b9ec),
+    (0x5705bdc, 0x5707014, 0xcf19259d714ea762),
+    (0x55d0864, 0x55d08cc, 0xfec9643b3fcccdf0),
+];
+struct Names { lock: u64, unlock: u64, user: u64 }
+static NAMES: OnceLock<Names> = OnceLock::new();
+static HERE: Location = Location::of(b"vinny/menus.rs\0");
+
+/// The username or the server's name, from the cache of the account on screen. The calling
+/// thread must not hold the cache's lock.
+fn name_of(id: u64, server: bool) -> Option<String> {
+    let names = NAMES.get()?;
+    crate::forget::with_client(crate::gateway::screen_account().unwrap_or(0), 0, |client| unsafe {
+        let at = |p: u64| safe_read(p, 8).map(|b| word(&b, 0)).filter(|p| *p != 0);
+        let cache = at(at(client as u64)? + CLIENT_CACHE)?;
+        let locked = Locked::new(std::mem::transmute::<usize, Lock>(names.lock as usize), std::mem::transmute::<usize, Unlock>(names.unlock as usize), cache, &HERE);
+        let name = if server {
+            servers(locked.cache()).ok()?.iter().find(|s| s.id == id)?.end - SERVER_NAME
+        } else {
+            let user: unsafe extern "C-unwind" fn(u64, *const u64) -> u64 = std::mem::transmute(names.user as usize);
+            Some(user(locked.cache() + USERS, &id)).filter(|u| *u != 0)? + USERNAME
+        };
+        let text = safe_read(name, 16)?;
+        shared_text(word(&text, 0), word(&text, 1), LONGEST_NAME)
+    })?
+}
+
+// The server header's dropdown isn't a Vec of menu items but of rows, each of a kind Discord
+// knows; a row's id, label and icon come from its kind. Vinny's row is a "copy" row (a text and
+// which copy it is) whose text is the opener's id. The three functions that say what a row is
+// know it by that text, and its click is taken before Discord looks the row up.
+
+/// `(&client, server, icons) -> Vec<Option<Row>>` through x8.
+const ROWS: (u64, u64, u64) = (0x5709e20, 0x570ae68, 0x2e4e1a60624cdcb8);
+/// `(&row) -> &str`: its id; `(&row) -> u16`: its icon; `(&row) -> SharedString` through x8: its label.
+const ROW_ID: (u64, u64, u64) = (0x56f9e24, 0x56f9fbc, 0x0e5d2ee9f5835f72);
+const ROW_ICON: (u64, u64, u64) = (0x56f9fbc, 0x56fa0b8, 0xe3ab9223a46b3a7e);
+const ROW_LABEL: (u64, u64, u64) = (0x56fa0b8, 0x56fa6a4, 0x15aba6add41563b2);
+/// `(&{workspace handle (two words), server}, &id, app)`: a click on a row.
+const ROW_CLICK: (u64, u64, u64) = (0x2c08cc0, 0x2c08f20, 0x6c80c2f26b330e9c);
+/// What a click calls once it has its row: `(handle, app) -> bool`: there is such a workspace;
+/// `(app) -> fn or 0`: Discord's "run this in the workspace's window", `(handle, app, boxed closure)`.
+const HAS_WORKSPACE: (u64, u64, u64) = (0x90f5820, 0x90f5878, 0x4300827af4ce244b);
+const IN_WINDOW: (u64, u64, u64) = (0x2c84734, 0x2c84760, 0xa5666130c6c1e88b);
+/// `RawVec<Row>::grow_one(&mut vec)`.
+const GROW: (u64, u64, u64) = (0x265e0c, 0x265e3c, 0xb9549bfdd8afe5e0);
+/// Relied on: the click's lookup (it takes the cache's lock itself, so nobody holds it there), the
+/// boxing of its closure and that closure (its arguments); the draw of a row and of the list; a
+/// server's own copy rows and the separator before them; a row's clone, comparison and drop.
+const HEADER_WITNESSES: [(u64, u64, u64); 11] = [
+    (0x5709c4c, 0x5709e20, 0x6a76242368068679),
+    (0x570b044, 0x570b294, 0x40ec1ebf83b4694e),
+    (0x2be77a8, 0x2be7894, 0x7cd4eb3858a275e9),
+    (0x2c128a8, 0x2c128f4, 0xa8ec0f277725cd91),
+    (0x570b294, 0x570b718, 0xeed399474bbdbbd7),
+    (0x56a68d8, 0x56a69c4, 0x943031d893f2b017),
+    (0x570ae68, 0x570af80, 0xeb5308872b918647),
+    (0x5727a80, 0x5727e58, 0xf0fb51840fb461e1),
+    (0x571f598, 0x571f77c, 0x612832a77666f454),
+    (0x56c58ec, 0x56c595c, 0x4e5690211f026215),
+    (0x56b8f24, 0x56b8f60, 0x1abc178092895b89),
+];
+/// A row's first word: "copy", with the text's capacity, pointer and length after it and which
+/// copy it is at +0x20 (1: the icon's link); or a separator (`None`).
+type Row = [u64; 7];
+const COPY_ROW: u64 = 0x8000_0000_0000_0019;
+const COPY_LINK: u64 = 1;
+const NO_ROW: u64 = u64::MAX;
+
+struct Header { has_workspace: u64, in_window: u64, grow: u64 }
+static HEADER_FNS: OnceLock<Header> = OnceLock::new();
+/// Discord's [`ROW_ID`], [`ROW_ICON`], [`ROW_LABEL`] and [`ROW_CLICK`].
+static ORIGINALS: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// Vinny's opener, if this is its row.
+unsafe fn opener_row(row: *const Row) -> Option<MenuOpener> {
+    let row = unsafe { &*row };
+    if row[0] != COPY_ROW { return None; }
+    let text = unsafe { std::slice::from_raw_parts(row[2] as *const u8, row[3] as usize) };
+    MenuOpener::ALL.into_iter().find(|o| o.id().as_bytes() == text)
+}
+
+/// The openers' rows after a separator at the end of the rows in `out`.
+unsafe fn add_rows(alloc: Alloc, grow: unsafe extern "C-unwind" fn(*mut [u64; 3]), out: *mut [u64; 3], openers: &[MenuOpener]) -> usize { unsafe {
+    let push = |row: Row| {
+        if (*out)[2] == (*out)[0] { grow(out); }
+        (((*out)[1] as *mut Row).add((*out)[2] as usize)).write(row);
+        (*out)[2] += 1;
+    };
+    let mut added = 0;
+    for o in openers {
+        if (*out)[2] == 0 { break; }
+        // Discord frees the text with the row, so it allocates it.
+        let (id, text) = (o.id(), alloc(o.id().len(), 1));
+        if text.is_null() { break; }
+        text.copy_from_nonoverlapping(id.as_ptr(), id.len());
+        if added == 0 {
+            push([NO_ROW, 0, 0, 0, 0, 0, 0]);
+            added += 1;
+        }
+        push([COPY_ROW, id.len() as u64, text as u64, id.len() as u64, COPY_LINK, 0, 0]);
+        added += 1;
+    }
+    added
+}}
+
+extern "C" fn rows_before(_: u64, regs: *const [u64; 9]) {
+    let _ = std::panic::catch_unwind(|| {
+        let out = unsafe { (*regs)[8] };
+        CALLS.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() > 32 { c.remove(0); }
+            c.push((HEADER, out, None, false));
+        });
+    });
+}
+extern "C" fn rows_after(_: u64, _: *const [u64; 9]) {
+    let _ = std::panic::catch_unwind(|| {
+        let Some((HEADER, out, ..)) = CALLS.with(|c| c.borrow_mut().pop()) else { return };
+        let (Some(f), Some(h)) = (FNS.get(), HEADER_FNS.get()) else { return };
+        let added = unsafe { add_rows(std::mem::transmute::<usize, Alloc>(f.alloc as usize), std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut [u64; 3])>(h.grow as usize), out as *mut [u64; 3], &openers()) };
+        if added > 0 && first_open(HEADER as usize) { crate::log(&format!("menu: first server header dropdown: {added} rows added")); }
+    });
+}
+
+fn original(of: usize) -> usize { ORIGINALS[of].load(std::sync::atomic::Ordering::Relaxed) as usize }
+
+/// A `&str` in two registers.
+#[repr(C)] struct Text { at: *const u8, len: usize }
+unsafe extern "C-unwind" fn row_id(row: *const Row) -> Text { unsafe {
+    match opener_row(row) {
+        Some(o) => Text { at: o.id().as_ptr(), len: o.id().len() },
+        None => std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*const Row) -> Text>(original(0))(row),
+    }
+}}
+unsafe extern "C-unwind" fn row_icon(row: *const Row) -> u64 { unsafe {
+    match opener_row(row) {
+        Some(o) => icon(o.icon()) as u64,
+        None => std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*const Row) -> u64>(original(1))(row),
+    }
+}}
+unsafe extern "C-unwind" fn row_label(row: *const Row) -> Words { unsafe {
+    match opener_row(row) {
+        Some(o) => Words([0x18, o.label().as_ptr() as u64, o.label().len() as u64]),
+        None => std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*const Row) -> Words>(original(2))(row),
+    }
+}}
+/// A click on a row: Vinny's opens in the workspace's window, the way Discord's own rows do.
+unsafe extern "C-unwind" fn row_clicked(of: *const [u64; 3], id: u64, app: u64) { unsafe {
+    let ours = std::panic::catch_unwind(|| shared_string(id).and_then(|id| MenuOpener::ALL.into_iter().find(|o| o.id() == id))).ok().flatten();
+    let Some(o) = ours else { return std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*const [u64; 3], u64, u64)>(original(3))(of, id, app) };
+    let (Some(f), Some(h)) = (FNS.get(), HEADER_FNS.get()) else { return };
+    let [a, b, server] = *of;
+    let name = std::panic::catch_unwind(|| name_of(server, true)).ok().flatten();
+    if std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64, u64, u64) -> u64>(h.has_workspace as usize)(a, b, app) & 1 == 0 { return crate::log("menu: the server header's window is gone; nothing opened"); }
+    let run = std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64) -> u64>(h.in_window as usize)(app);
+    if run == 0 { return crate::log("menu: Discord has no way to the server header's window; nothing opened"); }
+    // Moved out of the act by its one call; the act itself is a `Fn`.
+    let about = std::cell::Cell::new(Some(MenuAbout { id: server, name, server: true }));
+    let act: Act = std::rc::Rc::new(move |window, app| if let Some(about) = about.take() { open_it(o, about, window, app) });
+    let boxed = std::mem::transmute::<usize, Alloc>(f.alloc as usize)(std::mem::size_of::<Act>(), std::mem::align_of::<Act>()) as *mut Act;
+    if boxed.is_null() { return; }
+    boxed.write(act);
+    std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64, u64, u64, *mut Act, *const VTable)>(run as usize)(a, b, app, boxed, &ONCE);
+}}
+/// A boxed closure's one call: (closure, &mut Workspace, window, &mut Context). Discord frees the box.
+unsafe extern "C-unwind" fn act_once(act: *mut Act, _: u64, window: u64, cx: *const u64) {
+    let (act, app) = unsafe { (act.read(), *cx) };
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act(window, app)));
+}
+/// drop, size, align, call_once; no more is read of a `Box<dyn FnOnce>`'s.
+static ONCE: VTable = VTable([
+    drop_act as *const (), std::mem::size_of::<Act>() as *const (), std::mem::align_of::<Act>() as *const (),
+    act_once as *const (), act_once as *const (), act_once as *const (),
+]);
+
+/// Hooks what only openers need; the names of what went in. Each part that is refused stays as
+/// Discord has it, with a line in the log.
+fn install_openers(m: &vinny_hook::macho::MachO, slide: u64) -> Vec<&'static str> {
+    let at = |r: (u64, u64, u64)| m.text_base + slide + r.0;
+    let known = |ranges: &[(u64, u64, u64)]| match ranges.iter().find(|r| crate::settings_menu::section_hash(m, **r) != Some(r.2)) {
+        Some(r) => Err(format!("code at +{:#x} isn't what Vinny knows", r.0)),
+        None => Ok(()),
+    };
+    let names = [LOCK, UNLOCK, crate::who_reacted::USER];
+    match known(&names).and_then(|()| known(&NAME_WITNESSES)) {
+        Ok(()) => { let _ = NAMES.set(Names { lock: at(LOCK), unlock: at(UNLOCK), user: at(crate::who_reacted::USER) }); }
+        Err(e) => crate::log(&format!("menus: users' and servers' names can't be read: {e}")),
+    }
+    let mut hooked = vec![];
+    for (i, (name, range)) in PEOPLE.into_iter().enumerate() {
+        let r = known(&PEOPLE_WITNESSES).and_then(|()| known(&[range])).and_then(|()| {
+            vinny_hook::points::hookable(m, m.text_base + range.0)?;
+            std::mem::forget(unsafe { vinny_hook::inline::around(at(range) as usize, FIRST_PERSON + i as u64, before, after)? });
+            Ok(())
+        });
+        match r {
+            Ok(()) => hooked.push(name),
+            Err(e) => crate::log(&format!("menus: the {name} menu is off: {e}")),
+        }
+    }
+    let header = (|| {
+        let replaced = [ROW_ID, ROW_ICON, ROW_LABEL, ROW_CLICK];
+        known(&replaced)?;
+        known(&[ROWS, HAS_WORKSPACE, IN_WINDOW, GROW])?;
+        known(&HEADER_WITNESSES)?;
+        for r in replaced.iter().chain([&ROWS]) { vinny_hook::points::hookable(m, m.text_base + r.0)?; }
+        let _ = HEADER_FNS.set(Header { has_workspace: at(HAS_WORKSPACE), in_window: at(IN_WINDOW), grow: at(GROW) });
+        let new = [row_id as *const () as usize, row_icon as *const () as usize, row_label as *const () as usize, row_clicked as *const () as usize];
+        for ((range, new), original) in replaced.into_iter().zip(new).zip(&ORIGINALS) {
+            let hook = unsafe { vinny_hook::inline::install(at(range) as usize, new)? };
+            original.store(hook.original as u64, std::sync::atomic::Ordering::Relaxed);
+            std::mem::forget(hook);
+        }
+        // Last: with no row of Vinny's in the list, the four above only pass on.
+        std::mem::forget(unsafe { vinny_hook::inline::around(at(ROWS) as usize, HEADER, rows_before, rows_after)? });
+        Ok::<(), String>(())
+    })();
+    match header {
+        Ok(()) => hooked.push("server header"),
+        Err(e) => crate::log(&format!("menus: the server header's dropdown is off: {e}")),
+    }
+    hooked
+}
 
 /// What gpui's update hands [`opened`]'s closure.
 #[repr(C)] struct Opening { workspace: u64, cx: [u64; 5], at: [f32; 2], key: &'static str, lines: *const [Line], done: bool }
@@ -781,6 +1126,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<Vec<&'static 
         Ok(()) => hooked.push("quick reactions"),
         Err(e) => crate::log(&format!("menus: the quick-reaction row stays on deleted messages: {e}")),
     }
+    hooked.extend(install_openers(m, slide));
     Ok(hooked)
 }
 
@@ -1046,7 +1392,7 @@ mod tests {
         unsafe extern "C-unwind" fn string(at: *const u8, len: usize) -> Words { Words([24, at as u64, len as u64]) }
         let f = Fns { entry_new: test_entry as *const () as u64, push: test_push as *const () as u64, alloc: test_alloc as *const () as u64, drop_item: None, mark_read: vec![],
             own: Some(Own { string: string as *const () as u64, leave_group: 0, open: 0, position: 0, update: 0 }) };
-        let clicks = std::rc::Rc::new(std::cell::Cell::new((0, 0)));
+        let clicks = std::rc::Rc::new(std::cell::Cell::new((0u64, 0u64)));
         let seen = clicks.clone();
         let l = Line::Item("Unpin DM".into(), Colour::Danger, std::rc::Rc::new(move |w, a| seen.set((w, a))));
         unsafe {
@@ -1084,6 +1430,130 @@ mod tests {
         s[0] = 4;
         s[1..5].copy_from_slice(b"copy");
         assert_eq!(shared_string(s.as_ptr() as u64).as_deref(), Some("copy"));
+    }
+
+    fn test_fns() -> Fns {
+        Fns { entry_new: test_entry as *const () as u64, push: test_push as *const () as u64, alloc: test_alloc as *const () as u64, drop_item: None, mark_read: vec![], own: None }
+    }
+
+    #[test]
+    fn openers_stand_in_the_menus_of_users_and_servers_once() {
+        let s = |kind| MenuSubject { kind, user_id: Some(CH), guild_id: Some(CH + 1), channel_id: Some(CH + 2), ..Default::default() };
+        assert_eq!([MenuKind::User, MenuKind::Guild, MenuKind::Channel, MenuKind::GroupDm, MenuKind::Message].map(|k| about(&s(k))),
+            [Some((CH, false)), Some((CH + 1, true)), None, None, None]);
+        assert_eq!(about(&MenuSubject { user_id: None, ..s(MenuKind::User) }), None);
+        assert_eq!(person(&[CH, 0, 0, 0, 0, 0, 0, 0, 0]).map(|s| (s.kind, s.user_id, s.channel_id)), Some((MenuKind::User, Some(CH), None)));
+        assert!(person(&[7, 0, 0, 0, 0, 0, 0, 0, 0]).is_none());
+
+        let f = test_fns();
+        let ids = |vec: &[u64; 3]| -> Vec<String> { (0..vec[2] as usize).map(|i| vec[1] + (i * ITEM) as u64).map(|at| if kind_of(at) == Some(SEPARATOR) { "|".into() } else { item_id(at).unwrap_or("-".into()) }).collect() };
+        let (mut menu, mut vec) = build(&["profile", "|", "copy-id"]);
+        menu.resize(8 * ITEM / 8, 0);
+        (vec[0], vec[1]) = (8, menu.as_ptr() as u64);
+        let out = vec.as_mut_ptr() as u64;
+        unsafe {
+            assert_eq!(add_openers(&f, out, CH, false), 0, "nobody asks: untouched");
+            assert_eq!(ids(&vec), ["profile", "|", "copy-id"]);
+            set_opener(1, Some(MenuOpener::Reviews));
+            set_opener(1, Some(MenuOpener::Reviews));
+            assert_eq!(openers(), [MenuOpener::Reviews]);
+            assert_eq!(add_openers(&f, out, CH, false), 2);
+            assert_eq!(ids(&vec), ["profile", "|", "copy-id", "|", "vinny-view-reviews"], "at the end, in a group of its own");
+            assert_eq!(add_openers(&f, out, CH, false), 0, "never twice");
+            let item = vec[1] + 4 * ITEM as u64;
+            assert_eq!(handler_call(item), Some(acted as *const () as u64));
+            assert_eq!(safe_read(item + 0x20 + ENTRY_ICON as u64, 2).unwrap(), OPEN_EXTERNAL.to_le_bytes());
+            assert_eq!(shared_string(item + 0x20 + 0x90).as_deref(), Some("View Reviews"));
+            // A builder with nothing to show leaves it at that.
+            vec[2] = 0;
+            assert_eq!((add_openers(&f, out, CH, false), vec[2]), (0, 0));
+        }
+        set_opener(1, None);
+        assert!(openers().is_empty());
+    }
+
+    unsafe extern "C-unwind" fn test_grow(vec: *mut [u64; 3]) { unsafe {
+        let v = &mut *vec;
+        let new = std::alloc::alloc_zeroed(std::alloc::Layout::array::<Row>(v[0] as usize * 2).unwrap()) as *mut Row;
+        new.copy_from_nonoverlapping(v[1] as *const Row, v[2] as usize);
+        (v[0], v[1]) = (v[0] * 2, new as u64);
+    }}
+
+    #[test]
+    fn the_server_header_gets_a_row_that_only_vinny_knows() {
+        let theirs: [Row; 2] = [[0x8000_0000_0000_0015, 0, 0, 0, 0, 0, 0], [COPY_ROW, 4, b"1234".as_ptr() as u64, 4, 0, 0, 0]];
+        let mut vec = [2, theirs.as_ptr() as u64, 2];
+        unsafe {
+            assert_eq!(add_rows(test_alloc, test_grow, &mut vec, &[]), 0);
+            assert_eq!(vec, [2, theirs.as_ptr() as u64, 2], "nobody asks: untouched");
+            assert_eq!(add_rows(test_alloc, test_grow, &mut vec, &[MenuOpener::Reviews]), 2);
+            let rows = std::slice::from_raw_parts(vec[1] as *const Row, vec[2] as usize);
+            assert_eq!((rows.len(), &rows[..2], rows[2][0]), (4, &theirs[..], NO_ROW));
+            assert_eq!(rows.iter().map(|r| opener_row(r)).collect::<Vec<_>>(), [None, None, None, Some(MenuOpener::Reviews)]);
+            // What Discord frees is what was allocated.
+            assert_eq!((rows[3][0], rows[3][1], rows[3][4]), (COPY_ROW, rows[3][3], COPY_LINK));
+            let id = row_id(&rows[3]);
+            assert_eq!(std::slice::from_raw_parts(id.at, id.len), b"vinny-view-reviews");
+            assert_eq!(row_icon(&rows[3]), OPEN_EXTERNAL as u64);
+            assert_eq!(shared_string(row_label(&rows[3]).0.as_ptr() as u64).as_deref(), Some("View Reviews"));
+            // No rows at all: no server.
+            let mut none = [1, theirs.as_ptr() as u64, 0];
+            assert_eq!(add_rows(test_alloc, test_grow, &mut none, &[MenuOpener::Reviews]), 0);
+        }
+    }
+
+    #[test]
+    fn a_boxed_click_runs_once_and_is_dropped_by_its_call() {
+        let seen = std::rc::Rc::new(std::cell::Cell::new((0u64, 0u64)));
+        let s = seen.clone();
+        let mut boxed = std::mem::ManuallyDrop::new(std::rc::Rc::new(move |w, a| s.set((w, a))) as Act);
+        unsafe { act_once(&mut *boxed, 1, 7, &9) };
+        assert_eq!((seen.get(), std::rc::Rc::strong_count(&seen)), ((7, 9), 1));
+        assert_eq!((ONCE.0[1] as usize, ONCE.0[2] as usize), (16, 8));
+    }
+
+    /// The openers' guards against the frozen build, and what the code there shows.
+    #[test]
+    #[ignore]
+    fn opener_guards_match_the_frozen_menu_build() {
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        let people = PEOPLE.map(|(_, r)| r);
+        let hooked = [&people[..], &[ROWS, ROW_ID, ROW_ICON, ROW_LABEL, ROW_CLICK]].concat();
+        let all = [&hooked[..], &[HAS_WORKSPACE, IN_WINDOW, GROW, LOCK, UNLOCK, crate::who_reacted::USER], &PEOPLE_WITNESSES, &NAME_WITNESSES, &HEADER_WITNESSES].concat();
+        for range in &all { assert_eq!(crate::settings_menu::section_hash(&m, *range), Some(range.2), "+{:#x}", range.0); }
+        for range in &hooked { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
+        let text = m.section("__TEXT", "__text").unwrap();
+        let words = |r: (u64, u64, u64)| -> Vec<u32> {
+            let i = (text.offset as u64 + r.0 + m.text_base - text.addr) as usize;
+            file[i..i + (r.1 - r.0) as usize].chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect()
+        };
+        let calls = |r: (u64, u64, u64)| -> Vec<u64> {
+            words(r).iter().zip(0u64..).filter(|(w, _)| **w >> 26 & 0x1f == 0b00101).map(|(w, i)| (r.0 as i64 + i as i64 * 4 + (((w << 6) as i32) >> 6) as i64 * 4) as u64).collect()
+        };
+        // No menu's builder calls another that is hooked: no menu gets an opener twice.
+        let menus: Vec<_> = people.into_iter().chain(BUILDERS.iter().map(|b| b.range)).collect();
+        for m in &menus { assert!(!calls(*m).iter().any(|c| *c != m.0 && menus.iter().any(|o| o.0 == *c)), "+{:#x} calls a hooked builder", m.0); }
+        // The item handler of Discord's takes the cache's lock; so does the header click's lookup, through its rows.
+        const TAKES_LOCK: [u64; 2] = [0x7c1a734, 0xbc73ac4];
+        assert!(calls(PEOPLE_WITNESSES[4]).iter().any(|c| TAKES_LOCK.contains(c)));
+        assert!(calls(BUILDERS[0].range).contains(&NAME_WITNESSES[2].0) && calls(NAME_WITNESSES[2])[0] == NAME_WITNESSES[3].0
+            && calls(NAME_WITNESSES[3]).iter().any(|c| TAKES_LOCK.contains(c)));
+        assert!(calls(ROW_CLICK).contains(&HEADER_WITNESSES[0].0) && calls(HEADER_WITNESSES[0]).contains(&ROWS.0) && calls(ROWS).iter().any(|c| TAKES_LOCK.contains(c)));
+        // ldr x8, [x0, #0x18]; ldr x9, [x0, #0x20]: a username.
+        let username = words(NAME_WITNESSES[0]);
+        for (at, to) in [(USERNAME, 8), (USERNAME + 8, 9)] { assert!(username.contains(&(0xf940_0000 | (at as u32 / 8) << 10 | to))); }
+        assert!(words(GROW).contains(&(0x5280_0004 | (std::mem::size_of::<Row>() as u32) << 5)), "a row's size");
+        // Discord's list of icons, 0x50 bytes a piece from the first: name, then length.
+        let icon_name = |n: u16| {
+            let at = 0x1a43_a870 + (n as usize - icon(MenuIcon::Clock) as usize) * 0x50;
+            let word = |at: usize| u64::from_le_bytes(file[at..at + 8].try_into().unwrap());
+            let (name, len) = ((word(at) & 0xf_ffff_ffff) as usize, word(at + 8) as usize);
+            std::str::from_utf8(&file[name..name + len]).unwrap()
+        };
+        assert_eq!([MenuIcon::Clock, MenuIcon::Trash, MenuIcon::Eye, MenuIcon::Translate, MenuIcon::OpenExternal].map(|i| icon_name(icon(i))),
+            ["Clock", "Trash", "Eye", "Language", "LinkExternalMedium"]);
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.

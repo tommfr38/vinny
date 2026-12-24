@@ -265,6 +265,9 @@ pub fn notify_entity(app: u64, id: u64) -> bool {
 /// The window the settings screen last drew in, if any.
 pub fn settings_window() -> u64 { SETTINGS_WINDOW.load(Ordering::Relaxed) }
 
+/// Whether a popup of Vinny's own is open over the settings.
+pub(crate) fn popup_is_open() -> bool { POPUP.load(Ordering::Relaxed) != 0 }
+
 /// Asks Discord to redraw the settings view. Call only from a click handler,
 /// with its first three arguments.
 pub fn redraw(args: [u64; 3]) {
@@ -1580,6 +1583,7 @@ fn action_button(plugin: &str, key: &str) -> Option<crate::drive::Button> {
     match (plugin, key) {
         ("FakeNitro", vinny::plugins::fake_nitro::DRIVE_KEY) => Some(crate::drive::button()),
         ("Translate", "manageTranslateSettings") => Some(crate::translate_dialog::settings_button()),
+        ("ReviewDB", key) => crate::review_dialog::settings_button(key),
         _ => None,
     }
 }
@@ -2091,6 +2095,10 @@ fn setting_action(action: u64, args: [u64; 3]) -> bool {
                 Some((app, window)) => crate::translate_dialog::open_from_settings(window, app),
                 None => crate::log("settings: Translate's languages didn't open (the window isn't known)"),
             },
+            ("ReviewDB", key) => match click_context(args) {
+                Some((app, window)) => crate::review_dialog::settings_pressed(key, window, app),
+                None => crate::log("settings: ReviewDB's button did nothing (the window isn't known)"),
+            },
             (name, key) => crate::log(&format!("settings: {name} {key} does nothing here")),
         }
     } else if let Some(t) = action.checked_sub(TAB_PICK).filter(|&t| t < 8) {
@@ -2166,6 +2174,12 @@ unsafe fn popup(open: u64, shown: f32) -> ui::Div {
     shade
 }
 
+/// The settings, or the popup in them, closed: so do the dialogs opened from there.
+fn dialogs_gone(window: u64) {
+    crate::translate_dialog::settings_gone(window);
+    crate::review_dialog::settings_gone(window);
+}
+
 /// The settings screen, with Vinny's popup over it while one is open.
 unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     let original: Layer = std::mem::transmute(LAYER.load(Ordering::Relaxed) as usize);
@@ -2173,7 +2187,7 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     let open = POPUP.load(Ordering::Relaxed);
     // The Updater page keeps drawing while it has news (see `updater::wants_frames`).
     let ticking = updater_ticking();
-    if open == 0 { crate::translate_dialog::settings_gone(window); }
+    if open == 0 { dialogs_gone(window); }
     if open == 0 && !ticking { return original(state, window, cx); }
     // Whether settings are on screen: see `LAYER_DREW`.
     const UNTOUCHED: u8 = 0xee;
@@ -2183,11 +2197,11 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     let settings = original(state, window, cx);
     if drew.read() == UNTOUCHED {
         drew.write(before);
-        crate::translate_dialog::settings_gone(window);
+        dialogs_gone(window);
         return settings;
     }
     let row = view().and_then(|v| open_row(v.state));
-    if row.is_none() { crate::translate_dialog::settings_gone(window); return settings; }
+    if row.is_none() { dialogs_gone(window); return settings; }
     let next_frame = NEXT_FRAME.load(Ordering::Relaxed);
     // gpui's Context starts with the App.
     let app = words::<1>(cx).map(|w| w[0]).filter(|&app| next_frame != 0 && view().is_some_and(|v| v.app == app));
@@ -2216,7 +2230,7 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     };
     if going && still {
         POPUP.store(0, Ordering::Relaxed);
-        crate::translate_dialog::settings_gone(window);
+        dialogs_gone(window);
         return settings;
     }
     // Fading, or a button's job (the Drive's sign-in) changed what the popup shows.
@@ -2228,9 +2242,11 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     ui::style(&mut screen).cover().flex_column();
     ui::add_element(&mut screen, settings);
     ui::add_div(&mut screen, popup(open, shown));
-    // Translate's languages, opened from its popup.
-    if crate::translate_dialog::draws_over_settings(window) && let Some([its_app]) = words::<1>(cx) {
-        let fading = crate::translate_dialog::draw(&mut screen, window, its_app);
+    // Translate's languages or ReviewDB's blocked users, opened from their popup.
+    let (translate, reviews) = (crate::translate_dialog::draws_over_settings(window), crate::review_dialog::draws_over_settings(window));
+    if (translate || reviews) && let Some([its_app]) = words::<1>(cx) {
+        let mut fading = translate && crate::translate_dialog::draw(&mut screen, window, its_app);
+        fading |= reviews && crate::review_dialog::draw(&mut screen, window, its_app);
         if fading && let Some(app) = app {
             let next: NextFrame = std::mem::transmute(next_frame as usize);
             next(window, app);

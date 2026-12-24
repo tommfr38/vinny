@@ -213,6 +213,13 @@ impl Style {
         self.pixels(&[0x1a0, 0x1b0], across);
         self
     }
+    /// `font_style` (1: Italic), as `+0x67d8be8` writes it.
+    pub unsafe fn italic(&self) -> &Self { self.byte(0xcc, 1); self }
+    /// Struck through in the text's own colour. An `Option<StrikethroughStyle>` (2: none), laid out
+    /// as [`Style::underline`]'s: the colour (0: the text's), +0x14 the thickness.
+    pub unsafe fn struck(&self, px: f32) -> &Self { self.half(0x40, 0); self.half(0x54, px.to_bits()); self }
+    /// As `+0x7f36470` writes it.
+    pub unsafe fn line_height(&self, px: f32) -> &Self { self.word(0x58, pixels(px)); self }
     pub unsafe fn padding_top(&self, px: f32) -> &Self { self.pixels(&[0x198], px); self }
     pub unsafe fn radius(&self, px: f32) -> &Self { self.pixels(&[0x130, 0x138, 0x140, 0x148], px); self }
     pub unsafe fn border(&self, px: f32, color: Color) -> &Self {
@@ -468,12 +475,19 @@ fn wide_constants(code: &[u8], reg: u32) -> Vec<u64> {
 /// where this Discord's table doesn't say how. From a click handler (`window`
 /// and `app` its own), never while the box is being drawn or updated.
 pub unsafe fn set_field_text(input: &Entity, app: u64, window: u64, text: &str) -> bool {
+    // All of what is there now, counted in utf-16 as the box counts.
+    let now = field_text(input, app).encode_utf16().count() as u64;
+    put_text(input, app, window, [1, 0, now], text)
+}
+
+/// Types `text` where the cursor is, over what is selected. Otherwise as [`set_field_text`].
+pub unsafe fn type_text(input: &Entity, app: u64, window: u64, text: &str) -> bool { put_text(input, app, window, [0; 3], text) }
+
+/// `range`: an `Option` of a start and an end; without one, where the cursor is.
+unsafe fn put_text(input: &Entity, app: u64, window: u64, range: [u64; 3], text: &str) -> bool {
     let (replace, downgrade) = (a().text_replace, a().downgrade);
     if replace == 0 || downgrade == 0 { return false; }
     let Some((handle, state)) = text_state(input, app) else { return false };
-    // All of what is there now, counted in utf-16 as the box counts.
-    let now = field_text(input, app).encode_utf16().count() as u64;
-    let range: [u64; 3] = [1, 0, now];
     #[repr(C)]
     struct Weak([u64; 4]);
     #[repr(C)]
@@ -736,7 +750,10 @@ pub unsafe fn add_image(parent: &mut Div, file: &SharedPath, width: f32, height:
 
 /// Adds a round picture from an address, `size` wide, `left` from its box's left edge.
 /// The address is a `SharedString`, moved in.
-pub(crate) unsafe fn add_round_picture(parent: &mut Div, address: [u64; 3], size: f32, left: f32, app: u64) {
+pub(crate) unsafe fn add_round_picture(parent: &mut Div, address: [u64; 3], size: f32, left: f32, app: u64) { add_picture(parent, address, size, left, size / 2.0, app) }
+
+/// [`add_round_picture`] with corners of `radius`.
+pub(crate) unsafe fn add_picture(parent: &mut Div, address: [u64; 3], size: f32, left: f32, radius: f32, app: u64) {
     let new: unsafe extern "C-unwind" fn(*const u8, usize, u64) -> Picture = f(a().img_new);
     let into_any: unsafe extern "C-unwind" fn(*const Picture) -> Element = f(a().img_into_any);
     const NAME: &str = "vinny";
@@ -745,7 +762,7 @@ pub(crate) unsafe fn add_round_picture(parent: &mut Div, address: [u64; 3], size
         image.0[source()] = FROM_ADDRESS;
         image.0[source() + 1..source() + 4].copy_from_slice(&address);
     }
-    picture_style(&image).absolute().top(0.0).left(left).size(size, size).radius(size / 2.0);
+    picture_style(&image).absolute().top(0.0).left(left).size(size, size).radius(radius);
     add_element(parent, into_any(&image));
 }
 
@@ -799,6 +816,8 @@ unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::server_list::owns(*this) { return crate::server_list::clicked(*this, a2, a3); }
     if crate::translate_dialog::owns(*this) { return crate::translate_dialog::clicked(*this, a2, a3); }
     if crate::category_dialog::owns(*this) { return crate::category_dialog::clicked(*this, a2, a3); }
+    if crate::review_dialog::owns(*this) { return crate::review_dialog::clicked(*this, a2, a3); }
+    if crate::review_card::owns(*this) { return crate::review_card::clicked(*this, a2, a3); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
 }
 
@@ -844,6 +863,8 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::hidden_page::owns(*data) { return crate::hidden_page::clicked(*data, app); }
         if crate::translate_dialog::owns(*data) { return crate::translate_dialog::clicked(*data, window, app); }
         if crate::category_dialog::owns(*data) { return crate::category_dialog::pressed(*data, event, hitbox, window, app); }
+        if crate::review_dialog::owns(*data) { return crate::review_dialog::clicked(*data, window, app); }
+        if crate::review_card::owns(*data) { return crate::review_card::clicked(*data, window, app); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }
 }

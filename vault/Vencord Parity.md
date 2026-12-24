@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-24:** 68 ported, 30 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 69th plugin, AccountAge, isn't Vencord's and doesn't run yet.)
+> **As of 2026-12-24:** 69 ported, 31 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's and doesn't run yet.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -133,7 +133,7 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | messageClickActions | ✅ Vinny | Double click to edit or reply, Backspace + click to delete | works on Vinny's own hooks since 2026-12-24 ([[Research/Message Click Actions]]) |
 | messageLatency | ✅ Vinny | Displays an indicator for messages that took ≥n seconds to send | ported, doesn't run yet: needs hooks |
 | messageLinkEmbeds | 🔒 Blocked | Background color for messages in rich embeds | needs a hook Vinny doesn't have yet |
-| messageLogger | ✅ Vinny | The style of deleted messages | works natively (`gateway.parse` and `gateway.apply` rewrite deletes into updates; for a message deleted in Vinny, Discord's own local drop is skipped; message row hook draws deleted messages red; earlier versions drawn between name and text, 2026-12-15). Clear Message History / Clear Message Log menus (message, DM, group DM, channel, plus server) and Vencord's deleted-message menu (items removed, Toggle Deleted Highlight) since 2026-12-16. Message menus in threads owner-tested (2026-12-16). Hover toolbar: a kept delete shows only "Clear history", edited messages get it next to Discord's buttons (Discord's clock icon, Phoenix has no HistoryIcon); Up arrow and `s/old/new` skip kept deletes (2026-12-16 night). Deleted media gray (see the Deleted media line above, 2026-12-19/20). Not yet: Red overlay, Collapse Deleted, Clear Message Log on a thread's own menu (unconfirmed), bulk deletes (MESSAGE_DELETE_BULK). Only messages that arrived while Vinny ran |
+| messageLogger | ✅ Vinny | The style of deleted messages | works natively (`gateway.parse` and `gateway.apply` rewrite deletes into updates; for a message deleted in Vinny, Discord's own local drop is skipped; message row hook draws deleted messages red; earlier versions drawn between name and text, 2026-12-15). Clear Message History / Clear Message Log menus (message, DM, group DM, channel, plus server) and Vencord's deleted-message menu (items removed, Toggle Deleted Highlight) since 2026-12-16. Message menus in threads owner-tested (2026-12-16). Hover toolbar: a kept delete shows only "Clear history", edited messages get it next to Discord's buttons (Discord's clock icon, Phoenix has no HistoryIcon); Up arrow and `s/old/new` skip kept deletes (2026-12-16 night). Deleted media gray (see the Deleted media line above, 2026-12-19/20). Not yet: Red overlay, Collapse Deleted, Clear Message Log on a thread's own menu (unconfirmed). Bulk deletes are kept, and so are messages from before Vinny started, if Discord had them loaded (2026-12-22) |
 | moreQuickReactions | ✅ Vinny | Number of reactions (0-42) | ported, doesn't run yet: needs hooks |
 | musicRichPresence | 🔒 Blocked | The scrobbler backend to use. | needs a hook Vinny doesn't have yet |
 | mutedServersActivityBadge | 🔒 Blocked | Keeps the servers activity badge visible even when server is muted. | needs a hook Vinny doesn't have yet |
@@ -177,7 +177,7 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | replyTimestamp | 🔒 Blocked | Shows a timestamp on replied-message previews | needs a hook Vinny doesn't have yet |
 | revealAllSpoilers | 🔒 Blocked | Reveal all spoilers in a message by Ctrl-clicking a spoiler, or in the chat with Ctrl+Shif | needs a hook Vinny doesn't have yet |
 | reverseImageSearch | ✅ Vinny | Adds ImageSearch to image context menus | ported, doesn't run yet: needs hooks |
-| reviewDB | 🔒 Blocked | Review other users (Adds a new settings to profiles) | needs a hook Vinny doesn't have yet |
+| reviewDB | ✅ Vinny | Review other users (Adds a new settings to profiles) | works on Vinny's own hooks since 2026-12-24, seen on screen against a stand-in server; real login not tried. Differences: [[Research/ReviewDB - Popup]] |
 | roleColorEverywhere | 🔒 Blocked | Show role colors in chat mentions (including in the message box) | needs a hook Vinny doesn't have yet |
 | secretRingTone | 🔒 Blocked | Only play the Snow Halation Theme | needs a hook Vinny doesn't have yet |
 | sendTimestamps | ✅ Vinny | Replace timestamps in message contents | works natively: typed times, the message bar's calendar button and the Timestamp Picker |

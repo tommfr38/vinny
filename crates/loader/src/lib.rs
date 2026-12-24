@@ -72,6 +72,10 @@ mod translation_row;
 mod typing;
 mod composer;
 mod panel;
+mod review_api;
+mod review_auth;
+mod review_card;
+mod review_dialog;
 mod rpc;
 pub mod native;
 pub mod scrub;
@@ -658,6 +662,19 @@ fn install_hooks() {
     match category_dialog::install(&m, slide) {
         Ok(()) => log("category dialog: found Discord's text boxes and its keyboard focus"),
         Err(e) => log(&format!("category dialog off (no \"New Category\"): {e}")),
+    }
+    // ReviewDB: the card on profiles, the popup, and Discord's own authorize dialog.
+    match review_card::install(&m, slide) {
+        Ok(()) => log("hooked profiles: ReviewDB can add its card"),
+        Err(e) => log(&format!("ReviewDB: no card on profiles: {e}")),
+    }
+    match review_dialog::install(&m, slide) {
+        Ok(()) => log("review dialog: found what it needs"),
+        Err(e) => log(&format!("ReviewDB: no reviews popup: {e}")),
+    }
+    match review_auth::install(&m, slide) {
+        Ok(()) => log("found Discord's authorize dialog: ReviewDB can ask you to log in"),
+        Err(e) => log(&format!("ReviewDB: logging in is off: {e}")),
     }
     // Which account is on screen (several can be signed in).
     match panel::install_store(&m, slide) {

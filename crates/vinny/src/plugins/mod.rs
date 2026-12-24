@@ -38,6 +38,7 @@ pub mod read_all_notifications;
 pub mod relationship_notifier;
 pub mod replace_google_search;
 pub mod reverse_image_search;
+pub mod review_db;
 pub mod send_timestamps;
 pub mod server_info;
 pub mod server_list_indicators;
@@ -110,6 +111,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(unsuppress_embeds::UnsuppressEmbeds),
         Box::new(relationship_notifier::RelationshipNotifier::default()),
         Box::new(reverse_image_search::ReverseImageSearch),
+        Box::new(review_db::ReviewDb),
         Box::new(message_click_actions::MessageClickActions),
         Box::new(server_info::ServerInfo),
         Box::new(clear_urls::ClearUrls),

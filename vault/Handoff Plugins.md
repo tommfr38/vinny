@@ -10,17 +10,17 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.101989**
 
 > [!warning] Offsets below are from stable 687742 unless a line says otherwise
 > Discord updated itself on 2026-12-17 and that build is gone. The current offsets and guards (2.0.101989): [[Research/Port 2.0.101989]] with [[Research/Port 989 UI]], [[Research/Port 989 Gateway]], [[Research/Port 989 Rows]], [[Research/Port 989 Media]], [[Research/Port 989 Send]], [[Research/Port 989 Emoji]], [[Research/Port 989 Drive]]. The build before it: [[Research/Port 2.0.101652]] with [[Research/Port Gateway]], [[Research/Port Rows]], [[Research/Port Menus]], [[Research/Port UI]]. What the hooks do, and why, still holds.
-**Available: 30 of 69** (`vinny plugins` lists them). All were seen on screen by Claude; the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
+**Available: 31 of 70** (`vinny plugins` lists them). All were seen on screen by Claude; the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
 
 | Since | Plugins |
 |---|---|
 | 2026-12-13 to 12-16 | BetterSessions, RelationshipNotifier, SilentTyping, CustomRPC, GameActivityToggle, MessageLogger |
 | 2026-12-17 | ClearURLs, TextReplace, Unindent, SendTimestamps, FakeNitro (stickers, picker, "Hold on!" 12-18: [[Research/FakeNitro Hold On]]; Drive 12-20: [[Research/FakeNitro Drive Upload]]) |
 | 2026-12-22 | Translate ([[Research/Translate]]), PlainFolderIcon ([[Research/Folder Icon]]), ReadAllNotificationsButton and ServerListIndicators ([[Research/Server List]]), WhoReacted ([[Research/Who Reacted]]) |
-| 2026-12-24 | MessageClickActions ([[Research/Message Click Actions]]), BetterFolders ([[Research/Better Folders]]), ShowHiddenChannels ([[Research/Show Hidden Channels]]), PinDMs ([[Research/Pin DMs]]) |
+| 2026-12-24 | MessageClickActions ([[Research/Message Click Actions]]), BetterFolders ([[Research/Better Folders]]), ShowHiddenChannels ([[Research/Show Hidden Channels]]), PinDMs ([[Research/Pin DMs]]), ReviewDB ([[Research/ReviewDB]]) |
 | 2026-12-24, ten small ones ([[Research/Easy Ports]]) | ShowAllMessageButtons, DontRoundMyTimestamps, ColorSighted, NoTypingAnimation, AlwaysExpandRoles, LoadingQuotes, DisableCallIdle, NoF1, NoOnboardingDelay, NoPendingCount |
 
-**On for the owner (17):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, Translate and the ten small ones. The other 39 plugins wait on hooks or Discord's API ([[Vencord Parity]]).
+**On for the owner (17):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, ReviewDB, Translate and the ten small ones. The other 39 plugins wait on hooks or Discord's API ([[Vencord Parity]]).
 
 ## Loop
 ```sh
@@ -36,7 +36,7 @@ A plugin counts as working only once the owner has seen it work in Discord.
 ## How a plugin reaches Discord
 - Core (`crates/vinny`): `Plugin` trait, `Ctx`, options (`Bool`, `Text`, `Multiline`, `Number`, `Select`). `Runtime::set_option` restarts a running plugin.
 - Native host (`crates/loader/src/native.rs`): each `Host` call is either on an own hook or fails with "not on Vinny's own hooks yet" (that plugin then shows as "needs hooks").
-- Plugins in `LIVE` (SilentTyping, CustomRPC, GameActivityToggle, ClearURLs, TextReplace, SendTimestamps, Translate, MessageClickActions, BetterFolders, ShowHiddenChannels, PinDMs, the nine small ones of 2026-12-24 ([[Research/Easy Ports]]) and a few more) apply changes at once. Others are saved and wait for a restart ("Restart required!").
+- Plugins in `LIVE` (SilentTyping, CustomRPC, GameActivityToggle, ClearURLs, TextReplace, SendTimestamps, Translate, MessageClickActions, BetterFolders, ShowHiddenChannels, PinDMs, ReviewDB, the nine small ones of 2026-12-24 ([[Research/Easy Ports]]) and a few more) apply changes at once. Others are saved and wait for a restart ("Restart required!").
 - Popup controls by kind: Bool → switch, Text → Discord text box (filled, saved as typed), Select → dropdown, Number → "Not changeable here yet". Big plugins can split their settings into tabs (`tabs_of` in `settings_page.rs`); `@reset` in a tab adds the "Reset everything" row.
 
 ## Sending and editing messages (2026-12-17)

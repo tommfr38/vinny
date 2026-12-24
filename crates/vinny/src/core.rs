@@ -111,7 +111,21 @@ impl std::fmt::Debug for MenuSubject {
 /// An icon for a context-menu item: Discord's own, or `Translate`, Vencord's
 /// (drawn by Vinny if Discord has none like it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MenuIcon { Clock, Trash, Eye, Translate }
+pub enum MenuIcon { Clock, Trash, Eye, Translate, OpenExternal }
+
+/// An item at the end of every user's and every server's menus, a profile's menus and the
+/// server header's dropdown too ([`Ctx::menu_opener`]). It opens something the host draws, so
+/// its click never comes to the plugin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MenuOpener { Reviews }
+
+impl MenuOpener {
+    pub const ALL: [MenuOpener; 1] = [MenuOpener::Reviews];
+    /// Its element id in Discord's menus.
+    pub fn id(self) -> &'static str { match self { MenuOpener::Reviews => "vinny-view-reviews" } }
+    pub fn label(self) -> &'static str { match self { MenuOpener::Reviews => "View Reviews" } }
+    pub fn icon(self) -> MenuIcon { match self { MenuOpener::Reviews => MenuIcon::OpenExternal } }
+}
 
 /// How a context-menu item looks: `danger` is Discord's red (as its Delete Message).
 /// `after`: the id of Discord's item it goes right after, in that item's group
@@ -829,6 +843,11 @@ pub trait Host {
     /// the menus of DMs pin them (Vencord's PinDMs). The host changes the categories as the user
     /// clicks and saves them as the plugin's settings.
     fn pin_dms(&mut self, _tag: u32, _pinned: crate::plugins::pin_dms::Pinned) -> Result<Handle, String> { Err("can't change Discord's DM list here".into()) }
+    /// Reviews of users and servers on profiles, in menus and in a popup of their own while the
+    /// handle is held (Vencord's ReviewDB). The host asks ReviewDB and draws all of it.
+    fn reviews(&mut self, _tag: u32, _shown: crate::plugins::review_db::Shown) -> Result<Handle, String> { Err("can't show reviews here".into()) }
+    /// `opener` stands in the menus of users and servers while the handle is held.
+    fn menu_opener(&mut self, _tag: u32, _opener: MenuOpener) -> Result<Handle, String> { Err("can't add to Discord's menus here".into()) }
     /// Picks the quote on Discord's loading screen from these, until released.
     fn loading_quotes(&mut self, _tag: u32, _quotes: crate::plugins::loading_quotes::Quotes) -> Result<Handle, String> { Err("can't change Discord's loading screen here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
@@ -1043,6 +1062,11 @@ impl Ctx<'_> {
         let r = self.host.hidden_channels(self.tag(0), show);
         self.own(r)
     }
+    /// Shows reviews of users and servers ([`Host::reviews`]).
+    pub fn reviews(&mut self, shown: crate::plugins::review_db::Shown) -> Result<(), String> {
+        let r = self.host.reviews(self.tag(0), shown);
+        self.own(r)
+    }
     /// Has DMs pinned in the user's categories ([`Host::pin_dms`]).
     pub fn pin_dms(&mut self, pinned: crate::plugins::pin_dms::Pinned) -> Result<(), String> {
         let r = self.host.pin_dms(self.tag(0), pinned);
@@ -1094,6 +1118,11 @@ impl Ctx<'_> {
     pub fn menu_item(&mut self, local_tag: u16, kind: MenuKind, label: &'static str, style: MenuStyle) -> Result<(), String> {
         self.menu_items.push((kind, local_tag, label, style));
         Ok(())
+    }
+    /// Adds `opener` to every user's and server's menus ([`Host::menu_opener`]).
+    pub fn menu_opener(&mut self, opener: MenuOpener) -> Result<(), String> {
+        let r = self.host.menu_opener(self.tag(0), opener);
+        self.own(r)
     }
     /// Adds a button to messages' hover toolbar (Vencord's `messagePopoverButton`);
     /// Vinny asks [`Plugin::hover_button_visible`] for each message and calls
@@ -1709,6 +1738,8 @@ pub mod tests {
             Ok(h)
         }
         fn pin_dms(&mut self, tag: u32, _: crate::plugins::pin_dms::Pinned) -> Result<Handle, String> { self.grant(tag) }
+        fn reviews(&mut self, tag: u32, _: crate::plugins::review_db::Shown) -> Result<Handle, String> { self.grant(tag) }
+        fn menu_opener(&mut self, tag: u32, _: MenuOpener) -> Result<Handle, String> { self.grant(tag) }
         fn loading_quotes(&mut self, tag: u32, _: crate::plugins::loading_quotes::Quotes) -> Result<Handle, String> { self.grant(tag) }
         fn hidden_channels(&mut self, tag: u32, show: HiddenChannels) -> Result<Handle, String> {
             let h = self.grant(tag)?;

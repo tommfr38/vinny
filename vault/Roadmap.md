@@ -98,7 +98,6 @@
   - [x] ReadAllNotificationsButton and ServerListIndicators (2026-12-22), seen on screen ([[Research/Server List]])
   - [x] WhoReacted (2026-12-22), seen on screen, forums too ([[Research/Who Reacted]])
   - [x] WhoReacted: Hide Blocked People, its own switch, needs no other plugin (2026-12-22); not yet seen with someone really blocked
-  - [x] WhoReacted: Hide Blocked People asked with a session number instead of the account, so it hid nobody. Fixed 2026-12-24, seen on screen in chat, on a forum's gallery cards and in a forum's list, in a test build that took people as blocked for the real account ([[Research/Who Reacted]])
   - [x] Translate: DeepL and Kagi (2026-12-23), seen on screen with a stand-in server and the real refusals ([[Research/Translate DeepL and Kagi]]). Not tested with a real key, and that stays so: nobody will use them (owner, 2026-12-23)
   - [x] MessageClickActions (2026-12-24), seen on screen; Backspace really held during a click is the owner's check ([[Research/Message Click Actions]])
   - [x] BetterFolders (2026-12-24), seen on screen ([[Research/Better Folders]])
@@ -108,6 +107,9 @@
   - [x] Their onboarding cover, message request and offer counts and AFK move seen too; a crash when idle in a server's voice channel fixed (2026-12-24)
   - [ ] Of these not seen: DisableCallIdle's 5 hour limit and a real 10 minute idle on the final build, ColorSighted while streaming and in the status picker, NoTypingAnimation on forum cards, in a call's chat button and the member list, Cmd+Shift+H with NoF1
   - [ ] PinDMs: all DMs pinned, a muted group's menu, Alt+Shift+Up/Down, light theme, two windows, not seen yet
+  - [x] ReviewDB (2026-12-24), seen on screen against a stand-in server ([[Research/ReviewDB]])
+  - [ ] ReviewDB: the real login (the owner presses Authorise), its right-click menu items, Shift+Enter in the box, light theme, two accounts, not seen yet
+  - [x] WhoReacted: Hide Blocked People asked with a session number instead of the account, so it hid nobody. Fixed 2026-12-24, seen on screen in chat, on a forum's gallery cards and in a forum's list, in a test build that took people as blocked for the real account ([[Research/Who Reacted]])
   - [x] ShowHiddenChannels, without names (2026-12-24), seen on screen ([[Research/Show Hidden Channels]])
   - [ ] ShowHiddenChannels: Active Now, a voice channel you can see but not join, being moved into a hidden one, not seen yet
   - [x] MessageLogger: kept deletes are red on an account with a custom Nitro theme too (2026-12-24, [[Log/2026-12-24]])

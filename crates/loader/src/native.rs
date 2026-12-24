@@ -279,6 +279,12 @@ pub fn hover_changed(id: Option<u64>) {
 /// A plugin's hover-toolbar button was clicked (from Discord's UI thread; runs on the vinny thread).
 pub fn hover_click(tag: u32, subject: MenuSubject) { send(Work::HoverClick(tag, subject)); }
 
+/// An opener in a menu was clicked. On Discord's UI thread, with gpui's window and app.
+pub fn menu_opened(opener: vinny::core::MenuOpener, window: u64, app: u64, about: crate::menus::MenuAbout) {
+    let name = about.name.unwrap_or_else(|| if about.server { "Server" } else { "User" }.into());
+    match opener { vinny::core::MenuOpener::Reviews => crate::review_dialog::open(window, app, vinny::plugins::review_db::Subject { id: about.id, name, server: about.server }) }
+}
+
 /// What the plugins do to a context menu opening on `subject`, asked from
 /// Discord's UI thread. Waits a short while at most; if the vinny thread doesn't
 /// answer in time, the menu opens as Discord built it.
@@ -554,7 +560,7 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs",
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB",
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
@@ -787,6 +793,10 @@ pub struct NativeHost {
     hidden_channels: HashMap<u32, vinny::core::HiddenChannels>,
     /// Handles of plugins that pin DMs (PinDMs).
     pin_dms: std::collections::HashSet<u32>,
+    /// Handles of plugins with an item in users' and servers' menus (ReviewDB).
+    menu_openers: std::collections::HashSet<u32>,
+    /// Who has reviews shown (`review_api.rs` and the files beside it).
+    reviews: std::collections::HashSet<u32>,
     /// Handles of plugins that bring their own loading quotes (LoadingQuotes).
     loading_quotes: std::collections::HashSet<u32>,
     /// Tweaks of Discord that are on, by handle ([`set_tweak`]).
@@ -976,6 +986,8 @@ impl Host for NativeHost {
         if self.folders.remove(&handle.0).is_some() { self.publish_folders(); }
         if self.hidden_channels.remove(&handle.0).is_some() { self.publish_hidden_channels(); }
         if self.pin_dms.remove(&handle.0) && !self.quiet { crate::pin_dms::set(None); }
+        if self.reviews.remove(&handle.0) && !self.quiet { crate::review_api::follow(None); }
+        if self.menu_openers.remove(&handle.0) && !self.quiet { crate::menus::set_opener(handle.0, None); }
         if self.loading_quotes.remove(&handle.0) && !self.quiet { crate::loading_quotes::set(None); }
         if let Some(id) = self.tweaks.remove(&handle.0) && !self.quiet && !self.tweaks.values().any(|t| *t == id) { set_tweak(&id, false); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
@@ -1089,6 +1101,22 @@ impl Host for NativeHost {
         let h = self.grant();
         self.pin_dms.insert(h.0);
         if !self.quiet { crate::pin_dms::set(Some(pinned)); }
+        Ok(h)
+    }
+    fn reviews(&mut self, _: u32, shown: vinny::plugins::review_db::Shown) -> Result<Handle, String> {
+        // The hooks go in after the plugins start; where one is refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.reviews.insert(h.0);
+        if !self.quiet { crate::review_api::follow(Some(shown)); }
+        Ok(h)
+    }
+    fn menu_opener(&mut self, _: u32, opener: vinny::core::MenuOpener) -> Result<Handle, String> {
+        // The hooks go in after the plugins start; where one is refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.menu_openers.insert(h.0);
+        if !self.quiet { crate::menus::set_opener(h.0, Some(opener)); }
         Ok(h)
     }
     fn loading_quotes(&mut self, _: u32, quotes: vinny::plugins::loading_quotes::Quotes) -> Result<Handle, String> {
@@ -1438,6 +1466,9 @@ impl Vinny {
         crate::timestamp_picker::follow(self.rt.is_running("SendTimestamps"));
         crate::translate_dialog::follow(self.rt.is_running("Translate"));
         crate::category_dialog::follow(self.rt.is_running("PinDMs"));
+        crate::review_api::running(self.rt.is_running("ReviewDB"));
+        crate::review_dialog::follow(self.rt.is_running("ReviewDB"));
+        crate::review_card::follow(self.rt.is_running("ReviewDB"));
         crate::translation_row::follow(!self.host.translations.is_empty());
         crate::message_row::follow(self.rt.is_running("MessageLogger"));
         // A plugin started or stopped (or restarted, which resets what it
@@ -2295,7 +2326,7 @@ mod tests {
         works.sort_unstable();
         assert_eq!(works, ["AlwaysExpandRoles", "BetterFolders", "BetterSessions", "ClearURLs", "ColorSighted", "CustomRPC", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro",
             "GameActivityToggle", "LoadingQuotes", "MessageClickActions", "MessageLogger", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoTypingAnimation", "PinDMs",
-            "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "SendTimestamps", "ServerListIndicators", "ShowAllMessageButtons", "ShowHiddenChannels",
+            "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "ReviewDB", "SendTimestamps", "ServerListIndicators", "ShowAllMessageButtons", "ShowHiddenChannels",
             "SilentTyping", "TextReplace", "Translate", "Unindent", "WhoReacted"]);
     }
 

@@ -227,9 +227,12 @@ unsafe fn show(question: Question, own: Option<Own>, waiting: Option<Waiting>, w
     true
 }
 
-fn root_of(window: u64, app: u64) -> Option<u64> {
+pub(crate) fn root_of(window: u64, app: u64) -> Option<u64> {
     ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.0 == window && r.1 == app).map(|r| r.2)
 }
+
+/// The windows whose root has been drawn, each with its App. One may be gone.
+pub(crate) fn windows() -> Vec<(u64, u64)> { ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|r| (r.0, r.1)).collect() }
 
 /// Whether `window`'s root has been drawn, so that Vinny can draw over it.
 pub(crate) fn knows(window: u64, app: u64) -> bool { root_of(window, app).is_some() }
@@ -363,7 +366,9 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let translate = ids.filter(|_| crate::translate_dialog::draws_in(window)).map(|(app, _)| app);
     // PinDMs' "New Category" (`category_dialog.rs`).
     let category = ids.filter(|_| crate::category_dialog::draws_in(window)).map(|(app, _)| app);
-    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() { return element; }
+    // ReviewDB's reviews and blocked users (`review_dialog.rs`).
+    let reviews = ids.filter(|_| crate::review_dialog::draws_in(window)).map(|(app, _)| app);
+    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && reviews.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();
         ui::style(&mut screen).cover().flex_column();
@@ -373,12 +378,13 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
         if let Some(app) = picker { frames |= crate::timestamp_picker::draw(&mut screen, window, app); }
         if let Some(app) = translate { frames |= crate::translate_dialog::draw(&mut screen, window, app); }
         if let Some(app) = category { frames |= crate::category_dialog::draw(&mut screen, window, app); }
+        if let Some(app) = reviews { frames |= crate::review_dialog::draw(&mut screen, window, app); }
         if let Some((question, own, shown, still, _)) = question {
             ui::add_div(&mut screen, dialog(&question, own, shown));
             frames |= !still;
         }
         // The root is the view being drawn here.
-        if frames && let Some(app) = question.map(|q| q.4).or(drive).or(picker).or(translate).or(category) { next_frame(window, app); }
+        if frames && let Some(app) = question.map(|q| q.4).or(drive).or(picker).or(translate).or(category).or(reviews) { next_frame(window, app); }
         ui::finish(screen)
     }
 }
