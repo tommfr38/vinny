@@ -818,6 +818,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::timestamp_picker::owns(*data) { return crate::timestamp_picker::clicked(*data, window, app); }
         if crate::server_list::owns(*data) { return crate::server_list::clicked(*data, window, app); }
         if crate::who_reacted::owns(*data) { return crate::who_reacted::clicked(*data, app); }
+        if crate::hidden_page::owns(*data) { return crate::hidden_page::clicked(*data, app); }
         if crate::translate_dialog::owns(*data) { return crate::translate_dialog::clicked(*data, window, app); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }

@@ -370,6 +370,8 @@ const AREA_COLUMNS: u64 = 32;
 const AREA_ROWS: u64 = 16;
 const OPEN_FOLDER: u64 = 7;
 const OPEN_LOG: u64 = 8;
+/// ShowHiddenChannels: Discord's page on why hidden channels have no name.
+const HIDDEN_ANNOUNCEMENT: u64 = 10;
 /// Something on the Vinny page that doesn't work yet was pressed.
 const NOT_YET: u64 = 9;
 /// The popup number for that (1 is the same for a plugin, from 2 its details).
@@ -597,9 +599,13 @@ fn opens(action: u64) -> Option<&'static str> {
 /// Opens it as Finder would.
 fn open_in_finder(name: &str) {
     let Some(dir) = crate::data_dir() else { return };
-    let path = if name.is_empty() { dir } else { dir.join(name) };
+    open_outside(if name.is_empty() { dir } else { dir.join(name) }.as_os_str());
+}
+
+/// Opens a file, folder or web page.
+fn open_outside(what: &std::ffi::OsStr) {
     // Without Vinny's library, which the new process has no use for.
-    match std::process::Command::new("/usr/bin/open").arg(path).env_remove("DYLD_INSERT_LIBRARIES").spawn() {
+    match std::process::Command::new("/usr/bin/open").arg(what).env_remove("DYLD_INSERT_LIBRARIES").spawn() {
         // Waited for elsewhere, so no finished process is left behind.
         Ok(mut child) => { std::thread::spawn(move || child.wait()); }
         Err(e) => crate::log(&format!("couldn't open it: {e}")),
@@ -1341,6 +1347,25 @@ unsafe fn note(parent: &mut ui::Div, line: &'static str) {
     ui::add_div(parent, note);
 }
 
+/// Vencord's red card above ShowHiddenChannels' settings.
+unsafe fn limited(parent: &mut ui::Div) {
+    use vinny::plugins::show_hidden_channels::LIMITED;
+    let mut card = card(RED);
+    ui::style(&mut card).background(RED_DARK);
+    heading(&mut card, LIMITED.0);
+    for line in LIMITED.1 {
+        let mut text = ui::div();
+        ui::style(&mut text).text_size(14.0);
+        ui::add_text(&mut text, line);
+        ui::add_div(&mut card, text);
+    }
+    let mut row = ui::div();
+    ui::style(&mut row).flex_row();
+    ui::add_button(&mut row, ui::button("vinny-hidden-announcement", "Read their announcement", HIDDEN_ANNOUNCEMENT));
+    ui::add_div(&mut card, row);
+    ui::add_div(parent, card);
+}
+
 unsafe fn title_sized(parent: &mut ui::Div, line: &'static str, size: f32) {
     let mut title = ui::div();
     ui::style(&mut title).bold().text_size(size);
@@ -1408,6 +1433,7 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     let mut settings = ui::column(16.0);
     ui::style(&mut settings).padding_top(12.0);
     title_sized(&mut settings, "Settings", 18.0);
+    if plugin.name == "ShowHiddenChannels" { limited(&mut settings); }
     if rows_of(plugin).next().is_none() { note(&mut settings, "This mod has no settings."); }
     // Big plugins split their settings over tabs.
     let tabs = tabs_of(plugin.name);
@@ -2254,6 +2280,8 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
         return native::restart();
     } else if let Some(name) = opens(action) {
         open_in_finder(name);
+    } else if action == HIDDEN_ANNOUNCEMENT {
+        open_outside("https://docs.discord.com/developers/change-log#channel-obfuscation-for-users-and-bots".as_ref());
     } else if let Some(at) = action.checked_sub(SETTING) {
         let Some((name, key, on)) = native::toggle_setting((at >> 8) as usize, (at & 0xff) as usize) else { return };
         crate::log(&format!("settings: {name} {key} turned {}", on_off(on)));

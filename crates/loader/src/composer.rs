@@ -326,7 +326,7 @@ const CALENDAR: [((f32, f32, f32, f32), f32); 4] = [
 
 /// The tooltip over the button: hidden, and shown by gpui itself while the
 /// mouse is on the button (a group hover style), so it needs no redraw. `open`: shown anyway.
-unsafe fn add_tip(button: &mut ui::Div, group: &'static str, text: &'static str, open: bool) { unsafe {
+pub(crate) unsafe fn add_tip(button: &mut ui::Div, group: &'static str, text: &'static str, open: bool) { unsafe {
     // Wider than the button on both sides, so the bubble centres over it.
     let mut over = ui::div();
     let Some(shown) = ui::group_hover_style(&mut over, group) else { return };

@@ -51,8 +51,8 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 16 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 60 | ported, in Vinny |
-| 🔒 Blocked | 92 | needs a client hook Phoenix doesn't expose yet |
+| ✅ Vinny | 61 | ported, in Vinny |
+| 🔒 Blocked | 91 | needs a client hook Phoenix doesn't expose yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -186,7 +186,7 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | shikiCodeblocks | ✅ Vinny | Brings vscode-style codeblocks into Discord, powered by Shiki | ported (message action opens highlighted code; plugins can't restyle chat) |
 | showAllMessageButtons | 🔒 Blocked | Always show all message buttons no matter if you are holding the shift key or not. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showConnections | ✅ Vinny | Icon size (px) | ported |
-| showHiddenChannels | 🔒 Blocked | Which hidden channels to show. Other hidden channels only show their name and topic if Dis | needs a hook Phoenix/Sunbird doesn't expose yet |
+| showHiddenChannels | ✅ Vinny | List channels you can't view, without names (Discord doesn't send them) | works on Vinny's own hooks since 2026-12-24 ([[Research/Show Hidden Channels]]) |
 | showHiddenThings | 🔒 Blocked | Displays various hidden & moderator-only things regardless of permissions. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | showMeYourName | ✅ Vinny | How to display usernames and nicks | ported |
 | showTimeoutDuration | ✅ Vinny | How to display the timeout duration | ported |

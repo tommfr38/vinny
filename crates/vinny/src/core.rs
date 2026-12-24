@@ -386,6 +386,17 @@ impl Folders {
     }
 }
 
+/// How channels the user can't view are shown ([`Host::hidden_channels`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HiddenChannels {
+    pub filter: HiddenFilter,
+    /// Muted, with an eye at the right, instead of a lock in place of the channel's icon.
+    pub muted_with_eye: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HiddenFilter { All, /** Voice and stage channels. */ Voice, /** Those with someone in them. */ VoiceWithUsers }
+
 /// What clicks on messages do ([`Host::message_clicks`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MessageClicks {
@@ -810,6 +821,10 @@ pub trait Host {
     fn message_clicks(&mut self, _tag: u32, _clicks: MessageClicks) -> Result<Handle, String> { Err("can't follow clicks on messages here".into()) }
     /// Server folders behave as `folders` says while the handle is held (Vencord's BetterFolders).
     fn folders(&mut self, _tag: u32, _folders: Folders) -> Result<Handle, String> { Err("can't change Discord's server folders here".into()) }
+    /// Channels the user can't view stand in the channel list while the handle is held, and a
+    /// click on one opens a page that says so (Vencord's ShowHiddenChannels). The host never
+    /// asks Discord for what is in them.
+    fn hidden_channels(&mut self, _tag: u32, _show: HiddenChannels) -> Result<Handle, String> { Err("can't change Discord's channel list here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -1015,6 +1030,11 @@ impl Ctx<'_> {
     /// Changes how server folders behave ([`Host::folders`]).
     pub fn folders(&mut self, folders: Folders) -> Result<(), String> {
         let r = self.host.folders(self.tag(0), folders);
+        self.own(r)
+    }
+    /// Has channels the user can't view shown in the channel list ([`Host::hidden_channels`]).
+    pub fn hidden_channels(&mut self, show: HiddenChannels) -> Result<(), String> {
+        let r = self.host.hidden_channels(self.tag(0), show);
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -1616,6 +1636,8 @@ pub mod tests {
         pub message_clicks: HashMap<Handle, MessageClicks>,
         /// How folders behave ([`Host::folders`]).
         pub folders: HashMap<Handle, Folders>,
+        /// How hidden channels are shown ([`Host::hidden_channels`]).
+        pub hidden_channels: HashMap<Handle, HiddenChannels>,
         pub refuse: bool,
         /// What a plugin saved last time ([`Host::remembered`]).
         pub remembered: Option<Value>,
@@ -1670,6 +1692,11 @@ pub mod tests {
             self.folders.insert(h, folders);
             Ok(h)
         }
+        fn hidden_channels(&mut self, tag: u32, show: HiddenChannels) -> Result<Handle, String> {
+            let h = self.grant(tag)?;
+            self.hidden_channels.insert(h, show);
+            Ok(h)
+        }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
@@ -1688,6 +1715,7 @@ pub mod tests {
             self.reaction_faces.remove(&h);
             self.message_clicks.remove(&h);
             self.folders.remove(&h);
+            self.hidden_channels.remove(&h);
         }
     }
 

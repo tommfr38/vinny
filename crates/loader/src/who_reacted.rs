@@ -70,13 +70,13 @@ const PEOPLE: Range = (0xc4097d0, 0xc4097d8, 0xc20e820207e142ef);
 const LOCK_SLOW: Range = (0xee985f0, 0xee98ae4, 0x0d81755d38f2911b);
 const UNLOCK_SLOW: Range = (0xee98360, 0xee985f0, 0x0d354fe1b97a8eb1);
 /// (users, &id) -> &user or 0, in the locked cache.
-const USER: Range = (0xe0e7e80, 0xe0e7fb8, 0xef70a7a08c8fb658);
+pub(crate) const USER: Range = (0xe0e7e80, 0xe0e7fb8, 0xef70a7a08c8fb658);
 /// (user, in a server, server, &client, &options, x8 out) -> their picture's address.
-const PICTURE: Range = (0x94c75d0, 0x94c77a8, 0x0900081295b36547);
+pub(crate) const PICTURE: Range = (0x94c75d0, 0x94c77a8, 0x0900081295b36547);
 /// (pane, &reaction, &context): asks who reacted.
 const ASK: Range = (0x235019c, 0x2350580, 0x2c53a15e277b5e99);
 /// (name, name, app, &who) -> whether it opens: a person's profile at the mouse.
-const PROFILE: Range = (0x2855298, 0x28552f4, 0x633073bd52bfc412);
+pub(crate) const PROFILE: Range = (0x2855298, 0x28552f4, 0x633073bd52bfc412);
 
 /// A card's reaction: (card, &reaction, context, window, app) -> boxes. The reaction is an entry of a bar's list.
 const CARD: Range = (0x2188ac8, 0x21890d4, 0x8e0a2bc513815ef6);
@@ -89,7 +89,7 @@ const COUNT: Range = (0x8004578, 0x8004624, 0x2bb500d56128b008);
 /// (window, app) -> the window's session. [`CARD`] calls it too.
 const IN_WINDOW: Range = (0x95a0d48, 0x95a0e18, 0x610933eab56a599f);
 /// (session + 0x20) -> the second half of its name.
-const NAME_END: Range = (0xbd1d5f0, 0xbd1d5fc, 0xf018ae9b7c0392d0);
+pub(crate) const NAME_END: Range = (0xbd1d5f0, 0xbd1d5fc, 0xf018ae9b7c0392d0);
 const CARD_RELIED: [Range; 2] = [
     (0x2160a00, 0x2160e94, 0xf8aacf1dfaf6808a), // calls `MADE`
     (0x218c35c, 0x218c710, 0xbcd534081ae9f693), // the view, for its tooltip
@@ -123,8 +123,8 @@ const LIST_CLICK: u64 = 0x5649_4e4e_5946_4143;
 const CARD_POST: u64 = 0x318;
 const CARD_VIEW: u64 = 0x38;
 /// In a session: the first half of its name (the account) and what [`NAME_END`] takes.
-const SESSION_ACCOUNT: u64 = 0x30;
-const SESSION_CLIENT: u64 = 0x20;
+pub(crate) const SESSION_ACCOUNT: u64 = 0x30;
+pub(crate) const SESSION_CLIENT: u64 = 0x20;
 /// In what [`MADE`] makes: its id, 5 and then a number.
 const PILL_ID: u64 = 0xa8;
 const ID_NUMBER: u64 = 5;
@@ -813,14 +813,18 @@ unsafe extern "C-unwind" fn list_deliver(window: u64, app: u64, handler: u64, me
 /// Whether a press is on a picture in a card.
 pub fn owns(token: u64) -> bool { STORE.with_borrow(|s| s.people.contains_key(&token)) }
 
+/// Opens someone's profile at the mouse, in the session called `name`. False: Discord can't.
+pub(crate) unsafe fn open_profile(name: [u64; 2], app: u64, server: Option<u64>, user: u64) -> bool {
+    #[repr(C)]
+    struct Who { in_server: u64, server: u64, user: u64, at: [u32; 6] }
+    let who = Who { in_server: server.is_some() as u64, server: server.unwrap_or(0), user, at: [0; 6] };
+    f::<unsafe extern "C-unwind" fn(u64, u64, u64, *const Who) -> u32>(PROFILE)(name[0], name[1], app, &who) & 1 == 1
+}
+
 /// A picture was clicked.
 pub fn clicked(token: u64, app: u64) {
     let Some(p) = STORE.with_borrow(|s| s.people.get(&token).copied()) else { return };
-    #[repr(C)]
-    struct Who { in_server: u64, server: u64, user: u64, at: [u32; 6] }
-    let who = Who { in_server: p.server.is_some() as u64, server: p.server.unwrap_or(0), user: p.user, at: [0; 6] };
-    let open = unsafe { f::<unsafe extern "C-unwind" fn(u64, u64, u64, *const Who) -> u32>(PROFILE)(p.name[0], p.name[1], app, &who) };
-    crate::log(if open & 1 == 1 { "WhoReacted: opened a profile" } else { "WhoReacted: Discord has no window for that profile" });
+    crate::log(if unsafe { open_profile(p.name, app, p.server, p.user) } { "WhoReacted: opened a profile" } else { "WhoReacted: Discord has no window for that profile" });
 }
 
 // ------------------------------------------------------------------ looking
@@ -877,7 +881,7 @@ unsafe fn cached(client: u64, channel: u64, ids: &[u64]) -> Option<(Option<u64>,
     Some((server, writable, known))
 }
 
-unsafe fn picture(client: u64, server: Option<u64>, user: u64) -> Option<String> {
+pub(crate) unsafe fn picture(client: u64, server: Option<u64>, user: u64) -> Option<String> {
     #[repr(C)]
     struct Options { size: u32, scale: f32, plain: u16 }
     let options = Options { size: 80, scale: 1.0, plain: 0 };

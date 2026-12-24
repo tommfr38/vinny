@@ -41,6 +41,7 @@ pub mod server_info;
 pub mod server_list_indicators;
 pub mod show_connections;
 pub mod shiki_codeblocks;
+pub mod show_hidden_channels;
 pub mod show_me_your_name;
 pub mod show_timeout_duration;
 pub mod silent_message_toggle;
@@ -97,6 +98,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(translate::Translate),
         Box::new(plain_folder_icon::PlainFolderIcon),
         Box::new(better_folders::BetterFolders),
+        Box::new(show_hidden_channels::ShowHiddenChannels),
         Box::new(platform_indicators::PlatformIndicators::default()),
         Box::new(silent_message_toggle::SilentMessageToggle),
         Box::new(show_me_your_name::ShowMeYourName),

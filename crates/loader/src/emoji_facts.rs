@@ -65,7 +65,7 @@ const ME: u64 = 0x3870;
 const NOBODY: u64 = 2;
 /// That user's `premium_type`: a byte that says it is there, and the byte.
 const PREMIUM_TYPE: u64 = 0x3a84;
-const CHANNELS: u64 = 0x3af0;
+pub(crate) const CHANNELS: u64 = 0x3af0;
 /// The servers, by id: a hash table (control bytes, mask, room left, count). The
 /// entries lie before the control bytes, the first one last.
 pub(crate) const SERVERS: u64 = 0xbde8;

@@ -27,6 +27,8 @@ mod link_transform;
 mod edit_last;
 mod folder_icon;
 mod folder_sidebar;
+mod hidden_channels;
+mod hidden_page;
 mod friends;
 mod server_folders;
 mod server_list;
@@ -571,6 +573,10 @@ fn install_hooks() {
     match server_folders::install(&m, slide) {
         Ok(()) => log("hooked server folders: BetterFolders can open and close them"),
         Err(e) => log(&format!("BetterFolders: folders don't open or close by themselves: {e}")),
+    }
+    match hidden_channels::install(&m, slide) {
+        Ok(()) => log("hooked the channel list: ShowHiddenChannels can list hidden channels"),
+        Err(e) => log(&format!("ShowHiddenChannels: hidden channels stay hidden: {e}")),
     }
     match who_reacted::install(&m, slide) {
         Ok(()) => log("hooked reactions: WhoReacted can show who reacted"),
