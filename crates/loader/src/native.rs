@@ -554,7 +554,7 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels"];
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -784,6 +784,8 @@ pub struct NativeHost {
     folders: HashMap<u32, vinny::core::Folders>,
     /// How channels the user can't view are shown (ShowHiddenChannels).
     hidden_channels: HashMap<u32, vinny::core::HiddenChannels>,
+    /// Handles of plugins that pin DMs (PinDMs).
+    pin_dms: std::collections::HashSet<u32>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -968,6 +970,7 @@ impl Host for NativeHost {
         if self.message_clicks.remove(&handle.0).is_some() { self.publish_message_clicks(); }
         if self.folders.remove(&handle.0).is_some() { self.publish_folders(); }
         if self.hidden_channels.remove(&handle.0).is_some() { self.publish_hidden_channels(); }
+        if self.pin_dms.remove(&handle.0) && !self.quiet { crate::pin_dms::set(None); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -1071,6 +1074,14 @@ impl Host for NativeHost {
         let h = self.grant();
         self.hidden_channels.insert(h.0, show);
         self.publish_hidden_channels();
+        Ok(h)
+    }
+    fn pin_dms(&mut self, _: u32, pinned: vinny::plugins::pin_dms::Pinned) -> Result<Handle, String> {
+        // The hooks go in after the plugins start; where one is refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.pin_dms.insert(h.0);
+        if !self.quiet { crate::pin_dms::set(Some(pinned)); }
         Ok(h)
     }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {
@@ -1404,6 +1415,7 @@ impl Vinny {
         crate::drive_upload::follow(self.rt.is_running("FakeNitro"));
         crate::timestamp_picker::follow(self.rt.is_running("SendTimestamps"));
         crate::translate_dialog::follow(self.rt.is_running("Translate"));
+        crate::category_dialog::follow(self.rt.is_running("PinDMs"));
         crate::translation_row::follow(!self.host.translations.is_empty());
         crate::message_row::follow(self.rt.is_running("MessageLogger"));
         // A plugin started or stopped (or restarted, which resets what it
@@ -1445,6 +1457,18 @@ impl Vinny {
             _ => true,
         });
         fx
+    }
+
+    /// Every setting of a plugin back to its default, or held back for a restart. All at once: the
+    /// plugin restarts once, with none of what it had (one key at a time it would read the rest again).
+    fn reset(&mut self, name: &'static str, values: &[(&'static str, Value)], live: bool) {
+        for (key, _) in values {
+            if live { self.held.remove(&(name, *key)); } else { self.held.insert((name, *key)); }
+        }
+        if !live { return; }
+        let mut all = self.rt.save();
+        for (key, value) in values { all["options"][name][*key] = value.clone(); }
+        self.rt.reload(&mut self.host, &all);
     }
 
     /// Applies changed settings, or holds them back for a restart, and saves them in one write.
@@ -1539,14 +1563,7 @@ impl Vinny {
                     self.saved(wrote);
                 }
                 Ok(Work::Reset(name, values, live)) => {
-                    for (key, value) in &values {
-                        if live {
-                            self.rt.set_option(&mut self.host, name, key, value.clone());
-                            self.held.remove(&(name, *key));
-                        } else {
-                            self.held.insert((name, *key));
-                        }
-                    }
+                    self.reset(name, &values, live);
                     let keys: Vec<_> = values.iter().map(|(key, _)| *key).collect();
                     let wrote = write_options(&self.store_path, name, values);
                     written(name, keys.into_iter());
@@ -2232,7 +2249,7 @@ mod tests {
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
         assert_eq!(works, ["BetterFolders", "BetterSessions", "ClearURLs", "CustomRPC", "FakeNitro", "GameActivityToggle", "MessageClickActions", "MessageLogger",
-            "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "SendTimestamps", "ServerListIndicators", "ShowHiddenChannels", "SilentTyping", "TextReplace", "Translate", "Unindent", "WhoReacted"]);
+            "PinDMs", "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "SendTimestamps", "ServerListIndicators", "ShowHiddenChannels", "SilentTyping", "TextReplace", "Translate", "Unindent", "WhoReacted"]);
     }
 
     #[test]
@@ -2348,6 +2365,12 @@ mod tests {
         let mut next = Runtime::new(vec![Box::new(Starts(starts.clone()))]);
         next.load(&load_store(&v.store_path).unwrap().1);
         assert_eq!(next.plugins().next().unwrap().config.str("to"), "fr");
+        took();
+        // A reset: one start, which sees nothing of what there was, also of what is read at each use.
+        let values = ["service", "from", "to", "used"].map(|key| (key, Value::from("-")));
+        v.reset("Starts", &values, true);
+        assert_eq!(took(), ["- - - -"]);
+        assert!(v.held.is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 

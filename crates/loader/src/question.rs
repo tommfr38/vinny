@@ -361,7 +361,9 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let picker = ids.filter(|_| crate::timestamp_picker::draws_in(window)).map(|(app, _)| app);
     // Translate's dialog (`translate_dialog.rs`).
     let translate = ids.filter(|_| crate::translate_dialog::draws_in(window)).map(|(app, _)| app);
-    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() { return element; }
+    // PinDMs' "New Category" (`category_dialog.rs`).
+    let category = ids.filter(|_| crate::category_dialog::draws_in(window)).map(|(app, _)| app);
+    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();
         ui::style(&mut screen).cover().flex_column();
@@ -370,12 +372,13 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
         if let Some(app) = drive { frames |= crate::drive_upload::draw(&mut screen, window, app); }
         if let Some(app) = picker { frames |= crate::timestamp_picker::draw(&mut screen, window, app); }
         if let Some(app) = translate { frames |= crate::translate_dialog::draw(&mut screen, window, app); }
+        if let Some(app) = category { frames |= crate::category_dialog::draw(&mut screen, window, app); }
         if let Some((question, own, shown, still, _)) = question {
             ui::add_div(&mut screen, dialog(&question, own, shown));
             frames |= !still;
         }
         // The root is the view being drawn here.
-        if frames && let Some(app) = question.map(|q| q.4).or(drive).or(picker).or(translate) { next_frame(window, app); }
+        if frames && let Some(app) = question.map(|q| q.4).or(drive).or(picker).or(translate).or(category) { next_frame(window, app); }
         ui::finish(screen)
     }
 }

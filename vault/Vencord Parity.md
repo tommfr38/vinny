@@ -51,8 +51,8 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 16 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 61 | ported, in Vinny |
-| 🔒 Blocked | 91 | needs a client hook Phoenix doesn't expose yet |
+| ✅ Vinny | 62 | ported, in Vinny |
+| 🔒 Blocked | 90 | needs a client hook Phoenix doesn't expose yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -164,7 +164,7 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | permissionsViewer | ✅ Vinny | The sort method used for defining which role grants an user a certain permission | ported |
 | petpet | 🔒 Blocked | Adds a /petpet slash command to create headpet gifs from any image | commands can only reply or send text; there is no way to attach a file (checked 2026-12-12) |
 | pictureInPicture | 🔒 Blocked | Whether to make the PiP video loop or not | needs a hook Phoenix/Sunbird doesn't expose yet |
-| pinDms | 🔒 Blocked | Which order should pinned DMs be displayed in? | needs a hook Phoenix/Sunbird doesn't expose yet |
+| pinDms | ✅ Vinny | Allows you to pin private channels to the top of your DM list | works natively since 2026-12-24, seen on screen; differences in [[Research/Pin DMs]] |
 | plainFolderIcon | ✅ Vinny | Dont show the small guild icons in folders | works natively, no restart needed; a folder without a colour keeps Discord's neutral tile ([[Research/Folder Icon]]) |
 | platformIndicators | ✅ Vinny | In the member list | ported |
 | previewMessage | 🔒 Blocked | Lets you preview your message before sending it. | needs a hook Phoenix/Sunbird doesn't expose yet |

@@ -825,6 +825,10 @@ pub trait Host {
     /// click on one opens a page that says so (Vencord's ShowHiddenChannels). The host never
     /// asks Discord for what is in them.
     fn hidden_channels(&mut self, _tag: u32, _show: HiddenChannels) -> Result<Handle, String> { Err("can't change Discord's channel list here".into()) }
+    /// DMs stand in the user's categories at the top of the DM list while the handle is held, and
+    /// the menus of DMs pin them (Vencord's PinDMs). The host changes the categories as the user
+    /// clicks and saves them as the plugin's settings.
+    fn pin_dms(&mut self, _tag: u32, _pinned: crate::plugins::pin_dms::Pinned) -> Result<Handle, String> { Err("can't change Discord's DM list here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -1035,6 +1039,11 @@ impl Ctx<'_> {
     /// Has channels the user can't view shown in the channel list ([`Host::hidden_channels`]).
     pub fn hidden_channels(&mut self, show: HiddenChannels) -> Result<(), String> {
         let r = self.host.hidden_channels(self.tag(0), show);
+        self.own(r)
+    }
+    /// Has DMs pinned in the user's categories ([`Host::pin_dms`]).
+    pub fn pin_dms(&mut self, pinned: crate::plugins::pin_dms::Pinned) -> Result<(), String> {
+        let r = self.host.pin_dms(self.tag(0), pinned);
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -1692,6 +1701,7 @@ pub mod tests {
             self.folders.insert(h, folders);
             Ok(h)
         }
+        fn pin_dms(&mut self, tag: u32, _: crate::plugins::pin_dms::Pinned) -> Result<Handle, String> { self.grant(tag) }
         fn hidden_channels(&mut self, tag: u32, show: HiddenChannels) -> Result<Handle, String> {
             let h = self.grant(tag)?;
             self.hidden_channels.insert(h, show);

@@ -47,6 +47,7 @@ mod drive_upload;
 mod send_wait;
 mod overlay;
 mod translate_dialog;
+mod category_dialog;
 mod timestamp_input;
 mod timestamp_picker;
 mod server_names;
@@ -77,6 +78,7 @@ mod updater;
 mod notifications;
 #[cfg(target_os = "macos")]
 mod permissions;
+mod pin_dms;
 mod backup;
 pub mod drive;
 mod patch_helper;
@@ -578,6 +580,10 @@ fn install_hooks() {
         Ok(()) => log("hooked the channel list: ShowHiddenChannels can list hidden channels"),
         Err(e) => log(&format!("ShowHiddenChannels: hidden channels stay hidden: {e}")),
     }
+    match pin_dms::install(&m, slide) {
+        Ok(()) => log("hooked the DM list: PinDMs can pin DMs in categories"),
+        Err(e) => log(&format!("PinDMs: the DM list stays as it is: {e}")),
+    }
     match who_reacted::install(&m, slide) {
         Ok(()) => log("hooked reactions: WhoReacted can show who reacted"),
         Err(e) => log(&format!("WhoReacted: reactions stay as they are: {e}")),
@@ -594,6 +600,11 @@ fn install_hooks() {
     match timestamp_picker::install(&m, slide) {
         Ok(()) => log("timestamp picker: found Discord's timestamp text and the chat box's insert"),
         Err(e) => log(&format!("timestamp picker off (no button in the message bar): {e}")),
+    }
+    // PinDMs' "New Category": calls Discord's functions, hooks none.
+    match category_dialog::install(&m, slide) {
+        Ok(()) => log("category dialog: found Discord's text boxes and its keyboard focus"),
+        Err(e) => log(&format!("category dialog off (no \"New Category\"): {e}")),
     }
     // Which account is on screen (several can be signed in).
     match panel::install_store(&m, slide) {

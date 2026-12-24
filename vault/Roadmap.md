@@ -102,6 +102,8 @@
   - [x] MessageClickActions (2026-12-24), seen on screen; Backspace really held during a click is the owner's check ([[Research/Message Click Actions]])
   - [x] BetterFolders (2026-12-24), seen on screen ([[Research/Better Folders]])
   - [ ] BetterFolders: right-click menus and drag and drop in the second list, a fullscreen call and a real logout, not seen yet
+  - [x] PinDMs (2026-12-24), seen on screen ([[Research/Pin DMs]])
+  - [ ] PinDMs: all DMs pinned, a muted group's menu, Alt+Shift+Up/Down, light theme, two windows, not seen yet
   - [x] ShowHiddenChannels, without names (2026-12-24), seen on screen ([[Research/Show Hidden Channels]])
   - [ ] ShowHiddenChannels: Active Now, a voice channel you can see but not join, being moved into a hidden one, not seen yet
   - [x] MessageLogger: kept deletes are red on an account with a custom Nitro theme too (2026-12-24, [[Log/2026-12-24]])

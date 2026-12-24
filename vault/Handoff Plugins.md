@@ -26,7 +26,7 @@ A plugin counts as working only once the owner has seen it work in Discord.
 ## How a plugin reaches Discord
 - Core (`crates/vinny`): `Plugin` trait, `Ctx`, options (`Bool`, `Text`, `Multiline`, `Number`, `Select`). `Runtime::set_option` restarts a running plugin.
 - Native host (`crates/loader/src/native.rs`): each `Host` call is either on an own hook or fails with "not on Vinny's own hooks yet" (that plugin then shows as "needs hooks").
-- Plugins in `LIVE` (SilentTyping, CustomRPC, GameActivityToggle, ClearURLs, TextReplace, SendTimestamps, Translate, MessageClickActions, BetterFolders, ShowHiddenChannels and a few more) apply changes at once. Others are saved and wait for a restart ("Restart required!").
+- Plugins in `LIVE` (SilentTyping, CustomRPC, GameActivityToggle, ClearURLs, TextReplace, SendTimestamps, Translate, MessageClickActions, BetterFolders, ShowHiddenChannels, PinDMs and a few more) apply changes at once. Others are saved and wait for a restart ("Restart required!").
 - Popup controls by kind: Bool → switch, Text → Discord text box (filled, saved as typed), Select → dropdown, Number → "Not changeable here yet". Big plugins can split their settings into tabs (`tabs_of` in `settings_page.rs`); `@reset` in a tab adds the "Reset everything" row.
 
 ## Sending and editing messages (2026-12-17)

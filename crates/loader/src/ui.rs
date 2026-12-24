@@ -227,6 +227,18 @@ impl Style {
         self.color_at(0x158, color);
         self
     }
+    /// A fill that goes from one colour to another, `angle` as in CSS (90: to the right, 180:
+    /// down). gpui's `Background`: a tag (1: a gradient), +0x18 the angle, then each colour and
+    /// where it is, at +0x1c and +0x30, as its `Debug` prints them (+0xab7ed28).
+    pub unsafe fn gradient(&self, angle: f32, from: Color, to: Color) -> &Self {
+        std::ptr::write_bytes(self.0.add(0x150), 0, 0x48);
+        self.half(0x150, 1);
+        self.half(0x168, angle.to_bits());
+        self.color_at(0x16c, from);
+        self.color_at(0x180, to);
+        self.half(0x190, 1f32.to_bits());
+        self
+    }
     /// A share of the parent's width, letting it shrink below its content.
     pub unsafe fn width_fraction(&self, share: f32) -> &Self {
         self.word(0x1e8, (share.to_bits() as u64) << 32 | 2);
@@ -458,11 +470,7 @@ fn wide_constants(code: &[u8], reg: u32) -> Vec<u64> {
 pub unsafe fn set_field_text(input: &Entity, app: u64, window: u64, text: &str) -> bool {
     let (replace, downgrade) = (a().text_replace, a().downgrade);
     if replace == 0 || downgrade == 0 { return false; }
-    // Only the box itself holds the text state's whole handle.
-    let Some((holder, true)) = rich_text_at(input, app) else { return false };
-    let handle = holder + 0xb0;
-    let Some(id) = vinny_hook::inline::safe_read(handle, 8).map(|b| u64::from_le_bytes(b.try_into().unwrap())) else { return false };
-    let Some(state) = entity(app, id).filter(|f| is_rich_text(f)) else { return false };
+    let Some((handle, state)) = text_state(input, app) else { return false };
     // All of what is there now, counted in utf-16 as the box counts.
     let now = field_text(input, app).encode_utf16().count() as u64;
     let range: [u64; 3] = [1, 0, now];
@@ -475,9 +483,22 @@ pub unsafe fn set_field_text(input: &Entity, app: u64, window: u64, text: &str) 
     // (left with its count up: a few bytes, once per box).
     let cx = Context { app, weak: down(handle).0 };
     let put: unsafe extern "C-unwind" fn(u64, *const [u64; 3], *const u8, usize, u64, *const Context) = f(replace);
-    put(state.0, &range, text.as_ptr(), text.len(), window, &cx);
+    put(state, &range, text.as_ptr(), text.len(), window, &cx);
     true
 }
+
+/// Where the text state's handle is in the box `input`, and the state itself (Discord's
+/// `RichTextState`).
+unsafe fn text_state(input: &Entity, app: u64) -> Option<(u64, u64)> {
+    // Only the box itself holds the text state's whole handle.
+    let (holder, true) = rich_text_at(input, app)? else { return None };
+    let handle = holder + 0xb0;
+    let id = vinny_hook::inline::safe_read(handle, 8).map(|b| u64::from_le_bytes(b.try_into().unwrap()))?;
+    entity(app, id).filter(|f| is_rich_text(f)).map(|state| (handle, state.0))
+}
+
+/// The box's `RichTextState`, for a read right away.
+pub unsafe fn field_state(input: &Entity, app: u64) -> Option<u64> { text_state(input, app).map(|(_, state)| state) }
 
 /// The type id of Discord's `RichTextState`, as its reader checks it: read from
 /// the reader itself (the old build's was `[0xbf624ac8675906a6, 0x5cd8e39d3bc3019f]`).
@@ -777,6 +798,7 @@ unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::timestamp_picker::owns(*this) { return crate::timestamp_picker::clicked(*this, a2, a3); }
     if crate::server_list::owns(*this) { return crate::server_list::clicked(*this, a2, a3); }
     if crate::translate_dialog::owns(*this) { return crate::translate_dialog::clicked(*this, a2, a3); }
+    if crate::category_dialog::owns(*this) { return crate::category_dialog::clicked(*this, a2, a3); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
 }
 
@@ -818,8 +840,10 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::timestamp_picker::owns(*data) { return crate::timestamp_picker::clicked(*data, window, app); }
         if crate::server_list::owns(*data) { return crate::server_list::clicked(*data, window, app); }
         if crate::who_reacted::owns(*data) { return crate::who_reacted::clicked(*data, app); }
+        if crate::pin_dms::owns(*data) { return crate::pin_dms::pressed(*data, event, window, app); }
         if crate::hidden_page::owns(*data) { return crate::hidden_page::clicked(*data, app); }
         if crate::translate_dialog::owns(*data) { return crate::translate_dialog::clicked(*data, window, app); }
+        if crate::category_dialog::owns(*data) { return crate::category_dialog::pressed(*data, event, hitbox, window, app); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }
 }
@@ -853,6 +877,17 @@ mod tests {
         assert_eq!(bytes[0x1b8..0x1c0], 0x4100_0000_0000_0000u64.to_le_bytes(), "8px, as Discord's gap setter writes it");
         assert_eq!(bytes[0x1e8..0x1f0], 0x3f00_0000_0000_0002u64.to_le_bytes(), "half of the parent");
         assert_eq!(bytes[0x100..0x108], 0x3f00_0000_0000_0001u64.to_le_bytes());
+    }
+
+    #[test]
+    fn a_gradient_is_laid_out_as_gpuis() {
+        let mut bytes = vec![0x55u8; 640];
+        unsafe { Style(bytes.as_mut_ptr()).gradient(90.0, Color(0.1, 0.2, 0.3, 0.4), Color(0.5, 0.6, 0.7, 0.8)) };
+        let at = |i: usize| f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+        assert_eq!((&bytes[0x150..0x168], at(0x168)), (&[&[1u8][..], &[0; 23]].concat()[..], 90.0), "a gradient, in sRGB, with no solid colour");
+        assert_eq!([0x16c, 0x170, 0x174, 0x178, 0x17c].map(at), [0.1, 0.2, 0.3, 0.4, 0.0]);
+        assert_eq!([0x180, 0x184, 0x188, 0x18c, 0x190].map(at), [0.5, 0.6, 0.7, 0.8, 1.0]);
+        assert!(bytes[..0x150].iter().chain(&bytes[0x198..]).all(|&b| b == 0x55));
     }
 
     #[test]
@@ -937,4 +972,13 @@ impl Style {
     pub unsafe fn cut_off(&self) -> &Self { self.byte(0x271, 2); self }
     /// The same for what sticks out at the sides.
     pub unsafe fn cut_off_sides(&self) -> &Self { self.byte(0x270, 2); self }
+    /// Text on one line, with an ellipsis where it doesn't fit: `white_space` (1: Nowrap) and
+    /// `text_overflow` (0: Truncate, then its `SharedString`), where `TextStyleRefinement`'s `Debug`
+    /// (+0xaa33270) reads them. For a new style: what was there isn't dropped.
+    pub unsafe fn one_line(&self) -> &Self {
+        self.byte(0xcd, 1);
+        self.word(0x10, 0);
+        (self.0.add(0x18) as *mut Name).write_unaligned(static_string("…"));
+        self.cut_off().cut_off_sides()
+    }
 }

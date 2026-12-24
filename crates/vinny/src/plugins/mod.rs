@@ -28,6 +28,7 @@ pub mod no_blocked_messages;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod permissions_viewer;
+pub mod pin_dms;
 pub mod plain_folder_icon;
 pub mod platform_indicators;
 pub mod profiles;
@@ -99,6 +100,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(plain_folder_icon::PlainFolderIcon),
         Box::new(better_folders::BetterFolders),
         Box::new(show_hidden_channels::ShowHiddenChannels),
+        Box::new(pin_dms::PinDms),
         Box::new(platform_indicators::PlatformIndicators::default()),
         Box::new(silent_message_toggle::SilentMessageToggle),
         Box::new(show_me_your_name::ShowMeYourName),

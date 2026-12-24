@@ -476,7 +476,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -516,12 +516,12 @@ mod tests {
     }
 
     /// Whether it loads from above its frame: `[x29, #0x10]` and up.
-    fn reads_stack_arguments(code: &[u32]) -> bool {
+    pub(crate) fn reads_stack_arguments(code: &[u32]) -> bool {
         code.iter().any(|&w| w >> 5 & 31 == 29 && (w & 0x3b40_0000 == 0x3940_0000 && w >> 10 & 0xfff != 0
             || w & 0x3bc0_0000 == 0x2940_0000 && (1..64).contains(&(w >> 15 & 0x7f))))
     }
 
-    fn code(m: &vinny_hook::macho::MachO, range: Range) -> Vec<u32> {
+    pub(crate) fn code(m: &vinny_hook::macho::MachO, range: Range) -> Vec<u32> {
         let text = m.section("__TEXT", "__text").unwrap();
         let at = (text.offset as u64 + range.0 + m.text_base - text.addr) as usize;
         m.data[at..at + (range.1 - range.0) as usize].chunks_exact(4).map(|w| u32::from_le_bytes(w.try_into().unwrap())).collect()

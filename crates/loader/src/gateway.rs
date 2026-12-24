@@ -273,6 +273,11 @@ fn on_screen(accounts: &[(u64, u64)], screen: u64, last_ready: u64) -> Option<u6
     }
 }
 
+/// The account of a client, by its [`client_key`].
+pub fn account_of(client: u64) -> Option<u64> {
+    ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|a| a.0 == client && client != 0).map(|a| a.1)
+}
+
 /// The client signed in as `account`, by its [`client_key`].
 pub fn client_of(account: u64) -> Option<u64> {
     ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).iter().rev().find(|a| a.1 == account).map(|a| a.0)

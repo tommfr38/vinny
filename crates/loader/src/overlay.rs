@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use block2::RcBlock;
 use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
-use objc2_foundation::{NSRect, NSString};
+use objc2_foundation::{NSPoint, NSRect, NSString};
 use vinny::core::Outgoing;
 
 use crate::question::Waiting;
@@ -152,10 +152,16 @@ pub enum Input {
     Key { key: Key, repeat: bool },
     /// The wheel or trackpad: how far down what is shown moves, in pixels.
     Wheel(f32),
+    /// The mouse, with its left button held: where in the window, from the bottom left.
+    Drag(f32, f32),
+    /// The left button was let go.
+    Drop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key { Escape, Tab { back: bool }, Enter, Space, Left, Right, Up, Down, OpenCalendar, PageUp, PageDown, Erase, Char(char), Other }
+pub enum Key { Escape, Tab { back: bool }, Enter, Space, Left, Right, Up, Down, OpenCalendar, PageUp, PageDown, Erase,
+    /// Command with a key that edits text: select all, copy, cut, paste, undo, to the start or end.
+    Edit, Char(char), Other }
 
 /// Which dialog a monitor is for.
 type Owner = &'static str;
@@ -167,10 +173,18 @@ thread_local! {
 
 /// Hands the key presses of Discord's windows to `take` until [`stop_input`]: `(window number, input)`,
 /// true when it was the dialog's (then it goes no further). The wheel too if `wheel`. Main thread.
-pub fn take_input(owner: Owner, wheel: bool, take: fn(isize, Input) -> bool) {
+pub fn take_input(owner: Owner, wheel: bool, take: fn(isize, Input) -> bool) { watch(owner, KEY_DOWN | if wheel { SCROLL_WHEEL } else { 0 }, take) }
+
+/// [`take_input`] without the wheel, and with the mouse dragged and let go.
+pub fn take_input_and_drags(owner: Owner, take: fn(isize, Input) -> bool) { watch(owner, KEY_DOWN | LEFT_DRAGGED | LEFT_UP, take) }
+
+const LEFT_UP: u64 = 1 << 2;
+const LEFT_DRAGGED: u64 = 1 << 6;
+const KEY_DOWN: u64 = 1 << 10;
+const SCROLL_WHEEL: u64 = 1 << 22;
+
+fn watch(owner: Owner, mask: u64, take: fn(isize, Input) -> bool) {
     stop_input(owner);
-    const KEY_DOWN: u64 = 1 << 10;
-    const SCROLL_WHEEL: u64 = 1 << 22;
     let handler = RcBlock::new(move |event: *mut AnyObject| -> *mut AnyObject {
         let taken = catch_unwind(AssertUnwindSafe(|| {
             let Some((window, input)) = (unsafe { read(event) }) else { return false };
@@ -178,7 +192,6 @@ pub fn take_input(owner: Owner, wheel: bool, take: fn(isize, Input) -> bool) {
         }));
         if taken.unwrap_or(false) { std::ptr::null_mut() } else { event }
     });
-    let mask = KEY_DOWN | if wheel { SCROLL_WHEEL } else { 0 };
     let monitor: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: mask, handler: &*handler] };
     match monitor {
         Some(m) => { let _ = MONITORS.try_with(|k| if let Ok(mut k) = k.try_borrow_mut() { k.push((owner, m)); }); }
@@ -195,6 +208,8 @@ unsafe fn read(event: *mut AnyObject) -> Option<(isize, Input)> {
     if event.is_null() { return None; }
     let (kind, window): (usize, isize) = (msg_send![event, type], msg_send![event, windowNumber]);
     let input = match kind {
+        2 => Input::Drop,
+        6 => { let (x, y) = place(event); Input::Drag(x, y) }
         10 => {
             let (code, flags, repeat): (u16, usize, bool) = (msg_send![event, keyCode], msg_send![event, modifierFlags], msg_send![event, isARepeat]);
             let text: Option<Retained<NSString>> = msg_send![event, charactersIgnoringModifiers];
@@ -210,6 +225,37 @@ unsafe fn read(event: *mut AnyObject) -> Option<(isize, Input)> {
     Some((window, input))
 }
 
+/// Where in its window a mouse event was, from the bottom left.
+unsafe fn place(event: *mut AnyObject) -> (f32, f32) {
+    let at: NSPoint = msg_send![event, locationInWindow];
+    (at.x as f32, at.y as f32)
+}
+
+/// Where the press AppKit is handling was, as [`Input::Drag`] says it: gpui calls a press from
+/// inside it. `None`: it isn't handling a press of the left button.
+pub fn pressed_at() -> Option<(f32, f32)> {
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let event: *mut AnyObject = if app.is_null() { std::ptr::null_mut() } else { msg_send![app, currentEvent] };
+        if event.is_null() { return None; }
+        let kind: usize = msg_send![event, type];
+        (kind == 1).then(|| place(event))
+    }
+}
+
+/// Whether an input method is in the middle of a word in the window that has the keyboard: Enter,
+/// Escape and Tab are its then. Main thread.
+pub fn composing() -> bool {
+    let window = key_window();
+    if window.is_null() { return false; }
+    unsafe {
+        let first: *mut AnyObject = msg_send![window, firstResponder];
+        if first.is_null() { return false; }
+        let can: bool = msg_send![first, respondsToSelector: objc2::sel!(hasMarkedText)];
+        can && msg_send![first, hasMarkedText]
+    }
+}
+
 const SHIFT: usize = 1 << 17;
 const CONTROL: usize = 1 << 18;
 
@@ -219,7 +265,12 @@ fn key_of(code: u16, flags: usize, c: Option<char>) -> Option<Key> {
     const OPTION: usize = 1 << 19;
     const COMMAND: usize = 1 << 20;
     if flags & COMMAND != 0 {
-        return if matches!(c.map(|c| c.to_ascii_lowercase()), Some('q' | 'w' | 'h' | 'm' | '`')) { None } else { Some(Key::Other) };
+        return match c.map(|c| c.to_ascii_lowercase()) {
+            Some('q' | 'w' | 'h' | 'm' | '`') => None,
+            Some('a' | 'c' | 'v' | 'x' | 'z') => Some(Key::Edit),
+            _ if matches!(code, 51 | 117 | 123 | 124) => Some(Key::Edit),
+            _ => Some(Key::Other),
+        };
     }
     Some(match code {
         53 => Key::Escape,
@@ -273,7 +324,9 @@ mod tests {
         assert_eq!(key_of(125, 1 << 19, None), Some(Key::OpenCalendar));
         assert_eq!(key_of(18, 0, Some('1')), Some(Key::Char('1')));
         assert_eq!(key_of(12, 1 << 20, Some('q')), None, "Command-Q still quits");
-        assert_eq!(key_of(9, 1 << 20, Some('v')), Some(Key::Other), "nothing is pasted in the box behind");
+        assert_eq!(key_of(9, 1 << 20, Some('v')), Some(Key::Edit), "for a text box; the other dialogs do nothing with it");
+        assert_eq!(key_of(123, 1 << 20, Some('\u{f702}')), Some(Key::Edit));
+        assert_eq!(key_of(40, 1 << 20, Some('k')), Some(Key::Other));
         assert_eq!(key_of(0, 1 << 18, Some('a')), Some(Key::Other));
     }
 
@@ -294,7 +347,6 @@ mod tests {
         unsafe extern "C" { fn CGEventCreateScrollWheelEvent2(source: *const u8, units: u32, wheels: u32, w1: i32, w2: i32, w3: i32) -> *mut std::ffi::c_void; }
         #[link(name = "CoreFoundation", kind = "framework")]
         unsafe extern "C" { fn CFRelease(it: *const std::ffi::c_void); }
-        use objc2_foundation::NSPoint;
         let none: *mut AnyObject = std::ptr::null_mut();
         let text = NSString::from_str("s");
         unsafe {
@@ -306,6 +358,10 @@ mod tests {
             let mouse = mouse.unwrap();
             assert_eq!(read(Retained::as_ptr(&mouse) as *mut _), None, "a press isn't the monitor's");
             assert_eq!(button_of(msg_send![&*mouse, type], msg_send![&*mouse, modifierFlags]), Button::Left { shift: true });
+            let drag = |kind: usize| -> Option<Retained<AnyObject>> { msg_send![class!(NSEvent), mouseEventWithType: kind, location: NSPoint::new(12.0, 34.0), modifierFlags: 0usize, timestamp: 0f64,
+                windowNumber: 0isize, context: none, eventNumber: 0isize, clickCount: 1isize, pressure: 1f32] };
+            assert_eq!(read(Retained::as_ptr(&drag(6).unwrap()) as *mut _), Some((0, Input::Drag(12.0, 34.0))));
+            assert_eq!(read(Retained::as_ptr(&drag(2).unwrap()) as *mut _), Some((0, Input::Drop)));
             // Three pixels up: what is shown moves up by three.
             let raw = CGEventCreateScrollWheelEvent2(std::ptr::null(), 0, 1, 3, 0, 0);
             assert!(!raw.is_null());
