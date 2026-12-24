@@ -25,7 +25,7 @@ type Range = (u64, u64, u64);
 
 /// (client, whether a channel follows, the channel) -> the same, if you are alone there. Replaced.
 const ALONE: Range = (0xbbff7c8, 0xbbff8b8, 0x047eccf1ced07cbd);
-/// (task) -> 0 when done, 1 when not yet. Both replaced.
+/// (task, the async context it waits with) -> 0 when done, 1 when not yet. Both replaced.
 const MOVE: Range = (0xae63ad8, 0xae63dc4, 0x926c87b62c2c3d44);
 const LEAVE: Range = (0xae63dc4, 0xae64070, 0x42b05c6a3093957b);
 /// Relied on: the callers of the first, and what starts and cancels the two tasks.
@@ -48,7 +48,7 @@ static LEAVE_ORIGINAL: AtomicU64 = AtomicU64::new(0);
 struct Channel { some: u64, id: u64 }
 
 type Alone = unsafe extern "C-unwind" fn(u64, u64, u64) -> Channel;
-type Poll = unsafe extern "C-unwind" fn(u64) -> u64;
+type Poll = unsafe extern "C-unwind" fn(u64, u64) -> u64;
 
 /// The plugin was switched on or off. Any thread.
 pub fn set(on: bool) { ON.store(on, Ordering::Relaxed); }
@@ -61,13 +61,13 @@ unsafe extern "C-unwind" fn alone(client: u64, some: u64, id: u64) -> Channel {
     unsafe { original(client, some, id) }
 }
 
-unsafe fn poll(task: u64, original: &AtomicU64) -> u64 {
+unsafe fn poll(task: u64, context: u64, original: &AtomicU64) -> u64 {
     if on() { return NOT_YET; }
     let original: Poll = unsafe { std::mem::transmute(original.load(Ordering::Relaxed) as usize) };
-    unsafe { original(task) }
+    unsafe { original(task, context) }
 }
-unsafe extern "C-unwind" fn afk_move(task: u64) -> u64 { unsafe { poll(task, &MOVE_ORIGINAL) } }
-unsafe extern "C-unwind" fn afk_leave(task: u64) -> u64 { unsafe { poll(task, &LEAVE_ORIGINAL) } }
+unsafe extern "C-unwind" fn afk_move(task: u64, context: u64) -> u64 { unsafe { poll(task, context, &MOVE_ORIGINAL) } }
+unsafe extern "C-unwind" fn afk_leave(task: u64, context: u64) -> u64 { unsafe { poll(task, context, &LEAVE_ORIGINAL) } }
 
 /// Runs before Discord's main (no other threads of its own yet), like the other hooks.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
@@ -97,17 +97,18 @@ mod tests {
     #[test]
     fn on_nobody_is_alone_and_no_timer_ends_and_off_discord_decides() {
         unsafe extern "C-unwind" fn discords(_: u64, some: u64, id: u64) -> Channel { Channel { some, id } }
-        unsafe extern "C-unwind" fn done(task: u64) -> u64 { task }
+        unsafe extern "C-unwind" fn done(task: u64, context: u64) -> u64 { task + context }
         ALONE_ORIGINAL.store(discords as *const () as u64, Ordering::Relaxed);
         for original in [&MOVE_ORIGINAL, &LEAVE_ORIGINAL] { original.store(done as *const () as u64, Ordering::Relaxed); }
         unsafe {
             assert_eq!(alone(9, 1, 7), Channel { some: 1, id: 7 });
-            assert_eq!((afk_move(0), afk_leave(0)), (0, 0));
+            assert_eq!((afk_move(0, 0), afk_leave(0, 0)), (0, 0));
+            assert_eq!((afk_move(0, 5), afk_leave(0, 6)), (5, 6), "the context is passed on: without it Discord crashes");
             set(true);
             assert_eq!(alone(9, 1, 7).some, 0);
-            assert_eq!((afk_move(0), afk_leave(0)), (NOT_YET, NOT_YET));
+            assert_eq!((afk_move(0, 0), afk_leave(0, 0)), (NOT_YET, NOT_YET));
             set(false);
-            assert_eq!((alone(9, 1, 7).some, afk_move(0)), (1, 0));
+            assert_eq!((alone(9, 1, 7).some, afk_move(0, 0)), (1, 0));
         }
     }
 

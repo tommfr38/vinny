@@ -98,7 +98,7 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | decor | 🔒 Blocked | Create and use your own custom avatar decorations, or pick your favorite from the presets. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | devCompanion | ⛔ N/A | Whether to notify when Dev Companion has automatically connected. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | directFileDownload | 🔒 Blocked | Directly download files from Discord instead of opening them in the browser | plugins can't write files outside their own storage; OpenUrl would open the browser, which is what this avoids |
-| disableCallIdle | ✅ Vinny | Disables automatically getting kicked from a DM voice call after 3 minutes and being moved | works natively since 2026-12-24, seen on screen for calls; the AFK move not ([[Research/Easy Ports]]) |
+| disableCallIdle | ✅ Vinny | Disables automatically getting kicked from a DM voice call after 3 minutes and being moved | works natively since 2026-12-24, seen on screen, the AFK move too; not the 5 hour limit ([[Research/Easy Ports]]) |
 | dontRoundMyTimestamps | ✅ Vinny | Always rounds relative timestamps down, so 7.6y becomes 7y instead of 8y | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
 | editUsers | 🔒 Blocked | Customize how users appear in your Discord client. | needs a hook Phoenix/Sunbird doesn't expose yet |
 | experiments | 🔒 Blocked | Enable Access to Experiments & other dev-only features in Discord! | Sunbird unlocks staff features itself (locator `locate::staff`) but gives plugins no switch for it; no tweak id found |
@@ -127,7 +127,7 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | ircColors | 🔒 Blocked | Lightness, in %. Change if the colors are too light or too dark | needs a hook Phoenix/Sunbird doesn't expose yet |
 | jumpToTop | 🔒 Blocked | Adds a button to jump to the first message in a channel | needs a hook Phoenix/Sunbird doesn't expose yet |
 | keepCurrentChannel | 🔒 Blocked | Attempt to navigate to the channel you were in before switching accounts or loading Discor | needs a hook Phoenix/Sunbird doesn't expose yet |
-| loadingQuotes | ✅ Vinny | Replaces Discord's loading quotes | works natively since 2026-12-24, seen on screen; no "replaceEvents", Phoenix has no event quotes ([[Research/Easy Ports]]) |
+| loadingQuotes | ✅ Vinny | Replaces Discord's loading quotes | works natively since 2026-12-24, seen on screen; no "replaceEvents", Phoenix has no event quotes; Discord practically never shows its loading screen ([[Research/Easy Ports]]) |
 | memberCount | ✅ Vinny | Show member count on the server tooltip | ported |
 | mentionAvatars | 🔒 Blocked | Whether the the @ symbol should be displayed on user mentions | needs a hook Phoenix/Sunbird doesn't expose yet |
 | messageClickActions | ✅ Vinny | Double click to edit or reply, Backspace + click to delete | works on Vinny's own hooks since 2026-12-24 ([[Research/Message Click Actions]]) |
@@ -146,8 +146,8 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | noMaskedUrlPaste | 🔒 Blocked | Pasting a link while having text selected will not paste as masked URL | needs a hook Phoenix/Sunbird doesn't expose yet |
 | noMiddleClickPaste | 🔒 Blocked | Disable Linux middle-click paste - Linux only | no input hook for middle-click (Linux primary-selection paste) in Sunbird |
 | noMosaic | 🔒 Blocked | Play videos without carousel modal | needs a hook Phoenix/Sunbird doesn't expose yet |
-| noOnboardingDelay | ✅ Vinny | Skips the slow and annoying onboarding delay | built 2026-12-24, switch checked in memory; the cover itself not seen, that needs joining a server ([[Research/Easy Ports]]) |
-| noPendingCount | ✅ Vinny | Hide incoming friend requests count | works natively since 2026-12-24; friend requests seen on screen, the other two counts not ([[Research/Easy Ports]]) |
+| noOnboardingDelay | ✅ Vinny | Skips the slow and annoying onboarding delay | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
+| noPendingCount | ✅ Vinny | Hide incoming friend requests count | works natively since 2026-12-24; seen on screen, message requests and offers with made-up ones ([[Research/Easy Ports]]) |
 | noProfileThemes | ✅ Vinny | Completely removes Nitro profile themes from everyone but yourself | ported |
 | noReplyMention | ✅ Vinny | Behaviour |  |
 | noServerEmojis | 🔒 Blocked | The types of emojis to show in the autocomplete menu. | needs a hook Phoenix/Sunbird doesn't expose yet |

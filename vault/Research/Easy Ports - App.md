@@ -44,4 +44,4 @@ No difference from Vencord known; it works from the next cover, without a restar
 3. **Messages:** needs a message request. Same, but only the row and the home button; the row stays and opens.
 4. **Unread DMs:** with an unread DM, the home button and the Dock still show it with everything hidden.
 5. **Offers:** only an account with a trial or discount shows the badge on the Nitro row. Without one there is nothing to see.
-6. **Onboarding:** can't be seen without joining a server that has it: the previews in the server settings are drawings, not this page. Without joining, lldb shows the switch: `x/i` at the image's start + `0x642b7a8` says `mov w1, #0x3` when off and `#0x0` when on.
+6. **Onboarding:** join a server that has it (a public one from Discover with "Channels & Roles"): the cover "Let's customize your experience" is the first thing after joining. Leaving and joining again shows it again. The previews in the server settings are drawings, not this page. Without joining, lldb shows the switch: `x/i` at the image's start + `0x642b7a8` says `mov w1, #0x3` when off and `#0x0` when on.

@@ -24,23 +24,24 @@ Each was tested with all other plugins off, then all ten with the owner's 17 on.
 | ColorSighted | discs for idle, do not disturb and offline (friends, DM list, member list, user panel); the phone stays | moon, bar, ring |
 | NoTypingAnimation | dots in the chat and the DM list the same in 8 of 8 pictures | they change |
 | AlwaysExpandRoles | all 13 roles at once; the button collapses them to "+9" | not looked at again |
-| DisableCallIdle | still in the call after 3:45 alone | Discord left by itself after 3 minutes |
+| DisableCallIdle | still in the call after 3:45 alone; idle in a server's voice channel, Discord starts its AFK timer and nothing happens | Discord left by itself after 3 minutes; idle, it moved to the AFK channel ("Hello, anyone there?") |
 | LoadingQuotes | own quote under "Did you know" | not looked at |
-| NoPendingCount | friend request count gone from the row, the tab and the home button | count back at once, without a restart |
+| NoPendingCount | friend request, message request and Nitro offer badges gone from their rows at once; home button and Dock without them after a relaunch | rows' counts back at once |
 | NoF1 | F1 does nothing | F1 opens the help page |
-| NoOnboardingDelay | the wait's instruction says 0 (read with lldb) | says 3 |
+| NoOnboardingDelay | the cover "Let's customize your experience" goes after 0.6 s (its fades) | after 3.7 s |
 | FixCodeblockGap | no gap in Discord itself, so there is no plugin | |
 
 Typing was made by a temporary change that turned presence events into "the alt is typing" on this Mac; it is out of the code again.
 
 **Not seen:**
-- NoOnboardingDelay's cover: needs joining a server that has onboarding.
-- NoPendingCount: message requests and Nitro offers (none on the account), the Dock's number.
-- DisableCallIdle: the move to an AFK channel and the 5 hour limit (needs changed server settings).
+- NoPendingCount: real message requests and a real Nitro offer; the account has none, so a test build made them up.
+- DisableCallIdle: the 5 hour limit. The AFK move was seen with a test build that shortened Discord's 10 minutes until idle, and the server's minute for most of it.
 - NoF1: that Cmd+Shift+H still opens the help page.
-- LoadingQuotes: Vencord's preset quotes and the "nothing left" line on screen (tests only).
+- LoadingQuotes: Vencord's preset quotes and the "nothing left" line on screen (tests only). Dropped: Discord starts from its cache and practically never shows a loading screen, so the plugin has little use here (the owner's remark).
 - ColorSighted: streaming, the status picker. NoTypingAnimation: forum cards, a call's chat button, the member list.
 
 **Switching:** all but LoadingQuotes apply at once; that one asks for a restart.
 
-**Review:** an independent agent checked all ten against the disassembly: no crash or serious fault. Fixed: DontRoundMyTimestamps a second off in years, and slow for ages over a century.
+**Crash, fixed 2026-12-24 after commit 7924f2b:** Discord crashed when you went idle (10 minutes) in a server's voice channel, even with DisableCallIdle off. Cause and fix: [[Easy Ports - Quotes and Calls]]. The first review had missed it. A second one then checked the arguments of all 36 replaced functions in these modules, PinDMs, ShowHiddenChannels and BetterFolders, following them into the functions they call: no other such mistake.
+
+**Review:** an independent agent checked all ten against the disassembly and found no crash (wrongly, see above). Fixed: DontRoundMyTimestamps a second off in years, and slow for ages over a century.
