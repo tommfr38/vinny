@@ -2,6 +2,7 @@
 
 pub mod account_age;
 pub mod anonymise_file_names;
+pub mod better_folders;
 pub mod better_sessions;
 pub mod bigger_stream_preview;
 pub mod blur_nsfw;
@@ -95,6 +96,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(no_blocked_messages::NoBlockedMessages::default()),
         Box::new(translate::Translate),
         Box::new(plain_folder_icon::PlainFolderIcon),
+        Box::new(better_folders::BetterFolders),
         Box::new(platform_indicators::PlatformIndicators::default()),
         Box::new(silent_message_toggle::SilentMessageToggle),
         Box::new(show_me_your_name::ShowMeYourName),

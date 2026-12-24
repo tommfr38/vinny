@@ -51,8 +51,8 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 16 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird already provides it |
-| ✅ Vinny | 59 | ported, in Vinny |
-| 🔒 Blocked | 93 | needs a client hook Phoenix doesn't expose yet |
+| ✅ Vinny | 60 | ported, in Vinny |
+| 🔒 Blocked | 92 | needs a client hook Phoenix doesn't expose yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -68,7 +68,7 @@ The other ported plugins (✅ in the table) aren't on Vinny's own hooks yet, so 
 | anonymiseFileNames | ✅ Vinny | Whether to anonymise file names by default | (Sunbird also has it) |
 | arRPC | 🔒 Blocked | Client plugin for arRPC to enable RPC on Discord Web (experimental) | needs a local WebSocket server on port 6463; WASM plugins can't listen on sockets. Unknown whether Phoenix ships its own RPC server |
 | autoDndWhilePlaying | 🔒 Blocked | Status to set while playing a game | needs a hook Phoenix/Sunbird doesn't expose yet |
-| betterFolders | 🔒 Blocked | Display servers from folder on dedicated sidebar | needs a hook Phoenix/Sunbird doesn't expose yet |
+| betterFolders | ✅ Vinny | Display servers from folder on dedicated sidebar | works on Vinny's own hooks since 2026-12-24, all nine settings ([[Research/Better Folders]]) |
 | betterGifAltText | 🔒 Blocked | Change GIF alt text from simply being 'GIF' to containing the gif tags / filename | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterGifPicker | 🔒 Blocked | Makes the gif picker open the favourite category by default | needs a hook Phoenix/Sunbird doesn't expose yet |
 | betterRoleContext | 🔒 Blocked | File format to use when viewing role icons | needs a hook Phoenix/Sunbird doesn't expose yet |

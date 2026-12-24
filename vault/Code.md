@@ -23,6 +23,7 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
   - `ready.rs`: READY for plugins, cut down to a list of allowed fields (no token, session, e-mail, phone) before any plugin sees it ([[Research/Ready For Plugins]]).
   - `thread_send.rs`: the first message of a new thread or forum post, before Discord creates it ([[Research/Thread and Forum Send]]). `cached_messages.rs`: Discord's own copy of a message, given to MessageLogger before an edit or delete ([[Research/MessageLogger History]]).
   - `message_click.rs` (which message a click was on, and Backspace held) and `message_actions.rs` (may you edit, reply to or delete it, and Discord's own function that does it), for MessageClickActions ([[Research/Message Click Actions]]).
+  - `server_folders.rs` (opens and closes server folders by BetterFolders' rules, when a server, the home button or a logout asks for it) and `folder_sidebar.rs` (a second copy of Discord's server list for open folders, its place, slide and width), on top of `server_list.rs`'s row hook ([[Research/Better Folders]]).
   - `send_hook.rs`: your message just before Discord sends it; plugins can change or hold back its text ([[Research/Message Send]]). `edit_hook.rs`: the same for saving an edit ([[Research/Message Edit Save]]). `question.rs`: a plugin's question before a message goes (FakeNitro's "Hold on!"), drawn over the window root; its confirm button runs Discord's own submit or save again inside the pane's update ([[Research/FakeNitro Hold On]]). Research switch, never on a plain launch: `VINNY_RESEARCH_DENY=embed,attach`.
   - `emoji_facts.rs`: what Discord knows about the emoji in a text, your Nitro and permissions, for FakeNitro. `emoji_unlock.rs`: the hook on Discord's "may you use this emoji" (the only owner of that address; the facts ask its original), so FakeNitro's picker, autocomplete and `:name:` work as Vencord's, plus the poll picker's opener, so polls ask as polls and stay locked ([[Research/FakeNitro Picker]]). `server_names.rs`: the name of a server you lost, read before Discord forgets it, for RelationshipNotifier ([[Research/Server Names]]).
   - `link_transform.rs`: FakeNitro's "transform emojis": Discord's caching parser gets the rewritten text when a drawer parses it, the image embed check hides a transformed link's picture, and the reply quote's "only a link to its picture" check and parse follow suit ([[Research/FakeNitro Transform]]). `link_stickers.rs`: "transform stickers": a probe at the chat preparer adds the stickers of a message's sticker links, and links to GIF stickers, and of someone else's GIF sticker attachments, to Discord's cached message, and takes those GIFs out of its attachments.
@@ -42,7 +43,7 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
 - `crates/vinny/src/drive_queue.rs`: the Drive upload's queue and texts, unit-tested: when Vinny takes over the popup, which files go to Drive and which back to the tray, which tray files go to Drive at Enter (`over_limit`, `held_for`, `send_when_done`), the links after the text (one per line, bare), Enter's hold/send per channel, failure, the chip's words, a safe file name.
 - `crates/vinny/src/drive.rs`: the Drive upload's pure half, unit-tested: PKCE, the auth URL, the loopback redirect, token answers, the upload session state machine (256 KiB chunks, `Range` from 308), the folder query, error sorting, and the link per media kind.
 - `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu (pure view tree) and themes. Not shown anywhere yet: the settings pages still show placeholders.
-- `crates/vinny/src/plugins/`: 60 registered plugins, including 59 Vencord ports (see [[Vencord Parity]]).
+- `crates/vinny/src/plugins/`: 61 registered plugins, including 60 Vencord ports (see [[Vencord Parity]]).
 - `crates/xtask`: `test | install | icons | keygen | release`.
 - `wit/sunbird.wit`: reference copy of Sunbird's plugin API (not used by the build).
 
@@ -61,7 +62,7 @@ See [[Claude Handoff 2026-12-13]] for the latest test results and the macOS perm
 
 ## Running it
 `cargo xtask install`, then `~/Library/Application Support/Vinny/vinny`. Log: `~/Library/Application Support/Vinny/loader.log`. Settings: `storage.json` next to it.
-17 of 60 plugins are available (`vinny plugins` lists them). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
+18 of 61 plugins are available (`vinny plugins` lists them). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
 
 Settings are changed in Discord (Plugins page popups) or with the `vinny` command. The loader polls for changes every two seconds and preserves unrelated plugins’ state.
 

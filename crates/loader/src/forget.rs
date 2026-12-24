@@ -102,6 +102,14 @@ pub fn with_client<R>(account: u64, channel: u64, f: impl FnOnce(*const u64) -> 
     Some(r)
 }
 
+/// The same for the client at `inner`, as Discord's own state names it, if it is still alive.
+pub fn with_inner<R>(inner: u64, f: impl FnOnce(*const u64) -> R) -> Option<R> {
+    if !CLIENTS.lock().is_ok_and(|c| c.contains(&inner)) || !upgrade(inner) { return None; }
+    let r = f(&inner);
+    release(inner);
+    Some(r)
+}
+
 /// A message event in `channel` went through the batch this thread is parsing.
 pub fn channel_seen(channel: u64) {
     if CLIENTS.lock().map_or(true, |c| c.len() < 2) { return; }

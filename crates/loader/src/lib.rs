@@ -26,7 +26,9 @@ mod link_stickers;
 mod link_transform;
 mod edit_last;
 mod folder_icon;
+mod folder_sidebar;
 mod friends;
+mod server_folders;
 mod server_list;
 mod who_reacted;
 mod send_hook;
@@ -561,6 +563,14 @@ fn install_hooks() {
     match server_list::install(&m, slide) {
         Ok(()) => log("hooked the server list's rows: \"Read All\" and the counters can go above the servers"),
         Err(e) => log(&format!("ReadAllNotificationsButton and ServerListIndicators: nothing above the servers: {e}")),
+    }
+    match folder_sidebar::install(&m, slide) {
+        Ok(()) => log("hooked the server list: BetterFolders can show open folders in a second one"),
+        Err(e) => log(&format!("BetterFolders: no second server list: {e}")),
+    }
+    match server_folders::install(&m, slide) {
+        Ok(()) => log("hooked server folders: BetterFolders can open and close them"),
+        Err(e) => log(&format!("BetterFolders: folders don't open or close by themselves: {e}")),
     }
     match who_reacted::install(&m, slide) {
         Ok(()) => log("hooked reactions: WhoReacted can show who reacted"),

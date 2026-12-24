@@ -336,6 +336,56 @@ impl std::fmt::Debug for Then {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Then(..)") }
 }
 
+/// How server folders behave ([`Host::folders`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Folders {
+    /// The servers of open folders stand in a second sidebar, not in the server list.
+    pub sidebar: bool,
+    /// That sidebar slides open and closed.
+    pub animate: bool,
+    /// Going to a server in no folder (or a DM) closes all folders.
+    pub close_all: bool,
+    /// So does a click on the home button.
+    pub close_all_home: bool,
+    /// Opening a folder closes the others.
+    pub close_others: bool,
+    /// Going to a server closes its folder.
+    pub close_own: bool,
+    /// Going to a server opens its folder.
+    pub force_open: bool,
+    /// With the sidebar: an open folder looks closed in the server list.
+    pub keep_icons: bool,
+    /// With the sidebar: whether a folder's icon stands above its servers there.
+    pub icon: FolderIcon,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderIcon { Never, Always, /** With more than one folder open. */ Several }
+
+impl Folders {
+    /// Another server is on screen (or none: a DM), in `folder`. Which folders to open or close,
+    /// `open` being the open ones. Vencord's `CHANNEL_SELECT`.
+    pub fn server_changed(&self, open: &[u64], folder: Option<u64>) -> Vec<u64> {
+        match folder {
+            Some(f) => if open.contains(&f) { self.close_own } else { self.force_open }.then_some(f).into_iter().collect(),
+            None if self.close_all => open.to_vec(),
+            None => vec![],
+        }
+    }
+
+    /// `folder` was opened or closed, and `open` are the open ones now. Which to close.
+    /// Vencord's `TOGGLE_GUILD_FOLDER_EXPAND`, which doesn't ask whether it was opened.
+    pub fn toggled(&self, folder: u64, open: &[u64]) -> Vec<u64> {
+        if !self.close_others || open.len() < 2 { return vec![]; }
+        open.iter().copied().filter(|&f| f != folder).collect()
+    }
+
+    /// Whether the sidebar shows the icons of its folders, `open` of them.
+    pub fn shows_icon(&self, open: usize) -> bool {
+        match self.icon { FolderIcon::Never => false, FolderIcon::Always => true, FolderIcon::Several => open > 1 }
+    }
+}
+
 /// What clicks on messages do ([`Host::message_clicks`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MessageClicks {
@@ -758,6 +808,8 @@ pub trait Host {
     /// Clicks on messages edit, reply and delete while the handle is held. The host decides by
     /// [`MessageClicks::decide`] and has Discord do it.
     fn message_clicks(&mut self, _tag: u32, _clicks: MessageClicks) -> Result<Handle, String> { Err("can't follow clicks on messages here".into()) }
+    /// Server folders behave as `folders` says while the handle is held (Vencord's BetterFolders).
+    fn folders(&mut self, _tag: u32, _folders: Folders) -> Result<Handle, String> { Err("can't change Discord's server folders here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -958,6 +1010,11 @@ impl Ctx<'_> {
     /// Has clicks on messages edit, reply and delete ([`Host::message_clicks`]).
     pub fn message_clicks(&mut self, clicks: MessageClicks) -> Result<(), String> {
         let r = self.host.message_clicks(self.tag(0), clicks);
+        self.own(r)
+    }
+    /// Changes how server folders behave ([`Host::folders`]).
+    pub fn folders(&mut self, folders: Folders) -> Result<(), String> {
+        let r = self.host.folders(self.tag(0), folders);
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -1557,6 +1614,8 @@ pub mod tests {
         pub reaction_faces: HashMap<Handle, ReactionFaces>,
         /// What clicks on messages do ([`Host::message_clicks`]).
         pub message_clicks: HashMap<Handle, MessageClicks>,
+        /// How folders behave ([`Host::folders`]).
+        pub folders: HashMap<Handle, Folders>,
         pub refuse: bool,
         /// What a plugin saved last time ([`Host::remembered`]).
         pub remembered: Option<Value>,
@@ -1606,6 +1665,11 @@ pub mod tests {
             self.message_clicks.insert(h, clicks);
             Ok(h)
         }
+        fn folders(&mut self, tag: u32, folders: Folders) -> Result<Handle, String> {
+            let h = self.grant(tag)?;
+            self.folders.insert(h, folders);
+            Ok(h)
+        }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
@@ -1623,6 +1687,7 @@ pub mod tests {
             self.server_list.remove(&h);
             self.reaction_faces.remove(&h);
             self.message_clicks.remove(&h);
+            self.folders.remove(&h);
         }
     }
 

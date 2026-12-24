@@ -188,6 +188,9 @@ impl Style {
     /// The bottom edge this share of the parent's height up from the parent's bottom.
     pub unsafe fn bottom_fraction(&self, share: f32) -> &Self { self.word(0x1d8, (share.to_bits() as u64) << 32 | 2); self }
     pub unsafe fn padding_bottom(&self, px: f32) -> &Self { self.pixels(&[0x1a8], px); self }
+    pub unsafe fn height_fraction(&self, share: f32) -> &Self { self.word(0x1f0, (share.to_bits() as u64) << 32 | 2); self }
+    /// Neither grows nor shrinks in a row (`flex: none`), as `+0xa6e8db4` writes it.
+    pub unsafe fn keep_size(&self) -> &Self { self.word(0xf0, 1); self.word(0xf8, 1); self.half(0x238, u32::MAX); self }
     /// Children in the middle along the row.
     pub unsafe fn justify_center(&self) -> &Self { self.byte(0x27c, 4); self }
     pub unsafe fn width(&self, px: f32) -> &Self { self.word(0x1e8, pixels(px)); self }
@@ -931,4 +934,6 @@ impl Style {
     /// What doesn't fit below or above is cut off (overflow.y; 2 is gpui's Hidden, 3 its Scroll),
     /// and so are presses on it. For a list that Vinny scrolls itself.
     pub unsafe fn cut_off(&self) -> &Self { self.byte(0x271, 2); self }
+    /// The same for what sticks out at the sides.
+    pub unsafe fn cut_off_sides(&self) -> &Self { self.byte(0x270, 2); self }
 }

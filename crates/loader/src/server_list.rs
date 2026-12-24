@@ -221,7 +221,11 @@ unsafe fn read_all(scaled: unsafe extern "C-unwind" fn(f32) -> f32) -> ui::Div {
 
 unsafe extern "C-unwind" fn row(view: *const u8, index: usize, a2: u64, a3: u64, a4: u64, a5: u64, cx: *const [u64; 2]) -> Element {
     let original: Row = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Relaxed) as usize) };
-    let element = unsafe { original(view, index, a2, a3, a4, a5, cx) };
+    // BetterFolders: other rows than Discord's, in the second list only what is in it.
+    let (drawn, discords) = crate::folder_sidebar::row(view as u64, index);
+    let element = unsafe { original(view, drawn, a2, a3, a4, a5, cx) };
+    crate::folder_sidebar::row_drawn();
+    if !discords { return element; }
     unsafe {
         let [app, entity] = *cx;
         APP.store(app, Ordering::Relaxed);
@@ -295,6 +299,9 @@ pub fn clicked(action: u64, _window: u64, app: u64) {
     }
     *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Shown { session, servers });
 }
+
+/// Whether [`row`] is in place.
+pub fn hooked() -> bool { HOOKED.load(Ordering::Relaxed) }
 
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     for range in GUARDS {
