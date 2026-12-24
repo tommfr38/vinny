@@ -238,14 +238,16 @@ unsafe fn with_buttons(theirs: Element, bar: &Bar) -> Element { unsafe {
     ui::finish(row)
 } }
 
-/// A button as Discord's are: 32 by 32, `inside` drawn in it, a tooltip above (`open`: also
-/// without the mouse).
+/// A button as Discord's are: 32 by 32, `inside` drawn in it, a tooltip to its left (`open`: also
+/// without the mouse). Not above it: the bar cuts off what is drawn outside it.
 unsafe fn bar_button(group: &'static str, tip: &'static str, open: bool, action: u64, inside: impl FnOnce(&mut ui::Div)) -> ui::Div { unsafe {
     let mut button = ui::div();
     ui::style(&mut button).flex_row().center().justify_center().size(32.0, 32.0).radius(8.0);
     inside(&mut button);
     if let Some(hover) = ui::hover_style(&mut button) { hover.background(themed("control-icon-only-background-hover", HOVER)); }
-    if ui::group(&mut button, group) { add_tip(&mut button, group, tip, open); }
+    if ui::group(&mut button, group) {
+        tip_at(&mut button, group, tip, open, |over| { over.right(40.0).top(0.0).bottom(0.0).center(); });
+    }
     ui::block_mouse(&mut button);
     ui::on_press(&mut button, action);
     button
@@ -328,16 +330,22 @@ const CALENDAR: [((f32, f32, f32, f32), f32); 4] = [
 /// mouse is on the button (a group hover style), so it needs no redraw. `open`: shown anyway.
 pub(crate) unsafe fn add_tip(button: &mut ui::Div, group: &'static str, text: &'static str, open: bool) { unsafe {
     // Wider than the button on both sides, so the bubble centres over it.
+    tip_at(button, group, text, open, |over| { over.left(-150.0).right(-150.0).bottom_fraction(1.0).justify_center().padding_bottom(8.0); });
+} }
+
+/// [`add_tip`], where `place` puts it.
+unsafe fn tip_at(button: &mut ui::Div, group: &'static str, text: &'static str, open: bool, place: impl FnOnce(&ui::Style)) { unsafe {
     let mut over = ui::div();
     let Some(shown) = ui::group_hover_style(&mut over, group) else { return };
     shown.opacity(1.0);
-    ui::style(&mut over).absolute().left(-150.0).right(-150.0).bottom_fraction(1.0)
-        .flex_row().justify_center().padding_bottom(8.0).opacity(if open { 1.0 } else { 0.0 });
+    let style = ui::style(&mut over);
+    style.absolute().flex_row().opacity(if open { 1.0 } else { 0.0 });
+    place(&style);
     let mut bubble = ui::div();
     ui::style(&mut bubble).padding_sides(8.0, 12.0).radius(8.0)
         .background(themed("background-surface-higher", TIP_BACK))
         .border(1.0, themed("border-subtle", TIP_BORDER))
-        .text_color(themed("text-default", TIP_TEXT)).text_size(14.0).medium();
+        .text_color(themed("text-default", TIP_TEXT)).text_size(14.0).medium().keep_size();
     ui::add_text(&mut bubble, text);
     ui::add_div(&mut over, bubble);
     ui::add_div(button, over);
