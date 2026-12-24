@@ -56,6 +56,25 @@ Effects with no Phoenix equivalent get written into Vinny by hand, one by one.
 
 Related: [[Handoff Settings Pages]]
 
+## 2026-12-24: the colours in use, custom (Nitro) themes too
+**Seen on screen** with a custom theme and built-in dark. Kept deletes weren't red with a custom theme: `theme.rs` only
+knew built-in themes and kept using the last one. Stable 2.0.101989, all [V] unless marked:
+- A theme (0xc0 bytes, boxed in the App's globals by `set_global` `+0x9fd13d0`): `+0` record
+  reference, `+0x10` colours in use, `+0x20` the colours before contrast/saturation (tag -1: none).
+- A colours reference is (tag, pointer): 0 = the table; 1 = counted record, table at `+0x70`;
+  2 = counted table, at `+0x10` (`+0xa1a421c`, `+0x3d302b4`). Counters: strong, weak.
+- A custom theme's table is made at `+0x9fd05f0` (0xbd8 bytes: counters + 0xbc4) and also kept
+  in a small cache on that thread. Its record stays a built-in one (tag 0). Changed contrast or
+  saturation gives a heap table for built-in themes as well.
+- Let go of a reference: `+0xa013ca4`; the last one frees it (`+0xa18ee30`).
+- The theme drawn with: `+0xa182034` (&App) -> &theme: a part's own, else the window's, else the
+  app's. The message list takes `+0x10` from it (`+0x3bf470c`) and a message's body copies the
+  table as it draws (`+0x3d302d8`).
+- Vinny asks `+0xa182034` each time, keeps no pointer, and holds a count of its own on the
+  table while a row's colours are swapped. The picker still only touches built-in records.
+- [G] The list's reference and the active theme are the same table whenever a row draws. If the
+  theme changed and the list hasn't drawn since, that one draw isn't red; nothing else happens.
+
 ## 2026-12-12: colour picker replaces CSS themes
 - The Themes page is now a colour picker (`crates/loader/src/colours.rs` model,
   `settings_page::themes_page` UI). Groups: Backgrounds, Text, Accent, Borders,

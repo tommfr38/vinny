@@ -99,6 +99,8 @@
   - [x] WhoReacted (2026-12-22), seen on screen, forums too ([[Research/Who Reacted]])
   - [x] WhoReacted: Hide Blocked People, its own switch, needs no other plugin (2026-12-22); not yet seen with someone really blocked
   - [x] Translate: DeepL and Kagi (2026-12-23), seen on screen with a stand-in server and the real refusals ([[Research/Translate DeepL and Kagi]]). Not tested with a real key, and that stays so: nobody will use them (owner, 2026-12-23)
+  - [x] MessageClickActions (2026-12-24), seen on screen; Backspace really held during a click is the owner's check ([[Research/Message Click Actions]])
+  - [x] MessageLogger: kept deletes are red on an account with a custom Nitro theme too (2026-12-24, [[Log/2026-12-24]])
   - [ ] The launcher says "Discord Phoenix isn't installed" when macOS refuses it Discord's folder: say what it is ([[Log/2026-12-23]])
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
 

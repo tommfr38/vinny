@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use vinny::core::{Body, Clock, Config, Effect, EmojiFacts, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Modifier, Outgoing, Param, Place, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot, StickerFacts, Verdict};
+use vinny::core::{Body, Clock, Config, Effect, EmojiFacts, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Outgoing, Param, Place, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot, StickerFacts, Verdict};
 
 pub const STORE_PLUGINS: &str = "vinny.plugins";
 const BULK: &str = "MESSAGE_DELETE_BULK";
@@ -554,7 +554,7 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted"];
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -778,6 +778,8 @@ pub struct NativeHost {
     server_list: HashMap<u32, vinny::core::ServerListItem>,
     /// Whose pictures stand in reactions (WhoReacted).
     reaction_faces: HashMap<u32, vinny::core::ReactionFaces>,
+    /// What clicks on messages do (`message_click`).
+    message_clicks: HashMap<u32, vinny::core::MessageClicks>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -881,6 +883,9 @@ impl NativeHost {
     fn publish_reaction_faces(&self) {
         if !self.quiet { crate::who_reacted::set(self.reaction_faces.values().next().copied()); }
     }
+    fn publish_message_clicks(&self) {
+        if !self.quiet { crate::message_click::set(self.message_clicks.values().next().copied()); }
+    }
     fn publish_server_names(&self) {
         if self.quiet { return; }
         let names = [crate::server_names::LOST, crate::server_names::NAMES].iter().any(|e| !self.tags_for(e).is_empty());
@@ -950,6 +955,7 @@ impl Host for NativeHost {
         if self.plain_folders.remove(&handle.0) { self.publish_plain_folders(); }
         if self.server_list.remove(&handle.0).is_some() { self.publish_server_list(); }
         if self.reaction_faces.remove(&handle.0).is_some() { self.publish_reaction_faces(); }
+        if self.message_clicks.remove(&handle.0).is_some() { self.publish_message_clicks(); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -1031,6 +1037,14 @@ impl Host for NativeHost {
         self.publish_reaction_faces();
         Ok(h)
     }
+    fn message_clicks(&mut self, _: u32, clicks: vinny::core::MessageClicks) -> Result<Handle, String> {
+        // The hook goes in after the plugins start; where it's refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.message_clicks.insert(h.0, clicks);
+        self.publish_message_clicks();
+        Ok(h)
+    }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {
         // Only "you're typing" is on Vinny's own hooks so far (ops.typing).
         if route != Route::Typing { return Err(NOT_YET.into()); }
@@ -1052,7 +1066,6 @@ impl Host for NativeHost {
     fn menu_action(&mut self, _: u32, _: MenuTarget, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, _: &str) -> Result<Handle, String> { Err(NOT_YET.into()) }
-    fn double_tap(&mut self, _: u32, _: Option<Modifier>) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn rewrite(&mut self, tag: u32, event: &str) -> Result<Handle, String> {
         // Changed when Discord starts parsing a batch (`gateway.prepare`). The hook is
         // installed after the plugins start; where it's refused the log says so.
@@ -1293,6 +1306,8 @@ impl Vinny {
 
     /// Carries out effects. Ones that need Discord's UI or API aren't on Vinny's own hooks yet.
     pub fn apply(&mut self, effects: Vec<Effect>) {
+        // Messages Discord drops now: their look goes after them (`message_row::leaving`).
+        let mut dropped = BTreeSet::new();
         for e in effects {
             match e {
                 Effect::Notify { title, body, timeout, about } => {
@@ -1330,8 +1345,9 @@ impl Vinny {
                 // After the ones still waiting: the last look asked for is the one that stays.
                 // One that comes after its plugin stopped is nobody's.
                 Effect::Translation { id, shown } if !self.host.translations.is_empty() => crate::translation_row::set(id, shown),
+                Effect::MessageLook { account, id, deleted: false, .. } if dropped.contains(&(account, id)) => { self.finish_looks(); crate::message_row::leaving(account, id); }
                 look @ Effect::MessageLook { .. } => { self.looks.push_back(look); self.finish_looks(); }
-                Effect::DropMessage { account, channel_id, message_id } => crate::forget::request(account, channel_id, message_id),
+                Effect::DropMessage { account, channel_id, message_id } => if crate::forget::request(account, channel_id, message_id) { dropped.insert((account, message_id)); },
                 Effect::Remember { plugin, value } => {
                     let Some(dir) = self.host.data.clone() else { continue };
                     // Whether it was saved, never what (it can name people, D15).
@@ -2187,7 +2203,7 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["BetterSessions", "ClearURLs", "CustomRPC", "FakeNitro", "GameActivityToggle", "MessageLogger",
+        assert_eq!(works, ["BetterSessions", "ClearURLs", "CustomRPC", "FakeNitro", "GameActivityToggle", "MessageClickActions", "MessageLogger",
             "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "SendTimestamps", "ServerListIndicators", "SilentTyping", "TextReplace", "Translate", "Unindent", "WhoReacted"]);
     }
 

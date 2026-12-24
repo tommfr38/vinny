@@ -156,12 +156,12 @@ type Ask = (u64, u64, u64);
 static WORK: OnceLock<Mutex<mpsc::Sender<Ask>>> = OnceLock::new();
 
 /// Make Discord forget `message` in `channel` (if it's loaded) in `account`'s
-/// client, soon, on Vinny's own thread.
-pub fn request(account: Option<u64>, channel: u64, message: u64) {
+/// client, soon, on Vinny's own thread. False: it can't on this build.
+pub fn request(account: Option<u64>, channel: u64, message: u64) -> bool {
     if FNS.get().is_none() {
         static N: AtomicU64 = AtomicU64::new(0);
         if N.fetch_add(1, Ordering::Relaxed) == 0 { crate::log("forget: off on this Discord build; a cleared message stays until Discord reloads it"); }
-        return;
+        return false;
     }
     let tx = WORK.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<Ask>();
@@ -179,7 +179,7 @@ pub fn request(account: Option<u64>, channel: u64, message: u64) {
         });
         Mutex::new(tx)
     });
-    let _ = tx.lock().map(|t| t.send((account.unwrap_or(0), channel, message)));
+    tx.lock().is_ok_and(|t| t.send((account.unwrap_or(0), channel, message)).is_ok())
 }
 
 /// ((account, channel), messages) in the order first asked.

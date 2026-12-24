@@ -6,7 +6,7 @@
 > **Working solo:** when the owner says "work solo/alone", ask for full system control (full-screen computer use) right away, since they will be away and can't accept or decline prompts, then do the full testing yourself on screen.
 > **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
 
-Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.101989** since 2026-12-22) without Sunbird. Read [[Master Prompt]] first. Latest session: [[Log/2026-12-22]].
+Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.101989** since 2026-12-22) without Sunbird. Read [[Master Prompt]] first. Latest session: [[Log/2026-12-24]].
 
 > [!warning] Offsets below are from stable 687742 unless a line says otherwise
 > Discord updated itself on 2026-12-17 and that build is gone. The current offsets and guards (2.0.101989): [[Research/Port 2.0.101989]] with [[Research/Port 989 UI]], [[Research/Port 989 Gateway]], [[Research/Port 989 Rows]], [[Research/Port 989 Media]], [[Research/Port 989 Send]], [[Research/Port 989 Emoji]], [[Research/Port 989 Drive]]. The build before it: [[Research/Port 2.0.101652]] with [[Research/Port Gateway]], [[Research/Port Rows]], [[Research/Port Menus]], [[Research/Port UI]]. What the hooks do, and why, still holds.
@@ -26,11 +26,12 @@ A plugin counts as working only once the owner has seen it work in Discord.
 ## How a plugin reaches Discord
 - Core (`crates/vinny`): `Plugin` trait, `Ctx`, options (`Bool`, `Text`, `Multiline`, `Number`, `Select`). `Runtime::set_option` restarts a running plugin.
 - Native host (`crates/loader/src/native.rs`): each `Host` call is either on an own hook or fails with "not on Vinny's own hooks yet" (that plugin then shows as "needs hooks").
-- Plugins in `LIVE` (SilentTyping, CustomRPC, GameActivityToggle, ClearURLs, TextReplace, SendTimestamps, Translate) apply changes at once. Others are saved and wait for a restart ("Restart required!").
+- Plugins in `LIVE` (SilentTyping, CustomRPC, GameActivityToggle, ClearURLs, TextReplace, SendTimestamps, Translate, MessageClickActions and a few more) apply changes at once. Others are saved and wait for a restart ("Restart required!").
 - Popup controls by kind: Bool → switch, Text → Discord text box (filled, saved as typed), Select → dropdown, Number → "Not changeable here yet". Big plugins can split their settings into tabs (`tabs_of` in `settings_page.rs`); `@reset` in a tab adds the "Reset everything" row.
 
 ## Sending and editing messages (2026-12-17)
 - **Sending** (`crates/loader/src/send_hook.rs`, [[Research/Message Send]]): Vinny asks the plugins that are on (`Plugin::on_send_at`) right before Discord's send function `+0x5202de0`, for the main chat box, replies, threads, DMs and messages with files. A plugin keeps, replaces or drops the text. Dropping leaves the box, the reply and the files as they were. A text that gets too long is refused with Discord's own notice before the box is emptied.
+- **Clicks on messages** (2026-12-24, [[Research/Message Click Actions]]): `Ctx::message_clicks` hands the plugin's switches over; `message_click.rs` finds the message under a click and whether Backspace is held, `message_actions.rs` reads the facts and has Discord edit, reply or delete (`+0x3af9fdc`). `VINNY_RESEARCH_BACKSPACE=1` for tests by a tool that can't hold a key.
 - **Waiting for a web answer** (`send_wait.rs`, [[Research/Translate Send]]): `Verdict::Wait` holds the message; the answer sends it again only if text, sticker, files, reply and chat are the same. Requests run on their own threads and their address is never logged (D15). A second request after the first (`Read::Instead`), JSON with the user's key (`Body::Json`) and settings the plugin changes itself (`Wait::after`, `Effect::SetOwnOption`): [[Research/Translate DeepL and Kagi]].
 - **Settings:** `option_follows` (one setting changes others), `option_shown_when` (a row only for some choices), `option_secret` (a key: never printed).
 - **Dialogs over the settings:** the window's root can't draw over the settings screen. Draw from `settings_page::layer` (as `translate_dialog::draws_over_settings`).

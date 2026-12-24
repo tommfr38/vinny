@@ -336,12 +336,81 @@ impl std::fmt::Debug for Then {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Then(..)") }
 }
 
-/// A double-tap on a message.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Gesture { Reply, Edit }
+/// What clicks on messages do ([`Host::message_clicks`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MessageClicks {
+    /// A click while Backspace is held deletes.
+    pub delete: bool,
+    /// A double click on your own message edits it.
+    pub edit: bool,
+    /// A double click on someone else's replies to it.
+    pub reply: bool,
+    /// Double clicks only count with Ctrl or Shift held.
+    pub modifier: bool,
+}
 
+/// The message a click was on. What the host couldn't find out is false, except where false would
+/// allow more: then there is no `ClickedMessage` at all.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ClickedMessage {
+    pub id: u64,
+    pub channel: u64,
+    pub guild: Option<u64>,
+    pub mine: bool,
+    /// Made by an app you installed for yourself and used.
+    pub my_app: bool,
+    /// Discord has it: not on its way, not failed.
+    pub sent: bool,
+    /// Open for editing now.
+    pub editing: bool,
+    /// Deleted, and kept by MessageLogger.
+    pub deleted: bool,
+    /// Its type can be replied to, and it isn't one only you see.
+    pub replyable: bool,
+    /// You have Send Messages there.
+    pub can_send: bool,
+    /// You have Manage Messages there.
+    pub can_manage: bool,
+}
+
+/// A click on a message, and what was held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MessageClick {
+    /// Clicks in a row on the same spot.
+    pub count: u32,
+    pub backspace: bool,
+    pub ctrl: bool,
+    pub shift: bool,
+    pub message: ClickedMessage,
+}
+
+/// What to do with a clicked message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Modifier { Ctrl, Shift }
+pub enum ClickAction {
+    Edit,
+    Reply { mention: bool },
+    /// Without asking first.
+    Delete,
+    /// A delete MessageLogger kept: gone for good, here only.
+    Forget,
+}
+
+impl MessageClicks {
+    /// Vencord's `onMessageClick`, step by step, but a double click deletes once.
+    pub fn decide(&self, c: &MessageClick) -> Option<ClickAction> {
+        let m = &c.message;
+        if c.backspace {
+            // One delete per click series: a double click's second click could land on the
+            // message that moved up into the deleted one's place. Vencord deletes that too.
+            if !self.delete || c.count > 1 || !(m.mine || m.can_manage || m.my_app) { return None; }
+            return Some(if m.deleted { ClickAction::Forget } else { ClickAction::Delete });
+        }
+        if c.count < 2 || (self.modifier && !c.ctrl && !c.shift) { return None; }
+        if (m.guild.is_some() && !m.can_send) || m.deleted { return None; }
+        if m.mine { return (self.edit && !m.editing && m.sent).then_some(ClickAction::Edit); }
+        (self.reply && m.replyable).then_some(ClickAction::Reply { mention: !c.shift || self.modifier })
+    }
+}
 
 /// The time, and the user's UTC offset (in minutes) at any moment, for send hooks.
 pub struct Clock<'a> {
@@ -686,6 +755,9 @@ pub trait Host {
     /// The pictures of the people who reacted, in each reaction, while the handle is held. The
     /// host asks Discord who they are.
     fn reaction_faces(&mut self, _tag: u32, _faces: ReactionFaces) -> Result<Handle, String> { Err("can't add to Discord's reactions here".into()) }
+    /// Clicks on messages edit, reply and delete while the handle is held. The host decides by
+    /// [`MessageClicks::decide`] and has Discord do it.
+    fn message_clicks(&mut self, _tag: u32, _clicks: MessageClicks) -> Result<Handle, String> { Err("can't follow clicks on messages here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -700,8 +772,6 @@ pub trait Host {
     fn message_action(&mut self, tag: u32, label: &str, children: &[&str]) -> Result<Handle, String>;
     /// Turns on one of Sunbird's built-in client tweaks (e.g. "no-f1").
     fn tweak(&mut self, id: &str) -> Result<Handle, String>;
-    /// Double-taps on messages (with `modifier` held, if set) go to the plugin.
-    fn double_tap(&mut self, tag: u32, modifier: Option<Modifier>) -> Result<Handle, String>;
     /// Gateway events named `event` (e.g. "SESSIONS_REPLACE") go to the plugin.
     fn subscribe(&mut self, tag: u32, event: &str) -> Result<Handle, String>;
     /// Gateway events named `event` go to the plugin *before* Discord handles them.
@@ -885,6 +955,11 @@ impl Ctx<'_> {
         let r = self.host.reaction_faces(self.tag(0), faces);
         self.own(r)
     }
+    /// Has clicks on messages edit, reply and delete ([`Host::message_clicks`]).
+    pub fn message_clicks(&mut self, clicks: MessageClicks) -> Result<(), String> {
+        let r = self.host.message_clicks(self.tag(0), clicks);
+        self.own(r)
+    }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
     pub fn intercept(&mut self, local_tag: u16, route: Route) -> Result<(), String> {
         let r = self.host.intercept(self.tag(local_tag), route);
@@ -953,11 +1028,6 @@ impl Ctx<'_> {
         let r = self.host.rewrite(self.tag(local_tag), event);
         self.own(r)
     }
-    /// Gets double-taps on messages; Vinny calls [`Plugin::on_double_tap`].
-    pub fn double_tap(&mut self, local_tag: u16, modifier: Option<Modifier>) -> Result<(), String> {
-        let r = self.host.double_tap(self.tag(local_tag), modifier);
-        self.own(r)
-    }
 }
 
 pub trait Plugin {
@@ -1002,7 +1072,6 @@ pub trait Plugin {
     fn on_edit_at(&self, _tag: u16, _text: &str, _clock: &Clock, _cfg: &Config) -> Verdict { Verdict::Keep }
     fn on_request(&self, _tag: u16, _route: Route, _req: &RequestInfo, _cfg: &Config) -> RequestVerdict { RequestVerdict::Keep }
     fn on_command(&self, _tag: u16, _args: &Value, _place: Place, _cfg: &Config) -> Outcome { Outcome::None }
-    fn on_double_tap(&self, _tag: u16, _msg: &MessageInfo, _me: Option<u64>, _cfg: &Config) -> Option<Gesture> { None }
     fn on_gateway(&self, _tag: u16, _event: &str, _data: &Value, _me: Option<u64>, _cfg: &Config) -> Vec<Effect> { Vec::new() }
     /// A response on an intercepted route; return a new body to replace it.
     fn on_response(&self, _tag: u16, _route: Route, _status: u16, _body: &Value, _cfg: &Config) -> Option<Value> { None }
@@ -1402,11 +1471,6 @@ impl Runtime {
         signed(e.plugin.on_gateway(local, event, data, me, &e.config), name)
     }
 
-    pub fn on_double_tap(&self, tag: u32, msg: &MessageInfo, me: Option<u64>) -> Option<Gesture> {
-        let (e, local) = self.running(tag)?;
-        e.plugin.on_double_tap(local, msg, me, &e.config)
-    }
-
     pub fn on_menu(&self, tag: u32, child: Option<u32>, target: MenuTarget, id: u64) -> Vec<Effect> {
         self.running(tag).map_or_else(Vec::new, |(e, local)| e.plugin.on_menu(local, child, target, id, &e.config))
     }
@@ -1491,6 +1555,8 @@ pub mod tests {
         pub server_list: HashMap<Handle, ServerListItem>,
         /// Whose pictures stand in reactions ([`Host::reaction_faces`]).
         pub reaction_faces: HashMap<Handle, ReactionFaces>,
+        /// What clicks on messages do ([`Host::message_clicks`]).
+        pub message_clicks: HashMap<Handle, MessageClicks>,
         pub refuse: bool,
         /// What a plugin saved last time ([`Host::remembered`]).
         pub remembered: Option<Value>,
@@ -1535,6 +1601,11 @@ pub mod tests {
             self.reaction_faces.insert(h, faces);
             Ok(h)
         }
+        fn message_clicks(&mut self, tag: u32, clicks: MessageClicks) -> Result<Handle, String> {
+            let h = self.grant(tag)?;
+            self.message_clicks.insert(h, clicks);
+            Ok(h)
+        }
         fn intercept(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn intercept_responses(&mut self, tag: u32, _: Route) -> Result<Handle, String> { self.grant(tag) }
         fn mount(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
@@ -1544,7 +1615,6 @@ pub mod tests {
         fn menu_action(&mut self, tag: u32, _: MenuTarget, _: &str, _: &[&str]) -> Result<Handle, String> { self.grant(tag) }
         fn message_action(&mut self, tag: u32, _: &str, _: &[&str]) -> Result<Handle, String> { self.grant(tag) }
         fn tweak(&mut self, id: &str) -> Result<Handle, String> { self.tweaks.push(id.into()); self.grant(0) }
-        fn double_tap(&mut self, tag: u32, _: Option<Modifier>) -> Result<Handle, String> { self.grant(tag) }
         fn subscribe(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
         fn rewrite(&mut self, tag: u32, _: &str) -> Result<Handle, String> { self.grant(tag) }
         fn release(&mut self, h: Handle) {
@@ -1552,6 +1622,7 @@ pub mod tests {
             self.plain_folders.remove(&h);
             self.server_list.remove(&h);
             self.reaction_faces.remove(&h);
+            self.message_clicks.remove(&h);
         }
     }
 

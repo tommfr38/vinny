@@ -49,6 +49,8 @@ mod server_names;
 mod hover_bar;
 mod forget;
 mod inject;
+mod message_actions;
+mod message_click;
 mod window_refresh;
 mod menus;
 mod translation_row;
@@ -398,6 +400,10 @@ fn install_hooks() {
         Ok(()) => log("hooked message rows: MessageLogger can colour deleted messages"),
         Err(e) => log(&format!("message rows off: {e}")),
     }
+    match message_click::install(&m, slide) {
+        Ok(()) => log("hooked messages' boxes: clicks on messages can do something"),
+        Err(e) => log(&format!("MessageClickActions: clicks on messages do nothing: {e}")),
+    }
     match translation_row::install(&m, slide) {
         Ok(()) => log("hooked the end of a message: Translate can draw a translation under it"),
         Err(e) => log(&format!("Translate: translations won't be drawn under messages: {e}")),
@@ -516,6 +522,10 @@ fn install_hooks() {
     match forget::install(&m, slide) {
         Ok(()) => log("found Discord's own message remove: MessageLogger can clear what it kept"),
         Err(e) => log(&format!("MessageLogger: clearing kept messages is off: {e}")),
+    }
+    match message_actions::install(&m, slide) {
+        Ok(()) => log("found Discord's own message actions: MessageClickActions can use them"),
+        Err(e) => log(&format!("MessageClickActions does nothing: {e}")),
     }
     match menus::install(&m, slide) {
         Ok(hooked) => log(&format!("hooked context menus for plugin items: {}", if hooked.is_empty() { "none".into() } else { hooked.join(", ") })),

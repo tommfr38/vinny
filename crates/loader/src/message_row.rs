@@ -129,20 +129,42 @@ pub fn set(account: Option<u64>, id: u64, look: Look) {
     }
 }
 
+/// `account`'s kept message `id` is being taken out of Discord (`forget.rs`): its look
+/// goes once Discord has faded it out. Taken off first, the message would turn back
+/// to a normal one, with Discord's whole toolbar, for the moment before it goes.
+pub fn leaving(account: Option<u64>, id: u64) {
+    /// The drop waits 20 ms on its own thread; Discord's fade is shorter than the rest.
+    const GONE: std::time::Duration = std::time::Duration::from_millis(600);
+    let was = kept_look(account.unwrap_or(0), id).or_else(|| kept_look(0, id));
+    let late = dispatch2::DispatchTime::try_from(GONE).is_ok_and(|when| {
+        let was = was.clone();
+        !cfg!(test) && dispatch2::DispatchQueue::main().after(when, move || {
+            let _ = std::panic::catch_unwind(|| left(account, id, was));
+        }).is_ok()
+    });
+    if !late { left(account, id, was); }
+}
+
+/// Takes the look off, unless it isn't the one from before any more.
+fn left(account: Option<u64>, id: u64, was: Option<Look>) {
+    let now = kept_look(account.unwrap_or(0), id).or_else(|| kept_look(0, id));
+    if now == was { set(account, id, Look::default()); }
+}
+
 /// Each message's row view as it last drew: (App, entity id). The row draw
 /// gets its Context in x2, which starts (&mut App, entity id, ..), as the
 /// composer's does (stable 2.0.101989).
 static ROWS: Mutex<Option<HashMap<u64, (u64, u64)>>> = Mutex::new(None);
 
-fn remember_row(message: u64, cx: u64) {
-    let Some(b) = safe_read(cx, 16) else { return };
+fn remember_row(message: u64, cx: u64) -> Option<u64> {
+    let b = safe_read(cx, 16)?;
     let app = u64::from_le_bytes(b[0..8].try_into().unwrap());
     let entity = u64::from_le_bytes(b[8..16].try_into().unwrap());
     // An entity id: an odd version in the low half, a small slot above it.
     if entity & 1 == 0 || entity >> 48 != 0 || app == 0 {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| crate::log(&format!("message rows: a row's Context doesn't look like one (entity {entity:#x})")));
-        return;
+        return None;
     }
     let mut rows = ROWS.lock().unwrap_or_else(|e| e.into_inner());
     let rows = rows.get_or_insert_with(HashMap::new);
@@ -154,6 +176,7 @@ fn remember_row(message: u64, cx: u64) {
         by_entity.remove(&old);
     }
     by_entity.insert(entity, message);
+    Some(entity)
 }
 
 /// The other way round: each row view's message (the view is reused for
@@ -291,7 +314,21 @@ const DELETED: &[(&str, Option<u32>)] = &[
 thread_local! {
     /// For each row being drawn (rows can nest): its message, and the colours
     /// to put back when it is done.
-    static SAVED: RefCell<Vec<(Option<u64>, Vec<(*mut u32, u32)>)>> = const { RefCell::new(Vec::new()) };
+    static SAVED: RefCell<Vec<(Option<u64>, crate::theme::Swapped)>> = const { RefCell::new(Vec::new()) };
+    /// For each row being drawn: which it is, if its Context was read.
+    static ROW_NOW: RefCell<Vec<Option<Row>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A row view while it draws: its message, its entity id, and where the view is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Row { pub message: u64, pub entity: u64, pub view: u64 }
+
+/// The row being drawn now (Discord's UI thread).
+pub(crate) fn drawing_row() -> Option<Row> { ROW_NOW.with(|r| r.borrow().last().copied().flatten()) }
+
+/// Discord's App, once a row was drawn.
+pub(crate) fn any_app() -> Option<u64> {
+    ROWS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.values().next().map(|r| r.0)
 }
 
 fn message_id(regs: &[u64; 9]) -> Option<u64> {
@@ -301,7 +338,9 @@ fn message_id(regs: &[u64; 9]) -> Option<u64> {
 
 extern "C" fn before(_: u64, regs: *const [u64; 9]) {
     let id = message_id(unsafe { &*regs });
-    if let Some(id) = id { remember_row(id, unsafe { (*regs)[2] }); }
+    let entity = id.and_then(|id| remember_row(id, unsafe { (*regs)[2] }));
+    let row = id.zip(entity).map(|(message, entity)| Row { message, entity, view: unsafe { (*regs)[0] } });
+    ROW_NOW.with(|r| r.borrow_mut().push(row));
     let saved = std::panic::catch_unwind(|| {
         let look = id.and_then(look)?;
         if !look.drawn_deleted() { return None; }
@@ -353,7 +392,9 @@ extern "C" fn map_box(_: u64, regs: *const [u64; 9]) {
 
 extern "C" fn after(_: u64, _: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
-        if let Some((_, saved)) = SAVED.with(|s| s.borrow_mut().pop()) { crate::theme::restore(&saved); }
+        ROW_NOW.with(|r| r.borrow_mut().pop());
+        // Dropped, its colours are back.
+        drop(SAVED.with(|s| s.borrow_mut().pop()));
     });
 }
 
@@ -723,6 +764,19 @@ mod tests {
         assert!(!kept_delete(8) && !drawn_deleted(8), "cleared: an ordinary message again");
         set(None, 9, Look { deleted: false, plain: false, edits: vec!["old".into()], gone: vec![], gone_at: vec![] });
         assert!(!kept_delete(9) && !drawn_deleted(9), "an edited message is neither");
+    }
+
+    #[test]
+    fn a_message_that_left_loses_only_the_look_it_left_with() {
+        let kept = Look { deleted: true, ..Default::default() };
+        set(Some(4), 70, kept.clone());
+        left(Some(4), 70, Some(kept.clone()));
+        assert_eq!(kept_look(4, 70), None);
+        // Something new came meanwhile: it stays.
+        let newer = Look { deleted: true, edits: vec!["a".into()], ..Default::default() };
+        set(Some(4), 71, newer.clone());
+        left(Some(4), 71, Some(kept));
+        assert_eq!(kept_look(4, 71), Some(newer));
     }
 
     #[test]
