@@ -1,6 +1,6 @@
 # Translate Menu (message menu, hover toolbar, the message's text)
 
-2026-12-22. Build: **stable 2.0.101989** only. Offsets from vmaddr 0x100000000. **[V]** read in the code, **[G]** guess. Code: `crates/loader/src/menus.rs`, `hover_bar.rs`, `message_text.rs`, `cached_messages.rs`. **Nothing here has run inside Discord yet.** Plan: [[Translate]].
+2026-12-22. Build: **stable 2.0.101989** only. Offsets from vmaddr 0x100000000. **[V]** read in the code, **[G]** guess. Code: `crates/loader/src/menus.rs`, `hover_bar.rs`, `message_text.rs`, `cached_messages.rs`. **Seen on screen 2026-12-22 ([[Log/2026-12-22]]).** Plan: [[Translate]].
 
 ## The text (`message_text.rs`)
 Vencord's `getMessageContent`: `content`, else `message_snapshots[0].message.content`, else the `description` of the first embed of type `auto_moderation_message`.

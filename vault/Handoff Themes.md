@@ -1,5 +1,7 @@
 # Handoff: themes
 
+> The Themes page is a **colour picker** since 2026-12-12 (last section); the CSS steps below are history. How Discord's colours are found today: "2026-12-24".
+
 Owner: themes are CSS. First Vinny has to understand a `.theme.css`; what it
 can't do goes in an error log, and the errors get worked off over time.
 Effects with no Phoenix equivalent get written into Vinny by hand, one by one.

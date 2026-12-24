@@ -1,6 +1,6 @@
 # MessageLogger History (deletes and edits of older messages)
 
-2026-12-22. Build: **stable 2.0.101989** only. Offsets from vmaddr 0x100000000. **[V]** read in the code, **[L]** seen live, **[G]** guess. Code: `crates/loader/src/cached_messages.rs`, `crates/vinny/src/plugins/message_logger.rs`. **Nothing here has run inside Discord yet.**
+2026-12-22. Build: **stable 2.0.101989** only. Offsets from vmaddr 0x100000000. **[V]** read in the code, **[L]** seen live, **[G]** guess. Code: `crates/loader/src/cached_messages.rs`, `crates/vinny/src/plugins/message_logger.rs`. **Seen on screen 2026-12-22 ([[Log/2026-12-22]]).**
 
 **Why.** Vencord patches Discord's message store, so every loaded message counts. Vinny only remembered MESSAGE_CREATE events, so deleting an older message made it vanish and editing one showed no earlier version.
 

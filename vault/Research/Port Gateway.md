@@ -63,7 +63,7 @@ Discord's dealloc is `+0x5cac458` → `+0x7df6058` → the import stub `+0xe20c2
 4. On screen, MessageLogger on, from the other account: send, edit and delete a message. Log: "gateway: rewrote a MESSAGE_DELETE as MESSAGE_UPDATE (… at parse)".
 5. The loop's path: `kill -STOP` Discord, then send and delete several messages from the other account, then `kill -CONT`. At least one log line must say "at dispatch", and none may say "the batch still held the old event". **Nobody may run `cargo test` meanwhile:** the unit tests write the same lines into the real `loader.log` (theirs say "json 30 bytes").
 
-## 2. Your account (`account.rs`): ported, tests pass, not yet seen live
+## 2. Your account (`account.rs`): ported, replaced by 2.0.101989 ([[Research/Port 989 Gateway]])
 
 | what | address | guard |
 |---|---|---|
@@ -80,7 +80,7 @@ Discord's dealloc is `+0x5cac458` → `+0x7df6058` → the import stub `+0xe20c2
 
 **lldb check:** `br s -a 0x10c1c3968+S` with Vinny started under lldb. It should stop once or twice per connect. Keep x8, `finish`, then `x/3gx <x8>`: a length of 17 to 19 in word 2, and word 0 not smaller. Log: "account: Vinny knows your account (from READY)".
 
-## 3. Your own deletes (`own_delete.rs`): ported, tests pass, not yet seen live
+## 3. Your own deletes (`own_delete.rs`): ported, replaced by 2.0.101989 ([[Research/Port 989 Gateway]])
 
 | what | address | guard |
 |---|---|---|
@@ -102,7 +102,7 @@ Discord's dealloc is `+0x5cac458` → `+0x7df6058` → the import stub `+0xe20c2
 3. MessageLogger off: the message disappears.
 4. Delete a message that failed to send (for the flag above): `+0xb15e5e4` is hit and `+0xb0f7014` isn't.
 
-## 4. Forgetting a kept message (`forget.rs`): ported, tests pass, not yet seen live
+## 4. Forgetting a kept message (`forget.rs`): ported, replaced by 2.0.101989 ([[Research/Port 989 Gateway]])
 
 **One fact under this hook is still [G]** (the last point below). If it is wrong, Discord aborts when somebody clicks a Clear item; not at startup, and not in a loop. Do check 2 before anyone else uses it.
 

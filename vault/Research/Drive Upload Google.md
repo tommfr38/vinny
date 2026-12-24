@@ -12,7 +12,7 @@ Written 2026-12-20 for [[Research/FakeNitro Drive Upload]]. Google's side is now
 
 ## Built (agent, 2026-12-20)
 
-Google's side is written and unit-tested. **Nothing here has run against a real Google account, and nothing was seen on screen.** It is now wired into Discord by `drive_upload.rs` (see [[Research/Drive Upload Phoenix]] § Built), which has not run in Discord either.
+Google's side is written and unit-tested. When this was written it had not run against a real Google account; since 2026-12-20 it was tested on screen on a paid and a free Discord account ([[Research/FakeNitro Drive Upload]]). It is now wired into Discord by `drive_upload.rs` (see [[Research/Drive Upload Phoenix]] § Built), which has not run in Discord either.
 
 **Done** [V: in the code, `cargo test --release --workspace` passes with no warnings]
 - `crates/vinny/src/drive.rs` (pure, 21 tests): PKCE (checked against RFC 7636's own example), the auth URL, reading the loopback request (state check, `access_denied`, other errors, favicons), token answers and expiry, refreshing 5 minutes early, the Keychain blob, sorting errors (§ 5's table), backoff, the folder query and create body, the upload session (8 MiB chunks in 256 KiB steps, `Range` from a 308, no Range = nothing arrived, 404 = new session, an empty file), the session URI accepted only on `https://www.googleapis.com/upload/`, and the link per kind as [[Research/Drive Upload Embeds]] § 4 recommends.

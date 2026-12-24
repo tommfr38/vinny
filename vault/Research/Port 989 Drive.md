@@ -2,7 +2,7 @@
 
 Agent "drive", 2026-12-22. Plan: [[Research/Port 2.0.101989]]. What each function means: [[Research/Drive Upload Phoenix]], [[Research/FakeNitro Hold On]]. Shared functions agree with [[Research/Port 989 Send]] and [[Research/Port 989 UI]].
 
-Files: `question.rs`, `drive_upload.rs`. Nothing left out. **Read and compared in the binary, not yet seen running**: the lldb checks are at the end.
+Files: `question.rs`, `drive_upload.rs`. Nothing left out. Read and compared in the binary; the upload and "Hold on!" were seen running 2026-12-22 ([[Log/2026-12-22]]). The lldb checks at the end weren't run.
 
 [V] = read in the new code. [G] = guess. "Same" = same instructions apart from call targets, data addresses and the listed fields. Guards are in the source next to each constant.
 

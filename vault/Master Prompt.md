@@ -30,6 +30,7 @@ In this order:
 2. **The owner's old uncompiled Phoenix source:** ask where it is at the start of any session that needs it. It wasn't found on disk as of 2026-12-16.
 3. **The binary:** Phoenix keeps its Rust source paths and line numbers in its strings (`context_menu.rs:833`, `ops/messages.rs:1301`). Find functions with `vinny-locate --refs/--fn` and read them with `xcrun llvm-objdump`.
 4. **Confirm live:** use lldb, then check on screen.
+- Before replacing a function, follow every argument register into the functions it calls, and test the "off" path on screen where Discord uses it ([[Handoff Plugins]], Gotchas).
 - Guard every address with a hash `(start, end, FNV)`. If the code there differs, refuse, log it and stay off ([[Decisions]] D20). Never guess around it.
 
 ### Never hand back half-done work without saying so
@@ -61,7 +62,7 @@ When the owner says "work solo" or "work alone":
 - **D15:** never log message text, usernames or personal data. Element ids can contain usernames (`row-mute--<name>`), so log counts and offsets only ([[Decisions]] D23). Every line goes through `scrub.rs`, and each offset must be its own `+0x…` word or it gets scrubbed.
 - Never enter passwords or the owner's credentials.
 - **Never leave Discord in a crash loop.** A hook that can't verify its target stays off and says so in the log.
-- Test only in **#test-channel** (test server), **the alt DM** (<alt>) and **the test group** (a group DM with only the owner). Never post test messages in real chats. The real names, the owner's client's bundle id and the repo path are in `vault/Private.md` (kept out of git; the repo is public).
+- Test only in **#test-channel** (test server), **the alt DM** (<alt>) and **the test group** (a group DM with the owner and the alt; a call there rings the alt). Never post test messages in real chats. The real names, the owner's client's bundle id and the repo path are in `vault/Private.md` (kept out of git; the repo is public).
 - **Don't commit unless asked.** End on a **plain launch** with no research `VINNY_*` variables.
 
 ### Finish properly
@@ -112,7 +113,7 @@ Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vault/R
   - The owner's other window (the owner's own client) is the regular Electron Discord. Since 2026-12-17 it is signed in to the **alt** (<alt>): use it as the receiving side and to delete or edit someone else's messages. Check the account in its bottom left corner first. (Before that it was Discord with Vencord on the main account.)
 - **lldb:** `vault/Research/lldb_watch.py` (standalone watcher: breakpoints on offsets, raw registers, chosen memory words, return values, offset backtraces; detaches on its own). Agents can't run it (no process); the integrator does.
 
-## 5. Open items (2026-12-16)
+## 5. Open items (2026-12-16; today's list is [[Roadmap]])
 - Fixed 2026-12-16 (night): the hover toolbar on kept deletes (only "Clear history" now, as Vencord) and the Up arrow skipping kept deletes. Owner still to check: someone else's kept delete, Up when your only own message is a kept delete.
 - MessageLogger isn't live-toggleable (nor is it in Vencord: plugins with patches need a restart), so its new `undo` (drop kept deletes when switched off) is unit-tested only.
 - Done 2026-12-22: MessageLogger keeps edits and deletes of messages from before Vinny started, if Discord has them loaded ([[Research/MessageLogger History]]).

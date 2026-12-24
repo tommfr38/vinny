@@ -1,6 +1,6 @@
 # Translate, under the message (stable 2.0.101989)
 
-Stream A, 2026-12-22. Plan: [[Research/Translate]]. Row and boxes: [[Research/Port 989 Rows]], [[Research/Hover Toolbar]]. Offsets from vmaddr 0x100000000. [V] = read in the code, [G] = guess. **Unit-tested and read in the binary; not yet seen on screen.**
+Stream A, 2026-12-22. Plan: [[Research/Translate]]. Row and boxes: [[Research/Port 989 Rows]], [[Research/Hover Toolbar]]. Offsets from vmaddr 0x100000000. [V] = read in the code, [G] = guess. **Seen on screen 2026-12-22 ([[Log/2026-12-22]]).**
 
 ## The icon
 Discord has the glyph itself: `icons/Language.svg`, number **`0x178`**, path string at `+0x152c15e9`. One colour, viewBox 24, 文 with an A [V]. Discord's own "translate" action in the message menu uses this number (`+0x3bdb588`) [V]. Install checks that the path is still there.

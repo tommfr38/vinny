@@ -9,9 +9,9 @@ For plugin work start at [[Handoff Plugins]]. Goal: each Vinny row opens a Vinny
 - Popups scroll since 2026-12-17: at most the window less 40 px above and below, name and X stay put (`ui::scrolling`, `TALLEST_TAB`), a click on the dark area closes ([[Research/Port UI]]). TextReplace has a rule editor (`OptKind::Rules`).
 - Open: number settings have no control; a scrolling popup draws no scrollbar.
 
-## Where it stands (2026-12-12, night)
+## Where it stood (2026-12-12, night; out of date, see the update above)
 **The Plugins page works** (owner): tiles, red restart banner and restart, cog and info buttons, plugin popup, "Uh Oh!" popup, search and filters. The other pages are still a placeholder line, except the **Vinny** page (installed, not yet checked in Discord).
-- Vinny page, laid out like Vencord's (owner's screenshot): a dark red banner with the wordmark (no Donate; the owner's line: "A client mod for Discord Phoenix. In rust, for rust."), Quick Actions as icon tiles, three to a row (Relaunch Discord, Open Settings Folder, Open Log; then Notification Log and Edit QuickCSS greyed; no source link, there is no public repo), then Settings with a greyed Enable Custom CSS. Greyed ones open "Uh Oh! This doesn't work yet...". Vencord's other settings (analytics, background optimisation, title bar) are left out: Vinny has nothing behind them.
+- Vinny page, laid out like Vencord's (owner's screenshot): a dark red banner with the wordmark (no Donate; the owner's line: "A client mod for Discord Phoenix. In rust, for rust."), Quick Actions as icon tiles, three to a row (Relaunch Discord, Open Settings Folder, Open Log; then Notification Log and Edit QuickCSS greyed; no source link: there was no public repo then, there is since 2026-12-20), then Settings with a greyed Enable Custom CSS. Greyed ones open "Uh Oh! This doesn't work yet...". Vencord's other settings (analytics, background optimisation, title bar) are left out: Vinny has nothing behind them.
 - Pictures: `+0x6065b38 img(ptr, len, app)`, then the source at `+0x4e8` is overwritten with `{1, Arc<Path>, len}` = a file. Icons: `+0x688e258 svg()`, `+0x5ff9154 path(&svg, "icons/<Name>.svg")`, text colour required. Both keep their style box at `+0x410`.
 - **Sidebar jump fixed** (owner: "it stays put finally").
 - **Not confirmed by the owner:** that typing in the search box narrows the tiles; that the popup's switches sit on the right.
@@ -39,7 +39,7 @@ Popups fade and rise in, and fade out: opacity and top padding set from the time
 The info, cog, close, filter arrows and tick are Discord's icons (`CircleInformation`, `Settings`, `XLarge`, `ChevronSmallUp/Down`, `CheckmarkSmall`).
 Black box; name and ✕; description; category tag; "Settings" heading; each setting with a grey line under its title and the switch at the far right. Not done, since Vinny has no data or function for them: favourite/website/GitHub icons, Authors, Vencord's tags (Vinny shows its own category), and RelationshipNotifier's Notices, Offline Removals and Groups settings.
 
-## Search and filters (installed; filtering not yet confirmed)
+## Search and filters (confirmed on stable, 2026-12-13)
 - The field is Discord's own `TextInput`: `+0x435600 (app, window) -> Entity` (made in the click that opens a Vinny page, kept forever), `+0x5636ee0 (&Entity) -> element` (placeholder at `0x1d8`), `+0x57e97ec` into_any, `+0x5efb078` reads the text.
 - The two filters are Vinny's own inline lists (they push the page down; a floating list would be painted under the tiles). Tags are Vinny's five categories.
 

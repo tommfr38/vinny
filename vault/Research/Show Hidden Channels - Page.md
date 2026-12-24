@@ -1,5 +1,7 @@
 # Show Hidden Channels - Page
 
+> Written before the live tests of 2026-12-24. The finished plugin was seen on screen: what was, what wasn't and what differs is in [[Show Hidden Channels]].
+
 What Discord Phoenix 2.0.101989 (arm64) does when a server channel is selected, and where Vinny can show its own "locked channel" page. Part of [[Show Hidden Channels]]; the rows are in [[Show Hidden Channels - List]].
 
 Offsets are from the image base. `ws` = `&mut Workspace`, `cx` = gpui context (`[cx]` = `App*`). [V] read in the code, [L] seen live, [G] guess. Nothing here has been seen live yet.

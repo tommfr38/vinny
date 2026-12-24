@@ -164,4 +164,4 @@ Each of the four modules has an ignored test, `guards_match_the_frozen_build`: e
 7. **Colour and icon.** "Clear Message Log" is red with a trash can. A wrong colour or no icon means the entry's places are wrong.
 8. **Handler memory.** Open, close without clicking, open, click, ten times per menu: no crash.
 
-Nothing here has run in Discord.
+When this was written nothing here had run in Discord; the hooks were seen working 2026-12-22 ([[Log/2026-12-22]]).

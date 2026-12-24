@@ -69,7 +69,7 @@ Like Vencord: a switch is saved at once but applied when Discord restarts, and t
 Vinny is tested and run on stable Phoenix alone (687742 then, 2.0.101652 from 2026-12-17: [[Research/Port 2.0.101652]], 2.0.101989 since 2026-12-22: [[Research/Port 2.0.101989]]). Sunbird is no longer loaded, so every hook that used to chain in front of Sunbird's now hooks Discord's own function. Addresses live per build in `builds.rs` (stable and "Development 2026-12-12"), and as reviewed JSON tables in `builds/`. A build Vinny doesn't know runs with its pages off. Release order: signed tables → signed updates → string finders → installer last.
 
 ## D19: Some plugins apply their settings live (2026-12-13)
-An exception to D17. Plugins listed in `LIVE` (`native.rs`: SilentTyping, CustomRPC, GameActivityToggle, and since 2026-12-17 ClearURLs, TextReplace, SendTimestamps) apply switches, text and choices the moment they change, with no restart banner. They have to cope with being restarted at any time (`Runtime::set_option` restarts them). The rest still wait for a restart. The last three follow Vencord: there they need no restart, while Unindent and FakeNitro change Discord's code there and do, so in Vinny those two wait as well.
+An exception to D17. Plugins listed in `LIVE` (`native.rs`: SilentTyping, CustomRPC, GameActivityToggle, since 2026-12-17 ClearURLs, TextReplace, SendTimestamps, and 17 more by 2026-12-24) apply switches, text and choices the moment they change, with no restart banner. They have to cope with being restarted at any time (`Runtime::set_option` restarts them). The rest still wait for a restart. The last three follow Vencord: there they need no restart, while Unindent and FakeNitro change Discord's code there and do, so in Vinny those two wait as well.
 
 ## D20: Change Discord's code only after checking what is there (2026-12-13)
 When Vinny changes an instruction instead of hooking a function (first case: CustomRPC's Streaming, `mov w4, #4` → `#6` in Phoenix's activity check), it finds the place by strings and data, checks the exact instruction and the data it guards, and does nothing if either differs (`vinny_hook::inline::patch_word` refuses if the instruction isn't the expected one). A failed check is logged ("rpc: Streaming off: …"), never guessed around.
@@ -107,3 +107,12 @@ READY comes nearly without servers, channels and emoji on 2.0.101652. FakeNitro 
 
 ## D30: Settings from an older Vinny are converted when read and saved in today's form (2026-12-17)
 `Plugin::upgrade` converts them in memory at every start. Saving any setting of that plugin writes the converted ones with it and takes the old key away, so nothing is converted twice.
+
+## D31: DeepL and Kagi stay untested with a real key (owner, 2026-12-23)
+"nobody will use it so thats why". They were seen with a stand-in server and the services' real refusals ([[Research/Translate DeepL and Kagi]]).
+
+## D32: Hidden channels are shown without names (owner, 2026-12-24)
+"port it. nameless." Discord no longer sends the names of channels you can't view, so they show as "No Access", as in Vencord today ([[Research/Show Hidden Channels]]).
+
+## D33: Small on/off changes share one host call (2026-12-24)
+A plugin that only switches something of Discord's on or off is a module with `set(on)` and `install`, reached through `Host::tweak(id)` and the `TWEAKS` list, not a host call of its own ([[Research/Easy Ports]]).

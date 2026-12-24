@@ -45,12 +45,13 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
 - `crates/vinny/src/core.rs`: `Runtime`, the `Plugin` trait (incl. `undo` when switched off, hover-toolbar buttons), `Ctx`, the `Host` trait. Host-independent and unit-tested.
 - `crates/vinny/src/drive_queue.rs`: the Drive upload's queue and texts, unit-tested: when Vinny takes over the popup, which files go to Drive and which back to the tray, which tray files go to Drive at Enter (`over_limit`, `held_for`, `send_when_done`), the links after the text (one per line, bare), Enter's hold/send per channel, failure, the chip's words, a safe file name.
 - `crates/vinny/src/drive.rs`: the Drive upload's pure half, unit-tested: PKCE, the auth URL, the loopback redirect, token answers, the upload session state machine (256 KiB chunks, `Range` from 308), the folder query, error sorting, and the link per media kind.
-- `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu (pure view tree) and themes. Not shown anywhere yet: the settings pages still show placeholders.
+- `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu (pure view tree) and themes. The terminal menu (`vinny menu`) is separate; Discord's settings pages are drawn by `settings_page.rs`.
 - `crates/vinny/src/plugins/`: 69 registered plugins, including 68 Vencord ports (see [[Vencord Parity]]).
 - `crates/xtask`: `test | install | icons | keygen | release`.
 - `wit/sunbird.wit`: reference copy of Sunbird's plugin API (not used by the build).
 
-## Hook points (Phoenix build on disk, 2026-12-12)
+## First hook points (Development build, 2026-12-12)
+Today's are guarded constants at the top of each module in `crates/loader/src`.
 | point | found by | offset | used for |
 |---|---|---|---|
 | gateway.apply | "panic while applying event" + "dispatch didn't apply" | +0x79533dc | gateway events → plugins (x1 = Vec of events; name = words 3-4, JSON = words 7-8) |
@@ -61,7 +62,9 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
 Offsets above are from the Development build; stable's come from the same string finders or from `builds.rs`.
 
 ## Tests
-See [[Claude Handoff 2026-12-13]] for the latest test results and the macOS permission setup.
+- `cargo test --release --workspace`: 868 pass on 2026-12-24, no warnings.
+- `cargo test --release -p vinny-loader -- --ignored --skip drive::tests`: 64 frozen-build checks, every guard against the kept copy of stable 2.0.101989.
+- The latest numbers are in the newest `Log/` note; the macOS permission setup is in [[Claude Handoff 2026-12-13]].
 
 ## Running it
 `cargo xtask install`, then `~/Library/Application Support/Vinny/vinny`. Log: `~/Library/Application Support/Vinny/loader.log`. Settings: `storage.json` next to it.

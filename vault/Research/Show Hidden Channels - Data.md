@@ -1,5 +1,7 @@
 # Show Hidden Channels - Data
 
+> Written before the live tests of 2026-12-24. The finished plugin was seen on screen: what was, what wasn't and what differs is in [[Show Hidden Channels]].
+
 Part of [[Show Hidden Channels]]; rows are in [[Show Hidden Channels - List]], the page in [[Show Hidden Channels - Page]]. Discord stable 2.0.101989, arm64, offsets from vmaddr `0x100000000`. [V] read in the code, [G] guess. **Nothing here has been seen live**: static reading only.
 
 `cache` = the cache data (lock + 0x10), as `emoji_facts::Locked` gives it. "server end" = the address just after a server's entry in the table at cache `+0xbde8` (entry `0x3c8`, id at end `-0x3c8`).

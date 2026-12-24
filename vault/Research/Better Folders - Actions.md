@@ -1,5 +1,7 @@
 # Better Folders - Actions
 
+> Written before the live tests of 2026-12-24. The finished plugin was seen on screen: what was, what wasn't and what differs is in [[Better Folders]].
+
 Part of [[Better Folders]]. Discord stable 2.0.101989, offsets from vmaddr `0x100000000`. [V] read in code, [G] guess. **Nothing here has been seen live yet**: static reading only, no hook was run.
 
 ## In short

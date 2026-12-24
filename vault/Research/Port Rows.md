@@ -1,5 +1,7 @@
 # Port Rows: message row, Up arrow, hover toolbar (stable 2.0.101652)
 
+> The build before today's. "Not yet seen live" below was true on 2026-12-17; today's addresses: [[Research/Port 989 Rows]].
+
 Agent port-rows, 2026-12-17. Static reading of the new build only. Rules and tags: [[Research/Port 2.0.101652]]. Offsets are from vmaddr 0x100000000. How each hook was first found (687742, stale offsets): [[Research/Edit Last Message]], [[Research/Hover Toolbar]], [[Handoff Plugins]].
 
 ## 1. Up arrow (`edit_last.rs`): ported, tests pass, not yet seen live

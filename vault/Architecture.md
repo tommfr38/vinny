@@ -30,7 +30,8 @@ Finds functions by strings in the binary (`locate.rs`) or by their address for t
 Carries out what plugins ask for, on Discord's own functions. What is hooked:
 - **Gateway:** `gateway.apply` (watch events), `gateway.parse` and its per-event dispatch (change events), READY's user (your account, for any plugin).
 - **Sending:** messages, edits, the first message of a thread or post, stickers, Drive uploads, typing (SilentTyping).
-- **Drawing:** settings sidebar and pages, message bar, message rows, hover toolbar, context menus, reactions, server list and folders, theme colours. Vinny's UI uses Discord's own gpui builders (`ui.rs`).
+- **Drawing:** settings sidebar and pages, message bar, message rows, hover toolbar, context menus, reactions, server list and folders (and a second list), DM list, channel list and the locked page, status shapes, typing dots, role lists, relative times, count badges, theme colours. Vinny's UI uses Discord's own gpui builders (`ui.rs`).
+- **Behaviour:** clicks on messages, which channels count as visible, the call and AFK timers, F1, the onboarding cover, loading quotes.
 - **Other:** Rich Presence over `discord-ipc` (the Streaming patch only while CustomRPC runs), Discord's message cache.
 
 ## Core

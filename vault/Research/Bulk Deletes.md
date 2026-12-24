@@ -1,6 +1,6 @@
 # Bulk Deletes (MESSAGE_DELETE_BULK): kept by MessageLogger (stable 2.0.101989)
 
-Agent "bulk", 2026-12-22. Plan: [[Research/Open Items 2026-12-22]]. Offsets from vmaddr 0x100000000. [V] = read in the code, [G] = guess. **Unit-tested and read in the binary; not yet seen on screen.**
+Agent "bulk", 2026-12-22. Plan: [[Research/Open Items 2026-12-22]]. Offsets from vmaddr 0x100000000. [V] = read in the code, [G] = guess. **Seen on screen 2026-12-22 ([[Log/2026-12-22]]).**
 
 ## In short
 - Discord's bulk delete takes out **only the messages named in `ids`**. A message left out of the list isn't touched, so it needs no update. The updates MessageLogger used to ask for were never needed.

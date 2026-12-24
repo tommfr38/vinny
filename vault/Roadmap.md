@@ -49,8 +49,8 @@
 - [x] Narrow hook points: gateway.apply (+0x79533dc), ops.typing (+0x78d04bc); chat.composer still open
 - [x] First live hooks in Phoenix: counting probes, alongside Sunbird (gateway.apply 30 calls / 30 s)
 - [x] Read gateway.apply's arguments (event batch layout) to deliver events to Vinny's plugins
-- [ ] More points: composer, message row, server sidebar
-- [ ] Message rendering, server sidebar: unblock the 🔒 plugins
+- [x] More points: composer, message row, server sidebar
+- [ ] Message rendering, server sidebar: unblock the 🔒 plugins (hooks are there, see "Plugins on own hooks"; 83 plugins still blocked)
 
 ## Independent of Sunbird (D13)
 - [x] Step 1: not a Sunbird plugin; install goes to Vinny's own folder
@@ -59,7 +59,7 @@
 - [x] ~~Standalone macOS plugin settings window (`vinny ui`)~~ removed 2026-12-13: settings live in Discord
 - [x] Terminal plugin menu, searchable support status, typed settings and live reload
 - [x] Step 4a-1 · Vinny Settings section in Discord's sidebar (heading, 6 rows, icons, own click)
-- [ ] Step 4a-2 · Vinny pages in the settings content area. See [[Handoff Settings Pages]].
+- [ ] Step 4a-2 · Vinny pages in the settings content area (all pages work; only signed tables are left). See [[Handoff Settings Pages]].
   - [x] Content hook: a Vinny row shows its own (placeholder) page, highlighted
   - [x] Page title shows the row's name
   - [x] Discord's UI builders: div, text, settings row, button, switch and text field run (Vinny draws its own popups, so no modal)
@@ -105,6 +105,7 @@
   - [x] PinDMs (2026-12-24), seen on screen ([[Research/Pin DMs]])
   - [x] Ten small ones (2026-12-24, [[Research/Easy Ports]]): ShowAllMessageButtons, DontRoundMyTimestamps, ColorSighted, NoTypingAnimation, AlwaysExpandRoles, LoadingQuotes, DisableCallIdle, NoF1, NoPendingCount, NoOnboardingDelay. FixCodeblockGap isn't needed
   - [x] Their onboarding cover, message request and offer counts and AFK move seen too; a crash when idle in a server's voice channel fixed (2026-12-24)
+  - [ ] Of these not seen: DisableCallIdle's 5 hour limit and a real 10 minute idle on the final build, ColorSighted while streaming and in the status picker, NoTypingAnimation on forum cards, in a call's chat button and the member list, Cmd+Shift+H with NoF1
   - [ ] PinDMs: all DMs pinned, a muted group's menu, Alt+Shift+Up/Down, light theme, two windows, not seen yet
   - [x] ShowHiddenChannels, without names (2026-12-24), seen on screen ([[Research/Show Hidden Channels]])
   - [ ] ShowHiddenChannels: Active Now, a voice channel you can see but not join, being moved into a hidden one, not seen yet
@@ -138,7 +139,7 @@
 - [x] MessageLogger: messages from before Vinny started (2026-12-22, Discord's loaded copy)
 - [x] Message row hook (draw-time colours, redraw a row from any thread)
 - [x] Context menus: plugin items and taking Discord's out (`menus.rs`, 2026-12-16)
-- [ ] Next hooks: request layer
+- [ ] Next hooks: request layer (Discord's API), slash commands, decorations next to names, profile sections
 
 ## Vinny notifications
 - [x] Stack plugin and updater cards in the bottom-right corner of Discord. Use **Updater → Test Notification** for a timed card or **Preview Update** for an available-release card.

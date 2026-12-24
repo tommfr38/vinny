@@ -1,6 +1,6 @@
 # SendTimestamps: the button and its Timestamp Picker
 
-Stable 2.0.101989, offsets from vmaddr 0x100000000. [V] read in the code, [G] guess. Nothing here has been seen on screen yet.
+Stable 2.0.101989, offsets from vmaddr 0x100000000. [V] read in the code, [G] guess. Seen on screen 2026-12-22 ([[Log/2026-12-22]]).
 Code: `composer.rs` (buttons), `timestamp_picker.rs` (picker), `timestamp_input.rs` (the field's logic).
 
 ## Vencord (read on GitHub, 2026-12-22)

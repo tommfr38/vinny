@@ -1,5 +1,7 @@
 # MessageLogger: deleted media (plan and findings)
 
+> Agents wrote the sections below as they went, so "not seen live" in them was true then. What was seen on screen since: [[Log/2026-12-20]] and the audit in [[Vencord Parity]].
+
 Owner (2026-12-19): "the message logger doesnt log images, gifs or videos. how it should work: the name should be red, the image, gif or vid OR voice message should be gray and if you hover it has color." Then: "it logs gifs but not b&w and i bet it doesnt log pics vids or voice messages. subagents and solo work."
 
 ## What Vencord does (src/plugins/messageLogger, fetched 2026-12-19) [V]
