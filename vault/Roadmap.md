@@ -98,6 +98,7 @@
   - [x] ReadAllNotificationsButton and ServerListIndicators (2026-12-22), seen on screen ([[Research/Server List]])
   - [x] WhoReacted (2026-12-22), seen on screen, forums too ([[Research/Who Reacted]])
   - [x] WhoReacted: Hide Blocked People, its own switch, needs no other plugin (2026-12-22); not yet seen with someone really blocked
+  - [x] WhoReacted: Hide Blocked People asked with a session number instead of the account, so it hid nobody. Fixed 2026-12-24, seen on screen in chat, on a forum's gallery cards and in a forum's list, in a test build that took people as blocked for the real account ([[Research/Who Reacted]])
   - [x] Translate: DeepL and Kagi (2026-12-23), seen on screen with a stand-in server and the real refusals ([[Research/Translate DeepL and Kagi]]). Not tested with a real key, and that stays so: nobody will use them (owner, 2026-12-23)
   - [x] MessageClickActions (2026-12-24), seen on screen; Backspace really held during a click is the owner's check ([[Research/Message Click Actions]])
   - [x] BetterFolders (2026-12-24), seen on screen ([[Research/Better Folders]])

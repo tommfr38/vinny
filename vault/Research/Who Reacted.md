@@ -27,7 +27,7 @@ Discord stable 2.0.101989. Code: `crates/loader/src/who_reacted.rs`, `crates/vin
 | Card in a forum shown as a list | `+0x20d2a58` | (forum, which, window, context: app, then view). Other code than the gallery's cards, made of the chat's boxes |
 | Its reaction | `+0x212ef30` | (post, &entry of 0x98 bytes, view, app) -> box. The entry starts as the bar's; count +0x88, +0x8d the unused default one, +0x8e super |
 | What is pressed there | `+0x207bc20` | (window, app, &handler, &message). Forum messages, 0x60 bytes, attached by `+0x216e79c`; first word 0 or 1 = react |
-| Session of a window | `+0x95a0d48` | window, app. Name: account +0x30, `+0xbd1d5f0`(session+0x20) |
+| Session of a window | `+0x95a0d48` | window, app. Name: a session number +0x30 (not the account), `+0xbd1d5f0`(session+0x20). The account: `gateway::account_of` of the client in session+0x20 |
 | Profile at the mouse | `+0x2855298` | session's name, app, {in server, server, user} |
 
 ## How Vinny does it
@@ -42,7 +42,7 @@ Discord stable 2.0.101989. Code: `crates/loader/src/who_reacted.rs`, `crates/vin
 ## Differences from Vencord
 - At most 3 pictures, then "+N", as the owner asked (first 4, changed the same day). Vencord shows up to 5.
 - Discord is asked for 4 people, not 100: one spare. If two of them remove their reaction, 2 pictures and "+N" stay.
-- **Hide Blocked People** (off) is a fifth switch, Vinny's own: Vencord leaves blocked people out while NoBlockedMessages is on, but no plugin of Vinny's needs another. They are left out of "+N" too, as far as they are among the 4 people asked for; the spare moves up. Who is blocked comes from the gateway (`friends.rs`). Seen with one person taken as blocked in a test build, on and off at once [L]; the owner's account has nobody blocked as far as Vinny knows, so not with a real one.
+- **Hide Blocked People** (off) is a fifth switch, Vinny's own: Vencord leaves blocked people out while NoBlockedMessages is on, but no plugin of Vinny's needs another. They are left out of "+N" too, as far as they are among the 4 people asked for; the spare moves up. Who is blocked comes from the gateway (`friends.rs`). Until 2026-12-24 it asked for the blocked people of a session number and so hid nobody. Now it asks the session's client for its account when it looks (`blocked_by`), for chat, cards and lists alike. Seen in a test build that added people to the real account's blocked ones [L]: chat 193 from "+190" to "+189", a gallery card's 30 from "+27" to "+26", the spare moving up; list cards with 1, 3 and 2 people showed 0, 2 and 1. Seen before that with one person taken as blocked in a test build, on and off at once [L]; the owner's account has nobody blocked as far as Vinny knows, so not with a real one.
 - A forum card only knows its own reaction, so the Reaction Limit counts 1 there until the post was opened.
 - A super reaction's emoji in a post's bar is sometimes missing until the post is opened again. Discord does this too with all plugins off [L]. About as often either way: 1 of 6 times Vinny rebuilt the bar, 1 of 4 openings with all plugins off (few tries).
 - The chat's timeline view draws its reactions its own way and has no pictures.

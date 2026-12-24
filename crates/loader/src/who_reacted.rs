@@ -122,7 +122,7 @@ const LIST_CLICK: u64 = 0x5649_4e4e_5946_4143;
 /// In a card: its post, whose first message has the same id. In the context: the view.
 const CARD_POST: u64 = 0x318;
 const CARD_VIEW: u64 = 0x38;
-/// In a session: the first half of its name (the account) and what [`NAME_END`] takes.
+/// In a session: the first half of its name (a small number, seen 2026-12-24) and what [`NAME_END`] takes.
 pub(crate) const SESSION_ACCOUNT: u64 = 0x30;
 pub(crate) const SESSION_CLIENT: u64 = 0x20;
 /// In what [`MADE`] makes: its id, 5 and then a number.
@@ -218,7 +218,7 @@ const SEND_IN_THREADS: u64 = 1 << 38;
 struct Place { kinds: usize, app: u64, view: u64, name: [u64; 2], channel: u64 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Reaction { account: u64, message: u64, custom: Option<u64>, emoji: String, burst: bool }
+struct Reaction { /** The first half of its session's name: not the account's id. */ session: u64, message: u64, custom: Option<u64>, emoji: String, burst: bool }
 
 impl Reaction {
     /// The emoji as Discord's list has it: the character, or `name:id`.
@@ -486,7 +486,7 @@ unsafe extern "C-unwind" fn one(message: u64, props: *const u8, parts: *const u8
 }
 
 /// The reaction `props` are of, and how many people chose it.
-unsafe fn read(props: *const u8, message: u64, account: u64) -> Option<(Reaction, u32)> {
+unsafe fn read(props: *const u8, message: u64, session: u64) -> Option<(Reaction, u32)> {
     let word = |at: usize| (props.add(at) as *const u64).read();
     let (name, len) = (word(PROPS_NAME) as *const u8, word(PROPS_NAME + 8) as usize);
     if name.is_null() || len == 0 || len > 200 { return None; }
@@ -494,7 +494,7 @@ unsafe fn read(props: *const u8, message: u64, account: u64) -> Option<(Reaction
     let custom = (word(0) & 1 == 1).then(|| word(8));
     let emoji = if custom.is_some() { name.trim_matches(':') } else { name }.to_string();
     let count = (props.add(PROPS_COUNT) as *const u32).read();
-    Some((Reaction { account, message, custom, emoji, burst: props.add(PROPS_BURST).read() == 1 }, count))
+    Some((Reaction { session, message, custom, emoji, burst: props.add(PROPS_BURST).read() == 1 }, count))
 }
 
 /// What is ready for a reaction; looks after this draw if that may have changed.
@@ -620,7 +620,7 @@ unsafe extern "C-unwind" fn fill(pill: u64, content: *const u8) -> u64 {
 }
 
 /// The reaction of a card's entry as its tooltip names it, and its count.
-unsafe fn card_reaction(entry: u64, post: u64, account: u64) -> Option<(Reaction, u32)> {
+unsafe fn card_reaction(entry: u64, post: u64, session: u64) -> Option<(Reaction, u32)> {
     let bytes = safe_read(entry, 0x80)?;
     let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
     let half = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
@@ -632,7 +632,7 @@ unsafe fn card_reaction(entry: u64, post: u64, account: u64) -> Option<(Reaction
     let split = half(0x70) | half(0x74) | half(0x78) != 0;
     let normal = if split { half(0x70) } else { half(0x68).saturating_sub(half(0x6c)) };
     let emoji = if custom.is_some() { name.trim_matches(':').to_string() } else { name };
-    (!emoji.is_empty()).then_some((Reaction { account, message: post, custom, emoji, burst: burst > 0 }, normal + burst))
+    (!emoji.is_empty()).then_some((Reaction { session, message: post, custom, emoji, burst: burst > 0 }, normal + burst))
 }
 
 /// What Discord returns through x8.
@@ -765,7 +765,7 @@ extern "C" fn list_row(_: u64, regs: *const [u64; 9]) {
 }
 
 /// A reaction of a list's card, 0x98 bytes: starts as a bar's entry, with other counts.
-unsafe fn list_reaction(entry: u64, post: u64, account: u64) -> Option<(Reaction, u32)> {
+unsafe fn list_reaction(entry: u64, post: u64, session: u64) -> Option<(Reaction, u32)> {
     let bytes = safe_read(entry, 0x98)?;
     let word = |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
     let count = u32::from_le_bytes(bytes[0x88..0x8c].try_into().unwrap());
@@ -774,7 +774,7 @@ unsafe fn list_reaction(entry: u64, post: u64, account: u64) -> Option<(Reaction
     let name = String::from_utf8(safe_read(word(0x38) + 0x10, (word(0x40) as usize).min(200))?).ok()?;
     let custom = (word(0) == 1).then(|| word(8));
     let emoji = if custom.is_some() { name.trim_matches(':').to_string() } else { name };
-    (!emoji.is_empty()).then_some((Reaction { account, message: post, custom, emoji, burst: bytes[0x8e] != 0 }, count))
+    (!emoji.is_empty()).then_some((Reaction { session, message: post, custom, emoji, burst: bytes[0x8e] != 0 }, count))
 }
 
 type ListOne = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64) -> u64;
@@ -903,6 +903,11 @@ unsafe extern "C-unwind" fn picture_into(user: u64, in_server: u64, server: u64,
 #[cfg(not(target_arch = "aarch64"))]
 unsafe extern "C-unwind" fn picture_into(_: u64, _: u64, _: u64, _: u64, _: u64, _: *mut [u64; 3], _: u64) {}
 
+/// Whom the account of a client's slot has blocked; nobody while its account isn't known.
+fn blocked_by(client: u64, account_of: impl Fn(u64) -> Option<u64>) -> HashSet<u64> {
+    account_of(crate::gateway::client_key(client)).map(crate::friends::blocked).unwrap_or_default()
+}
+
 /// Looks at the reactions just drawn, on the main thread outside any draw.
 fn look() {
     let Some(wanted) = wanted() else { return };
@@ -911,7 +916,7 @@ fn look() {
         let Some(known) = STORE.with_borrow(|s| s.known.get(&reaction).cloned()) else { continue };
         let Some((_, client)) = (unsafe { client(&known.place) }) else { continue };
         let ids = unsafe { people(client, &reaction) };
-        let blocked = if wanted.without_blocked { crate::friends::blocked(reaction.account) } else { HashSet::new() };
+        let blocked = if wanted.without_blocked { blocked_by(client, crate::gateway::account_of) } else { HashSet::new() };
         let (kept, hidden) = without(ids.as_deref().unwrap_or(&[]), &blocked);
         let Some((server, writable, there)) = (unsafe { cached(client, known.place.channel, &kept) }) else { continue };
         let faces: Vec<Face> = there.iter().filter_map(|&user| Some(Face { user, picture: unsafe { picture(client, server, user) }? })).collect();
@@ -1123,7 +1128,7 @@ pub fn install_list(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), Stri
 mod tests {
     use super::*;
 
-    fn reaction(custom: Option<u64>, emoji: &str) -> Reaction { Reaction { account: 1, message: 2, custom, emoji: emoji.into(), burst: false } }
+    fn reaction(custom: Option<u64>, emoji: &str) -> Reaction { Reaction { session: 1, message: 2, custom, emoji: emoji.into(), burst: false } }
 
     #[test]
     fn an_emoji_is_named_as_discords_list_names_it() {
@@ -1208,6 +1213,22 @@ mod tests {
         let known = Known { count: 3, hidden: 1, ..Known::default() };
         assert_eq!(beyond(counted(&known), 2), None, "two pictures, and nothing that tells of the third");
         assert_eq!(beyond(counted(&Known { count: 9, ..known }), 3).as_deref(), Some("+5"));
+    }
+
+    #[test]
+    fn blocked_people_are_those_of_the_sessions_account() {
+        let (session, account, other) = (1, 9_200_001, 9_200_002);
+        for (me, who) in [(account, 7), (other, 8)] {
+            crate::friends::seen("READY", &format!(r#"{{"user":{{"id":"{me}"}},"relationships":[{{"id":"{who}","type":2}}]}}"#), None);
+        }
+        // A client's slot holds its `Arc`, by which the gateway knows the account.
+        let slots = [0xa0u64, 0xb0, 0xc0];
+        let known = |key| [(0xa0, account), (0xb0, other)].into_iter().find(|a| a.0 == key).map(|a| a.1);
+        let of = |slot: &u64| blocked_by(slot as *const u64 as u64, known);
+        assert_eq!(of(&slots[0]), HashSet::from([7]));
+        assert_eq!(of(&slots[1]), HashSet::from([8]), "the other account has its own");
+        assert!(of(&slots[2]).is_empty(), "its READY hasn't come yet");
+        assert!(crate::friends::blocked(session).is_empty(), "a session's number is no account");
     }
 
     #[test]
