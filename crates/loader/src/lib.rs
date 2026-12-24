@@ -24,6 +24,16 @@ mod own_removal;
 mod auth_sessions;
 mod link_stickers;
 mod link_transform;
+mod loading_quotes;
+mod call_idle;
+mod all_message_buttons;
+mod relative_time;
+mod status_shapes;
+mod typing_dots;
+mod expand_roles;
+mod no_f1;
+mod onboarding_delay;
+mod pending_counts;
 mod edit_last;
 mod folder_icon;
 mod folder_sidebar;
@@ -141,7 +151,7 @@ fn start() {
     log(&format!("vinny-loader {} in pid {} ({})", env!("CARGO_PKG_VERSION"), std::process::id(), std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
     if !is_main_process() { return; }
     // Vinny's core first (so hooks have somewhere to send work), then the hooks.
-    native::start(dir.join("storage.json"));
+    let started = native::start(dir.join("storage.json"));
     updater::on_start();
     #[cfg(target_os = "macos")]
     if std::env::var("VINNY_REQUEST_PERMISSIONS").as_deref() == Ok("1") {
@@ -149,6 +159,9 @@ fn start() {
     }
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     install_hooks();
+    // Discord goes on when this returns, and soon picks the quote for its loading screen: the
+    // plugins must have said theirs. They usually have by now; never waits long.
+    let _ = started.recv_timeout(std::time::Duration::from_secs(1));
 }
 
 /// Calls seen at each hook point (index = position in vinny_hook::points::POINTS).
@@ -583,6 +596,46 @@ fn install_hooks() {
     match pin_dms::install(&m, slide) {
         Ok(()) => log("hooked the DM list: PinDMs can pin DMs in categories"),
         Err(e) => log(&format!("PinDMs: the DM list stays as it is: {e}")),
+    }
+    match loading_quotes::install(&m, slide) {
+        Ok(()) => log("hooked the loading screen's quote: LoadingQuotes can pick it"),
+        Err(e) => log(&format!("LoadingQuotes: the loading screen keeps Discord's quotes: {e}")),
+    }
+    match call_idle::install(&m, slide) {
+        Ok(()) => log("hooked the idle timers of calls: DisableCallIdle can hold them"),
+        Err(e) => log(&format!("DisableCallIdle: Discord still ends idle calls: {e}")),
+    }
+    match all_message_buttons::install(&m, slide) {
+        Ok(()) => log("hooked what the hover bar may show: ShowAllMessageButtons can show all of it"),
+        Err(e) => log(&format!("ShowAllMessageButtons: Shift still decides: {e}")),
+    }
+    match relative_time::install(&m, slide) {
+        Ok(()) => log("hooked relative times: DontRoundMyTimestamps can round them down"),
+        Err(e) => log(&format!("DontRoundMyTimestamps: times stay as they are: {e}")),
+    }
+    match status_shapes::install(&m, slide) {
+        Ok(()) => log("hooked status shapes: ColorSighted can make them discs"),
+        Err(e) => log(&format!("ColorSighted: statuses keep their shapes: {e}")),
+    }
+    match typing_dots::install(&m, slide) {
+        Ok(()) => log("hooked the typing dots: NoTypingAnimation can hold them still"),
+        Err(e) => log(&format!("NoTypingAnimation: the dots keep moving: {e}")),
+    }
+    match expand_roles::install(&m, slide) {
+        Ok(()) => log("hooked role lists: AlwaysExpandRoles can expand them"),
+        Err(e) => log(&format!("AlwaysExpandRoles: role lists stay as they are: {e}")),
+    }
+    match no_f1::install(&m, slide) {
+        Ok(()) => log("hooked the shortcuts: NoF1 can switch F1 off"),
+        Err(e) => log(&format!("NoF1: F1 still opens the help page: {e}")),
+    }
+    match onboarding_delay::install(&m, slide) {
+        Ok(()) => log("found the onboarding cover's timer: NoOnboardingDelay can skip it"),
+        Err(e) => log(&format!("NoOnboardingDelay: the cover keeps its delay: {e}")),
+    }
+    match pending_counts::install(&m, slide) {
+        Ok(()) => log("hooked the counts of requests: NoPendingCount can hide them"),
+        Err(e) => log(&format!("NoPendingCount: the counts stay: {e}")),
     }
     match who_reacted::install(&m, slide) {
         Ok(()) => log("hooked reactions: WhoReacted can show who reacted"),

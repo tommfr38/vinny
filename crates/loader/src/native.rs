@@ -554,7 +554,8 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs"];
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs",
+    "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -786,6 +787,10 @@ pub struct NativeHost {
     hidden_channels: HashMap<u32, vinny::core::HiddenChannels>,
     /// Handles of plugins that pin DMs (PinDMs).
     pin_dms: std::collections::HashSet<u32>,
+    /// Handles of plugins that bring their own loading quotes (LoadingQuotes).
+    loading_quotes: std::collections::HashSet<u32>,
+    /// Tweaks of Discord that are on, by handle ([`set_tweak`]).
+    tweaks: HashMap<u32, String>,
     /// Handles of statuses shown (CustomRPC): one at a time.
     activities: std::collections::HashSet<u32>,
     quiet: bool,
@@ -971,6 +976,8 @@ impl Host for NativeHost {
         if self.folders.remove(&handle.0).is_some() { self.publish_folders(); }
         if self.hidden_channels.remove(&handle.0).is_some() { self.publish_hidden_channels(); }
         if self.pin_dms.remove(&handle.0) && !self.quiet { crate::pin_dms::set(None); }
+        if self.loading_quotes.remove(&handle.0) && !self.quiet { crate::loading_quotes::set(None); }
+        if let Some(id) = self.tweaks.remove(&handle.0) && !self.quiet && !self.tweaks.values().any(|t| *t == id) { set_tweak(&id, false); }
         if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
@@ -1084,6 +1091,14 @@ impl Host for NativeHost {
         if !self.quiet { crate::pin_dms::set(Some(pinned)); }
         Ok(h)
     }
+    fn loading_quotes(&mut self, _: u32, quotes: vinny::plugins::loading_quotes::Quotes) -> Result<Handle, String> {
+        // The hooks go in after the plugins start; where one is refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.loading_quotes.insert(h.0);
+        if !self.quiet { crate::loading_quotes::set(Some(crate::loading_quotes::Settings { discord: quotes.discord, own: quotes.own })); }
+        Ok(h)
+    }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String> {
         // Only "you're typing" is on Vinny's own hooks so far (ops.typing).
         if route != Route::Typing { return Err(NOT_YET.into()); }
@@ -1104,7 +1119,14 @@ impl Host for NativeHost {
     fn command(&mut self, _: u32, _: &str, _: &str, _: &[Param]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn menu_action(&mut self, _: u32, _: MenuTarget, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
-    fn tweak(&mut self, _: &str) -> Result<Handle, String> { Err(NOT_YET.into()) }
+    fn tweak(&mut self, id: &str) -> Result<Handle, String> {
+        // The hooks go in after the plugins start; where one is refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !TWEAKS.iter().any(|(t, _)| *t == id) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        self.tweaks.insert(h.0, id.to_string());
+        if !self.quiet { set_tweak(id, true); }
+        Ok(h)
+    }
     fn rewrite(&mut self, tag: u32, event: &str) -> Result<Handle, String> {
         // Changed when Discord starts parsing a batch (`gateway.prepare`). The hook is
         // installed after the plugins start; where it's refused the log says so.
@@ -1588,12 +1610,34 @@ impl Vinny {
     }
 }
 
+/// The tweaks Vinny's own hooks can do, and their switches.
+const TWEAKS: &[(&str, fn(bool))] = &[
+    ("all-message-buttons", crate::all_message_buttons::set),
+    ("relative-times-down", crate::relative_time::set),
+    ("plain-status-shapes", crate::status_shapes::set),
+    ("still-typing-dots", crate::typing_dots::set),
+    ("expand-profile-roles", crate::expand_roles::set),
+    ("stay-in-idle-calls", crate::call_idle::set),
+    ("no-f1", crate::no_f1::set),
+    ("no-onboarding-delay", crate::onboarding_delay::set),
+    ("hide-friend-request-count", crate::pending_counts::set_friends),
+    ("hide-message-request-count", crate::pending_counts::set_messages),
+    ("hide-offer-count", crate::pending_counts::set_offers),
+];
+
+fn set_tweak(id: &str, on: bool) {
+    if let Some((_, set)) = TWEAKS.iter().find(|(t, _)| *t == id) { set(on); }
+}
+
 /// Starts the vinny thread; hooks reach it with [`send`].
-pub fn start(store_path: PathBuf) {
+/// Answers (or hangs up) once the plugins have started.
+pub fn start(store_path: PathBuf) -> std::sync::mpsc::Receiver<()> {
+    let (started, answer) = std::sync::mpsc::channel();
     let (tx, rx) = std::sync::mpsc::channel();
     let _ = TX.set(Mutex::new(tx));
     let spawned = std::thread::Builder::new().name("vinny".into()).spawn(move || {
         let mut v = Vinny::boot(store_path);
+        let _ = started.send(());
         let rows = describe(&v.rt);
         *shown() = rows;
         let (running, total) = (v.rt.plugins().filter(|p| p.running).count(), v.rt.plugins().count());
@@ -1602,6 +1646,7 @@ pub fn start(store_path: PathBuf) {
         v.run(rx);
     });
     if let Err(e) = spawned { crate::log(&format!("couldn't start the vinny thread: {e}")); }
+    answer
 }
 
 /// The signed-in user's ID from READY (whole payload or just "d"). Once a session.
@@ -2248,8 +2293,10 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["BetterFolders", "BetterSessions", "ClearURLs", "CustomRPC", "FakeNitro", "GameActivityToggle", "MessageClickActions", "MessageLogger",
-            "PinDMs", "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "SendTimestamps", "ServerListIndicators", "ShowHiddenChannels", "SilentTyping", "TextReplace", "Translate", "Unindent", "WhoReacted"]);
+        assert_eq!(works, ["AlwaysExpandRoles", "BetterFolders", "BetterSessions", "ClearURLs", "ColorSighted", "CustomRPC", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro",
+            "GameActivityToggle", "LoadingQuotes", "MessageClickActions", "MessageLogger", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoTypingAnimation", "PinDMs",
+            "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "SendTimestamps", "ServerListIndicators", "ShowAllMessageButtons", "ShowHiddenChannels",
+            "SilentTyping", "TextReplace", "Translate", "Unindent", "WhoReacted"]);
     }
 
     #[test]

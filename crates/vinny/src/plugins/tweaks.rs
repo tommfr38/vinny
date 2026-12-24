@@ -20,8 +20,14 @@ impl Plugin for Tweak {
 
 pub fn all() -> Vec<Tweak> {
     vec![
-        Tweak { name: "NoF1", description: "Disables the F1 help shortcut", category: Category::Utility, vencord: "noF1", id: "no-f1" },
+        Tweak { name: "NoF1", description: "Disables F1 help bind.", category: Category::Utility, vencord: "noF1", id: "no-f1" },
         Tweak { name: "AlwaysExpandRoles", description: "Always expands the role list in profile popouts", category: Category::Appearance, vencord: "alwaysExpandRoles", id: "expand-profile-roles" },
+        Tweak { name: "ShowAllMessageButtons", description: "Always show all message buttons no matter if you are holding the shift key or not.", category: Category::Chat, vencord: "showAllMessageButtons", id: "all-message-buttons" },
+        Tweak { name: "DontRoundMyTimestamps", description: "Always rounds relative timestamps down, so 7.6y becomes 7y instead of 8y", category: Category::Appearance, vencord: "dontRoundMyTimestamps", id: "relative-times-down" },
+        Tweak { name: "ColorSighted", description: "Removes the colorblind-friendly icons from statuses, just like 2015-2017 Discord", category: Category::Appearance, vencord: "colorSighted", id: "plain-status-shapes" },
+        Tweak { name: "NoTypingAnimation", description: "Disables the CPU-intensive typing dots animation", category: Category::Appearance, vencord: "noTypingAnimation", id: "still-typing-dots" },
+        Tweak { name: "DisableCallIdle", description: "Disables automatically getting kicked from a DM voice call after 3 minutes and being moved to an AFK voice channel.", category: Category::Utility, vencord: "disableCallIdle", id: "stay-in-idle-calls" },
+        Tweak { name: "NoOnboardingDelay", description: "Skips the slow and annoying onboarding delay", category: Category::Utility, vencord: "noOnboardingDelay", id: "no-onboarding-delay" },
         Tweak { name: "GifPaste", description: "Picking a GIF inserts its link into the chat box instead of sending it", category: Category::Chat, vencord: "gifPaste", id: "gif-paste" },
         Tweak { name: "ViewIcons", description: "Save avatars and icons from their menus", category: Category::Utility, vencord: "viewIcons", id: "save-avatars" },
     ]
@@ -90,14 +96,13 @@ impl Plugin for TweakNumber {
 pub fn sets() -> Vec<TweakSet> {
     vec![
         TweakSet {
-            name: "DisableCallIdle", description: "Stops Discord from ending DM calls or moving you to the AFK channel when you're idle",
-            category: Category::Utility, vencord: "disableCallIdle",
-            switches: &[("dmCall", "Stay in DM calls", "keep-dm-calls"), ("guildAfk", "Don't get moved to the AFK channel", "no-afk-move")],
-        },
-        TweakSet {
-            name: "NoPendingCount", description: "Hides the badge counts of incoming friend requests and message requests",
+            name: "NoPendingCount", description: "Removes the ping count of incoming friend requests, message requests, and nitro offers.",
             category: Category::Appearance, vencord: "noPendingCount",
-            switches: &[("friendRequests", "Hide the friend request count", "hide-friend-request-count"), ("messageRequests", "Hide the message request count", "hide-message-request-count")],
+            switches: &[
+                ("hideFriendRequestsCount", "Hide incoming friend requests count", "hide-friend-request-count"),
+                ("hideMessageRequestsCount", "Hide message requests count", "hide-message-request-count"),
+                ("hidePremiumOffersCount", "Hide nitro offers count", "hide-offer-count"),
+            ],
         },
     ]
 }

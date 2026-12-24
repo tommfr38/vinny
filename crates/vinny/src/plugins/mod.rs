@@ -14,6 +14,7 @@ pub mod custom_rpc;
 pub mod dearrow;
 pub mod fake_nitro;
 pub mod link_transform;
+pub mod loading_quotes;
 pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod game_activity_toggle;
@@ -101,6 +102,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(better_folders::BetterFolders),
         Box::new(show_hidden_channels::ShowHiddenChannels),
         Box::new(pin_dms::PinDms),
+        Box::new(loading_quotes::LoadingQuotes),
         Box::new(platform_indicators::PlatformIndicators::default()),
         Box::new(silent_message_toggle::SilentMessageToggle),
         Box::new(show_me_your_name::ShowMeYourName),

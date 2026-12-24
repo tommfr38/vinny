@@ -103,6 +103,8 @@
   - [x] BetterFolders (2026-12-24), seen on screen ([[Research/Better Folders]])
   - [ ] BetterFolders: right-click menus and drag and drop in the second list, a fullscreen call and a real logout, not seen yet
   - [x] PinDMs (2026-12-24), seen on screen ([[Research/Pin DMs]])
+  - [x] Ten small ones (2026-12-24, [[Research/Easy Ports]]): ShowAllMessageButtons, DontRoundMyTimestamps, ColorSighted, NoTypingAnimation, AlwaysExpandRoles, LoadingQuotes, DisableCallIdle, NoF1, NoPendingCount, NoOnboardingDelay. FixCodeblockGap isn't needed
+  - [ ] Of these not seen yet: the onboarding cover, message request and offer counts, the AFK move
   - [ ] PinDMs: all DMs pinned, a muted group's menu, Alt+Shift+Up/Down, light theme, two windows, not seen yet
   - [x] ShowHiddenChannels, without names (2026-12-24), seen on screen ([[Research/Show Hidden Channels]])
   - [ ] ShowHiddenChannels: Active Now, a voice channel you can see but not join, being moved into a hidden one, not seen yet

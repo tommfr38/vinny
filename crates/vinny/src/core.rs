@@ -829,6 +829,8 @@ pub trait Host {
     /// the menus of DMs pin them (Vencord's PinDMs). The host changes the categories as the user
     /// clicks and saves them as the plugin's settings.
     fn pin_dms(&mut self, _tag: u32, _pinned: crate::plugins::pin_dms::Pinned) -> Result<Handle, String> { Err("can't change Discord's DM list here".into()) }
+    /// Picks the quote on Discord's loading screen from these, until released.
+    fn loading_quotes(&mut self, _tag: u32, _quotes: crate::plugins::loading_quotes::Quotes) -> Result<Handle, String> { Err("can't change Discord's loading screen here".into()) }
     fn intercept(&mut self, tag: u32, route: Route) -> Result<Handle, String>;
     /// A UI slot (e.g. "account-actions") Vinny fills with [`Plugin::widget`].
     fn mount(&mut self, tag: u32, slot: &str) -> Result<Handle, String>;
@@ -1044,6 +1046,11 @@ impl Ctx<'_> {
     /// Has DMs pinned in the user's categories ([`Host::pin_dms`]).
     pub fn pin_dms(&mut self, pinned: crate::plugins::pin_dms::Pinned) -> Result<(), String> {
         let r = self.host.pin_dms(self.tag(0), pinned);
+        self.own(r)
+    }
+    /// Has the loading screen show one of these quotes ([`Host::loading_quotes`]).
+    pub fn loading_quotes(&mut self, quotes: crate::plugins::loading_quotes::Quotes) -> Result<(), String> {
+        let r = self.host.loading_quotes(self.tag(0), quotes);
         self.own(r)
     }
     /// Sees outgoing requests on `route`; Vinny calls [`Plugin::on_request`].
@@ -1702,6 +1709,7 @@ pub mod tests {
             Ok(h)
         }
         fn pin_dms(&mut self, tag: u32, _: crate::plugins::pin_dms::Pinned) -> Result<Handle, String> { self.grant(tag) }
+        fn loading_quotes(&mut self, tag: u32, _: crate::plugins::loading_quotes::Quotes) -> Result<Handle, String> { self.grant(tag) }
         fn hidden_channels(&mut self, tag: u32, show: HiddenChannels) -> Result<Handle, String> {
             let h = self.grant(tag)?;
             self.hidden_channels.insert(h, show);
