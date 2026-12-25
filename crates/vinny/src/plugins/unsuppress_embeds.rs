@@ -1,66 +1,56 @@
-//! UnsuppressEmbeds (port of Vencord's): brings back embeds that were removed
-//! (suppressed) from a message, from the message menu.
+//! UnsuppressEmbeds (port of Vencord's, by rad and HypedDomi): "Suppress Embeds" and "Unsuppress
+//! Embeds" in the message menu. The host draws it and has Discord send it (`suppress_embeds.rs`).
 
 use serde_json::Value;
 
-use crate::core::{Category, Config, Ctx, Effect, HttpMethod, MessageInfo, Plugin, ThenFx};
+use crate::core::{Category, Ctx, Plugin};
 
 /// Discord's SUPPRESS_EMBEDS message flag.
 pub const SUPPRESS_EMBEDS: u64 = 1 << 2;
 
-fn done(status: u16, _: &str) -> Vec<Effect> {
-    vec![Effect::Toast(match status {
-        200..=299 => "Embeds restored".into(),
-        403 => "You can't edit this message's embeds".into(),
-        s => format!("Couldn't restore the embeds ({s})"),
-    })]
-}
+pub fn label(suppressed: bool) -> &'static str { if suppressed { "Unsuppress Embeds" } else { "Suppress Embeds" } }
 
-/// The request that clears SUPPRESS_EMBEDS, or why there's nothing to do.
-pub fn unsuppress(msg: &MessageInfo) -> Result<Effect, &'static str> {
-    let json: Value = msg.json.as_deref().and_then(|j| serde_json::from_str(j).ok()).unwrap_or_default();
-    let flags = json.get("flags").and_then(Value::as_u64).unwrap_or(0);
-    if flags & SUPPRESS_EMBEDS == 0 { return Err("This message's embeds aren't hidden"); }
-    let (Some(channel), Some(id)) = (msg.channel, msg.id) else { return Err("Couldn't tell which message this is") };
-    Ok(Effect::Request {
-        method: HttpMethod::Patch,
-        path: format!("/channels/{channel}/messages/{id}"),
-        body: Some(serde_json::json!({ "flags": flags & !SUPPRESS_EMBEDS }).to_string()),
-        then: ThenFx::new(done),
-    })
+/// Whether the item shows for this message (Discord's JSON), and if so whether its embeds are
+/// suppressed now. `may_embed`: a private channel, or you have Embed Links there.
+pub fn offer(message: &str, me: u64, may_embed: bool) -> Option<bool> {
+    let m: Value = serde_json::from_str(message).ok()?;
+    let any = |m: &Value| m["embeds"].as_array().is_some_and(|e| !e.is_empty());
+    // Discord leaves no flags out. Anything else isn't known, so nothing is offered.
+    let flags = match &m["flags"] { Value::Null => 0, f => f.as_u64()? };
+    let suppressed = flags & SUPPRESS_EMBEDS != 0;
+    if !suppressed && !any(&m) && !m["message_snapshots"].as_array().is_some_and(|s| s.iter().any(|s| any(&s["message"]))) { return None; }
+    let author = &m["author"]["id"];
+    let author = author.as_u64().or_else(|| author.as_str()?.parse().ok())?;
+    (author != me || may_embed).then_some(suppressed)
 }
 
 pub struct UnsuppressEmbeds;
 
 impl Plugin for UnsuppressEmbeds {
     fn name(&self) -> &'static str { "UnsuppressEmbeds" }
-    fn description(&self) -> &'static str { "Restore embeds that were removed from a message" }
+    fn description(&self) -> &'static str { "Allows you to unsuppress embeds in messages" }
     fn category(&self) -> Category { Category::Chat }
     fn vencord(&self) -> Option<&'static str> { Some("unsuppressEmbeds") }
-    fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.message_action(0, "Unsuppress Embeds", &[]) }
-    fn on_message_action(&self, _: u16, _: Option<u32>, msg: &MessageInfo, _: &Config) -> Vec<Effect> {
-        vec![unsuppress(msg).unwrap_or_else(|why| Effect::Toast(why.into()))]
-    }
+    fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.tweak("unsuppress-embeds") }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn msg(flags: u64) -> MessageInfo {
-        MessageInfo { id: Some(9), channel: Some(3), guild: None, author: None, content: None, json: Some(format!(r#"{{"flags":{flags}}}"#)) }
-    }
-
     #[test]
-    fn clears_only_the_suppress_flag() {
-        let Ok(Effect::Request { method, path, body, then }) = unsuppress(&msg(4 | 64)) else { panic!() };
-        assert_eq!((method, path.as_str(), body.as_deref()), (HttpMethod::Patch, "/channels/3/messages/9", Some(r#"{"flags":64}"#)));
-        assert_eq!((then.0)(200, "{}"), vec![Effect::Toast("Embeds restored".into())]);
-        assert_eq!((then.0)(403, ""), vec![Effect::Toast("You can't edit this message's embeds".into())]);
-    }
-
-    #[test]
-    fn nothing_to_do() {
-        assert_eq!(UnsuppressEmbeds.on_message_action(0, None, &msg(0), &Config::default()), vec![Effect::Toast("This message's embeds aren't hidden".into())]);
+    fn offered_as_vencord_does() {
+        let of = |rest: &str, may| offer(&format!(r#"{{"author":{{"id":"9"}},{rest}}}"#), 9, may);
+        assert_eq!(of(r#""embeds":[{}],"flags":0"#, true), Some(false));
+        assert_eq!(of(r#""embeds":[{}]"#, true), Some(false), "no flags at all");
+        assert_eq!(of(r#""embeds":[],"flags":68"#, true), Some(true));
+        assert_eq!(of(r#""embeds":[],"flags":64"#, true), None, "nothing to hide or bring back");
+        assert_eq!(of(r#""embeds":[],"message_snapshots":[{"message":{"embeds":[]}},{"message":{"embeds":[{}]}}]"#, true), Some(false), "a forward's");
+        assert_eq!(of(r#""embeds":[{}],"flags":"x""#, true), None);
+        // Your own message needs Embed Links; someone else's doesn't.
+        assert_eq!(of(r#""embeds":[{}],"flags":4"#, false), None);
+        assert_eq!(offer(r#"{"author":{"id":"8"},"embeds":[{}],"flags":4}"#, 9, false), Some(true));
+        assert_eq!(offer("nonsense", 9, true), None);
+        assert_eq!((label(true), label(false)), ("Unsuppress Embeds", "Suppress Embeds"));
     }
 }

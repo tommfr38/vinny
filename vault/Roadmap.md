@@ -117,6 +117,8 @@
   - [x] MessageLogger: kept deletes are red on an account with a custom Nitro theme too (2026-12-24, [[Log/2026-12-24]])
   - [x] Six right-click menu plugins (2026-12-25, [[Research/Menu Plugins]]): CopyEmojiMarkdown, CopyUserURLs, ReplaceGoogleSearch, ReverseImageSearch, ViewIcons and ViewRaw, seen on screen
   - [ ] Of these not seen: ViewIcons' large icon at a DM's start, default and animated avatars, a group without an icon, another person's large banner and Save in the viewer; the reaction picker's menu; a custom emoji that doesn't move; embeds and videos; menus with Developer Mode off
+  - [x] Eight message plugins ([[Research/Message Plugins]]): built and seen on screen 2026-12-25
+  - [ ] NoBlockedMessages: see it hide a blocked person's messages (needs someone blocked, the owner's to do)
   - [x] Port to 2.0.102170 ([[Research/Port 2.0.102170]]): 2026-12-25, checked on screen; what wasn't seen is listed there
   - [x] The launcher said "Discord Phoenix isn't installed" when macOS refused it Discord's folder ([[Log/2026-12-23]]); it now says that macOS blocked the folder and where to allow it (2026-12-25)
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw

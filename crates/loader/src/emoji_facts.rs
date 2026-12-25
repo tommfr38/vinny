@@ -248,7 +248,7 @@ fn find(cache: u64, ids: &[u64]) -> Result<Vec<Found>, &'static str> {
 }
 
 /// A list of ids in the cache.
-fn id_list(ptr: u64, len: u64) -> Result<Vec<u64>, &'static str> {
+pub(crate) fn id_list(ptr: u64, len: u64) -> Result<Vec<u64>, &'static str> {
     let odd = "a list of roles isn't where Vinny expects it";
     if len == 0 { return Ok(vec![]); }
     if len > MOST_ROLES || !ptr.is_multiple_of(8) { return Err(odd); }

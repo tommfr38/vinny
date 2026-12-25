@@ -401,7 +401,7 @@ unsafe fn close(window: u64, app: u64) {
 ///
 /// # Safety
 /// Inside an update of `pane`, on Discord's UI thread, with its window.
-unsafe fn in_box(pane: u64, app: u64, window: u64, text: Option<&str>) -> bool {
+pub(crate) unsafe fn in_box(pane: u64, app: u64, window: u64, text: Option<&str>) -> bool {
     let Some((state, vtable)) = word(pane + PANE_BOX).and_then(|id| crate::question::entity(app, id)) else { return false };
     let Some(type_of) = word(vtable + 0x18).filter(|&f| f != 0) else { return false };
     let type_of: TypeIdOf = std::mem::transmute(type_of as usize);

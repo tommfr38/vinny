@@ -27,7 +27,7 @@
 //! logged, only lengths.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Once, OnceLock};
 
 use vinny::core::{EmojiFacts, Outgoing, Place, Question, StickerFacts, StickerGif, Verdict, Wait};
@@ -71,6 +71,28 @@ const CHECKED: [Range; 13] = [
     DROP_MESSAGE, TOO_LONG, TOO_LONG_CHECK, TOO_LONG_COUNT, ALLOC, FREE,
 ];
 
+/// `(pane, channel, *link, *_, *_, window, cx)`: sends a GIF picked, and owns the link (a
+/// `String`), which becomes the message's text. Hooked for SilentMessageToggle only.
+const SEND_GIF: Range = (0x3c8522c, 0x3c855e8, 0xe01439bddd8383a2);
+/// Where Discord takes a leading `@silent` off and sets the message's flag 0x1000 instead, before
+/// the grey row and the request are made: the strip (two functions), and the tasks that call it
+/// for a text (a GIF's too) and for files (two of them, and the request's maker).
+const SILENT: [Range; 6] = [
+    (0xe2eaffc, 0xe2eb050, 0xd8dc714ba6845f18),
+    (0xe2eb050, 0xe2eb158, 0x81c1c53598a096c5),
+    (0xba62740, 0xba65640, 0x437f414730d10ff7),
+    (0xaf5fa68, 0xaf62cd4, 0x3f4986424d932913),
+    (0xaf85bc8, 0xaf88e24, 0xf6072a877bb9e3ad),
+    (0xbd95cb8, 0xbd965a8, 0x1519550a86f5a83d),
+];
+/// The GIF's own task, and the three steps from there to the text's.
+const GIF_TASK: [Range; 4] = [
+    (0x3bae6fc, 0x3baf14c, 0x9537f341137ef6f8),
+    (0x3b90010, 0x3b9014c, 0x85bf35723766219f),
+    (0xbc107c0, 0xbc108a8, 0xb1b66fa3be480104),
+    (0xba624a4, 0xba62740, 0xba827e80eee21e73),
+];
+
 /// The pane's client from `cx`, as `TOO_LONG` gets it: `(cx) -> &store`.
 const STORE: Range = (0x3d06ea0, 0x3d06f2c, 0xb58bd51cf4b4fd59);
 /// `(cache, channel id) -> (1, server id)` or `(0, _)`. Takes and gives back
@@ -106,6 +128,7 @@ struct Text { cap: usize, ptr: *mut u8, len: usize }
 #[repr(C)]
 struct Maybe { some: u64, value: u64 }
 
+type SendGif = unsafe extern "C-unwind" fn(u64, u64, *mut Text, u64, u64, u64, u64);
 type Send = unsafe extern "C-unwind" fn(u64, u64, *const u8, usize, *mut u8, u64, u64);
 
 /// Discord's functions, where they are in this process.
@@ -172,6 +195,9 @@ struct ServerOf {
 static DISCORD: OnceLock<Discord> = OnceLock::new();
 /// Discord's `SEND`, as moved by the hook.
 static ORIGINAL: AtomicU64 = AtomicU64::new(0);
+static GIF_ORIGINAL: AtomicU64 = AtomicU64::new(0);
+/// Whether [`SILENT`] is what this build has.
+static CAN_SILENCE: AtomicBool = AtomicBool::new(false);
 
 /// What to do with the message once the plugins have answered.
 #[derive(Debug, PartialEq, Eq)]
@@ -528,6 +554,53 @@ unsafe fn drive_after(discord: &Discord, pane: u64, channel: u64, message: *mut 
     true
 }
 
+/// `typed` as Discord sends it silently, as if `@silent` had been typed first. `None`: it was.
+fn silenced(typed: &str) -> Option<String> {
+    let space = |c: char| c.is_whitespace() || c == '\u{feff}';
+    if typed.strip_prefix("@silent").is_some_and(|rest| rest.is_empty() || rest.starts_with(space)) { return None; }
+    Some(if typed.is_empty() { "@silent".into() } else { format!("@silent {typed}") })
+}
+
+/// Makes the message silent (SilentMessageToggle): Discord's own `@silent` in front of its text,
+/// after the plugins, where nobody sees it; Discord takes it off again and sets the flag
+/// ([`SILENT`]). `Some(true)`: it is silent. `Some(false)`: nothing to make silent (a slash
+/// command). `None`: nothing is sent, and the message is freed.
+///
+/// # Safety
+/// As [`go_on`], after it said to go on.
+unsafe fn silence(discord: &Discord, pane: u64, message: *mut u8, cx: u64) -> Option<bool> {
+    // Its first word says what it is, whatever else can't be read.
+    if message.is_null() || text_at(unsafe { (message as *const i64).read() }).is_none() { return Some(false); }
+    let found = unsafe { find_text(message) }.and_then(|(text, files)| Some((text, files, catch_unwind(|| unsafe { copy(text) }).ok()??)));
+    let why = match found {
+        // A message that should be silent never goes out loud.
+        None => "the text isn't where Vinny expects it, so it can't be made silent",
+        Some((text, files, typed)) => match silenced(&typed) {
+            None => return Some(true),
+            // Discord counts a text without its `@silent`, but one with files with it.
+            Some(new) if files && unsafe { (discord.too_long)(pane, new.as_ptr(), new.len(), cx) } != 0 => "with files, @silent makes the text too long; Discord says so",
+            Some(new) if unsafe { put(discord, text, &new) } => return Some(true),
+            Some(_) => "no memory to make it silent",
+        },
+    };
+    unsafe { (discord.drop_message)(message) };
+    say(|| format!("{why}; nothing was sent and the box keeps everything"));
+    None
+}
+
+/// A GIF picked: silent too while SilentMessageToggle's bell is on.
+unsafe extern "C-unwind" fn send_gif(pane: u64, channel: u64, link: *mut Text, a3: u64, a4: u64, window: u64, cx: u64) {
+    if crate::silent_message::on() && let Some(discord) = DISCORD.get() {
+        let new = catch_unwind(|| unsafe { copy(link) }).ok().flatten().map(|l| silenced(&l));
+        match new {
+            Some(new) if new.as_ref().is_none_or(|n| unsafe { put(discord, link, n) }) => { say(|| "a GIF goes silently".into()); crate::silent_message::sent(); }
+            _ => say(|| "a GIF couldn't be made silent; it goes as Discord sends it".into()),
+        }
+    }
+    let original: SendGif = unsafe { std::mem::transmute(GIF_ORIGINAL.load(Ordering::Relaxed) as usize) };
+    unsafe { original(pane, channel, link, a3, a4, window, cx) }
+}
+
 unsafe extern "C-unwind" fn send(pane: u64, channel: u64, typed: *const u8, typed_len: usize, message: *mut u8, window: u64, cx: u64) {
     // FakeNitro's Drive files waiting for a message: their own switch, on only while some wait
     // (they don't need a plugin that changes text to be on).
@@ -549,7 +622,17 @@ unsafe extern "C-unwind" fn send(pane: u64, channel: u64, typed: *const u8, type
             return;
         }
     }
+    // After the plugins, as nobody should see it; before the links, whose length check counts it.
+    let silent = crate::silent_message::on() && match DISCORD.get().map(|d| unsafe { silence(d, pane, message, cx) }) {
+        Some(None) => return,
+        Some(Some(silent)) => silent,
+        None => false,
+    };
     if drive && let Some(discord) = DISCORD.get() && !unsafe { drive_after(discord, pane, channel, message, cx) } { return; }
+    if silent {
+        say(|| "the message goes silently".into());
+        crate::silent_message::sent();
+    }
     unsafe { crate::send_wait::gone(pane, channel, cx) };
     let original: Send = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Relaxed) as usize) };
     unsafe { original(pane, channel, typed, typed_len, message, window, cx) }
@@ -594,8 +677,25 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     let hook = unsafe { vinny_hook::inline::install(at(SEND), send as *const () as usize)? };
     ORIGINAL.store(hook.original as u64, Ordering::Relaxed);
     std::mem::forget(hook);
+    CAN_SILENCE.store(SILENT.into_iter().all(known), Ordering::Relaxed);
+    if !can_silence() { say(|| "Discord's @silent isn't what Vinny knows; SilentMessageToggle has no button".into()); }
+    else if let Err(e) = unsafe { install_gif(m, at(SEND_GIF)) } { say(|| format!("SilentMessageToggle: a GIF picked isn't silent: {e}")); }
     Ok(())
 }
+
+unsafe fn install_gif(m: &vinny_hook::macho::MachO, at: usize) -> Result<(), String> {
+    if let Some(r) = GIF_TASK.into_iter().chain([SEND_GIF]).find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
+        return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", r.0));
+    }
+    vinny_hook::points::hookable(m, m.text_base + SEND_GIF.0)?;
+    let hook = unsafe { vinny_hook::inline::install(at, send_gif as *const () as usize)? };
+    GIF_ORIGINAL.store(hook.original as u64, Ordering::Relaxed);
+    std::mem::forget(hook);
+    Ok(())
+}
+
+/// Whether a message can be made silent here.
+pub fn can_silence() -> bool { CAN_SILENCE.load(Ordering::Relaxed) }
 
 /// Whether [`install`] hooked the send.
 pub fn hooked() -> bool { ORIGINAL.load(Ordering::Relaxed) != 0 }
@@ -748,6 +848,32 @@ mod tests {
         let d = discord();
         let p = m.as_mut_ptr() as *mut u8;
         unsafe { drive_before(&d, CHANNEL, p) && go_on(&d, |t, _, _, _| ask(t), PANE, CHANNEL, p, WINDOW, 0xc0) && drive_after(&d, PANE, CHANNEL, p, 0xc0) }
+    }
+
+    #[test]
+    fn a_silent_message_has_discords_own_prefix() {
+        let d = discord();
+        let run = |m: &mut [u64; 9]| unsafe { silence(&d, PANE, m.as_mut_ptr() as *mut u8, 0xc0) };
+        for (tag, typed, want) in [(TEXT, "hi", "@silent hi"), (TEXT_WITH_FILES, "hi", "@silent hi"), (TEXT_WITH_FILES, "", "@silent"),
+            (TEXT, "@silent hi", "@silent hi"), (TEXT, "@silent", "@silent"), (TEXT, "@silently", "@silent @silently")] {
+            let mut m = message(tag, typed);
+            assert_eq!((run(&mut m), text(&m).as_str()), (Some(true), want));
+            finish(m);
+        }
+        // Discord counts it only with files: then its notice, and nothing is sent.
+        let long = "a".repeat(1995);
+        let mut m = message(TEXT, &long);
+        assert_eq!(run(&mut m), Some(true));
+        finish(m);
+        seen(|s| s.dropped = 0);
+        assert_eq!(run(&mut message(TEXT_WITH_FILES, &long)), None);
+        assert_eq!(seen(|s| (s.dropped, s.live.len())), (1, 0), "freed once");
+        // A slash command isn't touched.
+        let mut m = message(7, "x");
+        let before = m;
+        assert_eq!(run(&mut m), Some(false));
+        assert_eq!(m, before);
+        unsafe { free(m[2] as *mut u8, m[1] as usize, 1) };
     }
 
     #[test]
@@ -1225,10 +1351,10 @@ mod tests {
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let known = |m: &vinny_hook::macho::MachO, range: Range| crate::settings_menu::section_hash(m, range) == Some(range.2);
-        for range in CHECKED.into_iter().chain([STORE, SERVER_OF, DROP_STRINGS]) {
+        for range in CHECKED.into_iter().chain([STORE, SERVER_OF, DROP_STRINGS, SEND_GIF]).chain(SILENT).chain(GIF_TASK) {
             assert!(known(&m, range), "+{:#x}", range.0);
         }
-        vinny_hook::points::hookable(&m, m.text_base + SEND.0).unwrap();
+        for f in [SEND, SEND_GIF] { vinny_hook::points::hookable(&m, m.text_base + f.0).unwrap(); }
         let text = m.section("__TEXT", "__text").unwrap();
         for range in [SEND, DROP_STRINGS] {
             let mut other = file.clone();

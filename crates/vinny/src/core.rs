@@ -146,7 +146,7 @@ pub struct MenuPlan { pub items: Vec<MenuItem>, pub hide: Vec<&'static str> }
 
 /// An icon for a message hover-toolbar button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HoverIcon { History, Translate, Raw }
+pub enum HoverIcon { History, Translate, Raw, Mention }
 
 /// A message hover-toolbar button a running plugin shows (Vencord's
 /// `messagePopoverButton`): `label` is its tooltip.
@@ -304,11 +304,8 @@ pub enum Outgoing { Send, Edit }
 pub enum RequestVerdict {
     Keep,
     Drop,
-    NoReplyPing,
     /// New names for the request's uploads, in order (`None` keeps a name).
     RenameUploads(Vec<Option<String>>),
-    /// Send without notifying anyone; `content` replaces the text if set.
-    Silent { content: Option<String> },
 }
 
 /// An intercepted request, as a plugin sees it.

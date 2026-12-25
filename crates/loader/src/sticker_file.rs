@@ -193,6 +193,7 @@ unsafe fn owned(discord: &Discord, bytes: &[u8]) -> Option<Owned> {
 /// `pane` and `cx` as the send hook was given them, on Discord's UI thread,
 /// with no lock of Discord's held (the add takes the cache's and the uploads').
 pub unsafe fn add(pane: u64, gif: StickerGif, bytes: &[u8], cx: u64) -> Option<bool> {
+    crate::file_names::keep(&gif.file_name());
     unsafe { add_named(pane, &gif.file_name(), bytes, cx) }
 }
 

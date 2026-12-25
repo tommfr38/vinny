@@ -246,6 +246,13 @@ unsafe extern "C-unwind" fn dispatch(pane: u64, item: *const u8, source: u64, st
             },
         )));
     }
+    // Sent at once a sticker has no text, so nothing to carry SilentMessageToggle's "@silent":
+    // through the box and Enter it passes the send hook.
+    if stage & 1 == 0 && crate::silent_message::on() && PICKING.with(|p| {
+        let picking = p.get().is_some();
+        if picking { p.set(Some(Forced::Still)); }
+        picking
+    }) { stage = 1; }
     unsafe { original(pane, item, source, stage, has_nonce, nonce, cx) }
 }
 

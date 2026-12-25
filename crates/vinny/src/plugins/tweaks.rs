@@ -28,7 +28,7 @@ pub fn all() -> Vec<Tweak> {
         Tweak { name: "NoTypingAnimation", description: "Disables the CPU-intensive typing dots animation", category: Category::Appearance, vencord: "noTypingAnimation", id: "still-typing-dots" },
         Tweak { name: "DisableCallIdle", description: "Disables automatically getting kicked from a DM voice call after 3 minutes and being moved to an AFK voice channel.", category: Category::Utility, vencord: "disableCallIdle", id: "stay-in-idle-calls" },
         Tweak { name: "NoOnboardingDelay", description: "Skips the slow and annoying onboarding delay", category: Category::Utility, vencord: "noOnboardingDelay", id: "no-onboarding-delay" },
-        Tweak { name: "GifPaste", description: "Picking a GIF inserts its link into the chat box instead of sending it", category: Category::Chat, vencord: "gifPaste", id: "gif-paste" },
+        Tweak { name: "GifPaste", description: "Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly sending it", category: Category::Chat, vencord: "gifPaste", id: "gif-paste" },
     ]
 }
 
@@ -59,13 +59,16 @@ impl Plugin for TweakSet {
 }
 
 /// A plugin that takes one numbered tweak: `{prefix}{value}`, value clamped to `range`.
+/// `key` is Vencord's name for the setting where it has one.
 pub struct TweakNumber {
     pub name: &'static str,
     pub description: &'static str,
     pub category: Category,
     pub vencord: &'static str,
+    pub key: &'static str,
     pub title: &'static str,
     pub help: &'static str,
+    pub kind: OptKind,
     pub prefix: &'static str,
     pub range: (i64, i64),
     pub default: i64,
@@ -84,10 +87,12 @@ impl Plugin for TweakNumber {
     fn category(&self) -> Category { self.category }
     fn vencord(&self) -> Option<&'static str> { Some(self.vencord) }
     fn options(&self) -> Vec<Opt> {
-        vec![Opt { key: "value", title: self.title, description: self.help, kind: OptKind::Number(self.default as f64) }]
+        vec![Opt { key: self.key, title: self.title, description: self.help, kind: self.kind.clone() }]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
-        let id = self.id(ctx.config.num("value"));
+        // Saved as a number, or as text where the settings page has a text box for it.
+        let value = ctx.config.get(self.key).and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()));
+        let id = self.id(value.unwrap_or(f64::NAN));
         ctx.tweak(&id)
     }
 }
@@ -109,12 +114,13 @@ pub fn sets() -> Vec<TweakSet> {
 pub fn numbers() -> Vec<TweakNumber> {
     vec![
         TweakNumber {
-            name: "MoreQuickReactions", description: "Shows more quick reactions in the message hover bar", category: Category::Chat, vencord: "moreQuickReactions",
-            title: "Quick reactions", help: "How many of your most used emojis the hover bar shows, from 1 to 20", prefix: "quick-reactions-", range: (1, 20), default: 6,
+            name: "MoreQuickReactions", description: "Increases the number of reactions available in the Quick React hover menu", category: Category::Chat, vencord: "moreQuickReactions",
+            // Text: the settings page can't edit an `OptKind::Number`.
+            key: "reactionCount", title: "Reaction Count", help: "Number of reactions (0-42)", kind: OptKind::Text("5"), prefix: "quick-reactions-", range: (0, 42), default: 5,
         },
         TweakNumber {
             name: "NotificationVolume", description: "Plays notification, call and other app sounds quieter", category: Category::Utility, vencord: "notificationVolume",
-            title: "Volume", help: "How loud app sounds play, from 0 to 100 percent", prefix: "sound-volume-", range: (0, 100), default: 50,
+            key: "value", title: "Volume", help: "How loud app sounds play, from 0 to 100 percent", kind: OptKind::Number(50.0), prefix: "sound-volume-", range: (0, 100), default: 50,
         },
     ]
 }
@@ -130,6 +136,7 @@ mod tests {
         assert_eq!(v.id(400.0), "sound-volume-100");
         assert_eq!(v.id(-3.0), "sound-volume-0");
         assert_eq!(v.id(f64::NAN), "sound-volume-50");
-        assert_eq!(numbers()[0].id(0.0), "quick-reactions-1");
+        let q = &numbers()[0];
+        assert_eq!([0.0, 5.0, 99.0, f64::NAN].map(|n| q.id(n)), ["quick-reactions-0", "quick-reactions-5", "quick-reactions-42", "quick-reactions-5"]);
     }
 }

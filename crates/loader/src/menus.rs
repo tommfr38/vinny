@@ -207,6 +207,14 @@ fn subject(kind: MenuKind, r: &[u64; 9]) -> Option<MenuSubject> {
     Some(s)
 }
 
+/// The channel and message a message menu is about, from its props; only where the cache's lock
+/// is known to be free before the builder runs ([`MESSAGE_WITNESSES`]).
+pub(crate) fn message_ids(props: u64) -> Option<(u64, u64)> {
+    if !TEXT.load(std::sync::atomic::Ordering::Relaxed) { return None; }
+    let p = safe_read(props.checked_add(MESSAGE_PROPS_IDS)?, 16)?;
+    Some((id(word(&p, 0))?, id(word(&p, 1))?))
+}
+
 /// The text selected in the message a menu opens on, from the menu's props.
 pub(crate) fn selected(props: u64) -> Option<String> {
     if !TEXT.load(std::sync::atomic::Ordering::Relaxed) { return None; }
@@ -610,6 +618,8 @@ pub(crate) enum Line {
     /// The same for a menu that has no view behind it, such as the media viewer's: it leaves out
     /// a click handler that asks for one.
     Viewless(Rich),
+    /// The same in red.
+    Red(Rich),
     /// An item that opens `lines` beside it.
     Sub { id: &'static str, label: String, icon: Option<u16>, lines: Vec<Line> },
 }
@@ -630,6 +640,8 @@ pub(crate) enum Place {
     InsteadOf(&'static str),
     /// `group.splice(-1, 0, item)` with Copy ID's group: before that group's last item; without one, [`Place::BeforeLast`].
     BeforeLastItem,
+    /// `group.splice(i - 1, 0, item)`, `i` being where this item is in its group: before the one above it. The first of its group: before the group's last. Nowhere without it.
+    OneBefore(&'static str),
 }
 
 /// Discord's icons these items use: `Link`, `Image`, `Copy`, `MagnifyingGlass`, `AngleBrackets`, and the box with an arrow.
@@ -703,10 +715,11 @@ unsafe fn line(f: &Fns, l: &Line) -> Option<Item> { unsafe {
             (item.0.as_mut_ptr() as *mut u8).add(0x20 + ENTRY_COLOUR).write(*colour as u8);
             Some(item)
         }
-        Line::Rich(r) | Line::Viewless(r) => {
+        Line::Rich(r) | Line::Viewless(r) | Line::Red(r) => {
             let mut item = act_item(f, || string(r.label.as_ptr(), r.label.len()), r.act.clone())?;
             if matches!(l, Line::Viewless(_)) { (item.0[1], item.0[3]) = (VIEWLESS, &ACT_VIEWLESS as *const VTable as u64); }
             name_entry(&mut item, 0x20, r.id, r.icon);
+            if matches!(l, Line::Red(_)) { (item.0.as_mut_ptr() as *mut u8).add(0x20 + ENTRY_COLOUR).write(DANGER); }
             Some(item)
         }
         Line::Sub { id, label, icon, lines } => {
@@ -758,6 +771,11 @@ unsafe fn add_with(f: &Fns, out: u64, place: Place, lines: &[Line]) -> usize { u
         Place::BeforeLastItem if copy_id().is_some() => (group_end(copy_id().unwrap_or(0)) - 1, false, false),
         Place::BeforeLast | Place::BeforeLastItem => { let i = last(); (i, i > 0 && !is_sep(i - 1), true) }
         Place::GroupOf(id) => { let Some(i) = find(id) else { return 0 }; (group_end(i), false, false) }
+        Place::OneBefore(id) => {
+            let Some(i) = find(id) else { return 0 };
+            let start = (0..i).rev().find(|&n| is_sep(n)).map_or(0, |n| n + 1);
+            (if i > start { i - 1 } else { group_end(i) - 1 }, false, false)
+        }
         Place::InsteadOf(id) => { let (Some(i), Some(_)) = (find(id), f.drop_item) else { return 0 }; (i, false, false) }
     };
     let mut new: Vec<Item> = lines.iter().filter_map(|l| line(f, l)).collect();
@@ -1609,6 +1627,12 @@ mod tests {
         assert_eq!(put(&message, &[(Place::InsteadOf("search-google"), &["s"])]).0, "reply | copy-link tts | s | copy-id");
         assert_eq!(DROPPED.with(|d| d.borrow().clone()), [5], "Discord's own is dropped, once");
         assert_eq!(put(&message, &[(Place::InsteadOf("nothing"), &["s"])]), (message.join(" "), 0));
+        let delete = |spec: &[&'static str]| put(spec, &[(Place::OneBefore("delete"), &["s"])]).0;
+        assert_eq!(delete(&["a", "|", "b", "report", "delete", "|", "copy-id"]), "a | b s report delete | copy-id");
+        assert_eq!(delete(&["a", "|", "report", "delete"]), "a | s report delete");
+        assert_eq!(delete(&["a", "|", "delete", "|", "b"]), "a | s delete | b", "alone: splice(-1)");
+        assert_eq!(delete(&["delete", "b", "c"]), "delete b s c", "first: splice(-1)");
+        assert_eq!(delete(&["a", "|", "b"]), "a | b", "no Delete, no item");
         assert_eq!(put(&[], &[(Place::End, &["vc-a"])]).1, 0, "an empty menu stays empty");
 
         let sub = Line::Sub { id: "vc-sub", label: "Search Text".into(), icon: Some(icons::SEARCH), lines: vec![rich("a"), rich("b")] };
@@ -1617,6 +1641,9 @@ mod tests {
         assert_eq!((item.0[0], item_id(item.0.as_ptr() as u64).as_deref()), (SUBMENU, Some("vc-sub")));
         assert_eq!(u16::from_le_bytes([bytes[SUBMENU_ENTRY + ENTRY_ICON], bytes[SUBMENU_ENTRY + ENTRY_ICON + 1]]), icons::SEARCH);
         unsafe { drop_lines((item.0[1] + 16) as *mut Vec<Line>) };
+        let red = unsafe { line(&f, &Line::Red(Rich { id: "r", label: "x".into(), icon: None, act: std::rc::Rc::new(|_, _| ()) })) }.unwrap();
+        assert_eq!((unsafe { *(red.0.as_ptr() as *const u8).add(0x20 + ENTRY_COLOUR) }, item_id(red.0.as_ptr() as u64).as_deref()), (DANGER, Some("r")));
+        unsafe { drop_act((red.0[2] + 16) as *mut Act) };
         // The media viewer calls an item's click with (closure, window, app), and only if it asks for no view.
         let seen = std::rc::Rc::new(std::cell::Cell::new((0, 0)));
         let to = seen.clone();

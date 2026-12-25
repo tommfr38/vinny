@@ -86,7 +86,7 @@ const READY: Keep = Obj(&[
     // Your own name: with two accounts signed in, a plugin can say which one it means.
     ("user", Obj(&[("id", Id), ("username", Text), ("global_name", Text), ("premium_type", Num)])),
     ("users", List(&USER)),
-    ("relationships", List(&Obj(&[("id", Id), ("user_id", Id), ("type", Num), ("user", USER)]))),
+    ("relationships", List(&Obj(&[("id", Id), ("user_id", Id), ("type", Num), ("user_ignored", Flag), ("user", USER)]))),
     ("private_channels", List(&Obj(&[("id", Id), ("type", Num), ("name", Text), ("recipient_ids", List(&Id)), ("recipients", List(&Obj(&[("id", Id)])))]))),
     ("guilds", List(&GUILD)),
     // The members of each server, in the order of `guilds`; only yours stay.
@@ -299,7 +299,7 @@ mod tests {
             "users": [{"id": "42", "username": "amy", "global_name": "Amy", "avatar": "S3CRET"}, {"id": "43", "username": "bo", "email": "S3CRET"}],
             "relationships": [
                 {"id": "42", "user_id": "42", "type": 1, "nickname": "S3CRET", "since": "S3CRET"},
-                {"id": "43", "type": 2},
+                {"id": "43", "type": 2, "user_ignored": false},
                 {"id": "44", "type": 1, "user": {"id": "44", "username": "cy", "phone": "S3CRET"}}
             ],
             "private_channels": [{"id": "90", "type": 3, "name": "group", "recipient_ids": ["42", "43"], "last_message_id": "5", "icon": "S3CRET", "safety_warnings": ["S3CRET"]}],
@@ -331,7 +331,7 @@ mod tests {
             "user": {"id": "1", "username": "me", "global_name": "Me", "premium_type": 2},
             "relationships": [
                 {"id": "42", "user_id": "42", "type": 1, "user": {"id": "42", "username": "amy", "global_name": "Amy"}},
-                {"id": "43", "type": 2, "user": {"id": "43", "username": "bo"}},
+                {"id": "43", "type": 2, "user_ignored": false, "user": {"id": "43", "username": "bo"}},
                 {"id": "44", "type": 1, "user": {"id": "44", "username": "cy"}},
             ],
             "private_channels": [{"id": "90", "type": 3, "name": "group", "recipient_ids": ["42", "43"],

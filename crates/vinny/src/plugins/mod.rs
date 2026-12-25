@@ -98,7 +98,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(no_profile_themes::NoProfileThemes),
         Box::new(new_guild_settings::NewGuildSettings::default()),
         Box::new(message_logger::MessageLogger::default()),
-        Box::new(no_blocked_messages::NoBlockedMessages::default()),
+        Box::new(no_blocked_messages::NoBlockedMessages),
         Box::new(translate::Translate),
         Box::new(plain_folder_icon::PlainFolderIcon),
         Box::new(better_folders::BetterFolders),

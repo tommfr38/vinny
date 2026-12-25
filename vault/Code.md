@@ -65,13 +65,13 @@ Today's are guarded constants at the top of each module in `crates/loader/src`.
 Offsets above are from the Development build; stable's come from the same string finders or from `builds.rs`.
 
 ## Tests
-- `cargo test --workspace`: 967 pass on 2026-12-25 (vinny 376, loader 574, hook 8, launcher 9), no warnings. Frozen-build checks: 76 pass. **Never run the loader's whole `--ignored` set**: `drive::tests::live_upload_to_a_real_drive` uses the real Google Drive connected to Vinny. Add `--skip live`.
-- `cargo test --release -p vinny-loader -- --ignored --skip drive::tests`: 76 frozen-build checks, every guard against the kept copy of stable 2.0.102170.
+- `cargo test --workspace`: 986 pass on 2026-12-25 (vinny 375, loader 594, hook 8, launcher 9), no warnings. Frozen-build checks: 82 pass. **Never run the loader's whole `--ignored` set**: `drive::tests::live_upload_to_a_real_drive` uses the real Google Drive connected to Vinny. Add `--skip live`.
+- `cargo test --release -p vinny-loader -- --ignored --skip drive::tests`: 82 frozen-build checks, every guard against the kept copy of stable 2.0.102170.
 - The latest numbers are in the newest `Log/` note; the macOS permission setup is in [[Claude Handoff 2026-12-13]].
 
 ## Running it
 `cargo xtask install`, then `~/Library/Application Support/Vinny/vinny`. Log: `~/Library/Application Support/Vinny/loader.log`. Settings: `storage.json` next to it.
-37 of 70 plugins are available (`vinny plugins` lists them). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
+45 of 70 plugins are available (`vinny plugins` lists them). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
 
 Settings are changed in Discord (Plugins page popups) or with the `vinny` command. The loader polls for changes every two seconds and preserves unrelated plugins’ state.
 

@@ -26,9 +26,15 @@ mod link_stickers;
 mod link_transform;
 mod loading_quotes;
 mod call_idle;
+mod file_names;
+mod gif_paste;
 mod all_message_buttons;
+mod quick_mention;
+mod quick_reactions;
 mod relative_time;
 mod status_shapes;
+mod suppress_embeds;
+mod no_blocked;
 mod typing_dots;
 mod expand_roles;
 mod no_f1;
@@ -74,6 +80,8 @@ mod picture_menu;
 mod translation_row;
 mod typing;
 mod composer;
+mod reply_ping;
+mod silent_message;
 mod panel;
 mod raw_data;
 mod raw_dialog;
@@ -559,6 +567,14 @@ fn install_hooks() {
         Ok(()) => log("found Discord's own message actions: MessageClickActions can use them"),
         Err(e) => log(&format!("MessageClickActions does nothing: {e}")),
     }
+    match suppress_embeds::install(&m, slide) {
+        Ok(()) => log("hooked Discord's own flags request: UnsuppressEmbeds can use it both ways"),
+        Err(e) => log(&format!("UnsuppressEmbeds adds nothing: {e}")),
+    }
+    match reply_ping::install(&m, slide) {
+        Ok(()) => log("hooked starting a reply: NoReplyMention can say whether it pings"),
+        Err(e) => log(&format!("NoReplyMention: replies start as Discord has them: {e}")),
+    }
     match menus::install(&m, slide) {
         Ok(hooked) => log(&format!("hooked context menus for plugin items: {}", if hooked.is_empty() { "none".into() } else { hooked.join(", ") })),
         Err(e) => log(&format!("context menu items off: {e}")),
@@ -630,6 +646,17 @@ fn install_hooks() {
         Ok(()) => log("hooked the loading screen's quote: LoadingQuotes can pick it"),
         Err(e) => log(&format!("LoadingQuotes: the loading screen keeps Discord's quotes: {e}")),
     }
+    match gif_paste::install(&m, slide) {
+        Ok(()) => log("hooked the GIF picker's picks: GifPaste can put them in the box"),
+        Err(e) => log(&format!("GifPaste: a picked GIF is still sent: {e}")),
+    }
+    match file_names::install(&m, slide) {
+        Ok(()) => {
+            log("hooked sent files: AnonymiseFileNames can rename them");
+            if let Err(e) = file_names::install_button(&m, slide) { log(&format!("AnonymiseFileNames: no button on waiting files: {e}")); }
+        }
+        Err(e) => log(&format!("AnonymiseFileNames: files keep their names: {e}")),
+    }
     match call_idle::install(&m, slide) {
         Ok(()) => log("hooked the idle timers of calls: DisableCallIdle can hold them"),
         Err(e) => log(&format!("DisableCallIdle: Discord still ends idle calls: {e}")),
@@ -638,6 +665,10 @@ fn install_hooks() {
         Ok(()) => log("hooked what the hover bar may show: ShowAllMessageButtons can show all of it"),
         Err(e) => log(&format!("ShowAllMessageButtons: Shift still decides: {e}")),
     }
+    match quick_reactions::install(&m, slide) {
+        Ok(()) => log("hooked the hover bar's quick reactions: MoreQuickReactions can show more"),
+        Err(e) => log(&format!("MoreQuickReactions: the hover bar keeps Discord's three: {e}")),
+    }
     match relative_time::install(&m, slide) {
         Ok(()) => log("hooked relative times: DontRoundMyTimestamps can round them down"),
         Err(e) => log(&format!("DontRoundMyTimestamps: times stay as they are: {e}")),
@@ -645,6 +676,10 @@ fn install_hooks() {
     match status_shapes::install(&m, slide) {
         Ok(()) => log("hooked status shapes: ColorSighted can make them discs"),
         Err(e) => log(&format!("ColorSighted: statuses keep their shapes: {e}")),
+    }
+    match no_blocked::install(&m, slide) {
+        Ok(()) => log("hooked the chat's groups of blocked messages: NoBlockedMessages can hide them"),
+        Err(e) => log(&format!("NoBlockedMessages: blocked messages stay as they are: {e}")),
     }
     match typing_dots::install(&m, slide) {
         Ok(()) => log("hooked the typing dots: NoTypingAnimation can hold them still"),
@@ -682,6 +717,11 @@ fn install_hooks() {
     match timestamp_picker::install(&m, slide) {
         Ok(()) => log("timestamp picker: found Discord's timestamp text and the chat box's insert"),
         Err(e) => log(&format!("timestamp picker off (no button in the message bar): {e}")),
+    }
+    // QuickMention's button in the hover bar: calls Discord's functions, hooks none. After what it uses.
+    match quick_mention::install(&m, slide) {
+        Ok(()) => log("QuickMention: found what its button needs"),
+        Err(e) => log(&format!("QuickMention: no button in the hover bar: {e}")),
     }
     // PinDMs' "New Category": calls Discord's functions, hooks none.
     match category_dialog::install(&m, slide) {

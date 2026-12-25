@@ -149,6 +149,8 @@ static BUILD: Build = Build {
 mod props {
     /// Their size: the caller's last field is the byte at +0x8b.
     pub const SIZE: usize = 0x90;
+    /// How many quick reactions (a Vec at +0x0, 0xf0-byte items).
+    pub const QUICK_LEN: usize = 0x10;
     /// The message's id (u64).
     pub const MESSAGE_ID: usize = 0x58;
     /// The extras' length (a Vec of one-byte kinds at +0x18 cap, +0x20 ptr).
@@ -224,13 +226,17 @@ fn icon(icon: HoverIcon) -> u16 {
         // The "文A" of Discord's own Translate menu item.
         HoverIcon::Translate => crate::menus::TRANSLATE,
         HoverIcon::Raw => crate::menus::icons::BRACKETS,
+        // `At`, the "@" in a circle.
+        HoverIcon::Mention => 0x26,
     }
 }
 
 /// ViewRaw's kinds, as bits from [`FIRST`]: its clicks and places go to `raw_dialog.rs`, which knows right clicks too.
 static RAW: AtomicU64 = AtomicU64::new(0);
+/// QuickMention's, the same: its clicks go to `quick_mention.rs`, on this thread.
+static MENTION: AtomicU64 = AtomicU64::new(0);
 const _: () = assert!(SLOTS <= 64);
-fn is_raw(kind: u8) -> bool { kind >= FIRST && kind < FIRST + SLOTS as u8 && RAW.load(Ordering::Relaxed) >> (kind - FIRST) & 1 != 0 }
+fn is_in(kinds: &AtomicU64, kind: u8) -> bool { kind >= FIRST && kind < FIRST + SLOTS as u8 && kinds.load(Ordering::Relaxed) >> (kind - FIRST) & 1 != 0 }
 
 /// One plugin button, ready to build.
 struct Planned { kind: u8, id: &'static str, label: &'static str, icon: u16 }
@@ -246,15 +252,24 @@ fn subject(message: u64) -> MenuSubject {
     MenuSubject { kind: MenuKind::Message, message_id: Some(message), me: crate::gateway::screen_account(), ..Default::default() }
 }
 
-fn plan(message: u64, buttons: &[HoverButton]) -> Plan {
-    // Without its data ViewRaw's button could only fail.
-    let buttons = buttons.iter().filter(|b| b.icon != HoverIcon::Raw || crate::raw_data::ready()).filter_map(|b| {
+fn plan(message: u64, hide: bool, buttons: &[HoverButton]) -> Plan {
+    let buttons = buttons.iter().filter(|b| match b.icon {
+        // Without its data ViewRaw's button could only fail.
+        HoverIcon::Raw => crate::raw_data::ready(),
+        // As in Vencord: not on a message kept after its delete, nor where you can't send.
+        HoverIcon::Mention => !hide && crate::quick_mention::shows(message),
+        _ => true,
+    }).filter_map(|b| {
         let Some((kind, id)) = slot(b.tag) else {
             static FULL: std::sync::Once = std::sync::Once::new();
             FULL.call_once(|| crate::log("hover toolbar: too many plugin buttons; the rest aren't shown"));
             return None;
         };
-        if b.icon == HoverIcon::Raw { RAW.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
+        match b.icon {
+            HoverIcon::Raw => { RAW.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
+            HoverIcon::Mention => { MENTION.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
+            _ => {}
+        }
         Some(Planned { kind, id, label: b.label, icon: icon(b.icon) })
     }).collect();
     Plan { message, buttons }
@@ -286,8 +301,21 @@ unsafe fn nothing() -> u64 {
     }
 }
 
-/// Discord's bar builder, replaced.
+/// Discord's bar builder, replaced. It only borrows the quick reactions, so it sees the
+/// first few of them (MoreQuickReactions), and the row keeps and later frees them all.
 unsafe extern "C-unwind" fn bar(props: *mut u8, theme: u64, scale: u64) -> u64 {
+    unsafe {
+        let len = props.add(props::QUICK_LEN) as *mut u64;
+        let all = len.read();
+        len.write(all.min(crate::quick_reactions::shown()));
+        let built = with_buttons(props, theme, scale);
+        len.write(all);
+        built
+    }
+}
+
+/// The bar with the plugins' buttons.
+unsafe fn with_buttons(props: *mut u8, theme: u64, scale: u64) -> u64 {
     let original: unsafe extern "C-unwind" fn(*mut u8, u64, u64) -> u64 = unsafe { std::mem::transmute(BAR.load(Ordering::Relaxed) as usize) };
     let message = unsafe { (props.add(props::MESSAGE_ID) as *const u64).read_unaligned() };
     // Vinny's part runs inside Discord's draw: a panic in it must not unwind
@@ -299,7 +327,7 @@ unsafe extern "C-unwind" fn bar(props: *mut u8, theme: u64, scale: u64) -> u64 {
         // The row is drawn again when the text is.
         s.text = crate::message_text::for_hover(&s);
         let buttons = crate::native::hover_buttons(s);
-        (hide, if !hide && buttons.is_empty() { None } else { Some(plan(message, &buttons)) })
+        (hide, if !hide && buttons.is_empty() { None } else { Some(plan(message, hide, &buttons)) })
     });
     let (hide, plan) = match decided {
         Ok((_, None)) => return unsafe { original(props, theme, scale) },
@@ -375,6 +403,8 @@ enum Ours {
     /// ViewRaw's button under this message: its place, or a click on it.
     RawAt(u64, [f32; 4]),
     Raw(u64),
+    /// A click on QuickMention's button under this message.
+    Mention(u64),
     /// A plugin button's click: (message id, tag).
     Click(u64, u32),
 }
@@ -401,8 +431,9 @@ unsafe fn ours(message: *const u64) -> Ours {
     // Discord's kinds are under 0x10 and 0xff is none: anything from FIRST up
     // is Vinny's, and Discord must never see it.
     if kind < FIRST || kind == 0xff { return Ours::No; }
-    if is_raw(kind) { return unsafe { let id = data.add(2).read(); if click { Ours::Raw(id) } else { Ours::RawAt(id, (data.add(3) as *const [f32; 4]).read()) } }; }
+    if is_in(&RAW, kind) { return unsafe { let id = data.add(2).read(); if click { Ours::Raw(id) } else { Ours::RawAt(id, (data.add(3) as *const [f32; 4]).read()) } }; }
     if !click { return Ours::Bounds; }
+    if is_in(&MENTION, kind) { return Ours::Mention(unsafe { data.add(2).read() }); }
     if kind == crate::translation_row::DISMISS_KIND { return Ours::Dismiss(unsafe { data.add(2).read() }); }
     if kind == FACE_KIND { return Ours::Face(unsafe { data.add(2).read() }); }
     match tag_of(kind) {
@@ -426,6 +457,7 @@ unsafe fn caught(message: *const u64, window: u64, app: u64) -> bool {
         Ours::Face(token) => { crate::who_reacted::clicked(token, app); true }
         Ours::Dismiss(id) => { crate::translation_row::dismissed(id); true }
         Ours::Raw(id) => { crate::raw_dialog::pressed(id, false, window, app); true }
+        Ours::Mention(id) => { crate::quick_mention::pressed(id, window, app); true }
         Ours::RawAt(id, at) => { crate::raw_dialog::placed(id, at, window, app); true }
         Ours::Bounds => true,
         Ours::No => false,
@@ -522,6 +554,27 @@ mod tests {
             assert_eq!((c.add(props::MESSAGE_ID) as *const u64).read_unaligned(), 0x15f7_4688_fd82_008e);
             assert_eq!(c.add(0x8a).read(), 1, "the rest is copied as it was");
         }
+    }
+
+    #[test]
+    fn a_bar_draws_the_first_quick_reactions_and_the_row_keeps_all() {
+        /// Stands for Discord's builder: how many it saw.
+        unsafe extern "C-unwind" fn saw(props: *mut u8, _: u64, _: u64) -> u64 { unsafe { (props.add(props::QUICK_LEN) as *const u64).read() } }
+        BAR.store(saw as *const () as u64, Ordering::Relaxed);
+        let mut props = [0u64; props::SIZE / 8];
+        let mut draw = |all| {
+            props[props::QUICK_LEN / 8] = all;
+            let seen = unsafe { bar(props.as_mut_ptr() as *mut u8, 0, 0) };
+            assert_eq!(props[props::QUICK_LEN / 8], all, "the row's own list is as it was");
+            seen
+        };
+        assert_eq!((draw(42), draw(2)), (3, 2), "off: Discord's three");
+        for (count, seen) in [(5, 5), (0, 0), (42, 42)] {
+            crate::quick_reactions::set(Some(count));
+            assert_eq!(draw(42), seen);
+        }
+        crate::quick_reactions::set(None);
+        assert_eq!(draw(42), 3);
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.

@@ -19,10 +19,10 @@ pub fn set_search(on: bool) { SEARCH.store(on, Ordering::Relaxed); }
 
 /// What a message menu's props say, read before its builder uses them up.
 #[derive(Default)]
-pub struct Props { selected: Option<String>, image: Option<String> }
+pub struct Props { selected: Option<String>, image: Option<String>, embeds: Option<crate::suppress_embeds::Found> }
 
 pub fn props(at: u64) -> Props {
-    Props { selected: SEARCH.load(Ordering::Relaxed).then(|| crate::menus::selected(at)).flatten().filter(|t| !t.is_empty()), image: crate::picture_menu::clicked(at) }
+    Props { selected: SEARCH.load(Ordering::Relaxed).then(|| crate::menus::selected(at)).flatten().filter(|t| !t.is_empty()), image: crate::picture_menu::clicked(at), embeds: crate::suppress_embeds::found(at) }
 }
 
 /// Lines by place: those before ReviewDB's in the alphabet, and those after.
@@ -44,6 +44,7 @@ pub fn lines(s: &MenuSubject, props: Props) -> Lines {
         out.early.push((Place::InsteadOf("search-google"), vec![searching(search::plan(&text, &set("customEngineName"), &set("customEngineURL"), &set("replacementEngine")))]));
     }
     if let Some(src) = props.image { out.early.push((Place::GroupOf("copy-link"), vec![crate::picture_menu::line(&src, Line::Rich)])); }
+    out.late.extend(props.embeds.map(crate::suppress_embeds::line));
     out.late.extend(crate::view_icons::lines(s));
     out.late.extend(crate::raw_dialog::lines(s));
     out

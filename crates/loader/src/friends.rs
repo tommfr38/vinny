@@ -6,7 +6,8 @@
 //! from the events Discord itself goes by, which Vinny's thread gets anyway. They
 //! are followed with the plugin off too, or a friend who came or went meanwhile
 //! would be counted wrongly when it is switched on. Kept in memory, ids only. So are
-//! the people you've blocked, for WhoReacted's Hide Blocked People.
+//! the people you've blocked, for WhoReacted's Hide Blocked People, and with those
+//! you ignore for NoBlockedMessages.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -17,6 +18,8 @@ use serde_json::Value;
 struct Account {
     friends: HashSet<u64>,
     blocked: HashSet<u64>,
+    /// Ignoring somebody is a mark on the relationship; its type says whatever else they are to you.
+    ignored: HashSet<u64>,
     /// Who isn't offline, friends or not: a new friend's status can come before the friendship.
     online: HashSet<u64>,
     /// READY_SUPPLEMENTAL has said who is online; before that a count would be wrong.
@@ -37,6 +40,15 @@ impl Account {
         }
     }
 
+    fn ignores(&mut self, r: &Value) {
+        let Some(who) = id(&r["id"]).or_else(|| id(&r["user_id"])) else { return };
+        match r["user_ignored"].as_bool() {
+            Some(true) => { self.ignored.insert(who); }
+            Some(false) => { self.ignored.remove(&who); }
+            None => {}
+        }
+    }
+
     fn event(&mut self, event: &str, d: &Value) {
         match event {
             "READY" => {
@@ -44,6 +56,7 @@ impl Account {
                 let of = |kind: u64| d["relationships"].as_array().into_iter().flatten().filter(|r| r["type"] == kind)
                     .filter_map(|r| id(&r["id"]).or_else(|| id(&r["user_id"]))).collect();
                 (self.friends, self.blocked) = (of(1), of(2));
+                for r in d["relationships"].as_array().into_iter().flatten() { self.ignores(r); }
             }
             "READY_SUPPLEMENTAL" => {
                 for p in d["merged_presences"]["friends"].as_array().into_iter().flatten() { self.presence(p); }
@@ -55,8 +68,12 @@ impl Account {
                 // Someone you block stops being a friend this way too.
                 if d["type"] == 1 { self.friends.insert(who); } else { self.friends.remove(&who); }
                 if d["type"] == 2 { self.blocked.insert(who); } else { self.blocked.remove(&who); }
+                self.ignored.remove(&who);
+                self.ignores(d);
             },
-            "RELATIONSHIP_REMOVE" => if let Some(who) = id(&d["id"]) { self.friends.remove(&who); self.blocked.remove(&who); },
+            // Only what changed: without the mark it stays as it was.
+            "RELATIONSHIP_UPDATE" => self.ignores(d),
+            "RELATIONSHIP_REMOVE" => if let Some(who) = id(&d["id"]) { self.friends.remove(&who); self.blocked.remove(&who); self.ignored.remove(&who); },
             _ => {}
         }
     }
@@ -66,7 +83,7 @@ static ACCOUNTS: Mutex<Option<HashMap<u64, Account>>> = Mutex::new(None);
 
 /// An event for account `me` arrived. Returns whether its count changed.
 pub fn seen(event: &str, json: &str, me: Option<u64>) -> bool {
-    if !matches!(event, "READY" | "READY_SUPPLEMENTAL" | "PRESENCE_UPDATE" | "RELATIONSHIP_ADD" | "RELATIONSHIP_REMOVE") { return false; }
+    if !matches!(event, "READY" | "READY_SUPPLEMENTAL" | "PRESENCE_UPDATE" | "RELATIONSHIP_ADD" | "RELATIONSHIP_UPDATE" | "RELATIONSHIP_REMOVE") { return false; }
     let Ok(data) = serde_json::from_str::<Value>(json) else { return false };
     // Whole ({"t","s","op","d"}) or just "d".
     let d = if data.get("op").is_some() && data.get("d").is_some() { &data["d"] } else { &data };
@@ -89,9 +106,28 @@ pub fn blocked(account: u64) -> HashSet<u64> {
     ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|a| a.get(&account)).map(|a| a.blocked.clone()).unwrap_or_default()
 }
 
+/// Whether `account` has blocked `who`, and whether it ignores them.
+pub fn shut_out(account: u64, who: u64) -> (bool, bool) {
+    ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|a| a.get(&account)).map_or((false, false), |a| (a.blocked.contains(&who), a.ignored.contains(&who)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ignored_people_are_known_whatever_else_they_are() {
+        let a = 9_100_007;
+        seen("READY", &format!(r#"{{"user":{{"id":"{a}"}},"relationships":[{{"id":"1","type":1,"user_ignored":true}},{{"id":"2","type":2,"user_ignored":false}}]}}"#), None);
+        assert_eq!((shut_out(a, 1), shut_out(a, 2), shut_out(a, 3)), ((false, true), (true, false), (false, false)));
+        seen("RELATIONSHIP_UPDATE", r#"{"id":"1","type":1,"nickname":"x"}"#, Some(a));
+        assert_eq!(shut_out(a, 1), (false, true), "a nickname changed");
+        seen("RELATIONSHIP_UPDATE", r#"{"id":"1","type":1,"user_ignored":false}"#, Some(a));
+        seen("RELATIONSHIP_ADD", r#"{"id":"3","type":0,"user_ignored":true}"#, Some(a));
+        assert_eq!((shut_out(a, 1), shut_out(a, 3)), ((false, false), (false, true)));
+        seen("RELATIONSHIP_REMOVE", r#"{"id":"3","type":0}"#, Some(a));
+        assert_eq!(shut_out(a, 3), (false, false));
+    }
 
     #[test]
     fn blocked_people_are_known_for_each_account() {

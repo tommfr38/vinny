@@ -25,13 +25,13 @@ use serde_json::Value;
 use vinny::core::{ClickAction, ClickedMessage, MenuKind, MenuSubject, Outgoing};
 use vinny_hook::inline::safe_read;
 
-use crate::emoji_facts::{careful, where_to, word, ChannelOf, Location, Lock, Locked, PermissionsIn, Unlock, Where, CHANNEL, LOCK, PERMISSIONS, UNLOCK};
+use crate::emoji_facts::{careful, where_to, word, ChannelOf, Location, Lock, Locked, PermissionsIn, Unlock, Where, CHANNEL, EMBED_LINKS, LOCK, PERMISSIONS, UNLOCK};
 use crate::question::{self, Waiting};
 
 type Range = (u64, u64, u64);
 
 /// `(&{pane, window, cx}, what, message id, flag)`: a message action.
-const ACTION: Range = (0x3af9fdc, 0x3afa4c0, 0x4915f9030a270236);
+pub(crate) const ACTION: Range = (0x3af9fdc, 0x3afa4c0, 0x4915f9030a270236);
 /// `(cx) -> what the pane's account has`, and `(that) -> &Client`.
 const STORE: Range = (0x3d06ea0, 0x3d06f2c, 0xb58bd51cf4b4fd59);
 const CLIENT_REF: Range = (0x9567018, 0x9567020, 0x71e0d9b63650a972);
@@ -76,7 +76,7 @@ const RELIED_ON: [Range; 25] = [
 /// `ACTION`'s jump table: a byte per action, times 4, from the place after it.
 const JUMPS: u64 = 0x10cc184f;
 const JUMPS_FROM: u64 = 0x3afa048;
-const REPLY: u8 = 0;
+pub(crate) const REPLY: u8 = 0;
 const EDIT: u8 = 1;
 const DELETE: u8 = 12;
 const PLACES: [(u8, u64); 3] = [(REPLY, 0x3afa048), (EDIT, 0x3afa23c), (DELETE, 0x3afa150)];
@@ -138,7 +138,7 @@ pub struct Ctx {
     pub app: u64,
 }
 
-type Action = unsafe extern "C-unwind" fn(*const [u64; 3], u8, u64, u32);
+pub(crate) type Action = unsafe extern "C-unwind" fn(*const [u64; 3], u8, u64, u32);
 type Store = unsafe extern "C-unwind" fn(*const [u64; 5]) -> u64;
 type ClientRef = unsafe extern "C-unwind" fn(u64) -> u64;
 type StateOf = unsafe extern "C-unwind" fn(u64, *const Bare) -> u32;
@@ -158,6 +158,9 @@ struct Discord {
 
 static DISCORD: OnceLock<Discord> = OnceLock::new();
 
+/// Whether this is the build whose rows and panes Vinny knows.
+pub(crate) fn ready() -> bool { DISCORD.get().is_some() }
+
 /// A message with nothing but its id and channel, for `STATE`.
 #[repr(C, align(8))]
 struct Bare([u8; 0x300]);
@@ -176,11 +179,11 @@ fn pointer(at: u64) -> Option<u64> { read(at).filter(|p| *p > 0x1000 && p.is_mul
 
 /// What a row says about its pane: the pane's gpui handle and its state.
 #[derive(Debug, PartialEq)]
-struct Origin { entity: [u64; 4], state: u64 }
+pub(crate) struct Origin { entity: [u64; 4], state: u64 }
 
 /// The row view at `row` as its last draw left it, if it is `message`'s and
 /// comes from a chat pane's list (a pinned message or a search result doesn't).
-fn origin(row: u64, message: u64) -> Result<Origin, &'static str> {
+pub(crate) fn origin(row: u64, message: u64) -> Result<Origin, &'static str> {
     if read(row + ROW_MESSAGE) != Some(message) { return Err("the row shows another message now"); }
     let odd = "the row isn't what Vinny expects";
     let host = pointer(row + ROW_HOST).ok_or(odd)?;
@@ -213,7 +216,7 @@ fn editing(state: u64, message: u64) -> Result<bool, &'static str> {
 ///
 /// # Safety
 /// On Discord's UI thread with its App, the row's and the pane's views not being updated.
-unsafe fn pane_of(ctx: &Ctx) -> Result<(Waiting, u64), &'static str> {
+pub(crate) unsafe fn pane_of(ctx: &Ctx) -> Result<(Waiting, u64), &'static str> {
     let (row, _) = unsafe { question::entity(ctx.app, ctx.row) }.ok_or("the clicked row is gone")?;
     let Origin { entity, state } = origin(row, ctx.message)?;
     let (pane, _) = unsafe { question::entity(ctx.app, entity[0]) }.ok_or("the clicked row's chat is gone")?;
@@ -270,6 +273,16 @@ unsafe fn place(d: &Discord, cache: u64, channel: u64, message: u64) -> Result<(
     let at = unsafe { where_to(d.channel, d.permissions, cache, channel) }?;
     let sent = unsafe { (d.state)(cache, &Bare::new(channel, message)) } as u8 == 0;
     Ok((me, at, sent))
+}
+
+/// You, and whether you may embed links in `channel` (always in a private one), for `client` (a
+/// `&Client`). Takes the cache's lock: never on a thread that has it.
+pub(crate) fn may_embed(client: u64, channel: u64, message: u64) -> Option<(u64, bool)> {
+    let d = DISCORD.get()?;
+    let cache = crate::cached_messages::cache_of(client)?;
+    // SAFETY: Discord's functions, checked by `install`; the lock is this thread's to take.
+    let (me, at, _) = unsafe { place(d, cache, channel, message) }.ok()?;
+    Some((me, at.may(EMBED_LINKS)))
 }
 
 /// The facts, put together. In a DM there is nothing to manage.
@@ -384,6 +397,9 @@ pub fn act(ctx: &Ctx, m: &ClickedMessage, action: ClickAction) {
         Err(_) => once("Vinny failed while handing the click to Discord"),
     }
 }
+
+/// Where Discord's message action is, once [`install`] knows it. For `reply_ping.rs`.
+pub(crate) fn action() -> Option<usize> { DISCORD.get().map(|d| d.action as usize) }
 
 fn relied_on() -> impl Iterator<Item = Range> { CALLED.into_iter().chain(RELIED_ON) }
 

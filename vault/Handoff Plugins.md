@@ -10,7 +10,7 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170**
 
 > [!warning] Offsets below are from stable 687742 unless a line says otherwise
 > Discord updated itself on 2026-12-17 and that build is gone. The current offsets are in the code (2.0.102170: [[Research/Port 2.0.102170]]; notes older than 2026-12-25 give the 2.0.101989 ones, and `vinny-locate` translates them). What each one is: [[Research/Port 2.0.101989]] with [[Research/Port 989 UI]], [[Research/Port 989 Gateway]], [[Research/Port 989 Rows]], [[Research/Port 989 Media]], [[Research/Port 989 Send]], [[Research/Port 989 Emoji]], [[Research/Port 989 Drive]]. The build before it: [[Research/Port 2.0.101652]] with [[Research/Port Gateway]], [[Research/Port Rows]], [[Research/Port Menus]], [[Research/Port UI]]. What the hooks do, and why, still holds.
-**Available: 37 of 70** (`vinny plugins` lists them). All were seen on screen by Claude; the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
+**Available: 45 of 70** (`vinny plugins` lists them). All were seen on screen by Claude, except that NoBlockedMessages was never seen hiding a message ([[Research/Message Plugins]]); the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
 
 | Since | Plugins |
 |---|---|

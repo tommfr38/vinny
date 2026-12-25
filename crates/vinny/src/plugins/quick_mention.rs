@@ -1,16 +1,17 @@
-//! QuickMention (port of Vencord's): mention a message's author from the message menu.
+//! QuickMention (port of Vencord's): a button in the message hover bar that mentions the
+//! message's author in the chat box.
+//!
+//! The loader does the rest (`crates/loader/src/quick_mention.rs`): where the button shows, and
+//! the click, which has to reach Discord's message box from its own mouse event.
 
-use crate::core::{Category, Config, Ctx, Effect, MessageInfo, Plugin};
+use crate::core::{Category, Ctx, HoverIcon, Plugin};
 
 pub struct QuickMention;
 
 impl Plugin for QuickMention {
     fn name(&self) -> &'static str { "QuickMention" }
-    fn description(&self) -> &'static str { "Adds a quick mention button to the message actions" }
+    fn description(&self) -> &'static str { "Adds a quick mention button to the message actions bar" }
     fn category(&self) -> Category { Category::Chat }
     fn vencord(&self) -> Option<&'static str> { Some("quickMention") }
-    fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.message_action(0, "Mention", &[]) }
-    fn on_message_action(&self, _: u16, _: Option<u32>, msg: &MessageInfo, _: &Config) -> Vec<Effect> {
-        msg.author.map(|id| vec![Effect::InsertComposer(format!("<@{id}> "))]).unwrap_or_default()
-    }
+    fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.hover_button(0, "Quick Mention", HoverIcon::Mention) }
 }

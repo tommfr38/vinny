@@ -308,6 +308,7 @@ impl Discord {
     /// Adds `gif` to the files waiting in the view, as a pasted file, built as `+0x3c88b8c` builds
     /// one. `true` if Discord took it (it says itself why not).
     unsafe fn add(&self, at: At, gif: StickerGif, bytes: &[u8]) -> bool {
+        crate::file_names::keep(&gif.file_name());
         let Some(mut name) = (unsafe { self.owned(gif.file_name().as_bytes()) }) else { return false };
         let data = unsafe { self.owned(bytes) };
         let shared = unsafe { (self.alloc)(0x28, 8) } as *mut u64;

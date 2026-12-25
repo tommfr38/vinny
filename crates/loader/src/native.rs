@@ -576,9 +576,10 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB",
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB", "NoBlockedMessages",
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
-    "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ViewIcons"];
+    "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
+    "NoReplyMention", "GifPaste", "AnonymiseFileNames"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1166,7 +1167,7 @@ impl Host for NativeHost {
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         // The hooks go in after the plugins start; where one is refused the log says so.
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !TWEAKS.iter().any(|(t, _)| *t == id) { return Err(NOT_YET.into()); }
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some()) { return Err(NOT_YET.into()); }
         let h = self.grant();
         self.tweaks.insert(h.0, id.to_string());
         if !self.quiet { set_tweak(id, true); }
@@ -1330,7 +1331,7 @@ impl Vinny {
     /// are kept, and the log says so).
     fn rewriting(&mut self, event: &str, json: &str, me: Option<u64>) -> Rewritten {
         let mut out = Rewritten::default();
-        let tags = self.host.tags_for_rewrite(event);
+        let mut tags = self.host.tags_for_rewrite(event);
         if tags.is_empty() || crate::ready::is_ready(event) { return out; }
         let Ok(data) = serde_json::from_str::<Value>(json) else { return out };
         // Gateway payloads arrive whole ({"t","s","op","d"}) or as just "d".
@@ -1338,6 +1339,11 @@ impl Vinny {
         let mut d = if whole { data["d"].clone() } else { data.clone() };
         let mut name = event.to_string();
         let mut changed = false;
+        // NoBlockedMessages keeps a new message out: no other plugin sees it either.
+        if event == "MESSAGE_CREATE" && let Some(update) = crate::no_blocked::instead(me, &d) {
+            (name, d, changed) = ("MESSAGE_UPDATE".into(), update, true);
+            tags.clear();
+        }
         for t in tags {
             let r = self.rt.on_rewrite(t, &name, &d, me);
             match r.verdict {
@@ -1669,6 +1675,9 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("relative-times-down", crate::relative_time::set),
     ("plain-status-shapes", crate::status_shapes::set),
     ("still-typing-dots", crate::typing_dots::set),
+    ("hide-blocked-messages", crate::no_blocked::set),
+    ("hide-ignored-messages", crate::no_blocked::set_ignored),
+    ("keep-out-blocked-messages", crate::no_blocked::set_keep_out),
     ("expand-profile-roles", crate::expand_roles::set),
     ("stay-in-idle-calls", crate::call_idle::set),
     ("no-f1", crate::no_f1::set),
@@ -1682,9 +1691,18 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("copy-emoji-markdown", crate::emoji_menu::set),
     ("view-raw", crate::raw_dialog::set),
     ("view-icons", crate::view_icons::set),
+    ("unsuppress-embeds", crate::suppress_embeds::set),
+    ("silent-messages", crate::silent_message::set),
+    ("reply-ping", crate::reply_ping::set),
+    ("gif-paste", crate::gif_paste::set),
+    ("anonymous-file-names", crate::file_names::set),
 ];
 
+/// The number in MoreQuickReactions' tweak.
+fn quick_reactions(id: &str) -> Option<u8> { id.strip_prefix("quick-reactions-")?.parse().ok() }
+
 fn set_tweak(id: &str, on: bool) {
+    if let Some(n) = quick_reactions(id) { return crate::quick_reactions::set(on.then_some(n)); }
     if let Some((_, set)) = TWEAKS.iter().find(|(t, _)| *t == id) { set(on); }
 }
 
@@ -2148,6 +2166,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// With NoBlockedMessages' `ignoreMessages`, also before MessageLogger, which must not keep it.
+    #[test]
+    fn a_blocked_persons_new_message_becomes_an_update_that_changes_nothing() {
+        let _one = crate::no_blocked::tests::keeping_out();
+        let (mut v, dir) = vinny_with("keep-out", &["MessageLogger"]);
+        v.gateway("READY", r#"{"user":{"id":"9100008"},"relationships":[{"id":"5","type":2}]}"#, None);
+        let create = |id: u64, who: u64| format!(r#"{{"t":"MESSAGE_CREATE","s":4,"op":0,"d":{{"id":"{id}","channel_id":"2","author":{{"id":"{who}"}},"content":"hi"}}}}"#);
+        let (name, json) = v.rewrite_event("MESSAGE_CREATE", &create(720_101, 5), Some(9_100_008)).expect("changed");
+        assert_eq!((name.as_str(), serde_json::from_str::<Value>(&json).unwrap()),
+            ("MESSAGE_UPDATE", serde_json::json!({"t": "MESSAGE_UPDATE", "s": 4, "op": 0, "d": {"id": "720101", "channel_id": "2"}})));
+        assert_eq!(v.rewrite_event("MESSAGE_DELETE", r#"{"id":"720101","channel_id":"2"}"#, Some(9_100_008)), None, "MessageLogger never saw it");
+        assert_eq!(v.rewrite_event("MESSAGE_CREATE", &create(720_102, 6), Some(9_100_008)), None, "somebody else");
+        assert_eq!(v.rewrite_event("MESSAGE_CREATE", &create(720_103, 5), Some(9_100_009)), None, "another account");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     fn with_message_logger(test: &str) -> (Vinny, PathBuf) { vinny_with(test, &["MessageLogger"]) }
     /// (No account given: a look for any of them, as nobody is on screen here.)
     fn deleted_look(id: u64) -> bool { crate::message_row::look(id).is_some_and(|l| l.deleted) }
@@ -2353,10 +2387,11 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["AlwaysExpandRoles", "BetterFolders", "BetterSessions", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs", "CustomRPC", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro",
-            "GameActivityToggle", "LoadingQuotes", "MessageClickActions", "MessageLogger", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoTypingAnimation", "PinDMs",
-            "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB", "SendTimestamps", "ServerListIndicators", "ShowAllMessageButtons", "ShowHiddenChannels",
-            "SilentTyping", "TextReplace", "Translate", "Unindent", "ViewIcons", "ViewRaw", "WhoReacted"]);
+        assert_eq!(works, ["AlwaysExpandRoles", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs", "CustomRPC", "DisableCallIdle",
+            "DontRoundMyTimestamps", "FakeNitro", "GameActivityToggle", "GifPaste", "LoadingQuotes", "MessageClickActions", "MessageLogger", "MoreQuickReactions", "NoBlockedMessages",
+            "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoReplyMention", "NoTypingAnimation", "PinDMs", "PlainFolderIcon", "QuickMention", "ReadAllNotificationsButton",
+            "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB", "SendTimestamps", "ServerListIndicators", "ShowAllMessageButtons", "ShowHiddenChannels",
+            "SilentMessageToggle", "SilentTyping", "TextReplace", "Translate", "Unindent", "UnsuppressEmbeds", "ViewIcons", "ViewRaw", "WhoReacted"]);
     }
 
     #[test]

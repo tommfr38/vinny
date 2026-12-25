@@ -1,59 +1,23 @@
-//! SilentMessageToggle (port of Vencord's): send messages without notifying anyone,
-//! like @silent, either always or when a message starts with a prefix.
-//! (Vencord's toggle button in the chat bar has no Phoenix equivalent yet; the
-//! prefix and the "always" switch cover the same ground.)
+//! SilentMessageToggle (port of Vencord's): a bell in the message bar that makes what you send
+//! silent, as Discord's own `@silent` does.
+//!
+//! The button is the loader's (`composer.rs`), and so are its state and the sending
+//! (`silent_message.rs`, `send_hook.rs`): they read these settings as they are now.
 
-use crate::core::{Category, Config, Ctx, Opt, OptKind, Plugin, RequestInfo, RequestVerdict, Route};
-
-pub fn decide(content: Option<&str>, cfg: &Config) -> RequestVerdict {
-    let prefix = cfg.str("prefix");
-    if let Some(rest) = content.and_then(|c| (!prefix.is_empty()).then(|| c.strip_prefix(prefix)).flatten()) {
-        // A message that's only the prefix would be empty: leave it alone.
-        if !rest.trim().is_empty() { return RequestVerdict::Silent { content: Some(rest.to_string()) }; }
-        return RequestVerdict::Keep;
-    }
-    if cfg.bool("always") { RequestVerdict::Silent { content: None } } else { RequestVerdict::Keep }
-}
+use crate::core::{Category, Ctx, Opt, OptKind, Plugin};
 
 pub struct SilentMessageToggle;
 
 impl Plugin for SilentMessageToggle {
     fn name(&self) -> &'static str { "SilentMessageToggle" }
-    fn description(&self) -> &'static str { "Send messages without notifying anyone, always or when they start with a prefix" }
+    fn description(&self) -> &'static str { "Adds a button to the chat bar to toggle sending a silent message." }
     fn category(&self) -> Category { Category::Chat }
     fn vencord(&self) -> Option<&'static str> { Some("silentMessageToggle") }
     fn options(&self) -> Vec<Opt> {
         vec![
-            Opt { key: "always", title: "Send every message silently", description: "Nobody gets a notification or a sound, like @silent", kind: OptKind::Bool(false) },
-            Opt { key: "prefix", title: "Silent prefix", description: "A message starting with this goes out silently, without the prefix. Empty turns it off", kind: OptKind::Text("!s ") },
+            Opt { key: "persistState", title: "Persist State", description: "Whether to persist the state of the silent message toggle when changing channels", kind: OptKind::Bool(false) },
+            Opt { key: "autoDisable", title: "Auto Disable", description: "Automatically disable the silent message toggle again after sending one", kind: OptKind::Bool(true) },
         ]
     }
-    fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.intercept(0, Route::SendMessage) }
-    fn on_request(&self, _: u16, route: Route, req: &RequestInfo, cfg: &Config) -> RequestVerdict {
-        if route != Route::SendMessage { return RequestVerdict::Keep; }
-        decide(req.content.as_deref(), cfg)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn cfg(always: bool, prefix: &str) -> Config {
-        let mut c = Config::new(&SilentMessageToggle.options(), None);
-        c.set("always", json!(always));
-        c.set("prefix", json!(prefix));
-        c
-    }
-
-    #[test]
-    fn prefix_and_always() {
-        assert_eq!(decide(Some("!s hi"), &cfg(false, "!s ")), RequestVerdict::Silent { content: Some("hi".into()) });
-        assert_eq!(decide(Some("hi"), &cfg(false, "!s ")), RequestVerdict::Keep);
-        assert_eq!(decide(Some("hi"), &cfg(true, "!s ")), RequestVerdict::Silent { content: None });
-        assert_eq!(decide(Some("!s  "), &cfg(false, "!s ")), RequestVerdict::Keep, "prefix only");
-        assert_eq!(decide(Some("!s hi"), &cfg(false, "")), RequestVerdict::Keep, "empty prefix is off");
-        assert_eq!(decide(None, &cfg(true, "")), RequestVerdict::Silent { content: None }, "uploads without text");
-    }
+    fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> { ctx.tweak("silent-messages") }
 }

@@ -1,5 +1,6 @@
 //! Vinny's buttons in the message bar, leftmost of the bar's: SendTimestamps'
-//! picker, SilentTyping's on/off, then Translate's ([`BUTTONS`], in Vencord's order).
+//! picker, SilentMessageToggle's bell, SilentTyping's on/off, then Translate's
+//! ([`BUTTONS`], in Vencord's order).
 //! Each is there only while its own plugin runs.
 //!
 //! How the bar is built (measured on stable 687742): the composer view (the one
@@ -23,6 +24,8 @@ use crate::ui;
 
 /// The click action for the button (handled in settings_page::clicked).
 pub const SILENT_TOGGLE: u64 = 0x7a11_0001;
+/// SilentMessageToggle's, the same way.
+pub const SILENT_MESSAGE_TOGGLE: u64 = 0x7a11_0002;
 
 /// Which kind a chat pane is, in the pane: gpui's `ChatPaneView` of a Main (0), Thread (1, beside
 /// its channel), Inline (2, a voice channel's chat), Call Popout (3) or Overlay (4), as Discord
@@ -108,8 +111,9 @@ struct BarButton { plugin: &'static str, shown: fn() -> bool, draw: unsafe fn(&B
 struct Bar { pane: u64, window: u64, cx: u64 }
 
 /// Left to right. Vencord's order is the order its plugins start in: by name.
-const BUTTONS: [BarButton; 3] = [
+const BUTTONS: [BarButton; 4] = [
     BarButton { plugin: "SendTimestamps", shown: timestamps_shown, draw: timestamps_button },
+    BarButton { plugin: "SilentMessageToggle", shown: bell_shown, draw: bell_button },
     BarButton { plugin: "SilentTyping", shown: button_shown, draw: silent_button },
     BarButton { plugin: "Translate", shown: translate_shown, draw: translate_button },
 ];
@@ -124,6 +128,8 @@ fn timestamps_shown() -> bool {
 }
 
 fn translate_shown() -> bool { KIND_KNOWN.load(Ordering::Relaxed) && crate::translate_dialog::ready() && crate::translate_dialog::enabled() }
+
+fn bell_shown() -> bool { KIND_KNOWN.load(Ordering::Relaxed) && crate::silent_message::enabled() }
 
 fn silent_typing() -> Option<crate::native::PluginRow> {
     crate::native::plugins().into_iter().find(|r| r.name == "SilentTyping")
@@ -264,13 +270,30 @@ unsafe fn silent_button(_: &Bar) -> Option<ui::Div> { unsafe {
         // Discord's bar icons: this colour, lighter while the mouse is on them.
         ui::add_icon_hovered(button, "icons/Keyboard.svg", 20.0, themed("interactive-icon-default", GREY),
             GROUP, themed("interactive-icon-hover", GREY));
-        if on {
-            // The red line across: Discord's slash, over the whole button.
-            let mut line = ui::div();
-            ui::style(&mut line).cover().flex_row().center().justify_center();
-            ui::add_icon(&mut line, "icons/Slash.svg", 22.66, RED);
-            ui::add_div(button, line);
-        }
+        if on { red_line(button); }
+    }))
+} }
+
+/// The red line across: Discord's slash, over the whole button.
+unsafe fn red_line(button: &mut ui::Div) { unsafe {
+    let mut line = ui::div();
+    ui::style(&mut line).cover().flex_row().center().justify_center();
+    ui::add_icon(&mut line, "icons/Slash.svg", 22.66, RED);
+    ui::add_div(button, line);
+} }
+
+/// SilentMessageToggle's, in the main chat only: Discord's bell with a z, which is Vencord's icon
+/// too, with a red line across while it is off.
+unsafe fn bell_button(bar: &Bar) -> Option<ui::Div> { unsafe {
+    if !is_main(bar.pane) { return None; }
+    // Known to `redraw_bars_soon`, for when a message sent switches it off.
+    crate::overlay::bar(bar.pane, bar.window, bar.cx)?;
+    let on = crate::silent_message::drawn(crate::question::pane_channel(bar.pane)?);
+    const NAME: &str = "vinny-silent-message";
+    Some(bar_button(NAME, if on { "Disable Silent Message" } else { "Enable Silent Message" }, false, SILENT_MESSAGE_TOGGLE, |button| {
+        // Vencord draws it at 20 px scaled by 1.2.
+        ui::add_icon_hovered(button, "icons/BellZ.svg", 24.0, themed("interactive-icon-default", GREY), NAME, themed("interactive-icon-hover", GREY));
+        if !on { red_line(button); }
     }))
 } }
 
@@ -359,6 +382,12 @@ pub fn toggle(args: [u64; 3]) {
     redraw(args);
 }
 
+/// The click on SilentMessageToggle's bell.
+pub fn toggle_silent_message(args: [u64; 3]) {
+    crate::log(&format!("composer: silent messages {}", if crate::silent_message::toggle() { "on" } else { "off" }));
+    redraw(args);
+}
+
 /// Whether the code before a call (latest last) makes the second argument a
 /// pointer: `add x1, <x1 or sp>, #n` is the last thing that sets it. 2.0.101652
 /// has `add x1, sp, #0x1000; add x1, x1, #0x800`.
@@ -426,7 +455,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     }
     crate::log(&format!("hooked the message bar's buttons at +{:#x} (kind {}, announcement channels {})", target - m.text_base,
         if by_pointer { "by pointer" } else { "by value" }, if announcement_at != 0 { "too" } else { "not read on this build" }));
-    if !KIND_KNOWN.load(Ordering::Relaxed) { crate::log("message bar: which chat is the main one isn't known on this build; Translate has no button there"); }
+    if !KIND_KNOWN.load(Ordering::Relaxed) { crate::log("message bar: which chat is the main one isn't known on this build; Translate and SilentMessageToggle have no button there"); }
     Ok(())
 }
 
@@ -472,10 +501,10 @@ mod tests {
 
     #[test]
     fn the_buttons_are_in_vencords_order_and_each_its_own_plugins() {
-        assert_eq!(BUTTONS.map(|b| b.plugin), ["SendTimestamps", "SilentTyping", "Translate"]);
+        assert_eq!(BUTTONS.map(|b| b.plugin), ["SendTimestamps", "SilentMessageToggle", "SilentTyping", "Translate"]);
         assert!(has_button("SilentTyping") && has_button("SendTimestamps") && has_button("Translate") && !has_button("FakeNitro"));
         // Without the picker's functions there is no button for it, whatever the other does.
-        assert!(!timestamps_shown() && !translate_shown());
+        assert!(!timestamps_shown() && !translate_shown() && !bell_shown());
         assert_eq!(unsafe { crate::timestamp_picker::button_action(0, 0, 0) }, None);
     }
 

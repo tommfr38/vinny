@@ -2301,6 +2301,8 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
     } else if setting_action(action, args) {
     } else if action == crate::composer::SILENT_TOGGLE {
         crate::composer::toggle(args);
+    } else if action == crate::composer::SILENT_MESSAGE_TOGGLE {
+        crate::composer::toggle_silent_message(args);
     } else if action == crate::panel::GAME_ACTIVITY_TOGGLE {
         crate::panel::toggle();
     } else if action == TEST_BUTTON {
@@ -2619,6 +2621,7 @@ mod tests {
             ("BUTTON_SETTING", BUTTON_SETTING, BUTTON_SETTING_END),
             ("the buttons of the other pages", 0x400, PICK_AREA + AREA_COLUMNS * AREA_ROWS),
             ("SILENT_TOGGLE", crate::composer::SILENT_TOGGLE, crate::composer::SILENT_TOGGLE + 1),
+            ("SILENT_MESSAGE_TOGGLE", crate::composer::SILENT_MESSAGE_TOGGLE, crate::composer::SILENT_MESSAGE_TOGGLE + 1),
             ("GAME_ACTIVITY_TOGGLE", crate::panel::GAME_ACTIVITY_TOGGLE, crate::panel::GAME_ACTIVITY_TOGGLE + 1),
         ];
         for &(name, from, to) in others {

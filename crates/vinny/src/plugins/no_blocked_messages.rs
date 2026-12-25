@@ -1,95 +1,43 @@
-//! NoBlockedMessages (port of Vencord's): messages from people you've blocked
-//! never reach the chat (instead of "1 blocked message"): new ones from the
-//! gateway, and older ones when history loads.
+//! NoBlockedMessages (port of Vencord's): "N blocked messages" in the chat goes
+//! away completely. The messages stay in Discord, so unblocking somebody or
+//! switching this off brings them back; `keep-out-blocked-messages` (Vencord's
+//! `ignoreMessages`) also keeps new ones from coming in at all.
 
-use std::cell::RefCell;
-use std::collections::HashSet;
+use crate::core::{Category, Ctx, Opt, OptKind, Plugin};
 
-use serde_json::Value;
-
-use crate::core::{Category, Config, Ctx, Opt, OptKind, Plugin, Rewrite, Route};
-
-const BLOCKED: u64 = 2;
-
-fn id(v: Option<&Value>) -> Option<u64> { v?.as_str()?.parse().ok() }
-
-#[derive(Default)]
-pub struct NoBlockedMessages { blocked: RefCell<HashSet<u64>> }
-
-impl NoBlockedMessages {
-    fn hidden(&self, m: &Value, cfg: &Config) -> bool {
-        let blocked = self.blocked.borrow();
-        let author = id(m.get("author").and_then(|a| a.get("id")));
-        let replied = id(m.get("referenced_message").and_then(|r| r.get("author")).and_then(|a| a.get("id")));
-        author.is_some_and(|a| blocked.contains(&a)) || (cfg.bool("replies") && replied.is_some_and(|a| blocked.contains(&a)))
-    }
-}
+pub struct NoBlockedMessages;
 
 impl Plugin for NoBlockedMessages {
     fn name(&self) -> &'static str { "NoBlockedMessages" }
-    fn description(&self) -> &'static str { "Hides messages from blocked users completely" }
+    fn description(&self) -> &'static str { "Hides all blocked/ignored messages from chat completely" }
     fn category(&self) -> Category { Category::Chat }
     fn vencord(&self) -> Option<&'static str> { Some("noBlockedMessages") }
     fn options(&self) -> Vec<Opt> {
-        vec![Opt { key: "replies", title: "Also hide replies to blocked users", description: "", kind: OptKind::Bool(false) }]
+        vec![
+            Opt { key: "ignoreMessages", title: "Ignore Messages", description: "Completely ignores incoming messages from blocked and ignored (if enabled) users", kind: OptKind::Bool(false) },
+            Opt { key: "applyToIgnoredUsers", title: "Apply To Ignored Users", description: "Additionally apply to 'ignored' users", kind: OptKind::Bool(true) },
+        ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
-        for (i, e) in ["READY", "RELATIONSHIP_ADD", "RELATIONSHIP_REMOVE", "MESSAGE_CREATE"].iter().enumerate() { ctx.rewrite(i as u16, e)?; }
-        ctx.intercept_responses(10, Route::ChannelMessages)
-    }
-    fn on_response(&self, _: u16, route: Route, status: u16, body: &Value, cfg: &Config) -> Option<Value> {
-        if route != Route::ChannelMessages || status != 200 { return None; }
-        let list = body.as_array()?;
-        let kept: Vec<Value> = list.iter().filter(|m| !self.hidden(m, cfg)).cloned().collect();
-        (kept.len() != list.len()).then_some(Value::Array(kept))
-    }
-    fn stop(&mut self) { self.blocked.borrow_mut().clear(); }
-    fn on_rewrite(&self, _: u16, event: &str, d: &Value, _: Option<u64>, cfg: &Config) -> Rewrite {
-        let mut blocked = self.blocked.borrow_mut();
-        match event {
-            "READY" => {
-                blocked.clear();
-                for r in d.get("relationships").and_then(Value::as_array).into_iter().flatten() {
-                    if r.get("type").and_then(Value::as_u64) == Some(BLOCKED) { if let Some(i) = id(r.get("id")) { blocked.insert(i); } }
-                }
-            }
-            "RELATIONSHIP_ADD" if d.get("type").and_then(Value::as_u64) == Some(BLOCKED) => { if let Some(i) = id(d.get("id")) { blocked.insert(i); } }
-            "RELATIONSHIP_REMOVE" => { if let Some(i) = id(d.get("id")) { blocked.remove(&i); } }
-            "MESSAGE_CREATE" => {
-                drop(blocked);
-                if self.hidden(d, cfg) { return Rewrite::drop(); }
-            }
-            _ => {}
+        if ctx.config.bool("applyToIgnoredUsers") { ctx.tweak("hide-ignored-messages")?; }
+        if ctx.config.bool("ignoreMessages") {
+            // The loader answers for it, by the account the message came to.
+            ctx.rewrite(0, "MESSAGE_CREATE")?;
+            ctx.tweak("keep-out-blocked-messages")?;
         }
-        Rewrite::keep()
+        ctx.tweak("hide-blocked-messages")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use crate::core::Config;
 
     #[test]
-    fn drops_blocked_authors() {
-        let owned = NoBlockedMessages::default();
-        // Through the trait, like the runtime calls it.
-        let p: &dyn Plugin = &owned;
-        let mut cfg = Config::new(&p.options(), None);
-        p.on_rewrite(0, "READY", &json!({"relationships": [{"id": "5", "type": 2}, {"id": "6", "type": 1}]}), None, &cfg);
-        let msg = |a: &str| json!({"author": {"id": a}, "content": "x"});
-        assert_eq!(p.on_rewrite(0, "MESSAGE_CREATE", &msg("5"), None, &cfg), Rewrite::drop());
-        assert_eq!(p.on_rewrite(0, "MESSAGE_CREATE", &msg("6"), None, &cfg), Rewrite::keep());
-        p.on_rewrite(0, "RELATIONSHIP_ADD", &json!({"id": "6", "type": 2}), None, &cfg);
-        assert_eq!(p.on_rewrite(0, "MESSAGE_CREATE", &msg("6"), None, &cfg), Rewrite::drop());
-        p.on_rewrite(0, "RELATIONSHIP_REMOVE", &json!({"id": "5", "type": 2}), None, &cfg);
-        assert_eq!(p.on_rewrite(0, "MESSAGE_CREATE", &msg("5"), None, &cfg), Rewrite::keep(), "unblocked");
-        let reply = json!({"author": {"id": "1"}, "referenced_message": {"author": {"id": "6"}}});
-        assert_eq!(p.on_rewrite(0, "MESSAGE_CREATE", &reply, None, &cfg), Rewrite::keep());
-        cfg.set("replies", json!(true));
-        assert_eq!(p.on_rewrite(0, "MESSAGE_CREATE", &reply, None, &cfg), Rewrite::drop());
-        let history = json!([msg("6"), msg("1"), msg("5")]);
-        assert_eq!(p.on_response(0, Route::ChannelMessages, 200, &history, &cfg), Some(json!([msg("1"), msg("5")])));
-        assert_eq!(p.on_response(0, Route::ChannelMessages, 200, &json!([msg("1")]), &cfg), None, "nothing hidden");
+    fn options_are_vencords() {
+        let defaults = Config::new(&NoBlockedMessages.options(), None);
+        assert!(!defaults.bool("ignoreMessages"));
+        assert!(defaults.bool("applyToIgnoredUsers"));
     }
 }
