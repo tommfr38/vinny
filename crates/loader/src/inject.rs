@@ -4,14 +4,14 @@
 //! ValidUser send partial updates (only `id`, `channel_id` and the field they
 //! change).
 //!
-//! Discord's own way (stable 2.0.101989, `vault/Research/MessageLogger
-//! Media.md` § "Applying an update Vinny builds"): `+0xb897d58(&Client, &Args,
+//! Discord's own way (stable 2.0.102170, `vault/Research/MessageLogger
+//! Media.md` § "Applying an update Vinny builds"): `+0xb897a9c(&Client, &Args,
 //! &Location) -> x8 Out` takes an event's name and JSON text, takes the cache
-//! write lock itself, applies it through the same `+0xe18b2b0` the gateway's
-//! batches use (so the same MESSAGE_UPDATE reducer, `+0xe259a40`), releases
-//! the lock and tells the views. `+0xbc10dc8` (Remove Attachment, Suppress
+//! write lock itself, applies it through the same `+0xe18bcf0` the gateway's
+//! batches use (so the same MESSAGE_UPDATE reducer, `+0xe25a480`), releases
+//! the lock and tells the views. `+0xbc10c48` (Remove Attachment, Suppress
 //! Embeds, …) does exactly this with the server's answer, then sends local
-//! event 9 `{channel}` through `+0xbb4c530`; Vinny does the same, with its own
+//! event 9 `{channel}` through `+0xbb4c3b0`; Vinny does the same, with its own
 //! JSON. The event never passes Vinny's gateway hooks, so plugins don't
 //! rewrite what they built themselves.
 //!
@@ -21,7 +21,7 @@
 //! them).
 //!
 //! Discord's own local MESSAGE_UPDATEs (the server's answer to Remove
-//! Attachment, Modify, Suppress Embeds, …: `+0xbc10dc8` turns it into JSON and
+//! Attachment, Modify, Suppress Embeds, …: `+0xbc10c48` turns it into JSON and
 //! calls the local apply) never pass the gateway either, so Vinny stands in
 //! for the local apply too ([`install_own`]): a MESSAGE_UPDATE that a running
 //! plugin rewrites gets the same rewrite as the gateway's, as Vencord's patch
@@ -44,46 +44,46 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use vinny_hook::inline::safe_read;
 
-/// Stable 2.0.101989, (start, end, FNV of its code): the local apply (whole),
-const APPLY: (u64, u64, u64) = (0xb897d58, 0xb897ef8, 0x3e45b860205f9b55);
+/// Stable 2.0.102170, (start, end, FNV of its code): the local apply (whole),
+const APPLY: (u64, u64, u64) = (0xb897a9c, 0xb897c3c, 0xf021cd6126b60db2);
 /// the cache write lock it takes (with the lock-order check),
-const LOCK: (u64, u64, u64) = (0xc108dd0, 0xc108ec8, 0x996b575ee3abfde9);
+const LOCK: (u64, u64, u64) = (0xc4a606c, 0xc4a6164, 0xd9114e8a5005aace);
 /// its "on the client's own runtime?" test (off it, waiters are signalled),
-const RUNTIME: (u64, u64, u64) = (0xc40a830, 0xc40a960, 0x43184edc056fdff5);
+const RUNTIME: (u64, u64, u64) = (0xc529e24, 0xc529f54, 0xc2e45f7e43daf2d7);
 /// apply by name under the lock, the name → kind step (a table lookup, then
 /// the next one) and the kind's apply (the one the gateway's batches use),
-const BY_NAME: (u64, u64, u64) = (0xc344328, 0xc344430, 0xab45cf09ac4eb836);
-const PARSE: (u64, u64, u64) = (0xe1a09ec, 0xe1a0bc8, 0x02fd0f18c0928b90);
-const APPLY_KIND: (u64, u64, u64) = (0xe18b2b0, 0xe18b494, 0xb59d4959d7175020);
+const BY_NAME: (u64, u64, u64) = (0xc2be268, 0xc2be370, 0x4691c291d3846f93);
+const PARSE: (u64, u64, u64) = (0xe1a142c, 0xe1a1608, 0x0f2458c5426dab18);
+const APPLY_KIND: (u64, u64, u64) = (0xe18bcf0, 0xe18bed4, 0x34a0d64e3d5d8ba0);
 /// the release that tells the views (its result: the 0x18 bytes after the flag),
-const PUBLISH: (u64, u64, u64) = (0xbc6d2dc, 0xbc6d820, 0xd9cb36bbaaa4ec86);
+const PUBLISH: (u64, u64, u64) = (0xbc6d15c, 0xbc6d6a0, 0x71b814f8de6497db);
 /// how that result is dropped (its 0xa8-byte items, then its buffer),
-const DROP_ITEMS: (u64, u64, u64) = (0xdf53298, 0xdf53330, 0x8ff3634debfe12de);
+const DROP_ITEMS: (u64, u64, u64) = (0xdf53cd8, 0xdf53d70, 0xd1f138e47e46985e);
 const DROP_BUF: (u64, u64, u64) = (0x69ef704, 0x69ef710, 0x73f37e58110f49f7);
 /// local event dispatch (event 9 `{channel}` redraws a channel),
-const LOCAL_EVENT: (u64, u64, u64) = (0xbb4c530, 0xbb4d0a0, 0xa6470b552d53f1a8);
+const LOCAL_EVENT: (u64, u64, u64) = (0xbb4c3b0, 0xbb4cf20, 0xbdf5a85ad4fda32d);
 /// Discord's own local MESSAGE_UPDATE (the name, the key and event 9 come from it),
-const DISCORDS_OWN: (u64, u64, u64) = (0xbc10dc8, 0xbc10f70, 0xccb77c8a449cfdc2);
+const DISCORDS_OWN: (u64, u64, u64) = (0xbc10c48, 0xbc10df0, 0x7ab4d60284fd75f5);
 /// MessageUpdate's JSON visitor (only `id` and `channel_id` required),
-const VISITOR: (u64, u64, u64) = (0xe789d1c, 0xe78c580, 0xb236b876b9c0516a);
+const VISITOR: (u64, u64, u64) = (0xe78a75c, 0xe78cfc0, 0x7acb9a44868049a3);
 /// and the MESSAGE_UPDATE reducer (attachments kept unless the update has them).
-const REDUCER: (u64, u64, u64) = (0xe259a40, 0xe25d9d4, 0xd8698de2fb7b0afe);
+const REDUCER: (u64, u64, u64) = (0xe25a480, 0xe25e414, 0xe1b937bd73ff814a);
 const GUARDS: [(u64, u64, u64); 13] = [APPLY, LOCK, RUNTIME, BY_NAME, PARSE, APPLY_KIND, PUBLISH, DROP_ITEMS, DROP_BUF, LOCAL_EVENT, DISCORDS_OWN, VISITOR, REDUCER];
 
 /// For standing in for the local apply: the optimistic edit (its call returns
 /// to [`OPTIMISTIC_RETURN`]), Remove Attachment's task, the JSON writer of the
 /// Message (snowflakes as strings, `attachments` always written), the rollback
 /// of a refused edit and the outbox that calls it only on a refusal.
-const OPTIMISTIC_EDIT: (u64, u64, u64) = (0xbc66a00, 0xbc66d7c, 0x6dd4d2fda91cbade);
-const OPTIMISTIC_RETURN: u64 = 0xbc66bdc;
-const REMOVE: (u64, u64, u64) = (0x3b7e144, 0x3b7ea40, 0x504c648cc14d7c8b);
-const TO_JSON: (u64, u64, u64) = (0xe6ddc1c, 0xe6ddc2c, 0xa60f210f2097d581);
-const MESSAGE_JSON: (u64, u64, u64) = (0xe6b29ac, 0xe6b312c, 0xd4d852cc6114253e);
-const MESSAGE_JSON_HEAD: (u64, u64, u64) = (0xe6b2554, 0xe6b29ac, 0x8eaf34e1912dafb5);
-const SNOWFLAKE_JSON: (u64, u64, u64) = (0xe6e4374, 0xe6e4468, 0x78e3da02bf9def8d);
-const ROLLBACK: (u64, u64, u64) = (0xbc656d0, 0xbc65874, 0x36bb2fb690798f95);
-const ROLLBACK_TAKE: (u64, u64, u64) = (0xbc667d4, 0xbc66a00, 0xce805c805986542f);
-const OUTBOX: (u64, u64, u64) = (0xba79f48, 0xba7d070, 0x5f93878aa8a1a484);
+const OPTIMISTIC_EDIT: (u64, u64, u64) = (0xbc66880, 0xbc66bfc, 0xbb57487e844aaffe);
+const OPTIMISTIC_RETURN: u64 = 0xbc66a5c;
+const REMOVE: (u64, u64, u64) = (0x3b7e144, 0x3b7ea40, 0xdbe290552c0c8592);
+const TO_JSON: (u64, u64, u64) = (0xe6de65c, 0xe6de66c, 0xa60f210f2097d581);
+const MESSAGE_JSON: (u64, u64, u64) = (0xe6b33ec, 0xe6b3b6c, 0x2549729d375d6189);
+const MESSAGE_JSON_HEAD: (u64, u64, u64) = (0xe6b2f94, 0xe6b33ec, 0xfd50ce16fe8d5341);
+const SNOWFLAKE_JSON: (u64, u64, u64) = (0xe6e4db4, 0xe6e4ea8, 0xd200a55d05bb9cb4);
+const ROLLBACK: (u64, u64, u64) = (0xbc65550, 0xbc656f4, 0xfe2006cb0ddda03a);
+const ROLLBACK_TAKE: (u64, u64, u64) = (0xbc66654, 0xbc66880, 0x93c1f9139477cc85);
+const OUTBOX: (u64, u64, u64) = (0xba79c8c, 0xba7cdb4, 0xad01410711e354bb);
 const OWN_GUARDS: [(u64, u64, u64); 10] = [OPTIMISTIC_EDIT, REMOVE, TO_JSON, MESSAGE_JSON, MESSAGE_JSON_HEAD, SNOWFLAKE_JSON, ROLLBACK, ROLLBACK_TAKE, OUTBOX, DISCORDS_OWN];
 /// Discord's local apply, past the stand-in (0: not standing in).
 static ORIGINAL: AtomicU64 = AtomicU64::new(0);
@@ -97,14 +97,14 @@ thread_local! {
 const MAX_JSON: usize = 4 << 20;
 
 /// `core::panic::Location` of ops/group_dms.rs:49, the one every caller of
-/// `APPLY` read passes (`+0xbc10dc8`, `+0xbc66a00`, `+0xbb42960`, …).
+/// `APPLY` read passes (`+0xbc10c48`, `+0xbc66880`, `+0xbb427e0`, …).
 const LOCATION: u64 = 0x1a55e3e8;
 const LOCATION_FILE: &[u8] = b"ops/group_dms.rs";
 const LOCATION_LINE: u32 = 49;
 
 const MESSAGE_UPDATE: &str = "MESSAGE_UPDATE";
 /// The "what changed" key Discord gives a MESSAGE_UPDATE: `Channel(channel)`'s
-/// message list (`+0xbc10dc8`: byte 1 at +0, the channel at +8, byte 0x0b at +0x18).
+/// message list (`+0xbc10c48`: byte 1 at +0, the channel at +8, byte 0x0b at +0x18).
 const KEY_CHANNEL: u8 = 1;
 const KEY_MESSAGES: u8 = 0x0b;
 /// Local event "this channel's messages changed".
@@ -340,7 +340,7 @@ fn channel_event(channel: u64) -> [u8; 0xb0] {
     e
 }
 
-/// Applies one MESSAGE_UPDATE on `client` (a `&Client`), as `+0xbc10dc8`
+/// Applies one MESSAGE_UPDATE on `client` (a `&Client`), as `+0xbc10c48`
 /// does: the local apply, its result dropped, then event 9. True if Discord
 /// applied it. Must run on a thread holding no cache guard.
 ///
@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn the_optimistic_edits_call_is_read_right() {
-        // +0xbc66bd8: `bl 0x10b897d58` (seen with llvm-objdump).
+        // +0xbc66a58: `bl 0x10b897d58` (seen with llvm-objdump).
         let (at, target) = (0x10bc66bd8u64, 0x10b897d58u64);
         let word = 0x9400_0000 | ((target.wrapping_sub(at) as i64 / 4) as u32 & 0x03ff_ffff);
         assert!(calls_to(word, at, target));
@@ -589,12 +589,12 @@ mod tests {
         assert_eq!(std::mem::size_of::<Args>(), 0x28);
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         for range in OWN_GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
@@ -602,7 +602,7 @@ mod tests {
         let text = m.section("__TEXT", "__text").unwrap();
         let word = |off: u64| { let at = (text.offset + m.text_base + off - text.addr) as usize; u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) };
         assert!(calls_to(word(OPTIMISTIC_RETURN - 4), OPTIMISTIC_RETURN - 4, APPLY.0), "the optimistic edit's call");
-        assert!(calls_to(word(0xbc10e6c), 0xbc10e6c, APPLY.0), "the server's answer's call");
+        assert!(calls_to(word(0xbc10cec), 0xbc10cec, APPLY.0), "the server's answer's call");
         let data = |vm: u64, n: usize| { let s = m.sections.iter().find(|s| s.addr <= vm && vm < s.addr + s.size).unwrap(); let at = (s.offset + vm - s.addr) as usize; file[at..at + n].to_vec() };
         let loc = data(m.text_base + LOCATION, 24);
         let int = |i: usize| u64::from_le_bytes(loc[i..i + 8].try_into().unwrap());

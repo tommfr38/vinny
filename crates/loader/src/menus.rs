@@ -1,4 +1,4 @@
-//! Plugins' items in Discord's context menus, stable 2.0.101989: MessageLogger's
+//! Plugins' items in Discord's context menus, stable 2.0.102170: MessageLogger's
 //! "Clear Message History" on messages and "Clear Message Log" on servers,
 //! channels, DMs and group DMs. Research: vault `Research/Context Menus and
 //! Clearing.md` and `Research/Message Menu.md`; this build's addresses and
@@ -75,11 +75,11 @@ const LONGEST_SELECTED: u64 = 1 << 20;
 
 struct Builder { name: &'static str, kind: MenuKind, range: (u64, u64, u64) }
 const BUILDERS: [Builder; 5] = [
-    Builder { name: "server", kind: MenuKind::Guild, range: (0x2cbf074, 0x2cbf1c4, 0x5ec17a331335ab87) },
-    Builder { name: "channel", kind: MenuKind::Channel, range: (0x2cc7f7c, 0x2ccad34, 0xcdd33ade7ece2044) },
-    Builder { name: "DM", kind: MenuKind::User, range: (0xf26454, 0xf283dc, 0x1c9fc6fcbf42f757) },
-    Builder { name: "group DM", kind: MenuKind::GroupDm, range: (0x1f65aec, 0x1f66630, 0x9de997b731455aee) },
-    Builder { name: "message", kind: MenuKind::Message, range: (0x3c3e64c, 0x3c40e1c, 0x34e0b505c9f4c2d1) },
+    Builder { name: "server", kind: MenuKind::Guild, range: (0x2cbf074, 0x2cbf1c4, 0x53ea580aedd42950) },
+    Builder { name: "channel", kind: MenuKind::Channel, range: (0x2cc7f7c, 0x2ccad34, 0x8c3ed2cf89e5b318) },
+    Builder { name: "DM", kind: MenuKind::User, range: (0xf26454, 0xf283dc, 0x63a00d57e2e2f73e) },
+    Builder { name: "group DM", kind: MenuKind::GroupDm, range: (0x1f65aec, 0x1f66630, 0xc39eea33a95e8e01) },
+    Builder { name: "message", kind: MenuKind::Message, range: (0x3c3e64c, 0x3c40e1c, 0x33158fd6414d70b5) },
 ];
 /// `Entry::new(&label, checkable, checked) -> Entry` (it writes the defaults
 /// above), `Vec<MenuItem>::push(&mut vec, &item)` (the channel list's copy; the
@@ -87,26 +87,26 @@ const BUILDERS: [Builder; 5] = [
 /// Discord's allocator `alloc(size, align)` (null when it can't), for the
 /// handler's `Rc`. The size comes first: 687742's took the alignment first.
 const ENTRY_NEW: (u64, u64, u64) = (0x921bcb4, 0x921bd5c, 0x0e6158c518b82ae8);
-const PUSH: (u64, u64, u64) = (0x2cbea20, 0x2cbea98, 0xaee8e98549b45dcf);
-const ALLOC: (u64, u64, u64) = (0x5063058, 0x50630c8, 0xd33211794d888c6c);
+const PUSH: (u64, u64, u64) = (0x2cbea20, 0x2cbea98, 0xdc8ef0969bace13c);
+const ALLOC: (u64, u64, u64) = (0x5063058, 0x50630c8, 0x4b093a0992eee73d);
 /// What frees the handler: an item's handler drop (strong count at the
 /// pointer, `drop_slow` at zero), `drop_slow` (closure at +0x10, then the vtable's
 /// drop), the free of the allocation it ends in, and the dealloc that calls
 /// (`ALLOC`'s counterpart). Checked, not called: they make the handler an `Rc`.
 const RC_WITNESSES: [(u64, u64, u64); 4] = [
     (0x324ec4, 0x324f00, 0x40c35acd8592dda8),
-    (0x720092c, 0x7200998, 0x64c43e0bcc5d9be1),
+    (0x720092c, 0x7200998, 0x4b9365d1cda963b4),
     (0x1c6634, 0x1c6684, 0x1e181e40197ce31a),
-    (0x50630c8, 0x5063114, 0xecded33f6dbd295c),
+    (0x50630c8, 0x5063114, 0x7679fd45eb4f62b3),
 ];
 /// What shows the layout above: Discord's constructor of an action item (its
 /// words and where the entry goes) and its setters of an item's id, icon and
 /// colour (each with the item's size and the entry's place). Checked, not called.
 const LAYOUT_WITNESSES: [(u64, u64, u64); 4] = [
-    (0x3857cd0, 0x3857d60, 0x8ad15af161115e3a),
-    (0x7097afc, 0x7097bf8, 0x51e681206b6dfcf4),
-    (0x71ff8b4, 0x71ff8f8, 0xbbc4801c040d661c),
-    (0x71ff8f8, 0x71ff93c, 0xd1b31de706aaaa8b),
+    (0x3857cd0, 0x3857d60, 0x6d8a8efa5de5560d),
+    (0x7097afc, 0x7097bf8, 0x5d788f1ec1431e5b),
+    (0x71ff8b4, 0x71ff8f8, 0xb6ba548b44f068a6),
+    (0x71ff8f8, 0x71ff93c, 0x1f93faaef4445dcd),
 ];
 
 /// Not called, but read for the message menu: Discord's "Search with Google"
@@ -114,11 +114,11 @@ const LAYOUT_WITNESSES: [(u64, u64, u64); 4] = [
 /// reactions show; and the first step of the builder that takes the cache's lock,
 /// which shows that nobody holds it when the builder starts.
 const MESSAGE_WITNESSES: [(u64, u64, u64); 5] = [
-    (0xa8fc5f0, 0xa8fc684, 0xd861849350684f37),
-    (0x3c3df10, 0x3c3df9c, 0x6e4caa59d5d31171),
-    (0x3a30934, 0x3a309b0, 0xacd4f698b69a985e),
-    (0x7c1a734, 0x7c1a738, 0xacfa9e92632a736b),
-    (0xbc73ac4, 0xbc73ad4, 0xe4fc3e516754011e),
+    (0xa8fc5f0, 0xa8fc684, 0xda2b3c79c1bb490c),
+    (0x3c3df10, 0x3c3df9c, 0xe8c6fb10408e7b4b),
+    (0x3a30934, 0x3a309b0, 0xe6fafa33d131ec32),
+    (0x7c1a734, 0x7c1a738, 0x2cc15d8b4a71e18b),
+    (0xbc73944, 0xbc73954, 0x3501121df55a4eb1),
 ];
 /// Whether [`MESSAGE_WITNESSES`] are as known. Without them menus have no text.
 static TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -126,7 +126,7 @@ static TEXT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 /// The message menu's quick-reaction row: `row(&message, _, _, cx) -> Vec<MenuItem>`
 /// (x8), the message's channel and id at +0x90 and +0x98 of x0, as in the
 /// builder's props. Its callers append the menu's items to the row's Vec (0x220 a piece).
-const QUICK_ROW: (u64, u64, u64) = (0x3c3d1f8, 0x3c3d2d8, 0x64f4e23520ee271f);
+const QUICK_ROW: (u64, u64, u64) = (0x3c3d1f8, 0x3c3d2d8, 0x0cff2780f20b8d63);
 /// `CALLS` entries for the row (past the builders).
 const ROW: u64 = BUILDERS.len() as u64;
 
@@ -134,15 +134,15 @@ const ROW: u64 = BUILDERS.len() as u64;
 /// entry and the `Rc` handler (2), the entry and submenu (0, 1, 3), nothing for a
 /// separator (4). Discord's slice drops call a copy of it every 0x220 bytes.
 /// Without it, nothing is taken out.
-const DROP_ITEM: (u64, u64, u64) = (0x70e7904, 0x70e7a2c, 0x88ae8387508aeb2d);
+const DROP_ITEM: (u64, u64, u64) = (0x70e7904, 0x70e7a2c, 0x0173781549728f35);
 
 /// "Mark As Read"'s click handler (its `call`) where the item has no element id:
 /// the channel menu's (channel_menu.rs:1058; threads too) and the group DM
 /// menu's (group_dm.rs:40), both the first item, in a group of their own.
 /// (A category's is another, but MessageLogger has nothing to clear there.)
 const MARK_READ_HANDLERS: [(u64, u64, u64); 2] = [
-    (0x2cacdc4, 0x2caced0, 0x2403db78a682aa72),
-    (0x1e58f7c, 0x1e59078, 0x3d58ca36532bd74f),
+    (0x2cacdc4, 0x2caced0, 0xbc993d11688ed9c7),
+    (0x1e58f7c, 0x1e59078, 0x1e7f71cd9dd47ed4),
 ];
 
 #[repr(C)] struct Item([u64; ITEM / 8]);
@@ -568,23 +568,23 @@ unsafe fn action(f: &Fns, i: &MenuItem, s: &MenuSubject, selected: bool) -> Opti
 // ------------------------------------------------------------------ lines of Vinny's own
 
 /// The text to a `SharedString` that owns it: `(address, length) -> SharedString` through x8.
-const STRING: (u64, u64, u64) = (0xab8832c, 0xab883bc, 0x95beb5fc2ea55859);
+const STRING: (u64, u64, u64) = (0xab8832c, 0xab883bc, 0xb770313be5f4926e);
 /// "Leave Group"'s click handler: the item has no element id.
 const LEAVE_GROUP: (u64, u64, u64) = (0x1e590a4, 0x1e590f8, 0x2f62a47c38e184a9);
 /// Opens a menu of a Vec of items: `(&mut Workspace, x, y, key, length, &items (moved), &options
 /// (moved), &mut Context<Workspace>)`; and where the mouse was at an event, `(&event, window)`
 /// through x8.
-const OPEN: (u64, u64, u64) = (0x713756c, 0x7137670, 0x14e138adc191b998);
+const OPEN: (u64, u64, u64) = (0x713756c, 0x7137670, 0xdb761e37761a9580);
 const POSITION: (u64, u64, u64) = (0x9f37104, 0x9f371b0, 0xc81accd63ab844ad);
 /// gpui's update of an entity (as `question.rs` uses it).
-const UPDATE: (u64, u64, u64) = (0xa9e7b14, 0xa9e7d28, 0x3c638c83832d8309);
+const UPDATE: (u64, u64, u64) = (0xa9e7b14, 0xa9e7d28, 0xa50d849f73b4cf23);
 /// Relied on: the opener and its body (the options' layout), the tidying of the items, and
 /// Discord's "Add to Group" (the submenu's layout).
 const OWN_WITNESSES: [(u64, u64, u64); 4] = [
     (0x7258794, 0x72587fc, 0xc8d37cd355baa1e8),
-    (0x725760c, 0x7257d98, 0x2b3028d9460fc9bc),
-    (0x7238eb0, 0x7238f7c, 0x02edd21eed48e920),
-    (0x1e25a78, 0x1e25b28, 0xb14c607fe7e2b59a),
+    (0x725760c, 0x7257d98, 0x3114fa70efa594d6),
+    (0x7238eb0, 0x7238f7c, 0x91d17b2421ab2870),
+    (0x1e25a78, 0x1e25b28, 0x36916422252da58c),
 ];
 /// A submenu, its content made when it is needed; its entry's place; no click on the item itself.
 const SUBMENU: u64 = 1;
@@ -846,11 +846,11 @@ unsafe fn add_pins(f: &Fns, out: u64, s: &MenuSubject) -> usize { unsafe {
 /// The three dots' own builder (`+0xf15ce4`) does take one on the stack: this is its only way in
 /// but for the actions', which calls it itself.
 const PEOPLE: [(&str, (u64, u64, u64)); 5] = [
-    ("profile actions", (0xf16e9c, 0xf17248, 0x85683bfffee1f16f)),
+    ("profile actions", (0xf16e9c, 0xf17248, 0x4317f198edc85bc5)),
     ("profile's three dots", (0x725b314, 0x725b394, 0x7c17cf93568d1c9c)),
-    ("server settings member", (0xf15a04, 0xf15ce4, 0xe31afacf21d8509c)),
-    ("audit log user", (0xf2871c, 0xf28b44, 0xbfeac34bdc105f70)),
-    ("banned user", (0xf13f68, 0xf143b0, 0x7454ceb8c5722a82)),
+    ("server settings member", (0xf15a04, 0xf15ce4, 0xc2b6a490e4cc632d)),
+    ("audit log user", (0xf2871c, 0xf28b44, 0xcdbadf00ceb66502)),
+    ("banned user", (0xf13f68, 0xf143b0, 0xa5565f810daaf5b2)),
 ];
 /// `CALLS` entries for [`PEOPLE`] and the server header (past the row).
 const FIRST_PERSON: u64 = ROW + 1;
@@ -860,11 +860,11 @@ const HEADER: u64 = FIRST_PERSON + PEOPLE.len() as u64;
 /// handlers ones that are called as [`acted`] is; and the handler of Discord's own items there,
 /// which takes the cache's lock: nobody holds it when an item is clicked.
 const PEOPLE_WITNESSES: [(u64, u64, u64); 5] = [
-    (0xf15ce4, 0xf16e9c, 0x87849cd20d0dd3b8),
-    (0x7137c88, 0x7137da0, 0xe3952c0df7339e2a),
-    (0x7133fb4, 0x71342b8, 0xab0c420ebcd4166b),
-    (0x71c51e0, 0x71c5294, 0x46e5df28756f0c73),
-    (0xe6ff80, 0xe7062c, 0xad25d47811014b71),
+    (0xf15ce4, 0xf16e9c, 0xa765e2c7c301ac38),
+    (0x7137c88, 0x7137da0, 0x0f25cf446f9f15da),
+    (0x7133fb4, 0x71342b8, 0xb6d764f0cb52a440),
+    (0x71c51e0, 0x71c5294, 0x2ac888a249ecc19b),
+    (0xe6ff80, 0xe7062c, 0x7ee68bd4529ce03b),
 ];
 
 /// Who has an opener in the menus, by the handle that has it there.
@@ -934,10 +934,10 @@ const LONGEST_NAME: u64 = 1 << 10;
 /// Relied on: Discord's menu of a friend, which reads the username; its "name of this server";
 /// and what the server menu's builder makes its items with, whose first step takes the cache's lock.
 const NAME_WITNESSES: [(u64, u64, u64); 4] = [
-    (0xf15728, 0xf15a04, 0xf761570f73fe952c),
-    (0xe15f9b4, 0xe15faec, 0x8a2ee09f4f12b9ec),
-    (0x5705bdc, 0x5707014, 0xcf19259d714ea762),
-    (0x55d0864, 0x55d08cc, 0xfec9643b3fcccdf0),
+    (0xf15728, 0xf15a04, 0x945ec16804640eea),
+    (0xe1603f4, 0xe16052c, 0x623b4760dd7ceac5),
+    (0x5705bdc, 0x5707014, 0xdce85246ec910377),
+    (0x55d0864, 0x55d08cc, 0xbb423d31aa621296),
 ];
 struct Names { lock: u64, unlock: u64, user: u64 }
 static NAMES: OnceLock<Names> = OnceLock::new();
@@ -968,34 +968,34 @@ fn name_of(id: u64, server: bool) -> Option<String> {
 // know it by that text, and its click is taken before Discord looks the row up.
 
 /// `(&client, server, icons) -> Vec<Option<Row>>` through x8.
-const ROWS: (u64, u64, u64) = (0x5709e20, 0x570ae68, 0x2e4e1a60624cdcb8);
+const ROWS: (u64, u64, u64) = (0x5709e20, 0x570ae68, 0x147e45a8809eabf9);
 /// `(&row) -> &str`: its id; `(&row) -> u16`: its icon; `(&row) -> SharedString` through x8: its label.
-const ROW_ID: (u64, u64, u64) = (0x56f9e24, 0x56f9fbc, 0x0e5d2ee9f5835f72);
-const ROW_ICON: (u64, u64, u64) = (0x56f9fbc, 0x56fa0b8, 0xe3ab9223a46b3a7e);
-const ROW_LABEL: (u64, u64, u64) = (0x56fa0b8, 0x56fa6a4, 0x15aba6add41563b2);
+const ROW_ID: (u64, u64, u64) = (0x56f9e24, 0x56f9fbc, 0x7e8bb832b7e4e6c2);
+const ROW_ICON: (u64, u64, u64) = (0x56f9fbc, 0x56fa0b8, 0x2fdb23fad09e4a2e);
+const ROW_LABEL: (u64, u64, u64) = (0x56fa0b8, 0x56fa6a4, 0xd8da8542e8a505c2);
 /// `(&{workspace handle (two words), server}, &id, app)`: a click on a row.
-const ROW_CLICK: (u64, u64, u64) = (0x2c08cc0, 0x2c08f20, 0x6c80c2f26b330e9c);
+const ROW_CLICK: (u64, u64, u64) = (0x2c08cc0, 0x2c08f20, 0xeb02cb54857e2f45);
 /// What a click calls once it has its row: `(handle, app) -> bool`: there is such a workspace;
 /// `(app) -> fn or 0`: Discord's "run this in the workspace's window", `(handle, app, boxed closure)`.
 const HAS_WORKSPACE: (u64, u64, u64) = (0x90f5820, 0x90f5878, 0x4300827af4ce244b);
 const IN_WINDOW: (u64, u64, u64) = (0x2c84734, 0x2c84760, 0xa5666130c6c1e88b);
 /// `RawVec<Row>::grow_one(&mut vec)`.
-const GROW: (u64, u64, u64) = (0x265e0c, 0x265e3c, 0xb9549bfdd8afe5e0);
+const GROW: (u64, u64, u64) = (0x265e0c, 0x265e3c, 0xa98bb459960ecadd);
 /// Relied on: the click's lookup (it takes the cache's lock itself, so nobody holds it there), the
 /// boxing of its closure and that closure (its arguments); the draw of a row and of the list; a
 /// server's own copy rows and the separator before them; a row's clone, comparison and drop.
 const HEADER_WITNESSES: [(u64, u64, u64); 11] = [
-    (0x5709c4c, 0x5709e20, 0x6a76242368068679),
-    (0x570b044, 0x570b294, 0x40ec1ebf83b4694e),
-    (0x2be77a8, 0x2be7894, 0x7cd4eb3858a275e9),
-    (0x2c128a8, 0x2c128f4, 0xa8ec0f277725cd91),
-    (0x570b294, 0x570b718, 0xeed399474bbdbbd7),
-    (0x56a68d8, 0x56a69c4, 0x943031d893f2b017),
-    (0x570ae68, 0x570af80, 0xeb5308872b918647),
-    (0x5727a80, 0x5727e58, 0xf0fb51840fb461e1),
-    (0x571f598, 0x571f77c, 0x612832a77666f454),
+    (0x5709c4c, 0x5709e20, 0x654146047198d384),
+    (0x570b044, 0x570b294, 0x672ed6102bef3ca1),
+    (0x2be77a8, 0x2be7894, 0x25dbe3235d08be85),
+    (0x2c128a8, 0x2c128f4, 0x48260241cbff0f20),
+    (0x570b294, 0x570b718, 0x95094ed2dfbce5a5),
+    (0x56a68d8, 0x56a69c4, 0xf87501d3bed824e8),
+    (0x570ae68, 0x570af80, 0x071ae0feabc4f3a6),
+    (0x5727a80, 0x5727e58, 0xa5f916514acf166f),
+    (0x571f598, 0x571f77c, 0x0ab1fae2b7807d8c),
     (0x56c58ec, 0x56c595c, 0x4e5690211f026215),
-    (0x56b8f24, 0x56b8f60, 0x1abc178092895b89),
+    (0x56b8f24, 0x56b8f60, 0x48b61f9a17a3ef8b),
 ];
 /// A row's first word: "copy", with the text's capacity, pointer and length after it and which
 /// copy it is at +0x20 (1: the icon's link); or a separator (`None`).
@@ -1729,7 +1729,7 @@ mod tests {
     #[ignore]
     fn opener_guards_match_the_frozen_menu_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let people = PEOPLE.map(|(_, r)| r);
         let hooked = [&people[..], &[ROWS, ROW_ID, ROW_ICON, ROW_LABEL, ROW_CLICK]].concat();
@@ -1748,7 +1748,7 @@ mod tests {
         let menus: Vec<_> = people.into_iter().chain(BUILDERS.iter().map(|b| b.range)).collect();
         for m in &menus { assert!(!calls(*m).iter().any(|c| *c != m.0 && menus.iter().any(|o| o.0 == *c)), "+{:#x} calls a hooked builder", m.0); }
         // The item handler of Discord's takes the cache's lock; so does the header click's lookup, through its rows.
-        const TAKES_LOCK: [u64; 2] = [0x7c1a734, 0xbc73ac4];
+        const TAKES_LOCK: [u64; 2] = [0x7c1a734, 0xbc73944];
         assert!(calls(PEOPLE_WITNESSES[4]).iter().any(|c| TAKES_LOCK.contains(c)));
         assert!(calls(BUILDERS[0].range).contains(&NAME_WITNESSES[2].0) && calls(NAME_WITNESSES[2])[0] == NAME_WITNESSES[3].0
             && calls(NAME_WITNESSES[3]).iter().any(|c| TAKES_LOCK.contains(c)));
@@ -1768,15 +1768,15 @@ mod tests {
             ["Clock", "Trash", "Eye", "Language", "LinkExternalMedium"]);
         assert_eq!([icons::LINK, icons::IMAGE, icons::COPY, icons::SEARCH, icons::BRACKETS].map(icon_name), ["Link", "Image", "Copy", "MagnifyingGlass", "AngleBrackets"]);
         // The id ReplaceGoogleSearch looks for.
-        assert_eq!(&file[0x10cc_9cc6..][..13], b"search-google");
+        assert_eq!(&file[0x10cc_a8d6..][..13], b"search-google");
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let builders = BUILDERS.iter().map(|b| b.range);
         let all = [ENTRY_NEW, PUSH, ALLOC, QUICK_ROW, DROP_ITEM].into_iter()
@@ -1805,7 +1805,7 @@ mod tests {
         assert!(calls(0x3c3e920, MESSAGE_WITNESSES[0].0) && calls(0x3c3e71c, MESSAGE_WITNESSES[2].0));
         // Discord's own names: "copy-text", and its Translate item's icon.
         let at = |off: u64, len: usize| &file[off as usize..off as usize + len];
-        assert_eq!((at(0x10cc8212, 9), at(0x10cc0d6e + 6, 1), at(0x10cc0d6e + 7, 1)), (&b"copy-text"[..], &[((0x3bdb440 - 0x3bdb2fc) / 4) as u8][..], &[((0x3bdb3c8 - 0x3bdb2fc) / 4) as u8][..]));
+        assert_eq!((at(0x10cc8e22, 9), at(0x10cc197e + 6, 1), at(0x10cc197e + 7, 1)), (&b"copy-text"[..], &[((0x3bdb440 - 0x3bdb2fc) / 4) as u8][..], &[((0x3bdb3c8 - 0x3bdb2fc) / 4) as u8][..]));
         assert_eq!(at(0x3bdb588, 4), (0x5280_0000u32 | (TRANSLATE as u32) << 5).to_le_bytes());
         // ldp x24, x8, [x0, #ids]: the quick row reads the channel and the message.
         assert!(words(QUICK_ROW).contains(&(0xa940_0000 | (MESSAGE_PROPS_IDS as u32 / 8) << 15 | 8 << 10 | 24)), "the ids in the message props");

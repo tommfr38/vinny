@@ -1,0 +1,3757 @@
+27 sections, 862185 functions, 238 MB of code (2.284ms)
+0x4d -> ? (changed)
+0xff -> ? (changed)
+0xff -> ? (changed)
+0x10000 -> 0x10000
+0xff00 -> 0xff00
+0x3ffffff -> ? (2 identical functions)
+    candidate 0x18f1dcc
+    candidate 0x3ffff90  (same down to the numbers)
+0xe91a36c -> 0xe91adac
+0xe91c3f2 -> 0xe91ce32
+0xf51b058 -> ? (changed)
+0x10000 -> 0x10000
+0x100000 -> 0x100000
+0x1000000 -> 0x1000000
+0x100000000 -> ? (changed)
+0x100000002 -> ? (changed)
+0x100000003 -> ? (changed)
+0x10010 -> 0x10010
+0x10070 -> 0x10070
+0x101000100 -> ? (changed)
+0x101010100 -> ? (changed)
+0x101010101 -> ? (changed)
+0x109b7b76 -> 0x109b8786  (0 -> 0 bytes, 0% alike, fields the same)
+0x10a1a02d -> 0x10a1ac3d  (0 -> 0 bytes, 0% alike, fields the same)
+0x10a1a1bb -> 0x10a1adcb  (0 -> 0 bytes, 0% alike, fields the same)
+0x10b897d58 -> ? (changed)
+0x10bc66bd8 -> ? (changed)
+0x10c7e2c -> 0x10c7e2c  (640 -> 640 bytes, 100% alike)
+0x10c80ac -> 0x10c80ac  (2084 -> 2084 bytes, 100% alike)
+0x10c88d0 -> 0x10c88d0  (520 -> 520 bytes, 100% alike, fields the same)
+0x10cc0c3f -> 0x10cc184f  (0 -> 0 bytes, 0% alike, fields the same)
+0x10cc0d6e -> 0x10cc197e  (0 -> 0 bytes, 0% alike, fields the same)
+0x10cc8212 -> 0x10cc8e22  (0 -> 0 bytes, 0% alike, fields the same)
+0x10cc9cc6 -> 0x10cca8d6  (0 -> 0 bytes, 0% alike, fields the same)
+0x10d9a4130 -> ? (changed)
+0x110000 -> ? (17 identical functions)
+    candidate 0x10fff4  (same down to the numbers)
+    candidate 0x85eeec  (same down to the numbers)
+    candidate 0x9e1508  (same down to the numbers)
+    candidate 0x109c680  (same down to the numbers)
+    candidate 0x1704a10  (same down to the numbers)
+    candidate 0x40f5804  (same down to the numbers)
+    candidate 0x5457604  (same down to the numbers)
+    candidate 0x560072c  (same down to the numbers)
+    candidate 0x5d85c44  (same down to the numbers)
+    candidate 0x64e960c  (same down to the numbers)
+    candidate 0x66546f0  (same down to the numbers)
+    candidate 0x764f088  (same down to the numbers)
+    candidate 0x8165b24  (same down to the numbers)
+    candidate 0x947a648  (same down to the numbers)
+    candidate 0x96a9d14  (same down to the numbers)
+    candidate 0x9b2c9c4  (same down to the numbers)
+    candidate 0xa01b404  (same down to the numbers)
+0x11000000 -> ? (changed)
+0x11000508 -> ? (changed)
+0x11111111 -> ? (changed)
+0x113600af0 -> ? (changed)
+0x115abc -> 0x115abc  (184 -> 184 bytes, 100% alike, fields the same)
+0x115b74 -> 0x115b74  (184 -> 184 bytes, 100% alike, fields the same)
+0x12000000 -> ? (changed)
+0x1227f4 -> ? (67 identical functions)
+0x1228d8 -> ? (67 identical functions)
+0x12345678 -> ? (changed)
+0x123456780 -> ? (changed)
+0x126650 -> 0x126650
+0x126708 -> 0x126708
+0x12974b46 -> ? (changed)
+0x12976bcc -> ? (changed)
+0x12ee6c -> 0x12ee6c
+0x1354427e -> 0x13544e7e  (0 -> 0 bytes, 0% alike, fields the same)
+0x135d7c58 -> ? (changed)
+0x13a0358 -> ? (242 identical functions)
+0x13a0470 -> ? (242 identical functions)
+0x13c09c -> 0x13c09c
+0x13c300 -> 0x13c300
+0x14000053 -> ? (changed)
+0x14052d70 -> ? (changed)
+0x152c0f7a -> ? (changed)
+0x152c15e9 -> ? (changed)
+0x152c3000 -> ? (changed)
+0x159630 -> ? (2 identical functions)
+    candidate 0x1593d0  (same down to the numbers)
+    candidate 0x159544  (same down to the numbers)
+0x159768 -> ? (2 identical functions)
+    candidate 0x1596b8  (same down to the numbers)
+    candidate 0x38dd454
+0x161740c8 -> 0x16174948  (0 -> 0 bytes, 0% alike, fields the same)
+0x163e8238 -> 0x163e89e8  (0 -> 0 bytes, 0% alike, fields the same)
+0x164a8db4 -> 0x164a966d  (0 -> 0 bytes, 0% alike, fields the same)
+0x164c840f -> 0x164c8ccb  (0 -> 0 bytes, 0% alike, fields the same)
+0x17dbcdc -> 0x17dbcdc  (320 -> 320 bytes, 100% alike)
+0x17dbe1c -> 0x17dbe1c  (1528 -> 1528 bytes, 100% alike, fields the same)
+0x17dc8d4 -> 0x17dc8d4  (764 -> 764 bytes, 100% alike, fields the same)
+0x17dcbd0 -> 0x17dcbd0  (236 -> 236 bytes, 100% alike, fields the same)
+0x17e5208 -> 0x17e5208  (732 -> 732 bytes, 100% alike)
+0x17e54e4 -> 0x17e54e4  (2256 -> 2256 bytes, 100% alike, fields the same)
+0x17e6380 -> 0x17e6380  (6680 -> 6680 bytes, 100% alike)
+0x17e7d98 -> 0x17e7d98  (1688 -> 1688 bytes, 100% alike)
+0x17fb6567 -> ? (changed)
+0x18d0a0 -> 0x18d0a0  (68 -> 68 bytes, 100% alike, fields the same)
+0x18d28c -> 0x18d28c  (252 -> 252 bytes, 100% alike)
+0x18e82678 -> ? (changed)
+0x190394 -> 0x190394  (3428 -> 3428 bytes, 100% alike)
+0x191021e0 -> ? (changed)
+0x1910f8 -> 0x1910f8  (532 -> 532 bytes, 100% alike, fields the same)
+0x19d4a388 -> 0x19d4a388  (0 -> 0 bytes, 0% alike, fields the same)
+0x19da93e8 -> 0x19da93e8  (0 -> 0 bytes, 0% alike, fields the same)
+0x19da95f8 -> 0x19da95f8  (0 -> 0 bytes, 0% alike, fields the same)
+0x19dd5b18 -> 0x19dd5b18  (0 -> 0 bytes, 0% alike, fields the same)
+0x19f4fc30 -> 0x19f4fc30  (0 -> 0 bytes, 0% alike, fields the same)
+0x19f4fe98 -> ? (changed)
+0x19f50050 -> 0x19f50050  (0 -> 0 bytes, 0% alike, fields the same)
+0x19f555e0 -> 0x19f555e0  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a092358 -> 0x1a092358  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a097188 -> 0x1a097188  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a0a7630 -> 0x1a0a7630  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a157fe8 -> 0x1a157fe8  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a157ff0 -> ? (changed)
+0x1a161f78 -> 0x1a161f78  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a163d90 -> 0x1a163d90  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a163d98 -> ? (changed)
+0x1a1def08 -> 0x1a1def08  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a1e6b08 -> 0x1a1e6b08  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a37e520 -> 0x1a37e520  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a423b28 -> 0x1a423b28  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a43a870 -> ? (changed)
+0x1a55e3e8 -> 0x1a55e3e8  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a566840 -> 0x1a566840  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a5674f8 -> 0x1a5674f8  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a5a2bd8 -> 0x1a5bc9e0  (0 -> 0 bytes, 0% alike, fields the same)
+0x1a60a500 -> ? (changed)
+0x1a802890 -> ? (changed)
+0x1a8028a8 -> ? (changed)
+0x1a8186f0 -> 0x1a818790  (0 -> 0 bytes, 0% alike, fields the same)
+0x1b40cc -> 0x1b40cc
+0x1b41dc -> 0x1b41dc
+0x1b5547c -> 0x1b5547c  (100 -> 100 bytes, 100% alike, fields the same)
+0x1b554e0 -> 0x1b554e0  (260 -> 260 bytes, 100% alike, fields the same)
+0x1b571d4 -> 0x1b571d4  (116 -> 116 bytes, 100% alike, fields the same)
+0x1b57248 -> 0x1b57248  (140 -> 140 bytes, 100% alike, fields the same)
+0x1b572d4 -> 0x1b572d4  (228 -> 228 bytes, 100% alike, fields the same)
+0x1b573b8 -> 0x1b573b8  (196 -> 196 bytes, 100% alike, fields the same)
+0x1b59fe0 -> 0x1b59fe0  (380 -> 380 bytes, 100% alike, fields the same)
+0x1b5a15c -> 0x1b5a15c  (104 -> 104 bytes, 100% alike, fields the same)
+0x1b5f6b8 -> 0x1b5f6b8  (60 -> 60 bytes, 100% alike, fields the same)
+0x1b5f6f4 -> 0x1b5f6f4  (84 -> 84 bytes, 100% alike, fields the same)
+0x1b61820 -> 0x1b61820  (404 -> 404 bytes, 100% alike, fields the same)
+0x1b619b4 -> 0x1b619b4  (508 -> 508 bytes, 100% alike, fields the same)
+0x1b67788 -> 0x1b67788  (660 -> 660 bytes, 100% alike)
+0x1b67a1c -> 0x1b67a1c  (420 -> 420 bytes, 100% alike, fields the same)
+0x1b6b258 -> 0x1b6b258  (4728 -> 4728 bytes, 100% alike)
+0x1b6c4d0 -> 0x1b6c4d0  (452 -> 452 bytes, 100% alike, fields the same)
+0x1b7099c -> 0x1b7099c  (696 -> 696 bytes, 100% alike)
+0x1b70c54 -> ? (30 identical functions)
+    candidate 0x174cbc  (same down to the numbers)
+    candidate 0x411614  (same down to the numbers)
+    candidate 0xa468b0  (same down to the numbers)
+    candidate 0x14f4d6c  (same down to the numbers)
+    candidate 0x18c72e8  (same down to the numbers)
+    candidate 0x1b70c54  (same down to the numbers)
+    candidate 0x252cbbc  (same down to the numbers)
+    candidate 0x2c08bd0  (same down to the numbers)
+    candidate 0x2eb5618  (same down to the numbers)
+    candidate 0x3248680  (same down to the numbers)
+    candidate 0x35b689c  (same down to the numbers)
+    candidate 0x3b9a41c  (same down to the numbers)
+    candidate 0x3ebbd44  (same down to the numbers)
+    candidate 0x4bcec94  (same down to the numbers)
+    candidate 0x5031354  (same down to the numbers)
+    candidate 0x5172cbc  (same down to the numbers)
+    candidate 0x5b7bb70  (same down to the numbers)
+    candidate 0x5dfcda8  (same down to the numbers)
+    candidate 0x616c078  (same down to the numbers)
+    candidate 0x621b178  (same down to the numbers)
+    candidate 0x66d2f90  (same down to the numbers)
+    candidate 0x6b7dd3c  (same down to the numbers)
+    candidate 0x6f6b560  (same down to the numbers)
+    candidate 0x788f0a0  (same down to the numbers)
+    candidate 0x792c024  (same down to the numbers)
+    candidate 0x7b403fc  (same down to the numbers)
+    candidate 0x842f17c  (same down to the numbers)
+    candidate 0x86b8cac  (same down to the numbers)
+    candidate 0x90aa93c  (same down to the numbers)
+    candidate 0x91e577c  (same down to the numbers)
+0x1b71660 -> 0x1b71660  (312 -> 312 bytes, 100% alike)
+0x1b71798 -> 0x1b71798  (40 -> 40 bytes, 100% alike, fields the same)
+0x1b77544 -> 0x1b77544  (284 -> 284 bytes, 100% alike, fields the same)
+0x1b77660 -> 0x1b77660  (108 -> 108 bytes, 100% alike, fields the same)
+0x1b790dc -> 0x1b790dc  (13556 -> 13556 bytes, 100% alike)
+0x1b7c5d0 -> 0x1b7c5d0  (196 -> 196 bytes, 100% alike)
+0x1b7cddc -> 0x1b7cddc  (21120 -> 21120 bytes, 100% alike)
+0x1b8205c -> 0x1b8205c  (352 -> 352 bytes, 100% alike, fields the same)
+0x1b824d0 -> 0x1b824d0  (240 -> 240 bytes, 100% alike, fields the same)
+0x1b825c0 -> 0x1b825c0  (120 -> 120 bytes, 100% alike, fields the same)
+0x1b84210 -> 0x1b84210  (19020 -> 19020 bytes, 100% alike)
+0x1b88c5c -> 0x1b88c5c  (356 -> 356 bytes, 100% alike, fields the same)
+0x1b8ef88 -> 0x1b8ef88  (8404 -> 8404 bytes, 100% alike)
+0x1b9105c -> ? (135 identical functions)
+0x1b91ce0 -> 0x1b91ce0  (1040 -> 1040 bytes, 100% alike)
+0x1b920f0 -> 0x1b920f0  (488 -> 488 bytes, 100% alike)
+0x1bb1e20 -> 0x1bb1e20  (1608 -> 1608 bytes, 100% alike)
+0x1bb2468 -> 0x1bb2468  (1640 -> 1640 bytes, 100% alike)
+0x1be2a9c -> 0x1be2a9c  (308 -> 308 bytes, 100% alike, fields the same)
+0x1be2bd0 -> 0x1be2bd0  (60 -> 60 bytes, 100% alike, fields the same)
+0x1be2c0c -> 0x1be2c0c  (320 -> 320 bytes, 100% alike)
+0x1be2d4c -> 0x1be2d4c  (156 -> 156 bytes, 100% alike)
+0x1bec70c -> 0x1bec70c  (140 -> 140 bytes, 100% alike)
+0x1bec798 -> 0x1bec798  (372 -> 372 bytes, 100% alike)
+0x1c6634 -> 0x1c6634  (80 -> 80 bytes, 100% alike, fields the same)
+0x1c6684 -> 0x1c6684  (44 -> 44 bytes, 100% alike, fields the same)
+0x1e25a78 -> 0x1e25a78  (176 -> 176 bytes, 100% alike, fields the same)
+0x1e25b28 -> 0x1e25b28  (320 -> 320 bytes, 100% alike, fields the same)
+0x1e58f7c -> 0x1e58f7c  (252 -> 252 bytes, 100% alike, fields the same)
+0x1e59078 -> ? (83 identical functions)
+0x1e590a4 -> 0x1e590a4  (84 -> 84 bytes, 100% alike, fields the same)
+0x1e590f8 -> 0x1e590f8  (224 -> 224 bytes, 100% alike)
+0x1e8ff48 -> 0x1e8ff48  (2360 -> 2360 bytes, 100% alike)
+0x1e90880 -> 0x1e90880  (260 -> 260 bytes, 100% alike)
+0x1f300 -> 0x1f300
+0x1f65aec -> 0x1f65aec  (2884 -> 2884 bytes, 100% alike)
+0x1f66630 -> ? (1319 identical functions)
+0x1faff -> ? (2 identical functions)
+    candidate 0x1fa60  (same down to the numbers)
+    candidate 0x20634  (same down to the numbers)
+0x20000 -> 0x20000
+0x2000000 -> 0x2000000
+0x200000001 -> ? (changed)
+0x203ca3c -> 0x203ca3c  (40 -> 40 bytes, 100% alike, fields the same)
+0x203ca64 -> 0x203ca64  (92 -> 92 bytes, 100% alike, fields the same)
+0x207bc20 -> 0x207bc20  (156 -> 156 bytes, 100% alike, fields the same)
+0x207bcbc -> 0x207bcbc  (156 -> 156 bytes, 100% alike, fields the same)
+0x20832f0 -> 0x20832f0  (928 -> 928 bytes, 100% alike, fields the same)
+0x2083690 -> 0x2083690  (516 -> 516 bytes, 100% alike, fields the same)
+0x2083894 -> 0x2083894  (432 -> 432 bytes, 100% alike, fields the same)
+0x20a4c78 -> 0x20a4c78  (320 -> 320 bytes, 100% alike, fields the same)
+0x20a4db8 -> 0x20a4db8  (344 -> 344 bytes, 100% alike, fields the same)
+0x20a5f0c -> ? (2 identical functions)
+    candidate 0x20a5f0c  (same down to the numbers)
+    candidate 0x20b92c0  (same down to the numbers)
+0x20a5f64 -> ? (18 identical functions)
+    candidate 0xc59dd4  (same down to the numbers)
+    candidate 0xc9bb14  (same down to the numbers)
+    candidate 0xe69c9c  (same down to the numbers)
+    candidate 0xe95acc  (same down to the numbers)
+    candidate 0x1136594  (same down to the numbers)
+    candidate 0x119fc78  (same down to the numbers)
+    candidate 0x1974f84  (same down to the numbers)
+    candidate 0x1975248  (same down to the numbers)
+    candidate 0x19967fc  (same down to the numbers)
+    candidate 0x199690c  (same down to the numbers)
+    candidate 0x1f3f7cc  (same down to the numbers)
+    candidate 0x1f529ac  (same down to the numbers)
+    candidate 0x20a5f64  (same down to the numbers)
+    candidate 0x20b9318  (same down to the numbers)
+    candidate 0x3b730ec  (same down to the numbers)
+    candidate 0x3b735fc  (same down to the numbers)
+    candidate 0x3bceb74  (same down to the numbers)
+    candidate 0x3bcef98  (same down to the numbers)
+0x20ab25c -> 0x20ab25c  (312 -> 312 bytes, 100% alike, fields the same)
+0x20ab394 -> 0x20ab394  (1876 -> 1876 bytes, 100% alike, fields the same)
+0x20c14a4 -> 0x20c14a4  (20 -> 20 bytes, 100% alike, fields the same)
+0x20c14b8 -> 0x20c14b8  (372 -> 372 bytes, 100% alike, fields the same)
+0x20c22d4 -> 0x20c22d4  (3056 -> 3056 bytes, 100% alike)
+0x20c22fc -> 0x20c22fc
+0x20c235c -> 0x20c235c
+0x20c2360 -> 0x20c2360
+0x20c24a8 -> 0x20c24a8
+0x20c2518 -> 0x20c2518
+0x20c2524 -> 0x20c2524
+0x20c25a8 -> 0x20c25a8
+0x20c25ac -> 0x20c25ac
+0x20c26e8 -> 0x20c26e8
+0x20c2ec4 -> 0x20c2ec4  (116 -> 116 bytes, 100% alike, fields the same)
+0x20c3514 -> 0x20c3514  (528 -> 528 bytes, 100% alike)
+0x20c3724 -> 0x20c3724  (212 -> 212 bytes, 100% alike)
+0x20d2a58 -> 0x20d2a58  (2956 -> 2956 bytes, 100% alike)
+0x20d35e4 -> 0x20d35e4  (1100 -> 1100 bytes, 100% alike)
+0x20f9c14 -> 0x20f9c14  (272 -> 272 bytes, 100% alike, fields the same)
+0x20f9d24 -> 0x20f9d24  (360 -> 360 bytes, 100% alike, fields the same)
+0x20fd3ec -> 0x20fd3ec  (428 -> 428 bytes, 100% alike, fields the same)
+0x20fd598 -> 0x20fd598  (200 -> 200 bytes, 100% alike, fields the same)
+0x2102a6c -> 0x2102a6c  (144 -> 144 bytes, 100% alike)
+0x2102afc -> 0x2102afc  (144 -> 144 bytes, 100% alike)
+0x211e608 -> 0x211e608  (20 -> 20 bytes, 100% alike, fields the same)
+0x211e61c -> 0x211e61c  (384 -> 384 bytes, 100% alike, fields the same)
+0x212e720 -> 0x212e720  (2064 -> 2064 bytes, 100% alike)
+0x212ef30 -> 0x212ef30  (2568 -> 2568 bytes, 100% alike)
+0x212f938 -> 0x212f938  (488 -> 488 bytes, 100% alike)
+0x212fc14 -> 0x212fc14  (3388 -> 3388 bytes, 100% alike)
+0x2130950 -> 0x2130950  (900 -> 900 bytes, 100% alike)
+0x213c12c -> 0x213c12c  (232 -> 232 bytes, 100% alike, fields the same)
+0x213c214 -> 0x213c214  (228 -> 228 bytes, 100% alike, fields the same)
+0x21494c4 -> 0x21494c4  (560 -> 560 bytes, 100% alike, fields the same)
+0x21496f4 -> 0x21496f4  (252 -> 252 bytes, 100% alike, fields the same)
+0x2149920 -> 0x2149920  (268 -> 268 bytes, 100% alike, fields the same)
+0x2149a2c -> 0x2149a2c  (304 -> 304 bytes, 100% alike, fields the same)
+0x215584 -> 0x215584  (228 -> 228 bytes, 100% alike, fields the same)
+0x215668 -> 0x215668  (92 -> 92 bytes, 100% alike, fields the same)
+0x215c1f4 -> ? (2 identical functions)
+    candidate 0x215c1f4  (same down to the numbers)
+    candidate 0x2168fa8  (same down to the numbers)
+0x215c228 -> ? (4 identical functions)
+    candidate 0x215c228  (same down to the numbers)
+    candidate 0x2168fdc  (same down to the numbers)
+    candidate 0x3b73c54
+    candidate 0x3bcf464
+0x2160a00 -> 0x2160a00  (1172 -> 1172 bytes, 100% alike)
+0x2160e94 -> 0x2160e94  (388 -> 388 bytes, 100% alike, fields the same)
+0x216e79c -> 0x216e79c  (356 -> 356 bytes, 100% alike, fields the same)
+0x216e900 -> 0x216e900  (80 -> 80 bytes, 100% alike, fields the same)
+0x2188ac8 -> 0x2188ac8  (1548 -> 1548 bytes, 100% alike)
+0x21890d4 -> 0x21890d4  (2616 -> 2616 bytes, 100% alike)
+0x218c35c -> 0x218c35c  (948 -> 948 bytes, 100% alike)
+0x218c710 -> 0x218c710  (464 -> 464 bytes, 100% alike, fields the same)
+0x218ec64 -> 0x218ec64  (5460 -> 5460 bytes, 100% alike)
+0x21901b8 -> 0x21901b8  (3916 -> 3916 bytes, 100% alike)
+0x21f3718 -> 0x21f3718  (312 -> 312 bytes, 100% alike)
+0x21f3850 -> 0x21f3850  (340 -> 340 bytes, 100% alike)
+0x21feac -> 0x21feac  (444 -> 444 bytes, 100% alike, fields the same)
+0x22222222 -> ? (changed)
+0x223dcd0 -> 0x223dcd0  (2460 -> 2460 bytes, 100% alike, fields the same)
+0x223e66c -> 0x223e66c  (932 -> 932 bytes, 100% alike)
+0x2282e98 -> 0x2282e98  (156 -> 156 bytes, 100% alike, fields the same)
+0x2282f34 -> 0x2282f34  (316 -> 316 bytes, 100% alike)
+0x2288de0 -> 0x2288de0
+0x228a208 -> 0x228a208
+0x23433e0 -> 0x23433e0  (19832 -> 19832 bytes, 100% alike)
+0x2348158 -> 0x2348158  (456 -> 456 bytes, 100% alike, fields the same)
+0x235019c -> 0x235019c  (996 -> 996 bytes, 100% alike, fields the same)
+0x2350580 -> 0x2350580  (672 -> 672 bytes, 100% alike, fields the same)
+0x23a55aff -> ? (changed)
+0x23fb54 -> 0x23fb54  (312 -> 312 bytes, 100% alike, fields the same)
+0x23fc8c -> 0x23fc8c  (640 -> 640 bytes, 100% alike)
+0x265e0c -> 0x265e0c  (48 -> 48 bytes, 100% alike, fields the same)
+0x265e3c -> 0x265e3c  (48 -> 48 bytes, 100% alike, fields the same)
+0x2854a78 -> 0x2854a78  (132 -> 132 bytes, 100% alike, fields the same)
+0x2854afc -> 0x2854afc  (132 -> 132 bytes, 100% alike, fields the same)
+0x2855298 -> 0x2855298  (92 -> 92 bytes, 100% alike, fields the same)
+0x28552f4 -> 0x28552f4  (100 -> 100 bytes, 100% alike, fields the same)
+0x29400000 -> ? (changed)
+0x29406438 -> ? (changed)
+0x2a000000 -> ? (changed)
+0x2a1603e1 -> ? (changed)
+0x2be77a8 -> 0x2be77a8  (236 -> 236 bytes, 100% alike, fields the same)
+0x2be7894 -> ? (36 identical functions)
+    candidate 0x140f968
+    candidate 0x140fb00
+    candidate 0x140fc98
+    candidate 0x140fe30
+    candidate 0x1410458
+    candidate 0x1411910
+    candidate 0x1412544
+    candidate 0x1a8a694
+    candidate 0x1a8a730
+    candidate 0x1a8ac0c
+    candidate 0x1f15058
+    candidate 0x1f15194
+    candidate 0x1f15230
+    candidate 0x1f1536c
+    candidate 0x1f157b8
+    candidate 0x1f16078
+    candidate 0x21e075c
+    candidate 0x2be7894  (same down to the numbers)
+    candidate 0x2fd5a00
+    candidate 0x3843d3c
+    candidate 0x38444e4
+    candidate 0x3848164
+    candidate 0x3d5cb24
+    candidate 0x43d6b48
+    candidate 0x43d76d8
+    candidate 0x43d7774
+    candidate 0x43d7810
+    candidate 0x43d78ac
+    candidate 0x43d7948
+    candidate 0x43d79e4
+    candidate 0x43d7a80
+    candidate 0x43d7b1c
+    candidate 0x7116c04
+    candidate 0x7116e7c
+    candidate 0x7117010
+    candidate 0x71170ac
+0x2c08cc0 -> 0x2c08cc0  (608 -> 608 bytes, 100% alike)
+0x2c08f20 -> ? (4 identical functions)
+    candidate 0x2c08f20  (same down to the numbers)
+    candidate 0x2c12904  (same down to the numbers)
+    candidate 0x7928798  (same down to the numbers)
+    candidate 0x793a3f8  (same down to the numbers)
+0x2c128a8 -> 0x2c128a8  (76 -> 76 bytes, 100% alike, fields the same)
+0x2c128f4 -> ? (73310 identical functions)
+0x2c21440 -> 0x2c21440  (364 -> 364 bytes, 100% alike, fields the same)
+0x2c215ac -> 0x2c215ac  (484 -> 484 bytes, 100% alike, fields the same)
+0x2c21790 -> 0x2c21790  (21876 -> 21876 bytes, 100% alike)
+0x2c28868 -> 0x2c28868  (3976 -> 3976 bytes, 100% alike)
+0x2c297f0 -> 0x2c297f0  (196 -> 196 bytes, 100% alike, fields the same)
+0x2c80cc4 -> 0x2c80cc4  (6916 -> 6916 bytes, 100% alike)
+0x2c827c8 -> 0x2c827c8  (4104 -> 4104 bytes, 100% alike)
+0x2c84734 -> 0x2c84734  (44 -> 44 bytes, 100% alike, fields the same)
+0x2c84760 -> 0x2c84760  (452 -> 452 bytes, 100% alike, fields the same)
+0x2cacdc4 -> 0x2cacdc4  (268 -> 268 bytes, 100% alike, fields the same)
+0x2caced0 -> 0x2caced0  (104 -> 104 bytes, 100% alike, fields the same)
+0x2cbea20 -> 0x2cbea20  (120 -> 120 bytes, 100% alike, fields the same)
+0x2cbea98 -> 0x2cbea98  (628 -> 628 bytes, 100% alike)
+0x2cbf074 -> 0x2cbf074  (336 -> 336 bytes, 100% alike, fields the same)
+0x2cbf1c4 -> 0x2cbf1c4  (136 -> 136 bytes, 100% alike, fields the same)
+0x2cc7f7c -> 0x2cc7f7c  (11704 -> 11704 bytes, 100% alike)
+0x2ccad34 -> 0x2ccad34  (304 -> 304 bytes, 100% alike)
+0x2d414004 -> ? (changed)
+0x2d4f2c4c -> ? (changed)
+0x2df488 -> 0x2df488
+0x2df508 -> 0x2df508
+0x2e7950 -> ? (2 identical functions)
+    candidate 0x2e78a0  (same down to the numbers)
+    candidate 0x21b0f88
+0x2e79b0 -> ? (2 identical functions)
+    candidate 0x2e78a0  (same down to the numbers)
+    candidate 0x21b0f88
+0x2ea888 -> ? (1356 identical functions)
+0x2eba28 -> ? (1356 identical functions)
+0x2f9d64 -> ? (499 identical functions)
+0x2f9ddc -> ? (499 identical functions)
+0x2fdd94 -> ? (4 identical functions)
+    candidate 0x2fdb10
+    candidate 0x56b1024
+    candidate 0x606c1e8
+    candidate 0x68bc288
+0x2fdea0 -> ? (8 identical functions)
+    candidate 0x2fdde8
+    candidate 0x1ba5e2c
+    candidate 0x2bd1298
+    candidate 0x37fc82c
+    candidate 0x5a7f5f8
+    candidate 0x65ed144
+    candidate 0x70cca80
+    candidate 0x7b4bab4
+0x30000 -> 0x30000
+0x3028054 -> 0x3028054  (1648 -> 1648 bytes, 100% alike)
+0x30286c4 -> 0x30286c4  (656 -> 656 bytes, 100% alike, fields the same)
+0x3028c1c -> 0x3028c1c  (1132 -> 1132 bytes, 100% alike, fields the same)
+0x3029088 -> 0x3029088  (2504 -> 2504 bytes, 100% alike)
+0x3029a50 -> 0x3029a50  (300 -> 300 bytes, 100% alike, fields the same)
+0x312db9c -> 0x312db9c  (156 -> 156 bytes, 100% alike, fields the same)
+0x312dc38 -> 0x312dc38  (180 -> 180 bytes, 100% alike, fields the same)
+0x313338ff -> ? (changed)
+0x318e40 -> ? (2 identical functions)
+    candidate 0x318bcc  (same down to the numbers)
+    candidate 0x472c13c  (same down to the numbers)
+0x31d90e4 -> 0x31d90e4  (324 -> 324 bytes, 100% alike)
+0x31d9228 -> 0x31d9228  (324 -> 324 bytes, 100% alike)
+0x324ec4 -> 0x324ec4  (60 -> 60 bytes, 100% alike, fields the same)
+0x324f00 -> 0x324f00  (60 -> 60 bytes, 100% alike, fields the same)
+0x3267640 -> 0x3267640  (248 -> 248 bytes, 100% alike, fields the same)
+0x3267738 -> 0x3267738  (72 -> 72 bytes, 100% alike, fields the same)
+0x326e330 -> 0x326e330  (132 -> 132 bytes, 100% alike, fields the same)
+0x326e3b4 -> 0x326e3b4  (84 -> 84 bytes, 100% alike, fields the same)
+0x326e408 -> 0x326e408  (1360 -> 1360 bytes, 100% alike, fields the same)
+0x326e958 -> 0x326e958  (256 -> 256 bytes, 100% alike, fields the same)
+0x326efc8 -> 0x326efc8  (1100 -> 1100 bytes, 100% alike, fields the same)
+0x326f414 -> 0x326f414  (784 -> 784 bytes, 100% alike, fields the same)
+0x3271a38 -> 0x3271a38  (1200 -> 1200 bytes, 100% alike, fields the same)
+0x3271ee8 -> 0x3271ee8  (400 -> 400 bytes, 100% alike)
+0x329e10 -> ? (1373 identical functions)
+0x329e64 -> ? (1373 identical functions)
+0x32bf7c -> 0x32bf7c
+0x32d4e4 -> ? (12114 identical functions)
+0x3381c4 -> ? (2 identical functions)
+    candidate 0x3380e0  (same down to the numbers)
+    candidate 0x5575e0  (same down to the numbers)
+0x33ce2c -> ? (12 identical functions)
+    candidate 0x33ce00  (same down to the numbers)
+    candidate 0x55ae1c
+    candidate 0x107cc80  (same down to the numbers)
+    candidate 0x107d4ec
+    candidate 0x13e4fd0  (same down to the numbers)
+    candidate 0x13ef43c
+    candidate 0x206e6bc
+    candidate 0x2c7071c
+    candidate 0x2d253e4  (same down to the numbers)
+    candidate 0x2e601d0  (same down to the numbers)
+    candidate 0x585e704
+    candidate 0xb5ea324
+0x33cf3c -> ? (71 identical functions)
+0x356cf0 -> ? (5 identical functions)
+    candidate 0x356b90  (same down to the numbers)
+    candidate 0x1ff2034  (same down to the numbers)
+    candidate 0x3838fb4  (same down to the numbers)
+    candidate 0x3ab0cf8  (same down to the numbers)
+    candidate 0x47692c0  (same down to the numbers)
+0x356d44 -> ? (2 identical functions)
+    candidate 0x356d04  (same down to the numbers)
+    candidate 0x3ab0e6c  (same down to the numbers)
+0x359058 -> ? (2 identical functions)
+    candidate 0x358ed4  (same down to the numbers)
+    candidate 0x57cffc  (same down to the numbers)
+0x35a750 -> ? (6 identical functions)
+    candidate 0x35a720  (same down to the numbers)
+    candidate 0x10a611c  (same down to the numbers)
+    candidate 0x2d35d7c  (same down to the numbers)
+    candidate 0x2e70204  (same down to the numbers)
+    candidate 0x333d938  (same down to the numbers)
+    candidate 0x33f5640  (same down to the numbers)
+0x35d9164 -> 0x35d9164  (156 -> 156 bytes, 100% alike, fields the same)
+0x35d9200 -> 0x35d9200  (552 -> 552 bytes, 100% alike)
+0x36000003 -> ? (changed)
+0x360000a8 -> ? (changed)
+0x36000100 -> ? (changed)
+0x36aea0 -> ? (2 identical functions)
+    candidate 0x3694a0
+    candidate 0x52ccff8
+0x36f3b8 -> ? (2 identical functions)
+    candidate 0x36f158  (same down to the numbers)
+    candidate 0x2fe80f8
+0x36f4c8 -> ? (2 identical functions)
+    candidate 0x36f158  (same down to the numbers)
+    candidate 0x2fe80f8
+0x37932f4 -> ? (3 identical functions)
+    candidate 0x1dea6b0
+    candidate 0x379325c  (same down to the numbers)
+    candidate 0x3794d50
+0x379333c -> ? (3 identical functions)
+    candidate 0x1dea6b0
+    candidate 0x379325c  (same down to the numbers)
+    candidate 0x3794d50
+0x37bba1c -> 0x37bba1c  (172 -> 172 bytes, 100% alike)
+0x37bbac8 -> 0x37bbac8  (156 -> 156 bytes, 100% alike)
+0x37d69d4 -> 0x37d69d4  (132 -> 132 bytes, 100% alike, fields the same)
+0x37d6a58 -> 0x37d6a58  (124 -> 124 bytes, 100% alike, fields the same)
+0x37d7a5c -> 0x37d7a5c  (132 -> 132 bytes, 100% alike, fields the same)
+0x37d7ae0 -> 0x37d7ae0  (132 -> 132 bytes, 100% alike, fields the same)
+0x3801930 -> 0x3801930
+0x3813c50 -> 0x3813c50  (60 -> 60 bytes, 100% alike, fields the same)
+0x3813c8c -> 0x3813c8c  (60 -> 60 bytes, 100% alike, fields the same)
+0x3857cd0 -> 0x3857cd0  (144 -> 144 bytes, 100% alike, fields the same)
+0x3857d60 -> 0x3857d60  (144 -> 144 bytes, 100% alike, fields the same)
+0x38600800 -> ? (changed)
+0x38736b36 -> ? (changed)
+0x3884520 -> 0x3884520  (736 -> 736 bytes, 100% alike)
+0x3884618 -> 0x3884618
+0x388461c -> 0x388461c
+0x3884800 -> 0x3884800  (1308 -> 1308 bytes, 100% alike)
+0x38d4060 -> 0x38d4060  (300 -> 300 bytes, 100% alike, fields the same)
+0x38d418c -> ? (68 identical functions)
+0x38d87b0 -> 0x38d87b0  (300 -> 300 bytes, 100% alike, fields the same)
+0x38d87cc -> ? (3 identical functions)
+    candidate 0x209bda4
+    candidate 0x38d4060  (same down to the numbers)
+    candidate 0x38d87b0  (same down to the numbers)
+0x38d8874 -> ? (3 identical functions)
+    candidate 0x209bda4
+    candidate 0x38d4060  (same down to the numbers)
+    candidate 0x38d87b0  (same down to the numbers)
+0x38d88dc -> 0x38d88dc  (440 -> 440 bytes, 100% alike, fields the same)
+0x38e361c -> ? (4 identical functions)
+    candidate 0x2300f5c
+    candidate 0x2318cec
+    candidate 0x38e361c  (same down to the numbers)
+    candidate 0x3922554  (same down to the numbers)
+0x39000101 -> ? (changed)
+0x390002f6 -> ? (changed)
+0x3900c3e1 -> ? (changed)
+0x3900e3e8 -> ? (changed)
+0x3904dd8 -> ? (4 identical functions)
+    candidate 0x20b4780
+    candidate 0x20b4b6c
+    candidate 0x3904dd8
+    candidate 0x3907ff4
+0x3904f34 -> ? (22 identical functions)
+    candidate 0x1c40fc8
+    candidate 0x1c41114
+    candidate 0x1ccee44
+    candidate 0x1ccf2c0
+    candidate 0x32576d4
+    candidate 0x3257820
+    candidate 0x3257fc4
+    candidate 0x3258440
+    candidate 0x3904f34
+    candidate 0x39054f0
+    candidate 0x390563c
+    candidate 0x39058c8
+    candidate 0x3905a14
+    candidate 0x425a204
+    candidate 0x425a350
+    candidate 0x425a49c
+    candidate 0x425b488
+    candidate 0x425ba70
+    candidate 0x425bbbc
+    candidate 0x425bedc
+    candidate 0x425c2c8
+    candidate 0x425d078
+0x3907ff4 -> ? (4 identical functions)
+    candidate 0x20b4780
+    candidate 0x20b4b6c
+    candidate 0x3904dd8
+    candidate 0x3907ff4
+0x3908150 -> 0x3908150  (460 -> 460 bytes, 100% alike)
+0x390a3509 -> ? (changed)
+0x390b5808 -> ? (changed)
+0x39181e8 -> ? (2 identical functions)
+    candidate 0x39181e8
+    candidate 0x3919348
+0x391d2ac9 -> ? (changed)
+0x3922554 -> ? (4 identical functions)
+    candidate 0x2300f5c
+    candidate 0x2318cec
+    candidate 0x38e361c  (same down to the numbers)
+    candidate 0x3922554  (same down to the numbers)
+0x393a18c -> 0x393a18c  (424 -> 424 bytes, 100% alike, fields the same)
+0x393a334 -> 0x393a334  (152 -> 152 bytes, 100% alike, fields the same)
+0x39400000 -> ? (changed)
+0x39400008 -> ? (changed)
+0x39400016 -> ? (changed)
+0x39400017 -> ? (changed)
+0x39400028 -> ? (changed)
+0x39400101 -> ? (changed)
+0x39400106 -> ? (changed)
+0x39400116 -> ? (changed)
+0x394002e8 -> ? (changed)
+0x39404108 -> ? (changed)
+0x39406063 -> ? (changed)
+0x39408008 -> ? (changed)
+0x3940e009 -> ? (changed)
+0x39414014 -> ? (changed)
+0x394182a8 -> ? (changed)
+0x394186a8 -> ? (changed)
+0x3941af8 -> 0x3941af8  (244 -> 244 bytes, 100% alike, fields the same)
+0x3941bec -> 0x3941bec  (28 -> 28 bytes, 100% alike, fields the same)
+0x3948c696 -> ? (changed)
+0x3948c6e8 -> ? (changed)
+0x39491c4 -> 0x39491c4  (2648 -> 2648 bytes, 100% alike, fields the same)
+0x39493dc -> 0x39493dc
+0x3949c1c -> 0x3949c1c  (348 -> 348 bytes, 100% alike, fields the same)
+0x395adbc -> 0x395adbc  (120 -> 120 bytes, 100% alike, fields the same)
+0x395ae34 -> 0x395ae34  (84 -> 84 bytes, 100% alike, fields the same)
+0x39ccba8 -> 0x39ccba8  (12 -> 12 bytes, 100% alike, fields the same)
+0x39ccbb4 -> 0x39ccbb4  (120 -> 120 bytes, 100% alike, fields the same)
+0x39ccc2c -> 0x39ccc2c  (124 -> 124 bytes, 100% alike, fields the same)
+0x39ccca8 -> 0x39ccca8  (92 -> 92 bytes, 100% alike, fields the same)
+0x39dc4bc -> 0x39dc4bc  (252 -> 252 bytes, 100% alike, fields the same)
+0x39dc4fc -> 0x39dc4fc
+0x39dc504 -> 0x39dc504
+0x39dc5b8 -> 0x39dc5b8  (152 -> 152 bytes, 100% alike, fields the same)
+0x39dd840 -> 0x39dd840  (968 -> 968 bytes, 100% alike, fields the same)
+0x39ddc08 -> 0x39ddc08  (240 -> 240 bytes, 100% alike, fields the same)
+0x39f5330 -> 0x39f5330  (56 -> 56 bytes, 100% alike, fields the same)
+0x39fb464 -> ? (17 identical functions)
+    candidate 0xa40b54  (same down to the numbers)
+    candidate 0x197df14  (same down to the numbers)
+    candidate 0x39fb464  (same down to the numbers)
+    candidate 0x573363c  (same down to the numbers)
+    candidate 0x60b98c4  (same down to the numbers)
+    candidate 0x6812a70  (same down to the numbers)
+    candidate 0x69669b0  (same down to the numbers)
+    candidate 0x6c97464  (same down to the numbers)
+    candidate 0x79e69fc  (same down to the numbers)
+    candidate 0x7f02024  (same down to the numbers)
+    candidate 0x85bc170  (same down to the numbers)
+    candidate 0xa41ad3c  (same down to the numbers)
+    candidate 0xb223230  (same down to the numbers)
+    candidate 0xb512d90  (same down to the numbers)
+    candidate 0xb512da0  (same down to the numbers)
+    candidate 0xc749c38  (same down to the numbers)
+    candidate 0xe81c29c  (same down to the numbers)
+0x39fb46c -> ? (17 identical functions)
+    candidate 0xa40b54  (same down to the numbers)
+    candidate 0x197df14  (same down to the numbers)
+    candidate 0x39fb464  (same down to the numbers)
+    candidate 0x573363c  (same down to the numbers)
+    candidate 0x60b98c4  (same down to the numbers)
+    candidate 0x6812a70  (same down to the numbers)
+    candidate 0x69669b0  (same down to the numbers)
+    candidate 0x6c97464  (same down to the numbers)
+    candidate 0x79e69fc  (same down to the numbers)
+    candidate 0x7f02024  (same down to the numbers)
+    candidate 0x85bc170  (same down to the numbers)
+    candidate 0xa41ad3c  (same down to the numbers)
+    candidate 0xb223230  (same down to the numbers)
+    candidate 0xb512d90  (same down to the numbers)
+    candidate 0xb512da0  (same down to the numbers)
+    candidate 0xc749c38  (same down to the numbers)
+    candidate 0xe81c29c  (same down to the numbers)
+0x39fb474 -> 0x39fb474  (64 -> 64 bytes, 100% alike, fields the same)
+0x3a00aa4 -> ? (73310 identical functions)
+0x3a00aa8 -> 0x3a00aa8  (64 -> 64 bytes, 100% alike, fields the same)
+0x3a00bf8 -> ? (73310 identical functions)
+0x3a00bfc -> ? (73310 identical functions)
+0x3a00c00 -> ? (73310 identical functions)
+0x3a00c08 -> ? (73310 identical functions)
+0x3a00c0c -> ? (73310 identical functions)
+0x3a01018 -> 0x3a01018  (72 -> 72 bytes, 100% alike, fields the same)
+0x3a01060 -> 0x3a01060  (68 -> 68 bytes, 100% alike, fields the same)
+0x3a07120 -> 0x3a07120  (400 -> 400 bytes, 100% alike)
+0x3a072b0 -> 0x3a072b0  (576 -> 576 bytes, 100% alike)
+0x3a0e564 -> 0x3a0e564  (176 -> 176 bytes, 100% alike, fields the same)
+0x3a0e614 -> 0x3a0e614  (132 -> 132 bytes, 100% alike, fields the same)
+0x3a1126c -> 0x3a1126c  (196 -> 196 bytes, 100% alike, fields the same)
+0x3a11330 -> 0x3a11330  (152 -> 152 bytes, 100% alike, fields the same)
+0x3a30934 -> 0x3a30934  (124 -> 124 bytes, 100% alike, fields the same)
+0x3a309b0 -> 0x3a309b0  (156 -> 156 bytes, 100% alike, fields the same)
+0x3a312a8 -> 0x3a312a8  (852 -> 852 bytes, 100% alike, fields the same)
+0x3a315fc -> 0x3a315fc  (172 -> 172 bytes, 100% alike, fields the same)
+0x3a78b20 -> 0x3a78b20  (60 -> 60 bytes, 100% alike, fields the same)
+0x3a78b5c -> 0x3a78b5c  (60 -> 60 bytes, 100% alike, fields the same)
+0x3a7a69c -> 0x3a7a69c  (60 -> 60 bytes, 100% alike, fields the same)
+0x3a7a6d8 -> 0x3a7a6d8  (60 -> 60 bytes, 100% alike, fields the same)
+0x3aa07d8 -> 0x3aa07d8  (252 -> 252 bytes, 100% alike, fields the same)
+0x3aa08d4 -> 0x3aa08d4  (52 -> 52 bytes, 100% alike, fields the same)
+0x3abad4c -> 0x3abad4c  (260 -> 260 bytes, 100% alike, fields the same)
+0x3abad78 -> 0x3abad78
+0x3abae50 -> 0x3abae50  (244 -> 244 bytes, 100% alike, fields the same)
+0x3acef88 -> 0x3acef88  (52 -> 52 bytes, 100% alike, fields the same)
+0x3acefbc -> 0x3acefbc  (52 -> 52 bytes, 100% alike, fields the same)
+0x3acf154 -> 0x3acf154  (52 -> 52 bytes, 100% alike, fields the same)
+0x3acf188 -> 0x3acf188  (52 -> 52 bytes, 100% alike, fields the same)
+0x3acf434 -> 0x3acf434  (80 -> 80 bytes, 100% alike, fields the same)
+0x3af7944 -> 0x3af7944  (276 -> 276 bytes, 100% alike, fields the same)
+0x3af7a58 -> 0x3af7a58  (464 -> 464 bytes, 100% alike, fields the same)
+0x3af9fdc -> 0x3af9fdc  (1252 -> 1252 bytes, 100% alike)
+0x3afa048 -> 0x3afa048
+0x3afa150 -> 0x3afa150
+0x3afa23c -> 0x3afa23c
+0x3afa3f0 -> 0x3afa3f0
+0x3afa4c0 -> 0x3afa4c0  (388 -> 388 bytes, 100% alike, fields the same)
+0x3affdd0 -> 0x3affdd0  (984 -> 984 bytes, 100% alike, fields the same)
+0x3b001a8 -> 0x3b001a8  (584 -> 584 bytes, 100% alike, fields the same)
+0x3b003f0 -> 0x3b003f0  (848 -> 848 bytes, 100% alike)
+0x3b06c8c -> 0x3b06c8c  (324 -> 324 bytes, 100% alike)
+0x3b06dd0 -> 0x3b06dd0  (212 -> 212 bytes, 100% alike, fields the same)
+0x3b400000 -> ? (changed)
+0x3b717fc -> 0x3b717fc  (320 -> 320 bytes, 100% alike)
+0x3b71880 -> 0x3b71880
+0x3b718c4 -> 0x3b718c4
+0x3b718d4 -> 0x3b718d4
+0x3b7193c -> 0x3b7193c  (368 -> 368 bytes, 100% alike)
+0x3b7e144 -> 0x3b7e144  (2300 -> 2300 bytes, 100% alike)
+0x3b7ea40 -> 0x3b7ea40  (1140 -> 1140 bytes, 100% alike)
+0x3b8d700 -> 0x3b8d700  (7840 -> 7840 bytes, 100% alike)
+0x3b8f724 -> 0x3b8f724  (2284 -> 2284 bytes, 100% alike)
+0x3b9014c -> 0x3b9014c  (912 -> 912 bytes, 100% alike)
+0x3bc00000 -> ? (changed)
+0x3bdb2fc -> 0x3bdb2fc
+0x3bdb3c8 -> 0x3bdb3c8
+0x3bdb440 -> 0x3bdb440
+0x3bdb588 -> 0x3bdb588
+0x3be4bc4 -> 0x3be4bc4  (112 -> 112 bytes, 100% alike, fields the same)
+0x3be4c34 -> 0x3be4c34  (164 -> 164 bytes, 100% alike, fields the same)
+0x3be50e8 -> 0x3be50e8  (4560 -> 4560 bytes, 100% alike, fields the same)
+0x3be5138 -> 0x3be5138
+0x3be5a88 -> 0x3be5a88
+0x3be5a9c -> 0x3be5a9c
+0x3be62b8 -> 0x3be62b8  (160 -> 160 bytes, 100% alike, fields the same)
+0x3be9b74 -> 0x3be9b74  (64 -> 64 bytes, 100% alike, fields the same)
+0x3be9bb4 -> 0x3be9bb4  (304 -> 304 bytes, 100% alike, fields the same)
+0x3bea8ec -> 0x3bea8ec  (248 -> 248 bytes, 100% alike)
+0x3bea9e4 -> 0x3bea9e4  (292 -> 292 bytes, 100% alike)
+0x3bef6b0 -> 0x3bef6b0  (300 -> 300 bytes, 100% alike, fields the same)
+0x3bef7dc -> 0x3bef7dc  (580 -> 580 bytes, 100% alike, fields the same)
+0x3bf45f8 -> 0x3bf45f8  (4892 -> 4892 bytes, 100% alike, fields the same)
+0x3bf5294 -> 0x3bf5294
+0x3bf5704 -> 0x3bf5704
+0x3bf5914 -> 0x3bf5914  (140 -> 140 bytes, 100% alike, fields the same)
+0x3c1a7a0 -> 0x3c1a7a0  (1036 -> 1036 bytes, 100% alike)
+0x3c1abac -> 0x3c1abac  (660 -> 660 bytes, 100% alike, fields the same)
+0x3c1abd4 -> 0x3c1abd4
+0x3c1acc0 -> 0x3c1acc0
+0x3c1ae40 -> 0x3c1ae40  (1080 -> 1080 bytes, 100% alike)
+0x3c1b70c -> 0x3c1b70c  (184 -> 184 bytes, 100% alike)
+0x3c2c30 -> ? (498 identical functions)
+0x3c2ce0 -> ? (498 identical functions)
+0x3c35834 -> 0x3c35834  (108 -> 108 bytes, 100% alike, fields the same)
+0x3c3586c -> 0x3c3586c
+0x3c358a0 -> 0x3c358a0  (116 -> 116 bytes, 100% alike, fields the same)
+0x3c369e0 -> 0x3c369e0  (372 -> 372 bytes, 100% alike, fields the same)
+0x3c36a30 -> 0x3c36a30
+0x3c36b54 -> 0x3c36b54  (220 -> 220 bytes, 100% alike, fields the same)
+0x3c3d1f8 -> 0x3c3d1f8  (224 -> 224 bytes, 100% alike, fields the same)
+0x3c3d2d8 -> 0x3c3d2d8  (224 -> 224 bytes, 100% alike)
+0x3c3df10 -> 0x3c3df10  (140 -> 140 bytes, 100% alike, fields the same)
+0x3c3df9c -> 0x3c3df9c  (136 -> 136 bytes, 100% alike, fields the same)
+0x3c3e64c -> 0x3c3e64c  (10192 -> 10192 bytes, 100% alike)
+0x3c3e71c -> 0x3c3e71c
+0x3c3e90c -> 0x3c3e90c
+0x3c3e918 -> 0x3c3e918
+0x3c3e920 -> 0x3c3e920
+0x3c3ed04 -> 0x3c3ed04
+0x3c40e1c -> 0x3c40e1c  (348 -> 348 bytes, 100% alike)
+0x3c5eb40 -> 0x3c5eb40  (1444 -> 1444 bytes, 100% alike)
+0x3c5f0e4 -> 0x3c5f0e4  (136 -> 136 bytes, 100% alike, fields the same)
+0x3c64fec -> 0x3c64fec  (116 -> 116 bytes, 100% alike, fields the same)
+0x3c6504c -> 0x3c6504c
+0x3c65060 -> 0x3c65060  (60 -> 60 bytes, 100% alike, fields the same)
+0x3c6ad54 -> 0x3c6ad54  (164 -> 164 bytes, 100% alike, fields the same)
+0x3c6adf8 -> 0x3c6adf8  (188 -> 188 bytes, 100% alike, fields the same)
+0x3c6e89c -> 0x3c6e89c  (1272 -> 1272 bytes, 100% alike, fields the same)
+0x3c6ed94 -> 0x3c6ed94  (1660 -> 1660 bytes, 100% alike)
+0x3c6f410 -> 0x3c6f410  (1196 -> 1196 bytes, 100% alike, fields the same)
+0x3c6f8bc -> 0x3c6f8bc  (372 -> 372 bytes, 100% alike, fields the same)
+0x3c6ff0c -> 0x3c6ff0c  (2088 -> 2088 bytes, 100% alike)
+0x3c70014 -> 0x3c70014
+0x3c70018 -> 0x3c70018
+0x3c70070 -> 0x3c70070
+0x3c703f4 -> 0x3c703f4
+0x3c70558 -> 0x3c70558
+0x3c70734 -> 0x3c70734  (264 -> 264 bytes, 100% alike, fields the same)
+0x3c7083c -> 0x3c7083c  (2276 -> 2276 bytes, 100% alike, fields the same)
+0x3c71678 -> 0x3c71678  (124 -> 124 bytes, 100% alike, fields the same)
+0x3c716f4 -> 0x3c716f4  (700 -> 700 bytes, 100% alike)
+0x3c719b0 -> 0x3c719b0  (60 -> 60 bytes, 100% alike, fields the same)
+0x3c719ec -> 0x3c719ec  (1052 -> 1052 bytes, 100% alike)
+0x3c71e08 -> 0x3c71e08  (3272 -> 3272 bytes, 100% alike, fields the same)
+0x3c77ea0 -> 0x3c77ea0  (672 -> 672 bytes, 100% alike, fields the same)
+0x3c7c0a4 -> 0x3c7c0a4  (452 -> 452 bytes, 100% alike, fields the same)
+0x3c7c268 -> 0x3c7c268  (228 -> 228 bytes, 100% alike)
+0x3c8130c -> 0x3c8130c  (7928 -> 7928 bytes, 100% alike)
+0x3c83204 -> 0x3c83204  (848 -> 848 bytes, 100% alike)
+0x3c84dd8 -> 0x3c84dd8  (348 -> 348 bytes, 100% alike, fields the same)
+0x3c84f34 -> 0x3c84f34  (440 -> 440 bytes, 100% alike, fields the same)
+0x3c850ec -> 0x3c850ec  (320 -> 320 bytes, 100% alike, fields the same)
+0x3c8522c -> 0x3c8522c  (956 -> 956 bytes, 100% alike)
+0x3c855e8 -> 0x3c855e8  (476 -> 476 bytes, 100% alike, fields the same)
+0x3c857c4 -> 0x3c857c4  (260 -> 260 bytes, 100% alike, fields the same)
+0x3c87dc8 -> 0x3c87dc8  (356 -> 356 bytes, 100% alike, fields the same)
+0x3c87f2c -> 0x3c87f2c  (524 -> 524 bytes, 100% alike, fields the same)
+0x3c888260 -> ? (changed)
+0x3c88b10 -> 0x3c88b10  (124 -> 124 bytes, 100% alike, fields the same)
+0x3c88b8c -> 0x3c88b8c  (432 -> 432 bytes, 100% alike)
+0x3c88c74 -> 0x3c88c74
+0x3c88c78 -> 0x3c88c78
+0x3c88d3c -> 0x3c88d3c  (288 -> 288 bytes, 100% alike, fields the same)
+0x3c88e5c -> 0x3c88e5c  (600 -> 600 bytes, 100% alike, fields the same)
+0x3c88ea8 -> 0x3c88ea8
+0x3c89040 -> 0x3c89040
+0x3c890b4 -> 0x3c890b4  (1248 -> 1248 bytes, 100% alike)
+0x3c8a0f0 -> 0x3c8a0f0  (152 -> 152 bytes, 100% alike, fields the same)
+0x3c8a11c -> 0x3c8a11c
+0x3c8a134 -> 0x3c8a134
+0x3c8a188 -> 0x3c8a188  (356 -> 356 bytes, 100% alike)
+0x3c8a398 -> 0x3c8a398  (228 -> 228 bytes, 100% alike, fields the same)
+0x3c8a47c -> 0x3c8a47c  (452 -> 452 bytes, 100% alike)
+0x3c8b8260 -> ? (changed)
+0x3c8df94 -> 0x3c8df94  (1308 -> 1308 bytes, 100% alike, fields the same)
+0x3c8e4b0 -> 0x3c8e4b0  (76 -> 76 bytes, 100% alike, fields the same)
+0x3c8e58 -> 0x3c8e58
+0x3c8ed68 -> 0x3c8ed68  (112 -> 112 bytes, 100% alike, fields the same)
+0x3c8edd8 -> 0x3c8edd8  (136 -> 136 bytes, 100% alike, fields the same)
+0x3c8ee60 -> 0x3c8ee60  (48 -> 48 bytes, 100% alike, fields the same)
+0x3c8ee90 -> 0x3c8ee90  (136 -> 136 bytes, 100% alike, fields the same)
+0x3c8ef18 -> 0x3c8ef18  (136 -> 136 bytes, 100% alike, fields the same)
+0x3c90824 -> 0x3c90824  (168 -> 168 bytes, 100% alike, fields the same)
+0x3c908cc -> 0x3c908cc  (260 -> 260 bytes, 100% alike, fields the same)
+0x3c98880 -> 0x3c98880  (31916 -> 31916 bytes, 100% alike)
+0x3c9bb14 -> 0x3c9bb14
+0x3c9bb38 -> 0x3c9bb38
+0x3c9bbdc -> 0x3c9bbdc
+0x3c9bbe8 -> 0x3c9bbe8
+0x3c9bc0c -> 0x3c9bc0c
+0x3c9bd4c -> 0x3c9bd4c
+0x3ca2df4 -> 0x3ca2df4  (224 -> 224 bytes, 100% alike, fields the same)
+0x3ca2e20 -> 0x3ca2e20
+0x3ca2ed4 -> 0x3ca2ed4  (696 -> 696 bytes, 100% alike, fields the same)
+0x3ca318c -> 0x3ca318c  (2512 -> 2512 bytes, 100% alike)
+0x3ca3b5c -> 0x3ca3b5c  (2268 -> 2268 bytes, 100% alike)
+0x3ca4438 -> 0x3ca4438  (284 -> 284 bytes, 100% alike, fields the same)
+0x3ca4a40 -> 0x3ca4a40  (372 -> 372 bytes, 100% alike)
+0x3ca4bb4 -> 0x3ca4bb4  (76 -> 76 bytes, 100% alike, fields the same)
+0x3cc328c -> 0x3cc328c  (40 -> 40 bytes, 100% alike)
+0x3cc32b4 -> 0x3cc32b4  (116 -> 116 bytes, 100% alike, fields the same)
+0x3cc41c8 -> 0x3cc41c8  (12 -> 12 bytes, 100% alike, fields the same)
+0x3cc41d4 -> 0x3cc41d4  (12 -> 12 bytes, 100% alike, fields the same)
+0x3cfacc -> 0x3cfacc
+0x3cfc64 -> 0x3cfc64
+0x3d06ea0 -> 0x3d06ea0  (140 -> 140 bytes, 100% alike)
+0x3d06f2c -> 0x3d06f2c  (140 -> 140 bytes, 100% alike)
+0x3d23270 -> 0x3d23270  (156 -> 156 bytes, 100% alike, fields the same)
+0x3d2330c -> 0x3d2330c  (172 -> 172 bytes, 100% alike, fields the same)
+0x3d23708 -> 0x3d23708  (156 -> 156 bytes, 100% alike, fields the same)
+0x3d237a4 -> 0x3d237a4  (236 -> 236 bytes, 100% alike, fields the same)
+0x3d253dc -> ? (784 identical functions)
+0x3d253f8 -> 0x3d253f8  (52 -> 52 bytes, 100% alike, fields the same)
+0x3d30214 -> 0x3d30214  (58356 -> 58356 bytes, 100% alike)
+0x3d3e608 -> 0x3d3e608  (112 -> 112 bytes, 100% alike, fields the same)
+0x3d802a60 -> ? (changed)
+0x3dc00280 -> ? (changed)
+0x3e93f08 -> 0x3e93f08
+0x3e94f80 -> ? (3 identical functions)
+    candidate 0x3e94bbc
+    candidate 0x3e94f58  (same down to the numbers)
+    candidate 0x3e951ac
+0x3f14c4 -> ? (14 identical functions)
+    candidate 0x3f0814  (same down to the numbers)
+    candidate 0x3f0914  (same down to the numbers)
+    candidate 0x3f0c44  (same down to the numbers)
+    candidate 0x3f146c  (same down to the numbers)
+    candidate 0x3f1880  (same down to the numbers)
+    candidate 0x3f36f4  (same down to the numbers)
+    candidate 0x42c1f8  (same down to the numbers)
+    candidate 0x42c2f8  (same down to the numbers)
+    candidate 0x42c3fc  (same down to the numbers)
+    candidate 0x42c5fc  (same down to the numbers)
+    candidate 0x42c808  (same down to the numbers)
+    candidate 0x42ce20  (same down to the numbers)
+    candidate 0x5e1d20
+    candidate 0x628984
+0x3f1564 -> ? (14 identical functions)
+    candidate 0x3f0814  (same down to the numbers)
+    candidate 0x3f0914  (same down to the numbers)
+    candidate 0x3f0c44  (same down to the numbers)
+    candidate 0x3f146c  (same down to the numbers)
+    candidate 0x3f1880  (same down to the numbers)
+    candidate 0x3f36f4  (same down to the numbers)
+    candidate 0x42c1f8  (same down to the numbers)
+    candidate 0x42c2f8  (same down to the numbers)
+    candidate 0x42c3fc  (same down to the numbers)
+    candidate 0x42c5fc  (same down to the numbers)
+    candidate 0x42c808  (same down to the numbers)
+    candidate 0x42ce20  (same down to the numbers)
+    candidate 0x5e1d20
+    candidate 0x628984
+0x3f67e4c -> 0x3f67e4c
+0x3f685d0 -> 0x3f685d0
+0x3f6f088 -> 0x3f6f088
+0x3f6f0d8 -> 0x3f6f0d8
+0x3fc00000 -> ? (changed)
+0x3fe00c00 -> ? (changed)
+0x3fffd -> 0x3fffd
+0x3ffffff -> ? (2 identical functions)
+    candidate 0x18f1dcc
+    candidate 0x3ffff90  (same down to the numbers)
+0x40000 -> 0x40000
+0x4000000 -> ? (2 identical functions)
+    candidate 0x18f1dcc
+    candidate 0x3ffff90  (same down to the numbers)
+0x40109f4 -> 0x40109f4  (3156 -> 3156 bytes, 100% alike)
+0x4010c24 -> 0x4010c24
+0x4011648 -> 0x4011648  (496 -> 496 bytes, 100% alike, fields the same)
+0x40fc060 -> 0x40fc060
+0x40fc7d4 -> ? (16 identical functions)
+    candidate 0x57e550  (same down to the numbers)
+    candidate 0xf92fc0  (same down to the numbers)
+    candidate 0x18104b8  (same down to the numbers)
+    candidate 0x1893370  (same down to the numbers)
+    candidate 0x192fb60  (same down to the numbers)
+    candidate 0x1b60484  (same down to the numbers)
+    candidate 0x1e178b0  (same down to the numbers)
+    candidate 0x207a208  (same down to the numbers)
+    candidate 0x21df658  (same down to the numbers)
+    candidate 0x22e3748  (same down to the numbers)
+    candidate 0x28490a4  (same down to the numbers)
+    candidate 0x2d3520c  (same down to the numbers)
+    candidate 0x383eb1c  (same down to the numbers)
+    candidate 0x3ab713c  (same down to the numbers)
+    candidate 0x40fc658  (same down to the numbers)
+    candidate 0x447a4e4  (same down to the numbers)
+0x410096c -> 0x410096c
+0x41009bc -> 0x41009bc
+0x412829c -> 0x412829c
+0x4146340 -> ? (244 identical functions)
+0x4147368 -> 0x4147368
+0x41a8828 -> 0x41a8828
+0x41a88ac -> 0x41a88ac
+0x41a88cc -> 0x41a88cc
+0x41a8908 -> 0x41a8908
+0x41a8938 -> 0x41a8938
+0x41a8974 -> 0x41a8974
+0x41a89b8 -> ? (2 identical functions)
+    candidate 0x41a897c  (same down to the numbers)
+    candidate 0x424a124  (same down to the numbers)
+0x41a89f4 -> ? (2 identical functions)
+    candidate 0x41a897c  (same down to the numbers)
+    candidate 0x424a124  (same down to the numbers)
+0x41b174c -> ? (740 identical functions)
+0x41b1770 -> ? (740 identical functions)
+0x41b2774 -> ? (740 identical functions)
+0x41b3518 -> 0x41b3518
+0x41b4358 -> ? (5 identical functions)
+    candidate 0x41b27ac
+    candidate 0x41b2d2c
+    candidate 0x41b3e60
+    candidate 0x41b41f0
+    candidate 0x7178f1c
+0x41b43f0 -> ? (740 identical functions)
+0x41b5414 -> ? (7 identical functions)
+    candidate 0x41b4e80
+    candidate 0x41b507c
+    candidate 0x41b5278
+    candidate 0x4fd28d8
+    candidate 0x4fd2ad4
+    candidate 0x717ba9c
+    candidate 0x717bc98
+0x41b5474 -> 0x41b5474  (812 -> 812 bytes, 100% alike)
+0x41f548 -> ? (733 identical functions)
+0x41f5f8 -> ? (733 identical functions)
+0x428c98 -> ? (8 identical functions)
+    candidate 0x3d1d1c
+    candidate 0x428c64
+    candidate 0x301be78
+    candidate 0x30764c4
+    candidate 0x367fa90
+    candidate 0x367fb90
+    candidate 0x369a13c
+    candidate 0x369a23c
+0x42d314 -> ? (4 identical functions)
+    candidate 0x3f3dd8  (same down to the numbers)
+    candidate 0x3f3ecc  (same down to the numbers)
+    candidate 0x42d144  (same down to the numbers)
+    candidate 0x42d238  (same down to the numbers)
+0x42d4b8 -> ? (4 identical functions)
+    candidate 0x3f43e4  (same down to the numbers)
+    candidate 0x3f44d8  (same down to the numbers)
+    candidate 0x42d42c  (same down to the numbers)
+    candidate 0x42d520  (same down to the numbers)
+0x435600 -> 0x435600
+0x435718 -> 0x435718
+0x4367710 -> 0x4367710  (14364 -> 14364 bytes, 100% alike)
+0x4367fe0 -> 0x4367fe0
+0x436af2c -> 0x436af2c  (484 -> 484 bytes, 100% alike, fields the same)
+0x4381048 -> 0x4381048  (8904 -> 8904 bytes, 100% alike)
+0x43817c0 -> 0x43817c0
+0x4383310 -> 0x4383310  (124 -> 124 bytes, 100% alike, fields the same)
+0x44b8d44 -> ? (2 identical functions)
+    candidate 0x249c400  (same down to the numbers)
+    candidate 0x44b8d2c  (same down to the numbers)
+0x44b8d98 -> ? (2 identical functions)
+    candidate 0x249c400  (same down to the numbers)
+    candidate 0x44b8d2c  (same down to the numbers)
+0x453880 -> 0x453880
+0x454204 -> 0x454204
+0x4542a4 -> 0x4542a4
+0x4687af0 -> 0x4687af0
+0x4687b24 -> 0x4687b24
+0x476f9b0 -> ? (2 identical functions)
+    candidate 0x447b8dc  (same down to the numbers)
+    candidate 0x476f994  (same down to the numbers)
+0x476fa04 -> ? (2 identical functions)
+    candidate 0x447b8dc  (same down to the numbers)
+    candidate 0x476f994  (same down to the numbers)
+0x47c1408 -> 0x47c1408  (608 -> 608 bytes, 100% alike)
+0x47c1668 -> 0x47c1668  (756 -> 756 bytes, 100% alike)
+0x47c27cc -> 0x47c27cc  (608 -> 608 bytes, 100% alike)
+0x47c2a2c -> 0x47c2a2c  (632 -> 632 bytes, 100% alike)
+0x47e9e04 -> ? (498 identical functions)
+0x47ea064 -> ? (498 identical functions)
+0x4836484 -> 0x4836484  (240 -> 240 bytes, 100% alike, fields the same)
+0x4836574 -> ? (4 identical functions)
+    candidate 0x2411ac
+    candidate 0x4836574
+    candidate 0x4836734
+    candidate 0x48368f4
+0x498b0d0 -> 0x498b0d0  (12 -> 12 bytes, 100% alike, fields the same)
+0x498b0dc -> 0x498b0dc  (12 -> 12 bytes, 100% alike, fields the same)
+0x498b0e8 -> 0x498b0e8  (12 -> 12 bytes, 100% alike, fields the same)
+0x4995a90 -> 0x4995a90  (48 -> 48 bytes, 100% alike, fields the same)
+0x4995ac0 -> 0x4995ac0  (76 -> 76 bytes, 100% alike)
+0x49a5e60 -> 0x49a5e60  (1448 -> 1448 bytes, 100% alike)
+0x49a6408 -> 0x49a6408  (280 -> 280 bytes, 100% alike, fields the same)
+0x49a7818 -> 0x49a7818  (244 -> 244 bytes, 100% alike, fields the same)
+0x49a790c -> 0x49a790c  (236 -> 236 bytes, 100% alike, fields the same)
+0x49c6050 -> ? (8 identical functions)
+    candidate 0xe6a438  (same down to the numbers)
+    candidate 0x17373f4  (same down to the numbers)
+    candidate 0x230a1a8  (same down to the numbers)
+    candidate 0x302f4ac  (same down to the numbers)
+    candidate 0x421855c  (same down to the numbers)
+    candidate 0x44f2bd0  (same down to the numbers)
+    candidate 0x49c6050  (same down to the numbers)
+    candidate 0x4ac4b90  (same down to the numbers)
+0x49c6068 -> ? (140 identical functions)
+0x49d9d18 -> 0x49d9d18  (188 -> 188 bytes, 100% alike, fields the same)
+0x49d9dd4 -> 0x49d9dd4  (72 -> 72 bytes, 100% alike, fields the same)
+0x49da968 -> 0x49da968  (1180 -> 1180 bytes, 100% alike)
+0x49dae04 -> ? (1319 identical functions)
+0x4a00444 -> ? (2 identical functions)
+    candidate 0x4a00160  (same down to the numbers)
+    candidate 0x665b0c0
+0x4a00478 -> ? (2 identical functions)
+    candidate 0x4a00160  (same down to the numbers)
+    candidate 0x665b0c0
+0x4a01730 -> 0x4a01730  (13096 -> 13096 bytes, 100% alike)
+0x4a04a58 -> 0x4a04a58  (256 -> 256 bytes, 100% alike, fields the same)
+0x4a06b98 -> 0x4a06b98  (452 -> 452 bytes, 100% alike, fields the same)
+0x4a06d5c -> 0x4a06d5c  (148 -> 148 bytes, 100% alike, fields the same)
+0x4a131fc -> 0x4a131fc  (356 -> 356 bytes, 100% alike, fields the same)
+0x4a13360 -> 0x4a13360  (3020 -> 3020 bytes, 100% alike)
+0x4a1edb0 -> 0x4a1edb0  (2116 -> 2116 bytes, 100% alike)
+0x4a1f210 -> 0x4a1f210
+0x4a1f214 -> 0x4a1f214
+0x4a1f218 -> 0x4a1f218
+0x4a1f21c -> 0x4a1f21c
+0x4a1f220 -> 0x4a1f220
+0x4a1f5f4 -> 0x4a1f5f4  (312 -> 312 bytes, 100% alike)
+0x4a2fdbc -> 0x4a2fdbc  (11068 -> 11068 bytes, 100% alike)
+0x4a328f8 -> 0x4a328f8  (480 -> 480 bytes, 100% alike)
+0x4a32ad8 -> 0x4a32ad8  (228 -> 228 bytes, 100% alike)
+0x4a32bbc -> 0x4a32bbc  (476 -> 476 bytes, 100% alike)
+0x4c3b94 -> ? (2 identical functions)
+    candidate 0x4c3938
+    candidate 0x3cdf594
+0x4c4c464 -> 0x4c4c464  (44 -> 44 bytes, 100% alike, fields the same)
+0x4c4c490 -> 0x4c4c490  (140 -> 140 bytes, 100% alike)
+0x4d3b3f8 -> 0x4d3b3f8
+0x4e9bbd0 -> 0x4e9bbd0  (80 -> 80 bytes, 100% alike, fields the same)
+0x4e9bc20 -> 0x4e9bc20  (156 -> 156 bytes, 100% alike, fields the same)
+0x4f27a34 -> 0x4f27a34
+0x4f27a60 -> 0x4f27a60
+0x4f4da0c -> 0x4f4da0c  (2048 -> 2048 bytes, 100% alike)
+0x4f4da44 -> 0x4f4da44
+0x4f4e20c -> 0x4f4e20c  (224 -> 224 bytes, 100% alike)
+0x4f61978 -> 0x4f61978  (168 -> 168 bytes, 100% alike, fields the same)
+0x4f61a20 -> 0x4f61a20  (200 -> 200 bytes, 100% alike, fields the same)
+0x4f65828 -> ? (10 identical functions)
+    candidate 0x49eb384
+    candidate 0x4b6deac
+    candidate 0x4b6df34
+    candidate 0x4f65828  (same down to the numbers)
+    candidate 0x4f658b0
+    candidate 0x4f65ba0
+    candidate 0x70b88c0
+    candidate 0x70b8d50
+    candidate 0x830ecb0
+    candidate 0x900dc7c
+0x4f658b0 -> 0x4f658b0  (136 -> 136 bytes, 100% alike, fields the same)
+0x4f65ba0 -> 0x4f65ba0  (136 -> 136 bytes, 100% alike, fields the same)
+0x4f65c28 -> 0x4f65c28  (124 -> 124 bytes, 100% alike, fields the same)
+0x4faf838 -> 0x4faf838  (320 -> 320 bytes, 100% alike)
+0x4faf978 -> 0x4faf978  (412 -> 412 bytes, 100% alike)
+0x4fcb318 -> 0x4fcb318  (628 -> 628 bytes, 100% alike)
+0x4fcb58c -> 0x4fcb58c  (436 -> 436 bytes, 100% alike, fields the same)
+0x4ff07e4 -> 0x4ff07e4  (320 -> 320 bytes, 100% alike, fields the same)
+0x4ff0924 -> 0x4ff0924  (292 -> 292 bytes, 100% alike, fields the same)
+0x50000 -> 0x50000
+0x502e554 -> 0x502e554
+0x5051594 -> 0x5051594  (332 -> 332 bytes, 100% alike)
+0x50516e0 -> ? (733 identical functions)
+0x505afec -> 0x505afec  (56 -> 56 bytes, 100% alike, fields the same)
+0x505b024 -> ? (73310 identical functions)
+0x5063058 -> 0x5063058  (112 -> 112 bytes, 100% alike, fields the same)
+0x50630c8 -> 0x50630c8  (76 -> 76 bytes, 100% alike, fields the same)
+0x5063114 -> 0x5063114  (288 -> 288 bytes, 100% alike, fields the same)
+0x5074468 -> ? (2 identical functions)
+    candidate 0x2e1b9d4  (same down to the numbers)
+    candidate 0x5074464  (same down to the numbers)
+0x5074470 -> ? (2 identical functions)
+    candidate 0x2e1b9d4  (same down to the numbers)
+    candidate 0x5074464  (same down to the numbers)
+0x50a8a98 -> 0x50a8a98
+0x50a9020 -> 0x50a9020
+0x50e3118 -> ? (2192 identical functions)
+0x50e3134 -> 0x50e3134  (236 -> 236 bytes, 100% alike, fields the same)
+0x510c2b0 -> 0x510c2b0  (1556 -> 1556 bytes, 100% alike)
+0x510c8c4 -> 0x510c8c4  (80 -> 80 bytes, 100% alike, fields the same)
+0x5110328 -> 0x5110328  (532 -> 532 bytes, 100% alike)
+0x511053c -> 0x511053c  (476 -> 476 bytes, 100% alike, fields the same)
+0x5110718 -> 0x5110718  (416 -> 416 bytes, 100% alike, fields the same)
+0x51108b8 -> 0x51108b8  (456 -> 456 bytes, 100% alike, fields the same)
+0x511cca0 -> 0x511cca0  (224 -> 224 bytes, 100% alike)
+0x511cd80 -> 0x511cd80  (312 -> 312 bytes, 100% alike, fields the same)
+0x5130148 -> 0x5130148  (912 -> 912 bytes, 100% alike)
+0x51304d8 -> 0x51304d8  (336 -> 336 bytes, 100% alike, fields the same)
+0x5173c0c -> 0x5173c0c  (856 -> 856 bytes, 100% alike)
+0x5173f64 -> 0x5173f64  (160 -> 160 bytes, 100% alike, fields the same)
+0x518aa60 -> ? (4 identical functions)
+    candidate 0x3b8163c
+    candidate 0x3ec59ac
+    candidate 0x513b248
+    candidate 0x518aa60
+0x518fce4 -> ? (2 identical functions)
+    candidate 0x5130020  (same down to the numbers)
+    candidate 0x518fcdc  (same down to the numbers)
+0x5195780 -> ? (12114 identical functions)
+0x519cde4 -> 0x519cde4  (304 -> 304 bytes, 100% alike, fields the same)
+0x519cf14 -> 0x519cf14  (208 -> 208 bytes, 100% alike, fields the same)
+0x51a0a34 -> 0x51a0a34  (432 -> 432 bytes, 100% alike)
+0x51a0be4 -> 0x51a0be4  (400 -> 400 bytes, 100% alike, fields the same)
+0x51b0140 -> 0x51b0140  (840 -> 840 bytes, 100% alike, fields the same)
+0x51b0488 -> 0x51b0488  (132 -> 132 bytes, 100% alike)
+0x51d1ecc -> 0x51d1ecc  (1192 -> 1192 bytes, 100% alike)
+0x51d2374 -> 0x51d2374  (16 -> 16 bytes, 100% alike, fields the same)
+0x52000102 -> ? (changed)
+0x520002e0 -> ? (changed)
+0x5202b0c -> 0x5202b0c  (1188 -> 1188 bytes, 100% alike)
+0x5202b50 -> 0x5202b50
+0x5202ca4 -> 0x5202ca4
+0x5202fb0 -> 0x5202fb0  (180 -> 180 bytes, 100% alike, fields the same)
+0x5222de0 -> 0x5222de0  (192 -> 192 bytes, 100% alike, fields the same)
+0x5222ea0 -> 0x5222ea0  (4 -> 4 bytes, 100% alike, fields the same)
+0x522bdec -> 0x522bdec
+0x522f050 -> 0x522f050
+0x522f074 -> 0x522f074
+0x522f0ec -> 0x522f0ec
+0x522f118 -> 0x522f118
+0x522f144 -> 0x522f144
+0x522f288 -> 0x522f288
+0x52800000 -> ? (changed)
+0x52800001 -> ? (changed)
+0x52800002 -> ? (changed)
+0x52800004 -> ? (changed)
+0x52800008 -> ? (changed)
+0x52800009 -> ? (changed)
+0x5280000b -> ? (changed)
+0x52800018 -> ? (changed)
+0x52800020 -> ? (changed)
+0x52800021 -> ? (changed)
+0x52800028 -> ? (changed)
+0x52800042 -> ? (changed)
+0x52800061 -> ? (changed)
+0x52800068 -> ? (changed)
+0x52800082 -> ? (changed)
+0x52800084 -> ? (changed)
+0x528000c4 -> ? (changed)
+0x5280790a -> ? (changed)
+0x52808303 -> ? (changed)
+0x52887a09 -> ? (changed)
+0x53af238 -> 0x53af238  (232 -> 232 bytes, 100% alike, fields the same)
+0x53af7b4 -> 0x53af7b4
+0x53bc7fc -> 0x53bc7fc
+0x53bc908 -> ? (168 identical functions)
+0x55ad4a8 -> 0x55ad4a8  (56 -> 56 bytes, 100% alike, fields the same)
+0x55ad4e0 -> 0x55ad4e0  (176 -> 176 bytes, 100% alike)
+0x55afad0 -> 0x55afad0  (440 -> 440 bytes, 100% alike, fields the same)
+0x55afc88 -> 0x55afc88  (40 -> 40 bytes, 100% alike, fields the same)
+0x55b3868 -> 0x55b3868  (616 -> 616 bytes, 100% alike)
+0x55b3ad0 -> 0x55b3ad0  (408 -> 408 bytes, 100% alike)
+0x55d0864 -> 0x55d0864  (104 -> 104 bytes, 100% alike, fields the same)
+0x55d08cc -> 0x55d08cc  (104 -> 104 bytes, 100% alike, fields the same)
+0x5636ee0 -> ? (2 identical functions)
+    candidate 0x1ff9130
+    candidate 0x5636bdc  (same down to the numbers)
+0x5636fb0 -> ? (2 identical functions)
+    candidate 0x1ff9130
+    candidate 0x5636bdc  (same down to the numbers)
+0x5674484 -> 0x5674484  (44 -> 44 bytes, 100% alike, fields the same)
+0x56744b0 -> 0x56744b0  (28 -> 28 bytes, 100% alike, fields the same)
+0x56a68d8 -> 0x56a68d8  (236 -> 236 bytes, 100% alike, fields the same)
+0x56a69c4 -> 0x56a69c4  (860 -> 860 bytes, 100% alike)
+0x56b8f24 -> 0x56b8f24  (60 -> 60 bytes, 100% alike, fields the same)
+0x56b8f60 -> 0x56b8f60  (60 -> 60 bytes, 100% alike, fields the same)
+0x56c58ec -> 0x56c58ec  (112 -> 112 bytes, 100% alike, fields the same)
+0x56c595c -> 0x56c595c  (736 -> 736 bytes, 100% alike, fields the same)
+0x56f9e24 -> 0x56f9e24  (408 -> 408 bytes, 100% alike)
+0x56f9fbc -> 0x56f9fbc  (252 -> 252 bytes, 100% alike)
+0x56fa0b8 -> 0x56fa0b8  (1516 -> 1516 bytes, 100% alike)
+0x56fa6a4 -> 0x56fa6a4  (348 -> 348 bytes, 100% alike)
+0x5705bdc -> 0x5705bdc  (5176 -> 5176 bytes, 100% alike)
+0x5707014 -> 0x5707014  (240 -> 240 bytes, 100% alike, fields the same)
+0x5709c4c -> 0x5709c4c  (468 -> 468 bytes, 100% alike, fields the same)
+0x5709e20 -> 0x5709e20  (4168 -> 4168 bytes, 100% alike)
+0x570ae68 -> 0x570ae68  (280 -> 280 bytes, 100% alike, fields the same)
+0x570af80 -> 0x570af80  (116 -> 116 bytes, 100% alike, fields the same)
+0x570b044 -> 0x570b044  (592 -> 592 bytes, 100% alike)
+0x570b294 -> 0x570b294  (1156 -> 1156 bytes, 100% alike)
+0x570b718 -> 0x570b718  (1540 -> 1540 bytes, 100% alike, fields the same)
+0x571f598 -> 0x571f598  (484 -> 484 bytes, 100% alike, fields the same)
+0x571f77c -> 0x571f77c  (844 -> 844 bytes, 100% alike, fields the same)
+0x5727a80 -> 0x5727a80  (984 -> 984 bytes, 100% alike)
+0x5727e58 -> 0x5727e58  (604 -> 604 bytes, 100% alike, fields the same)
+0x57e97ec -> 0x57e97ec
+0x57e9864 -> 0x57e9864
+0x583d8d4 -> ? (253 identical functions)
+0x583d9e0 -> ? (205 identical functions)
+0x5865f2 -> 0x5865f2
+0x5865f2ff -> ? (changed)
+0x58c5170 -> 0x58c5170  (384 -> 384 bytes, 100% alike, fields the same)
+0x58c522c -> 0x58c522c
+0x58c5244 -> 0x58c5244
+0x58c525c -> 0x58c525c
+0x58c52f0 -> 0x58c52f0  (256 -> 256 bytes, 100% alike, fields the same)
+0x58e31b4 -> 0x58e31b4  (496 -> 496 bytes, 100% alike)
+0x58e33a4 -> 0x58e33a4  (392 -> 392 bytes, 100% alike)
+0x5940b68 -> 0x5940b68  (48 -> 48 bytes, 100% alike, fields the same)
+0x5940b98 -> 0x5940b98  (48 -> 48 bytes, 100% alike, fields the same)
+0x59b5b80 -> 0x59b5b80  (11296 -> 11296 bytes, 100% alike)
+0x59b7754 -> 0x59b7754
+0x59b87a0 -> 0x59b87a0  (3096 -> 3096 bytes, 100% alike)
+0x5a1e17c -> 0x5a1e17c  (24 -> 24 bytes, 100% alike, fields the same)
+0x5a691f4 -> 0x5a691f4
+0x5a692c4 -> ? (2 identical functions)
+    candidate 0x5a692ac  (same down to the numbers)
+    candidate 0x85c64a0
+0x5aa5c8c -> 0x5aa5c8c
+0x5aa5d28 -> 0x5aa5d28
+0x5b84694 -> 0x5b84694
+0x5b84774 -> 0x5b84774
+0x5bf7818 -> 0x5bf7818  (140 -> 140 bytes, 100% alike, fields the same)
+0x5bf78a4 -> 0x5bf78a4  (140 -> 140 bytes, 100% alike, fields the same)
+0x5c062ac -> ? (7 identical functions)
+    candidate 0x19b4d68
+    candidate 0x4565a78
+    candidate 0x5c0605c
+    candidate 0x5c0747c
+    candidate 0x6225710
+    candidate 0x6b9b854
+    candidate 0x7d700ec
+0x5c06334 -> ? (7 identical functions)
+    candidate 0x19b4d68
+    candidate 0x4565a78
+    candidate 0x5c0605c
+    candidate 0x5c0747c
+    candidate 0x6225710
+    candidate 0x6b9b854
+    candidate 0x7d700ec
+0x5c92ea8 -> 0x5c92ea8  (112 -> 112 bytes, 100% alike, fields the same)
+0x5c92ef4 -> 0x5c92ef4
+0x5c92f18 -> 0x5c92f18  (80 -> 80 bytes, 100% alike, fields the same)
+0x5d0e684 -> 0x5d0e684  (1204 -> 1204 bytes, 100% alike)
+0x5dbf2ec -> 0x5dbf2ec  (2076 -> 2076 bytes, 100% alike)
+0x5dbfb08 -> 0x5dbfb08  (520 -> 520 bytes, 100% alike, fields the same)
+0x5e139cc -> 0x5e139cc
+0x5e40f54 -> 0x5e40f54
+0x5e410bc -> 0x5e410bc
+0x5ea3b90 -> 0x5ea3b90  (132 -> 132 bytes, 100% alike, fields the same)
+0x5ea3c14 -> 0x5ea3c14  (112 -> 112 bytes, 100% alike, fields the same)
+0x5efb078 -> ? (450 identical functions)
+0x5efb1e4 -> ? (450 identical functions)
+0x5f1da34 -> 0x5f1da34  (612 -> 612 bytes, 100% alike, fields the same)
+0x5f1dc98 -> 0x5f1dc98  (4 -> 4 bytes, 100% alike, fields the same)
+0x5f2cfcc -> ? (2 identical functions)
+    candidate 0x5f2cf64
+    candidate 0x5f4f1bc
+0x5f2cfd4 -> ? (2 identical functions)
+    candidate 0x5f2cf64
+    candidate 0x5f4f1bc
+0x5f7e8e4 -> 0x5f7e8e4
+0x5f7e970 -> 0x5f7e970
+0x5ff9154 -> 0x5ff9154
+0x5ff922c -> 0x5ff922c
+0x60000 -> 0x60000
+0x6033c10 -> 0x6033c10  (212 -> 212 bytes, 100% alike, fields the same)
+0x6033ce4 -> 0x6033ce4  (172 -> 172 bytes, 100% alike, fields the same)
+0x6034c6c -> 0x6034c6c  (272 -> 272 bytes, 100% alike)
+0x6034d7c -> 0x6034d7c  (336 -> 336 bytes, 100% alike)
+0x603e2e0 -> 0x603e2e0  (272 -> 272 bytes, 100% alike, fields the same)
+0x603e3f0 -> 0x603e3f0  (288 -> 288 bytes, 100% alike, fields the same)
+0x6045de8 -> 0x6045de8  (120 -> 120 bytes, 100% alike, fields the same)
+0x6045e60 -> 0x6045e60  (156 -> 156 bytes, 100% alike, fields the same)
+0x6056614 -> 0x6056614  (1260 -> 1260 bytes, 100% alike)
+0x6056b00 -> 0x6056b00  (128 -> 128 bytes, 100% alike, fields the same)
+0x60638b8 -> 0x60638b8  (720 -> 720 bytes, 100% alike, fields the same)
+0x6063b88 -> 0x6063b88  (756 -> 756 bytes, 100% alike)
+0x6065b38 -> ? (8 identical functions)
+    candidate 0xd4c194
+    candidate 0x1b243a8
+    candidate 0x36d25d0
+    candidate 0x4355a34
+    candidate 0x43561a4
+    candidate 0x60659b4
+    candidate 0x6085808
+    candidate 0x758a510
+0x6065c34 -> ? (5 identical functions)
+    candidate 0xd4ce98
+    candidate 0x2c3bf90
+    candidate 0x5343610
+    candidate 0x6065b90
+    candidate 0x7275dc4
+0x6085ef4 -> 0x6085ef4  (196 -> 196 bytes, 100% alike, fields the same)
+0x6085fb8 -> 0x6085fb8  (80 -> 80 bytes, 100% alike)
+0x608da00 -> 0x608da00  (156 -> 156 bytes, 100% alike, fields the same)
+0x608da9c -> 0x608da9c  (344 -> 344 bytes, 100% alike, fields the same)
+0x608f08c -> 0x608f08c  (364 -> 364 bytes, 100% alike, fields the same)
+0x608f1f8 -> 0x608f1f8  (348 -> 348 bytes, 100% alike, fields the same)
+0x60a4ba8 -> 0x60a4ba8  (212 -> 212 bytes, 100% alike, fields the same)
+0x60a4c7c -> 0x60a4c7c  (268 -> 268 bytes, 100% alike, fields the same)
+0x60a4d88 -> 0x60a4d88  (264 -> 264 bytes, 100% alike, fields the same)
+0x60a4e90 -> 0x60a4e90  (436 -> 436 bytes, 100% alike)
+0x60a7d04 -> ? (4 identical functions)
+    candidate 0x3b9398c
+    candidate 0x56222b8
+    candidate 0x60a7b4c  (same down to the numbers)
+    candidate 0x90a9118
+0x60a7db0 -> 0x60a7db0
+0x60a9578 -> 0x60a9578  (4784 -> 4784 bytes, 100% alike)
+0x60aa828 -> 0x60aa828  (76 -> 76 bytes, 100% alike)
+0x60b19c8 -> 0x60b19c8  (408 -> 408 bytes, 100% alike, fields the same)
+0x60b1b60 -> 0x60b1b60  (204 -> 204 bytes, 100% alike)
+0x60ba49c -> 0x60ba49c  (144 -> 144 bytes, 100% alike, fields the same)
+0x60ba52c -> 0x60ba52c  (232 -> 232 bytes, 100% alike, fields the same)
+0x60ca244 -> 0x60ca244  (60 -> 60 bytes, 100% alike, fields the same)
+0x60ca280 -> 0x60ca280  (60 -> 60 bytes, 100% alike, fields the same)
+0x60ca884 -> 0x60ca884  (60 -> 60 bytes, 100% alike, fields the same)
+0x60ca8c0 -> 0x60ca8c0  (60 -> 60 bytes, 100% alike, fields the same)
+0x60ce93c -> ? (1407 identical functions)
+0x60cf36c -> ? (979 identical functions)
+0x60df0d0 -> 0x60df0d0  (204 -> 204 bytes, 100% alike, fields the same)
+0x60df19c -> 0x60df19c  (264 -> 264 bytes, 100% alike, fields the same)
+0x60df2a4 -> 0x60df2a4  (112 -> 112 bytes, 100% alike, fields the same)
+0x60df314 -> 0x60df314  (224 -> 224 bytes, 100% alike, fields the same)
+0x60df3f4 -> 0x60df3f4  (436 -> 436 bytes, 100% alike)
+0x60e6f20 -> 0x60e6f20  (6572 -> 6572 bytes, 100% alike)
+0x60e88cc -> 0x60e88cc  (300 -> 300 bytes, 100% alike, fields the same)
+0x60f22f4 -> 0x60f22f4  (532 -> 532 bytes, 100% alike, fields the same)
+0x60f2508 -> 0x60f2508  (92 -> 92 bytes, 100% alike, fields the same)
+0x60f2680 -> 0x60f2680  (320 -> 320 bytes, 100% alike, fields the same)
+0x60f27c0 -> 0x60f27c0  (532 -> 532 bytes, 100% alike, fields the same)
+0x60f62e0 -> 0x60f62e0  (152 -> 152 bytes, 100% alike, fields the same)
+0x60f6378 -> 0x60f6378  (1504 -> 1504 bytes, 100% alike)
+0x60f63a0 -> 0x60f63a0
+0x60f63a8 -> 0x60f63a8
+0x60f63b0 -> 0x60f63b0
+0x60f63c4 -> 0x60f63c4
+0x60f64cc -> 0x60f64cc
+0x60f64d0 -> 0x60f64d0
+0x60f64d4 -> 0x60f64d4
+0x60f6528 -> 0x60f6528
+0x60f65a4 -> 0x60f65a4
+0x60f65bc -> 0x60f65bc
+0x60f65d8 -> 0x60f65d8
+0x60f65e4 -> 0x60f65e4
+0x60f6958 -> 0x60f6958  (88 -> 88 bytes, 100% alike, fields the same)
+0x60f69cc -> 0x60f69cc  (116 -> 116 bytes, 100% alike, fields the same)
+0x60f6a40 -> 0x60f6a40  (112 -> 112 bytes, 100% alike, fields the same)
+0x60f6cdc -> 0x60f6cdc  (204 -> 204 bytes, 100% alike, fields the same)
+0x60f6da8 -> 0x60f6da8  (144 -> 144 bytes, 100% alike, fields the same)
+0x60f6e38 -> 0x60f6e38  (1128 -> 1128 bytes, 100% alike, fields the same)
+0x60f72a0 -> 0x60f72a0  (488 -> 488 bytes, 100% alike)
+0x6135efc -> 0x6135efc
+0x613771c -> 0x613771c
+0x615e688 -> 0x615e688
+0x615e760 -> 0x615e760
+0x61dedb4 -> 0x61dedb4  (320 -> 320 bytes, 100% alike)
+0x61deeb8 -> 0x61deeb8
+0x61deec0 -> 0x61deec0
+0x61deed8 -> 0x61deed8
+0x61deef4 -> 0x61deef4  (100 -> 100 bytes, 100% alike)
+0x624a318 -> ? (123 identical functions)
+0x625f9c0 -> 0x625f9c0
+0x625fa08 -> ? (2508 identical functions)
+0x626fd38 -> 0x626fd38
+0x626fea4 -> 0x626fea4
+0x627b8d0 -> 0x627b8d0  (208 -> 208 bytes, 100% alike, fields the same)
+0x627b9a0 -> 0x627b9a0  (232 -> 232 bytes, 100% alike, fields the same)
+0x627bc30 -> 0x627bc30  (212 -> 212 bytes, 100% alike, fields the same)
+0x627bd04 -> 0x627bd04  (288 -> 288 bytes, 100% alike, fields the same)
+0x629cc60 -> ? (6 identical functions)
+    candidate 0x235804
+    candidate 0x34153cc
+    candidate 0x485c40c
+    candidate 0x5127fb0
+    candidate 0x629cc04
+    candidate 0x629cc60  (same down to the numbers)
+0x629ccbc -> ? (15 identical functions)
+    candidate 0x629ccbc  (same down to the numbers)
+    candidate 0x6fee978
+    candidate 0x6feeab0
+    candidate 0x87d6e78
+    candidate 0x89d5d20
+    candidate 0x91ed1ac  (same down to the numbers)
+    candidate 0x9b9fe68  (same down to the numbers)
+    candidate 0x9c2fd30  (same down to the numbers)
+    candidate 0xa0d5760  (same down to the numbers)
+    candidate 0xbfadc30
+    candidate 0xc0df05c
+    candidate 0xc0df284
+    candidate 0xc0df304
+    candidate 0xcd88c70
+    candidate 0xdbc2ca4
+0x62a7510 -> 0x62a7510  (2584 -> 2584 bytes, 100% alike)
+0x62a7544 -> 0x62a7544
+0x62a7f28 -> 0x62a7f28  (224 -> 224 bytes, 100% alike, fields the same)
+0x62da1a8 -> 0x62da1a8  (388 -> 388 bytes, 100% alike, fields the same)
+0x62da32c -> 0x62da32c  (132 -> 132 bytes, 100% alike, fields the same)
+0x62ebe54 -> 0x62ebe54  (1148 -> 1148 bytes, 100% alike)
+0x62ec2d0 -> 0x62ec2d0  (232 -> 232 bytes, 100% alike, fields the same)
+0x630b668 -> 0x630b668
+0x63284c4 -> 0x63284c4
+0x63516c0 -> ? (74 identical functions)
+0x6351708 -> ? (74 identical functions)
+0x636a728 -> 0x636a728
+0x636a860 -> 0x636a860
+0x63b361c -> ? (7 identical functions)
+    candidate 0x5575bac
+    candidate 0x63b35f8  (same down to the numbers)
+    candidate 0x66fd07c
+    candidate 0x75266ec
+    candidate 0x7526cf0
+    candidate 0x7a30efc
+    candidate 0x7d5b3d4
+0x63b3714 -> ? (240 identical functions)
+0x63ccf74 -> 0x63ccf74  (1400 -> 1400 bytes, 100% alike)
+0x63ccf9c -> 0x63ccf9c
+0x63cd198 -> 0x63cd198
+0x63cd4ec -> 0x63cd4ec  (636 -> 636 bytes, 100% alike, fields the same)
+0x640b39c -> 0x640b39c  (448 -> 448 bytes, 100% alike, fields the same)
+0x640b55c -> 0x640b55c  (644 -> 644 bytes, 100% alike, fields the same)
+0x640b9b8 -> 0x640b9b8  (996 -> 996 bytes, 100% alike, fields the same)
+0x640bd9c -> 0x640bd9c  (292 -> 292 bytes, 100% alike, fields the same)
+0x6417d78 -> 0x6417d78  (2264 -> 2264 bytes, 100% alike)
+0x6418650 -> 0x6418650  (560 -> 560 bytes, 100% alike, fields the same)
+0x642b6d8 -> 0x642b6d8  (1040 -> 1040 bytes, 100% alike)
+0x642b7a8 -> 0x642b7a8
+0x642bae8 -> 0x642bae8  (1444 -> 1444 bytes, 100% alike)
+0x648a5c0 -> 0x648a5c0  (520 -> 520 bytes, 100% alike, fields the same)
+0x648a7c8 -> 0x648a7c8  (220 -> 220 bytes, 100% alike)
+0x64b7820 -> 0x64b7820  (188 -> 188 bytes, 100% alike, fields the same)
+0x64b78dc -> 0x64b78dc  (968 -> 968 bytes, 100% alike)
+0x64b84d4 -> 0x64b84d4  (1112 -> 1112 bytes, 100% alike)
+0x64b892c -> 0x64b892c  (216 -> 216 bytes, 100% alike, fields the same)
+0x64dc0bc -> 0x64dc0bc  (60 -> 60 bytes, 100% alike, fields the same)
+0x64dc0f8 -> 0x64dc0f8  (60 -> 60 bytes, 100% alike, fields the same)
+0x64e5e88 -> ? (2 identical functions)
+    candidate 0x3aa7214  (same down to the numbers)
+    candidate 0x64e5e48  (same down to the numbers)
+0x64e5eec -> 0x64e5eec
+0x64f745c -> ? (53 identical functions)
+0x64f7528 -> ? (53 identical functions)
+0x64f75bc -> ? (53 identical functions)
+0x64f76a4 -> ? (9 identical functions)
+    candidate 0x873290
+    candidate 0x8733e8
+    candidate 0x2866398
+    candidate 0x28664f0
+    candidate 0x28667a0
+    candidate 0x47876cc
+    candidate 0x4ba36fc
+    candidate 0x588ca40
+    candidate 0x64f75e0
+0x64f775c -> ? (2 identical functions)
+    candidate 0x2e77610
+    candidate 0x64f7738
+0x6503e0c -> ? (76 identical functions)
+0x6503f40 -> ? (2 identical functions)
+    candidate 0x65029d4
+    candidate 0x6503e18  (same down to the numbers)
+0x6506a40 -> 0x6506a40
+0x6507fa8 -> ? (2 identical functions)
+    candidate 0x6507f10  (same down to the numbers)
+    candidate 0x65226ec  (same down to the numbers)
+0x6509398 -> 0x6509398
+0x6509434 -> 0x6509434
+0x6526500 -> 0x6526500  (184 -> 184 bytes, 100% alike, fields the same)
+0x65265b8 -> 0x65265b8  (88 -> 88 bytes, 100% alike, fields the same)
+0x653c0a8 -> 0x653c0a8
+0x653c140 -> 0x653c140
+0x655c198 -> 0x655c198  (2380 -> 2380 bytes, 100% alike)
+0x655cae4 -> 0x655cae4  (332 -> 332 bytes, 100% alike, fields the same)
+0x6561944 -> 0x6561944  (1908 -> 1908 bytes, 100% alike)
+0x65620b8 -> 0x65620b8  (924 -> 924 bytes, 100% alike)
+0x6563480 -> 0x6563480  (604 -> 604 bytes, 100% alike, fields the same)
+0x65636dc -> 0x65636dc  (456 -> 456 bytes, 100% alike)
+0x6568bb0 -> 0x6568bb0  (204 -> 204 bytes, 100% alike)
+0x6568c7c -> 0x6568c7c  (3420 -> 3420 bytes, 100% alike)
+0x6568f50 -> 0x6568f50
+0x65699d8 -> 0x65699d8  (284 -> 284 bytes, 100% alike)
+0x656a314 -> 0x656a314  (388 -> 388 bytes, 100% alike)
+0x656a498 -> 0x656a498  (784 -> 784 bytes, 100% alike)
+0x65710b4 -> 0x65710b4  (316 -> 316 bytes, 100% alike, fields the same)
+0x65711f0 -> 0x65711f0  (312 -> 312 bytes, 100% alike, fields the same)
+0x65769a4 -> 0x65769a4  (416 -> 416 bytes, 100% alike)
+0x6576b44 -> 0x6576b44  (408 -> 408 bytes, 100% alike, fields the same)
+0x65b3e6c -> 0x65b3e6c  (192 -> 192 bytes, 100% alike, fields the same)
+0x65b3f2c -> 0x65b3f2c  (176 -> 176 bytes, 100% alike, fields the same)
+0x65be8f0 -> 0x65be8f0  (256 -> 256 bytes, 100% alike, fields the same)
+0x65be9f0 -> 0x65be9f0  (332 -> 332 bytes, 100% alike, fields the same)
+0x65bff7c -> 0x65bff7c  (2516 -> 2516 bytes, 100% alike)
+0x65c0950 -> 0x65c0950  (380 -> 380 bytes, 100% alike, fields the same)
+0x65c0cec -> 0x65c0cec  (2604 -> 2604 bytes, 100% alike)
+0x65c1718 -> 0x65c1718  (212 -> 212 bytes, 100% alike, fields the same)
+0x65c17ec -> 0x65c17ec  (744 -> 744 bytes, 100% alike, fields the same)
+0x65c44d8 -> 0x65c44d8  (1088 -> 1088 bytes, 100% alike)
+0x65c4918 -> 0x65c4918  (924 -> 924 bytes, 100% alike, fields the same)
+0x65c74e8 -> 0x65c74e8  (248 -> 248 bytes, 100% alike, fields the same)
+0x65c75e0 -> 0x65c75e0  (240 -> 240 bytes, 100% alike, fields the same)
+0x65e0df0 -> 0x65e0df0  (144 -> 144 bytes, 100% alike)
+0x65e0e80 -> 0x65e0e80  (144 -> 144 bytes, 100% alike)
+0x65e0f10 -> 0x65e0f10  (56 -> 56 bytes, 100% alike)
+0x65e0f48 -> 0x65e0f48  (144 -> 144 bytes, 100% alike)
+0x65e1054 -> 0x65e1054  (124 -> 124 bytes, 100% alike, fields the same)
+0x65e10d0 -> 0x65e10d0  (124 -> 124 bytes, 100% alike, fields the same)
+0x65e114c -> 0x65e114c  (124 -> 124 bytes, 100% alike, fields the same)
+0x65e22d4 -> 0x65e22d4  (176 -> 176 bytes, 100% alike, fields the same)
+0x65e2384 -> 0x65e2384  (200 -> 200 bytes, 100% alike, fields the same)
+0x661efe0 -> 0x661efe0  (452 -> 452 bytes, 100% alike)
+0x661f244 -> 0x661f244  (876 -> 876 bytes, 100% alike)
+0x661f5b0 -> 0x661f5b0  (636 -> 636 bytes, 100% alike)
+0x6622288 -> 0x6622288  (112 -> 112 bytes, 100% alike, fields the same)
+0x66222f8 -> 0x66222f8  (136 -> 136 bytes, 100% alike, fields the same)
+0x66407f8 -> 0x66407f8  (68 -> 68 bytes, 100% alike, fields the same)
+0x66407fc -> ? (2 identical functions)
+    candidate 0x64db944  (same down to the numbers)
+    candidate 0x66407f8  (same down to the numbers)
+0x6640800 -> ? (2 identical functions)
+    candidate 0x64db944  (same down to the numbers)
+    candidate 0x66407f8  (same down to the numbers)
+0x6640808 -> ? (2 identical functions)
+    candidate 0x64db944  (same down to the numbers)
+    candidate 0x66407f8  (same down to the numbers)
+0x664083c -> 0x664083c  (436 -> 436 bytes, 100% alike, fields the same)
+0x6667974 -> ? (131 identical functions)
+0x666c154 -> ? (8 identical functions)
+    candidate 0x666c110  (same down to the numbers)
+    candidate 0x666c240
+    candidate 0x7ba003c
+    candidate 0x7ba14e0
+    candidate 0x7ba1610
+    candidate 0x7ba1740
+    candidate 0x7ba1870
+    candidate 0x7ba22f4
+0x666f134 -> 0x666f134  (668 -> 668 bytes, 100% alike, fields the same)
+0x666f3d0 -> 0x666f3d0  (252 -> 252 bytes, 100% alike, fields the same)
+0x6692090 -> 0x6692090  (56 -> 56 bytes, 100% alike, fields the same)
+0x66920c8 -> 0x66920c8  (112 -> 112 bytes, 100% alike, fields the same)
+0x6692194 -> 0x6692194  (1252 -> 1252 bytes, 100% alike)
+0x66921c8 -> 0x66921c8
+0x66922cc -> 0x66922cc
+0x66922f4 -> 0x66922f4
+0x6692678 -> 0x6692678  (220 -> 220 bytes, 100% alike)
+0x66944f8 -> 0x66944f8  (448 -> 448 bytes, 100% alike, fields the same)
+0x66946b8 -> 0x66946b8  (160 -> 160 bytes, 100% alike, fields the same)
+0x6694d20 -> 0x6694d20  (248 -> 248 bytes, 100% alike)
+0x6694e18 -> 0x6694e18  (248 -> 248 bytes, 100% alike)
+0x6694f10 -> 0x6694f10  (264 -> 264 bytes, 100% alike)
+0x6695018 -> 0x6695018  (264 -> 264 bytes, 100% alike)
+0x6695120 -> 0x6695120  (248 -> 248 bytes, 100% alike)
+0x6695218 -> 0x6695218  (248 -> 248 bytes, 100% alike)
+0x6695310 -> 0x6695310  (348 -> 348 bytes, 100% alike)
+0x669546c -> 0x669546c  (248 -> 248 bytes, 100% alike)
+0x6695564 -> 0x6695564  (264 -> 264 bytes, 100% alike)
+0x669566c -> 0x669566c  (124 -> 124 bytes, 100% alike, fields the same)
+0x6696fd8 -> 0x6696fd8  (108 -> 108 bytes, 100% alike, fields the same)
+0x6697044 -> 0x6697044  (1284 -> 1284 bytes, 100% alike, fields the same)
+0x6697548 -> 0x6697548  (1244 -> 1244 bytes, 100% alike)
+0x6697a24 -> 0x6697a24  (328 -> 328 bytes, 100% alike, fields the same)
+0x6699c58 -> 0x6699c58  (224 -> 224 bytes, 100% alike, fields the same)
+0x6699d38 -> 0x6699d38  (212 -> 212 bytes, 100% alike, fields the same)
+0x6699e0c -> 0x6699e0c  (232 -> 232 bytes, 100% alike, fields the same)
+0x6699ef4 -> 0x6699ef4  (136 -> 136 bytes, 100% alike, fields the same)
+0x6699f7c -> 0x6699f7c  (116 -> 116 bytes, 100% alike, fields the same)
+0x6699ff0 -> 0x6699ff0  (2460 -> 2460 bytes, 100% alike)
+0x669a98c -> 0x669a98c  (180 -> 180 bytes, 100% alike, fields the same)
+0x669aa40 -> 0x669aa40  (172 -> 172 bytes, 100% alike, fields the same)
+0x669e384 -> 0x669e384  (352 -> 352 bytes, 100% alike)
+0x669e4e4 -> 0x669e4e4  (160 -> 160 bytes, 100% alike)
+0x669e72c -> 0x669e72c  (128 -> 128 bytes, 100% alike, fields the same)
+0x669e7ac -> 0x669e7ac  (108 -> 108 bytes, 100% alike, fields the same)
+0x66a0204 -> 0x66a0204  (128 -> 128 bytes, 100% alike, fields the same)
+0x66a0284 -> 0x66a0284  (128 -> 128 bytes, 100% alike, fields the same)
+0x66a2194 -> 0x66a2194  (316 -> 316 bytes, 100% alike, fields the same)
+0x66a22d0 -> 0x66a22d0  (24 -> 24 bytes, 100% alike, fields the same)
+0x66a69f8 -> 0x66a69f8  (168 -> 168 bytes, 100% alike, fields the same)
+0x66a6a38 -> ? (2 identical functions)
+    candidate 0x1e34470  (same down to the numbers)
+    candidate 0x66a69f8  (same down to the numbers)
+0x66a6aa0 -> 0x66a6aa0  (200 -> 200 bytes, 100% alike, fields the same)
+0x66b19f4 -> ? (2 identical functions)
+    candidate 0x66b19f4  (same down to the numbers)
+    candidate 0x66e0d10  (same down to the numbers)
+0x66b1acc -> ? (2 identical functions)
+    candidate 0x66b1acc  (same down to the numbers)
+    candidate 0x66e0de8  (same down to the numbers)
+0x66b299c -> ? (2 identical functions)
+    candidate 0x66b299c  (same down to the numbers)
+    candidate 0x66e1b14  (same down to the numbers)
+0x66b29bc -> ? (2 identical functions)
+    candidate 0x66b299c  (same down to the numbers)
+    candidate 0x66e1b14  (same down to the numbers)
+0x66b29cc -> ? (2 identical functions)
+    candidate 0x66b299c  (same down to the numbers)
+    candidate 0x66e1b14  (same down to the numbers)
+0x66b2a68 -> ? (2 identical functions)
+    candidate 0x66b2a68  (same down to the numbers)
+    candidate 0x66e1be0  (same down to the numbers)
+0x66b969c -> 0x66b969c  (1496 -> 1496 bytes, 100% alike)
+0x66b9c74 -> 0x66b9c74  (652 -> 652 bytes, 100% alike)
+0x66bb570 -> 0x66bb570  (108 -> 108 bytes, 100% alike, fields the same)
+0x66bb5dc -> 0x66bb5dc  (376 -> 376 bytes, 100% alike, fields the same)
+0x66d5784 -> 0x66d5784  (672 -> 672 bytes, 100% alike, fields the same)
+0x66d5a24 -> ? (2 identical functions)
+    candidate 0x66d5a24  (same down to the numbers)
+    candidate 0x66ef45c  (same down to the numbers)
+0x66f7a34 -> 0x66f7a34  (588 -> 588 bytes, 100% alike)
+0x66f7c80 -> 0x66f7c80  (192 -> 192 bytes, 100% alike, fields the same)
+0x66f7d40 -> 0x66f7d40  (432 -> 432 bytes, 100% alike, fields the same)
+0x66fc56c -> 0x66fc56c  (84 -> 84 bytes, 100% alike, fields the same)
+0x66fc5c0 -> 0x66fc5c0  (72 -> 72 bytes, 100% alike, fields the same)
+0x66fd188 -> 0x66fd188  (208 -> 208 bytes, 100% alike, fields the same)
+0x66fd258 -> 0x66fd258  (148 -> 148 bytes, 100% alike, fields the same)
+0x66fe828 -> 0x66fe828  (320 -> 320 bytes, 100% alike, fields the same)
+0x66fe968 -> 0x66fe968  (80 -> 80 bytes, 100% alike, fields the same)
+0x6700da4 -> 0x6700da4  (260 -> 260 bytes, 100% alike, fields the same)
+0x6700ea8 -> 0x6700ea8  (308 -> 308 bytes, 100% alike, fields the same)
+0x6724d5c -> 0x6724d5c  (2000 -> 2000 bytes, 100% alike)
+0x672552c -> 0x672552c  (128 -> 128 bytes, 100% alike, fields the same)
+0x67280e0 -> 0x67280e0  (344 -> 344 bytes, 100% alike, fields the same)
+0x6728238 -> 0x6728238  (60 -> 60 bytes, 100% alike, fields the same)
+0x672a558 -> 0x672a558  (1568 -> 1568 bytes, 100% alike)
+0x672ab78 -> 0x672ab78  (816 -> 816 bytes, 100% alike)
+0x672aea8 -> 0x672aea8  (3624 -> 3624 bytes, 100% alike)
+0x672bcd0 -> 0x672bcd0  (1992 -> 1992 bytes, 100% alike)
+0x67317a0 -> 0x67317a0  (9620 -> 9620 bytes, 100% alike)
+0x6732be0 -> 0x6732be0
+0x6732be8 -> 0x6732be8
+0x6733168 -> 0x6733168
+0x67331a8 -> 0x67331a8
+0x67331e0 -> 0x67331e0
+0x67331e4 -> 0x67331e4
+0x6733d34 -> 0x6733d34  (1648 -> 1648 bytes, 100% alike)
+0x674fd74 -> 0x674fd74  (13232 -> 13232 bytes, 100% alike)
+0x67517e4 -> 0x67517e4
+0x6753124 -> 0x6753124  (220 -> 220 bytes, 100% alike, fields the same)
+0x67536e4 -> 0x67536e4
+0x6753fd8 -> 0x6753fd8
+0x6757374 -> 0x6757374
+0x6757434 -> 0x6757434
+0x6763f6c -> 0x6763f6c  (3544 -> 3544 bytes, 100% alike)
+0x6764d44 -> 0x6764d44  (104 -> 104 bytes, 100% alike)
+0x676e99c -> 0x676e99c  (824 -> 824 bytes, 100% alike, fields the same)
+0x676ecd4 -> 0x676ecd4  (368 -> 368 bytes, 100% alike, fields the same)
+0x676ee44 -> 0x676ee44  (92 -> 92 bytes, 100% alike, fields the same)
+0x677c6d8 -> 0x677c6d8  (1484 -> 1484 bytes, 100% alike)
+0x677cca4 -> 0x677cca4  (712 -> 712 bytes, 100% alike, fields the same)
+0x679fde0 -> 0x679fde0  (432 -> 432 bytes, 100% alike, fields the same)
+0x679ff90 -> 0x679ff90  (244 -> 244 bytes, 100% alike)
+0x67a33c0 -> 0x67a33c0  (12 -> 12 bytes, 100% alike, fields the same)
+0x67a33cc -> 0x67a33cc  (12 -> 12 bytes, 100% alike, fields the same)
+0x67cded0 -> ? (3 identical functions)
+    candidate 0x5401dcc  (same down to the numbers)
+    candidate 0x67cddac  (same down to the numbers)
+    candidate 0x6a1c084  (same down to the numbers)
+0x67ce0a0 -> ? (44 identical functions)
+0x67ce2b8 -> ? (44 identical functions)
+0x67d8be8 -> 0x67d8be8  (80 -> 80 bytes, 100% alike, fields the same)
+0x67d8c38 -> 0x67d8c38  (76 -> 76 bytes, 100% alike, fields the same)
+0x682e544 -> ? (5 identical functions)
+    candidate 0x213b220
+    candidate 0x682e08c
+    candidate 0x682e71c
+    candidate 0x682edac
+    candidate 0x7651f48
+0x682e75c -> ? (5 identical functions)
+    candidate 0x213b220
+    candidate 0x682e08c
+    candidate 0x682e71c
+    candidate 0x682edac
+    candidate 0x7651f48
+0x6831e84 -> 0x6831e84
+0x6831f0c -> 0x6831f0c
+0x685904c -> 0x685904c  (124 -> 124 bytes, 100% alike, fields the same)
+0x68590c8 -> 0x68590c8  (144 -> 144 bytes, 100% alike, fields the same)
+0x6865e24 -> 0x6865e24
+0x686e2b0 -> ? (2 identical functions)
+    candidate 0x686e250
+    candidate 0x686e530
+0x686e32c -> ? (2 identical functions)
+    candidate 0x686e250
+    candidate 0x686e530
+0x688e108 -> ? (2 identical functions)
+    candidate 0x688e0c4  (same down to the numbers)
+    candidate 0x7d12cf4  (same down to the numbers)
+0x688e258 -> ? (1551 identical functions)
+0x688e2cc -> ? (1551 identical functions)
+0x68a1ec0 -> ? (3 identical functions)
+    candidate 0x68a1eb4
+    candidate 0x742ec40
+    candidate 0x79af6f8
+0x68a1f00 -> ? (3 identical functions)
+    candidate 0x68a1eb4
+    candidate 0x742ec40
+    candidate 0x79af6f8
+0x68a2d48 -> ? (91 identical functions)
+0x68a2d94 -> ? (91 identical functions)
+0x68b7d10 -> 0x68b7d10  (100 -> 100 bytes, 100% alike, fields the same)
+0x68b7d74 -> 0x68b7d74  (4 -> 4 bytes, 100% alike, fields the same)
+0x68b7d78 -> 0x68b7d78  (108 -> 108 bytes, 100% alike, fields the same)
+0x68e4f98 -> 0x68e4f98  (208 -> 208 bytes, 100% alike, fields the same)
+0x68e5068 -> 0x68e5068  (124 -> 124 bytes, 100% alike, fields the same)
+0x68f961c -> 0x68f961c  (336 -> 336 bytes, 100% alike, fields the same)
+0x68f976c -> ? (116 identical functions)
+0x690b6b8 -> ? (219 identical functions)
+0x690b6d8 -> ? (3341 identical functions)
+0x695bad4 -> 0x695bad4  (3012 -> 3012 bytes, 100% alike)
+0x695c698 -> 0x695c698  (1020 -> 1020 bytes, 100% alike, fields the same)
+0x696e8dc -> 0x696e8dc  (192 -> 192 bytes, 100% alike, fields the same)
+0x69a1f3c -> 0x69a1f3c  (428 -> 428 bytes, 100% alike, fields the same)
+0x69a20e8 -> 0x69a20e8  (428 -> 428 bytes, 100% alike, fields the same)
+0x69a2294 -> 0x69a2294  (1652 -> 1652 bytes, 100% alike, fields the same)
+0x69a2908 -> 0x69a2908  (1652 -> 1652 bytes, 100% alike, fields the same)
+0x69a2f7c -> 0x69a2f7c  (1652 -> 1652 bytes, 100% alike, fields the same)
+0x69ef704 -> 0x69ef704  (12 -> 12 bytes, 100% alike, fields the same)
+0x69ef710 -> 0x69ef710  (732 -> 732 bytes, 100% alike, fields the same)
+0x6a0b2e4 -> ? (779 identical functions)
+0x6a0b304 -> ? (779 identical functions)
+0x6a0b324 -> ? (779 identical functions)
+0x6a16a3c -> 0x6a16a3c
+0x6a1b0e8 -> 0x6a1b0e8
+0x6a21001f -> ? (changed)
+0x6a24984 -> 0x6a24984  (3524 -> 3524 bytes, 100% alike)
+0x6a25748 -> 0x6a25748  (68 -> 68 bytes, 100% alike)
+0x6a273dc -> 0x6a273dc  (200 -> 200 bytes, 100% alike, fields the same)
+0x6a274a4 -> 0x6a274a4  (212 -> 212 bytes, 100% alike, fields the same)
+0x6ad8c9c -> 0x6ad8c9c
+0x6af6d4c -> ? (351 identical functions)
+0x6af7640 -> 0x6af7640
+0x6afa934 -> ? (2 identical functions)
+    candidate 0xca9ac
+    candidate 0x6afa748
+0x6afa9f4 -> ? (2 identical functions)
+    candidate 0xca9ac
+    candidate 0x6afa748
+0x6b78150 -> 0x6b78150
+0x6b78320 -> 0x6b78320
+0x6b78538 -> 0x6b78538
+0x6b8b1bc -> 0x6b8b1bc  (48 -> 48 bytes, 100% alike, fields the same)
+0x6b8b1ec -> ? (325 identical functions)
+0x6be31b0 -> 0x6be31b0
+0x6be33c8 -> 0x6be33c8
+0x6be6bd8 -> ? (5 identical functions)
+    candidate 0x4e0260
+    candidate 0x4e09bc
+    candidate 0x18f1aa8
+    candidate 0x3113138
+    candidate 0x6be6918  (same down to the numbers)
+0x6be6c60 -> 0x6be6c60
+0x6c51208 -> 0x6c51208
+0x6c51358 -> 0x6c51358
+0x6c513bc -> 0x6c513bc
+0x6c63964 -> 0x6c63964
+0x6c639a0 -> 0x6c639a0
+0x6c647f8 -> ? (586 identical functions)
+0x6c64854 -> 0x6c64854
+0x6c6a5a0 -> 0x6c6a5a0
+0x6d954d0 -> 0x6d954d0  (636 -> 636 bytes, 100% alike)
+0x6d9574c -> 0x6d9574c  (612 -> 612 bytes, 100% alike, fields the same)
+0x6d96498 -> 0x6d96498  (640 -> 640 bytes, 100% alike, fields the same)
+0x6d96718 -> 0x6d96718  (276 -> 276 bytes, 100% alike)
+0x6e127f4 -> 0x6e127f4  (4548 -> 4548 bytes, 100% alike)
+0x6e139b8 -> 0x6e139b8  (124 -> 124 bytes, 100% alike, fields the same)
+0x6e13a34 -> 0x6e13a34  (32 -> 32 bytes, 100% alike, fields the same)
+0x6e13a54 -> 0x6e13a54  (44 -> 44 bytes, 100% alike)
+0x6e13a80 -> 0x6e13a80  (192 -> 192 bytes, 100% alike, fields the same)
+0x6e6acc8 -> 0x6e6acc8  (148 -> 148 bytes, 100% alike)
+0x6e6ad5c -> 0x6e6ad5c  (148 -> 148 bytes, 100% alike)
+0x6ed9314 -> 0x6ed9314  (364 -> 364 bytes, 100% alike, fields the same)
+0x6ed9480 -> 0x6ed9480  (252 -> 252 bytes, 100% alike, fields the same)
+0x6edb154 -> 0x6edb154  (156 -> 156 bytes, 100% alike, fields the same)
+0x6edb1f0 -> 0x6edb1f0  (116 -> 116 bytes, 100% alike, fields the same)
+0x6f00e400 -> ? (changed)
+0x6f27c64 -> ? (784 identical functions)
+0x6f27c80 -> ? (784 identical functions)
+0x6f96aa4 -> 0x6f96aa4  (164 -> 164 bytes, 100% alike)
+0x6f96b48 -> 0x6f96b48  (164 -> 164 bytes, 100% alike)
+0x6f96bec -> 0x6f96bec  (588 -> 588 bytes, 100% alike, fields the same)
+0x6f99a88 -> 0x6f99a88  (34228 -> 34228 bytes, 100% alike)
+0x6f9c23c -> 0x6f9c23c
+0x6f9d804 -> 0x6f9d804
+0x6fa203c -> 0x6fa203c  (272 -> 272 bytes, 100% alike, fields the same)
+0x6fa6558 -> 0x6fa6558  (484 -> 484 bytes, 100% alike, fields the same)
+0x6fa673c -> 0x6fa673c  (16 -> 16 bytes, 100% alike, fields the same)
+0x6fa7110 -> 0x6fa7110  (3576 -> 3576 bytes, 100% alike)
+0x6fa7f08 -> 0x6fa7f08  (288 -> 288 bytes, 100% alike, fields the same)
+0x6faefa8 -> 0x6faefa8  (376 -> 376 bytes, 100% alike, fields the same)
+0x6faf120 -> 0x6faf120  (4 -> 4 bytes, 100% alike, fields the same)
+0x6fb265c -> 0x6fb265c  (548 -> 548 bytes, 100% alike, fields the same)
+0x6fb2880 -> 0x6fb2880  (80 -> 80 bytes, 100% alike, fields the same)
+0x6fb2ea0 -> 0x6fb2ea0  (436 -> 436 bytes, 100% alike, fields the same)
+0x6fb3054 -> 0x6fb3054  (852 -> 852 bytes, 100% alike, fields the same)
+0x6fc3b24 -> 0x6fc3b24  (236 -> 236 bytes, 100% alike, fields the same)
+0x6fc3c10 -> 0x6fc3c10  (68 -> 68 bytes, 100% alike, fields the same)
+0x6fc498c -> 0x6fc498c  (1504 -> 1504 bytes, 100% alike)
+0x6fc4f6c -> 0x6fc4f6c  (124 -> 124 bytes, 100% alike, fields the same)
+0x6fc7218 -> 0x6fc7218  (80 -> 80 bytes, 100% alike, fields the same)
+0x6fc7268 -> 0x6fc7268  (2540 -> 2540 bytes, 100% alike, fields the same)
+0x6fcb07c -> 0x6fcb07c  (120 -> 120 bytes, 100% alike, fields the same)
+0x6fcb0f4 -> 0x6fcb0f4  (28 -> 28 bytes, 100% alike, fields the same)
+0x6fd1b90 -> 0x6fd1b90  (212 -> 212 bytes, 100% alike)
+0x6fd1c64 -> 0x6fd1c64  (24 -> 24 bytes, 100% alike, fields the same)
+0x6fd41cc -> 0x6fd41cc  (2424 -> 2424 bytes, 100% alike)
+0x6fd4b44 -> 0x6fd4b44  (88 -> 88 bytes, 100% alike, fields the same)
+0x6fdb888 -> 0x6fdb888  (2976 -> 2976 bytes, 100% alike)
+0x6fdc428 -> 0x6fdc428  (188 -> 188 bytes, 100% alike)
+0x6ffc508 -> 0x6ffc508  (152 -> 152 bytes, 100% alike, fields the same)
+0x6ffc5a0 -> 0x6ffc5a0  (516 -> 516 bytes, 100% alike)
+0x6ffc7a4 -> 0x6ffc7a4  (400 -> 400 bytes, 100% alike, fields the same)
+0x6ffc934 -> 0x6ffc934  (8 -> 8 bytes, 100% alike, fields the same)
+0x70000 -> 0x70000
+0x700282c -> 0x700282c  (68 -> 68 bytes, 100% alike, fields the same)
+0x7002870 -> 0x7002870  (48 -> 48 bytes, 100% alike, fields the same)
+0x7005768 -> 0x7005768  (328 -> 328 bytes, 100% alike)
+0x700578c -> 0x700578c
+0x7005794 -> 0x7005794
+0x7005808 -> 0x7005808
+0x700580c -> 0x700580c
+0x7005810 -> 0x7005810
+0x70058b0 -> 0x70058b0  (32 -> 32 bytes, 100% alike, fields the same)
+0x7005ed8 -> 0x7005ed8  (192 -> 192 bytes, 100% alike)
+0x7005f98 -> 0x7005f98  (108 -> 108 bytes, 100% alike, fields the same)
+0x70408c4 -> 0x70408c4  (7352 -> 7352 bytes, 100% alike)
+0x704257c -> 0x704257c  (260 -> 260 bytes, 100% alike)
+0x7048e8c -> 0x7048e8c  (148 -> 148 bytes, 100% alike)
+0x7048f20 -> 0x7048f20  (804 -> 804 bytes, 100% alike)
+0x7069110 -> 0x7069110  (140 -> 140 bytes, 100% alike)
+0x706919c -> 0x706919c  (140 -> 140 bytes, 100% alike)
+0x7097afc -> 0x7097afc  (252 -> 252 bytes, 100% alike, fields the same)
+0x7097bf8 -> 0x7097bf8  (232 -> 232 bytes, 100% alike, fields the same)
+0x70e7904 -> 0x70e7904  (296 -> 296 bytes, 100% alike, fields the same)
+0x70e7a2c -> 0x70e7a2c  (32 -> 32 bytes, 100% alike, fields the same)
+0x70f8b00 -> 0x70f8b00  (60 -> 60 bytes, 100% alike, fields the same)
+0x70f8b3c -> 0x70f8b3c  (60 -> 60 bytes, 100% alike, fields the same)
+0x710002bf -> ? (changed)
+0x710006bf -> ? (changed)
+0x71125e4 -> 0x71125e4  (760 -> 760 bytes, 100% alike)
+0x71128dc -> 0x71128dc  (124 -> 124 bytes, 100% alike, fields the same)
+0x7133fb4 -> 0x7133fb4  (772 -> 772 bytes, 100% alike, fields the same)
+0x71342b8 -> 0x71342b8  (384 -> 384 bytes, 100% alike, fields the same)
+0x713756c -> 0x713756c  (260 -> 260 bytes, 100% alike, fields the same)
+0x7137670 -> 0x7137670  (172 -> 172 bytes, 100% alike, fields the same)
+0x7137c88 -> 0x7137c88  (280 -> 280 bytes, 100% alike, fields the same)
+0x7137da0 -> 0x7137da0  (264 -> 264 bytes, 100% alike, fields the same)
+0x71b2098 -> 0x71b2098  (1148 -> 1148 bytes, 100% alike, fields the same)
+0x71b2514 -> 0x71b2514  (380 -> 380 bytes, 100% alike)
+0x71c51e0 -> 0x71c51e0  (180 -> 180 bytes, 100% alike, fields the same)
+0x71c5294 -> 0x71c5294  (132 -> 132 bytes, 100% alike, fields the same)
+0x71f7bb0 -> 0x71f7bb0
+0x71f7c78 -> 0x71f7c78
+0x71ff8b4 -> 0x71ff8b4  (68 -> 68 bytes, 100% alike, fields the same)
+0x71ff8f8 -> 0x71ff8f8  (68 -> 68 bytes, 100% alike, fields the same)
+0x71ff93c -> 0x71ff93c  (68 -> 68 bytes, 100% alike, fields the same)
+0x720092c -> 0x720092c  (108 -> 108 bytes, 100% alike, fields the same)
+0x7200998 -> 0x7200998  (120 -> 120 bytes, 100% alike, fields the same)
+0x7227c7c -> 0x7227c7c  (2760 -> 2760 bytes, 100% alike)
+0x7228744 -> 0x7228744  (60 -> 60 bytes, 100% alike, fields the same)
+0x7228a64 -> 0x7228a64  (6668 -> 6668 bytes, 100% alike)
+0x722a470 -> 0x722a470  (76 -> 76 bytes, 100% alike, fields the same)
+0x7238d4c -> 0x7238d4c  (4 -> 4 bytes, 100% alike, fields the same)
+0x7238d50 -> 0x7238d50  (180 -> 180 bytes, 100% alike, fields the same)
+0x7238eb0 -> 0x7238eb0  (204 -> 204 bytes, 100% alike, fields the same)
+0x7238f7c -> 0x7238f7c  (2456 -> 2456 bytes, 100% alike, fields the same)
+0x723bfec -> 0x723bfec  (204 -> 204 bytes, 100% alike, fields the same)
+0x723c0b8 -> 0x723c0b8  (96 -> 96 bytes, 100% alike, fields the same)
+0x723fc1c -> 0x723fc1c  (1760 -> 1760 bytes, 100% alike, fields the same)
+0x72402fc -> 0x72402fc  (432 -> 432 bytes, 100% alike, fields the same)
+0x7242598 -> 0x7242598  (19388 -> 19388 bytes, 100% alike)
+0x7243b58 -> 0x7243b58
+0x724517c -> 0x724517c
+0x7245194 -> 0x7245194
+0x7247154 -> 0x7247154  (172 -> 172 bytes, 100% alike)
+0x7252480 -> 0x7252480  (72 -> 72 bytes, 100% alike, fields the same)
+0x72524c8 -> 0x72524c8  (104 -> 104 bytes, 100% alike, fields the same)
+0x7252530 -> 0x7252530  (72 -> 72 bytes, 100% alike, fields the same)
+0x7252578 -> 0x7252578  (136 -> 136 bytes, 100% alike, fields the same)
+0x725760c -> 0x725760c  (1932 -> 1932 bytes, 100% alike)
+0x7257d98 -> 0x7257d98  (636 -> 636 bytes, 100% alike)
+0x7258794 -> 0x7258794  (104 -> 104 bytes, 100% alike, fields the same)
+0x72587fc -> 0x72587fc  (632 -> 632 bytes, 100% alike, fields the same)
+0x725b314 -> 0x725b314  (128 -> 128 bytes, 100% alike, fields the same)
+0x725b394 -> 0x725b394  (112 -> 112 bytes, 100% alike, fields the same)
+0x726d654 -> 0x726d654  (316 -> 316 bytes, 100% alike, fields the same)
+0x726d790 -> 0x726d790  (256 -> 256 bytes, 100% alike, fields the same)
+0x72809dc -> 0x72809dc
+0x72809f4 -> 0x72809f4
+0x72b24d0 -> 0x72b24d0  (4980 -> 4980 bytes, 100% alike)
+0x72b3844 -> 0x72b3844  (604 -> 604 bytes, 100% alike)
+0x72b9778 -> 0x72b9778  (188 -> 188 bytes, 100% alike, fields the same)
+0x72b9834 -> 0x72b9834  (128 -> 128 bytes, 100% alike, fields the same)
+0x72b98b4 -> 0x72b98b4  (192 -> 192 bytes, 100% alike, fields the same)
+0x72b9974 -> 0x72b9974  (164 -> 164 bytes, 100% alike, fields the same)
+0x72b9a18 -> 0x72b9a18  (176 -> 176 bytes, 100% alike, fields the same)
+0x72cd538 -> 0x72cd538  (268 -> 268 bytes, 100% alike, fields the same)
+0x72cd644 -> 0x72cd644  (108 -> 108 bytes, 100% alike, fields the same)
+0x72ce4e0 -> 0x72ce4e0  (156 -> 156 bytes, 100% alike)
+0x72ce57c -> 0x72ce57c  (416 -> 416 bytes, 100% alike)
+0x72f0140 -> 0x72f0140  (220 -> 220 bytes, 100% alike, fields the same)
+0x72f0158 -> 0x72f0158
+0x72f021c -> 0x72f021c  (232 -> 232 bytes, 100% alike, fields the same)
+0x7342240 -> 0x7342240  (140 -> 140 bytes, 100% alike, fields the same)
+0x73422cc -> 0x73422cc  (140 -> 140 bytes, 100% alike, fields the same)
+0x73443b0 -> 0x73443b0  (140 -> 140 bytes, 100% alike, fields the same)
+0x73443f4 -> ? (166 identical functions)
+0x73443f8 -> ? (166 identical functions)
+0x734443c -> 0x734443c  (140 -> 140 bytes, 100% alike, fields the same)
+0x7344b88 -> 0x7344b88  (132 -> 132 bytes, 100% alike, fields the same)
+0x7344c0c -> 0x7344c0c  (132 -> 132 bytes, 100% alike, fields the same)
+0x734cd98 -> 0x734cd98  (1852 -> 1852 bytes, 100% alike)
+0x734cfac -> ? (3 identical functions)
+    candidate 0x5ae8218
+    candidate 0x5aeb4bc
+    candidate 0x734cd98
+0x734d4d4 -> 0x734d4d4  (160 -> 160 bytes, 100% alike, fields the same)
+0x7362e2c -> 0x7362e2c  (108 -> 108 bytes, 100% alike, fields the same)
+0x7362e98 -> 0x7362e98  (652 -> 652 bytes, 100% alike)
+0x7397d08 -> 0x7397d08  (108 -> 108 bytes, 100% alike, fields the same)
+0x7397d74 -> 0x7397d74  (2252 -> 2252 bytes, 100% alike, fields the same)
+0x7398640 -> 0x7398640  (836 -> 836 bytes, 100% alike, fields the same)
+0x73a8ac0 -> 0x73a8ac0  (176 -> 176 bytes, 100% alike, fields the same)
+0x73a8adc -> 0x73a8adc
+0x73a8b70 -> 0x73a8b70  (72 -> 72 bytes, 100% alike, fields the same)
+0x73a8bb8 -> 0x73a8bb8  (20 -> 20 bytes, 100% alike)
+0x73cb864 -> 0x73cb864  (948 -> 948 bytes, 100% alike)
+0x73cbc18 -> 0x73cbc18  (1660 -> 1660 bytes, 100% alike)
+0x73e9c58 -> 0x73e9c58  (3084 -> 3084 bytes, 100% alike)
+0x73ea864 -> 0x73ea864  (432 -> 432 bytes, 100% alike, fields the same)
+0x74292d8 -> 0x74292d8  (572 -> 572 bytes, 100% alike, fields the same)
+0x7429514 -> 0x7429514  (296 -> 296 bytes, 100% alike)
+0x742f088 -> 0x742f088  (180 -> 180 bytes, 100% alike, fields the same)
+0x742f13c -> 0x742f13c  (268 -> 268 bytes, 100% alike, fields the same)
+0x744e118 -> 0x744e118  (144 -> 144 bytes, 100% alike)
+0x744e1a8 -> 0x744e1a8  (144 -> 144 bytes, 100% alike)
+0x747b9b4 -> 0x747b9b4  (80 -> 80 bytes, 100% alike, fields the same)
+0x747ba04 -> 0x747ba04  (200 -> 200 bytes, 100% alike, fields the same)
+0x7499200 -> 0x7499200  (3728 -> 3728 bytes, 100% alike)
+0x749a090 -> 0x749a090  (3752 -> 3752 bytes, 100% alike)
+0x74b6938 -> 0x74b6938  (52 -> 52 bytes, 100% alike, fields the same)
+0x74b696c -> 0x74b696c  (884 -> 884 bytes, 100% alike)
+0x74f4afc -> 0x74f4afc
+0x74f4cb8 -> 0x74f4cb8
+0x75255b4 -> 0x75255b4  (312 -> 312 bytes, 100% alike, fields the same)
+0x75256ec -> 0x75256ec  (80 -> 80 bytes, 100% alike, fields the same)
+0x7565b6c -> 0x7565b6c  (124 -> 124 bytes, 100% alike, fields the same)
+0x7565be8 -> 0x7565be8  (1720 -> 1720 bytes, 100% alike)
+0x756e0d8 -> 0x756e0d8
+0x756e160 -> 0x756e160
+0x78021268 -> ? (changed)
+0x79000101 -> ? (changed)
+0x79000269 -> ? (changed)
+0x791b410 -> ? (2 identical functions)
+    candidate 0x76d1f64  (same down to the numbers)
+    candidate 0x791b3cc  (same down to the numbers)
+0x791b440 -> ? (2 identical functions)
+    candidate 0x76d1f64  (same down to the numbers)
+    candidate 0x791b3cc  (same down to the numbers)
+0x7933b90 -> 0x7933b90
+0x7933ba0 -> 0x7933ba0
+0x79533dc -> ? (19 identical functions)
+    candidate 0xebe088
+    candidate 0xebeae8
+    candidate 0x25b8100
+    candidate 0x3296c98
+    candidate 0x3718788
+    candidate 0x3969f6c
+    candidate 0x42ad4ac
+    candidate 0x49d11c0
+    candidate 0x49d2ff0
+    candidate 0x63bed24
+    candidate 0x6a7811c
+    candidate 0x7538468
+    candidate 0x7829804
+    candidate 0x79531d8
+    candidate 0x81e4164
+    candidate 0x81f115c
+    candidate 0x81f8e34
+    candidate 0x81fb7fc
+    candidate 0x8203574
+0x79c05028 -> ? (changed)
+0x7a110001 -> ? (changed)
+0x7a110002 -> ? (changed)
+0x7a7e5f4 -> 0x7a7e5f4  (124 -> 124 bytes, 100% alike, fields the same)
+0x7a7e670 -> 0x7a7e670  (212 -> 212 bytes, 100% alike, fields the same)
+0x7ad7c90 -> 0x7ad7c90  (608 -> 608 bytes, 100% alike, fields the same)
+0x7ad7de8 -> 0x7ad7de8
+0x7ad7ef0 -> 0x7ad7ef0  (608 -> 608 bytes, 100% alike, fields the same)
+0x7aed5b8 -> 0x7aed5b8  (852 -> 852 bytes, 100% alike, fields the same)
+0x7aed90c -> 0x7aed90c  (192 -> 192 bytes, 100% alike, fields the same)
+0x7af426c -> 0x7af426c  (32 -> 32 bytes, 100% alike, fields the same)
+0x7af428c -> 0x7af428c  (32 -> 32 bytes, 100% alike, fields the same)
+0x7af5b9c -> 0x7af5b9c  (172 -> 172 bytes, 100% alike, fields the same)
+0x7af5c08 -> 0x7af5c08
+0x7af5c48 -> 0x7af5c48  (172 -> 172 bytes, 100% alike, fields the same)
+0x7af73ec -> 0x7af73ec  (12 -> 12 bytes, 100% alike, fields the same)
+0x7af73f8 -> 0x7af73f8  (128 -> 128 bytes, 100% alike, fields the same)
+0x7af7678 -> 0x7af7678  (128 -> 128 bytes, 100% alike, fields the same)
+0x7af76f8 -> 0x7af76f8  (128 -> 128 bytes, 100% alike, fields the same)
+0x7afd77c -> 0x7afd77c  (4320 -> 4320 bytes, 100% alike)
+0x7afe85c -> 0x7afe85c  (400 -> 400 bytes, 100% alike, fields the same)
+0x7b143dc -> 0x7b143dc  (200 -> 200 bytes, 100% alike, fields the same)
+0x7b144a4 -> 0x7b144a4  (3336 -> 3336 bytes, 100% alike, fields the same)
+0x7b19a20 -> 0x7b19a20  (9716 -> 9716 bytes, 100% alike, fields the same)
+0x7b19a78 -> 0x7b19a78
+0x7b19a8c -> 0x7b19a8c
+0x7b19bc8 -> 0x7b19bc8
+0x7b1a0f0 -> 0x7b1a0f0
+0x7b1a150 -> 0x7b1a150
+0x7b1c014 -> 0x7b1c014  (24 -> 24 bytes, 100% alike, fields the same)
+0x7b1c2f4 -> 0x7b1c2f4  (1940 -> 1940 bytes, 100% alike)
+0x7b1ca88 -> 0x7b1ca88  (864 -> 864 bytes, 100% alike, fields the same)
+0x7b1cde8 -> 0x7b1cde8  (620 -> 620 bytes, 100% alike, fields the same)
+0x7c18710 -> 0x7c18710  (4 -> 4 bytes, 100% alike, fields the same)
+0x7c1a734 -> 0x7c1a734  (4 -> 4 bytes, 100% alike, fields the same)
+0x7c1a738 -> 0x7c1a738  (4 -> 4 bytes, 100% alike, fields the same)
+0x7c1f904 -> 0x7c1f92c  (4 -> 4 bytes, 100% alike, fields the same)
+0x7c21738 -> 0x7c21760  (4 -> 4 bytes, 100% alike, fields the same)
+0x7c2173c -> 0x7c21764  (4 -> 4 bytes, 100% alike, fields the same)
+0x7c21740 -> ? (73310 identical functions)
+0x7c4cea0 -> 0x7c4cec4  (312 -> 312 bytes, 100% alike, fields the same)
+0x7c4cfd8 -> 0x7c4cffc  (324 -> 324 bytes, 100% alike, fields the same)
+0x7d56ad8 -> 0x7d56afc  (2412 -> 2412 bytes, 100% alike)
+0x7d5700c -> 0x7d57030
+0x7d57010 -> 0x7d57034
+0x7d57444 -> 0x7d57468  (216 -> 216 bytes, 100% alike)
+0x7d5b580 -> 0x7d5b5a4  (156 -> 156 bytes, 100% alike, fields the same)
+0x7d5b5e4 -> ? (4 identical functions)
+    candidate 0x11d1150  (same down to the numbers)
+    candidate 0x7525354  (same down to the numbers)
+    candidate 0x7a2de08  (same down to the numbers)
+    candidate 0x7d5b5a4  (same down to the numbers)
+0x7d5b5e8 -> ? (4 identical functions)
+    candidate 0x11d1150  (same down to the numbers)
+    candidate 0x7525354  (same down to the numbers)
+    candidate 0x7a2de08  (same down to the numbers)
+    candidate 0x7d5b5a4  (same down to the numbers)
+0x7d5b61c -> 0x7d5b640  (104 -> 104 bytes, 100% alike, fields the same)
+0x7ed2bf4 -> 0x7ed2c18  (452 -> 452 bytes, 100% alike)
+0x7ed2db8 -> 0x7ed2ddc  (44 -> 44 bytes, 100% alike)
+0x7edc614 -> 0x7edc638  (892 -> 892 bytes, 100% alike)
+0x7edc990 -> 0x7edc9b4  (112 -> 112 bytes, 100% alike, fields the same)
+0x7eefa0c -> 0x7eefa30  (148 -> 148 bytes, 100% alike)
+0x7eefaa0 -> 0x7eefac4  (36 -> 36 bytes, 100% alike, fields the same)
+0x7f045b0 -> 0x7f045d4  (80 -> 80 bytes, 100% alike)
+0x7f04600 -> 0x7f04624  (140 -> 140 bytes, 100% alike)
+0x7f052f4 -> 0x7f05318  (144 -> 144 bytes, 100% alike)
+0x7f05384 -> 0x7f053a8  (112 -> 112 bytes, 100% alike)
+0x7f24c88 -> 0x7f24cac  (700 -> 700 bytes, 100% alike)
+0x7f24f44 -> 0x7f24f68  (120 -> 120 bytes, 100% alike, fields the same)
+0x7f36470 -> 0x7f36494  (96 -> 96 bytes, 100% alike, fields the same)
+0x7f364d0 -> 0x7f364f4  (96 -> 96 bytes, 100% alike, fields the same)
+0x7f36530 -> 0x7f36554  (96 -> 96 bytes, 100% alike, fields the same)
+0x7f367dc -> 0x7f36800  (92 -> 92 bytes, 100% alike, fields the same)
+0x7f36838 -> 0x7f3685c  (456 -> 456 bytes, 100% alike, fields the same)
+0x7f44228 -> 0x7f4424c  (356 -> 356 bytes, 100% alike, fields the same)
+0x7f4438c -> 0x7f443b0  (92 -> 92 bytes, 100% alike, fields the same)
+0x7f445f4 -> 0x7f44618  (336 -> 336 bytes, 100% alike, fields the same)
+0x7f44744 -> 0x7f44768  (60 -> 60 bytes, 100% alike, fields the same)
+0x7f7a4d8 -> 0x7f7a4fc  (96 -> 96 bytes, 100% alike, fields the same)
+0x7f7a538 -> 0x7f7a55c  (144 -> 144 bytes, 100% alike, fields the same)
+0x7f7a830 -> 0x7f7a854  (76 -> 76 bytes, 100% alike, fields the same)
+0x7f7a87c -> 0x7f7a8a0  (96 -> 96 bytes, 100% alike, fields the same)
+0x7f7a944 -> 0x7f7a968  (80 -> 80 bytes, 100% alike, fields the same)
+0x7f7a994 -> 0x7f7a9b8  (84 -> 84 bytes, 100% alike, fields the same)
+0x7f7b52c -> 0x7f7b550  (96 -> 96 bytes, 100% alike, fields the same)
+0x7f7b58c -> 0x7f7b5b0  (8 -> 8 bytes, 100% alike, fields the same)
+0x7f800000 -> ? (changed)
+0x7fe00000 -> ? (changed)
+0x7fecb88 -> 0x7fecbac  (340 -> 340 bytes, 100% alike, fields the same)
+0x7ffff -> ? (3 identical functions)
+    candidate 0x32680
+    candidate 0x7f980
+    candidate 0x881c0
+0x80000 -> ? (3 identical functions)
+    candidate 0x32680
+    candidate 0x7f980
+    candidate 0x881c0
+0x800000 -> ? (11 identical functions)
+    candidate 0x7ffe70  (same down to the numbers)
+    candidate 0x7fff64  (same down to the numbers)
+    candidate 0xd91edc  (same down to the numbers)
+    candidate 0xd91fd0  (same down to the numbers)
+    candidate 0x1deecbc  (same down to the numbers)
+    candidate 0x23a75c4  (same down to the numbers)
+    candidate 0x2cee938  (same down to the numbers)
+    candidate 0x2f6b7e4  (same down to the numbers)
+    candidate 0x361cd10  (same down to the numbers)
+    candidate 0x361ce04  (same down to the numbers)
+    candidate 0x43ff738  (same down to the numbers)
+0x8000000 -> ? (118 identical functions)
+0x80000000 -> ? (changed)
+0x8004578 -> 0x800459c  (172 -> 172 bytes, 100% alike, fields the same)
+0x8004624 -> 0x8004648  (524 -> 524 bytes, 100% alike)
+0x8020694 -> 0x80206b8  (136 -> 136 bytes, 100% alike, fields the same)
+0x802071c -> 0x8020740  (136 -> 136 bytes, 100% alike, fields the same)
+0x8231054 -> 0x8231078  (1668 -> 1668 bytes, 100% alike)
+0x82316d8 -> 0x82316fc  (108 -> 108 bytes, 100% alike, fields the same)
+0x823257c -> 0x82325a0  (184 -> 184 bytes, 100% alike)
+0x8232634 -> 0x8232658  (936 -> 936 bytes, 100% alike)
+0x8261c7c -> 0x8261ca0  (2580 -> 2580 bytes, 100% alike)
+0x82960f8 -> 0x829611c  (7084 -> 7084 bytes, 100% alike)
+0x8297ca4 -> 0x8297cc8  (184 -> 184 bytes, 100% alike)
+0x87421c0 -> 0x87421e4
+0x8742888 -> ? (6 identical functions)
+    candidate 0xeeb1a4  (same down to the numbers)
+    candidate 0x34bd704  (same down to the numbers)
+    candidate 0x721e614  (same down to the numbers)
+    candidate 0x874286c  (same down to the numbers)
+    candidate 0xcfe88cc  (same down to the numbers)
+    candidate 0xd978be4  (same down to the numbers)
+0x8aceefc -> ? (4 identical functions)
+    candidate 0x8acee04  (same down to the numbers)
+    candidate 0x8acf66c  (same down to the numbers)
+    candidate 0x8acf7bc  (same down to the numbers)
+    candidate 0x8acfbfc  (same down to the numbers)
+0x8acf008 -> 0x8acf02c
+0x8bcb9e0 -> 0x8bcb9e0
+0x8bcbdf8 -> 0x8bcbdf8
+0x8d8f4d0 -> 0x8d8f4d0
+0x8d8f5a0 -> 0x8d8f5a0
+0x8da41c8 -> 0x8da41c8
+0x8da41d0 -> 0x8da41d0
+0x8da827c -> ? (2 identical functions)
+    candidate 0x8da8110  (same down to the numbers)
+    candidate 0x8da8234  (same down to the numbers)
+0x8da8410 -> 0x8da8410
+0x8dc9234 -> 0x8dc9234
+0x8dc929c -> 0x8dc929c
+0x8ea9cec -> 0x8ea9cec  (16 -> 16 bytes, 100% alike, fields the same)
+0x8ea9e0c -> ? (10 identical functions)
+    candidate 0x348dca8  (same down to the numbers)
+    candidate 0x348dcf0  (same down to the numbers)
+    candidate 0x348dd80  (same down to the numbers)
+    candidate 0x8ea9ddc  (same down to the numbers)
+    candidate 0x95317d0  (same down to the numbers)
+    candidate 0x9531818  (same down to the numbers)
+    candidate 0xa299130  (same down to the numbers)
+    candidate 0xaa728e8  (same down to the numbers)
+    candidate 0xaa8e740  (same down to the numbers)
+    candidate 0xc4e9e1c  (same down to the numbers)
+0x8eea2f8 -> ? (2 identical functions)
+    candidate 0x8eea0b8
+    candidate 0x8eea2ac
+0x8eea3c4 -> ? (22 identical functions)
+    candidate 0x872648c
+    candidate 0x87266a4
+    candidate 0x87268bc
+    candidate 0x8726b04
+    candidate 0x8eea3b4
+    candidate 0xaf92a48
+    candidate 0xaf92c70
+    candidate 0xb133218
+    candidate 0xb133440
+    candidate 0xb133668
+    candidate 0xb133890
+    candidate 0xb133ec8
+    candidate 0xb1340f8
+    candidate 0xb134930
+    candidate 0xb134b58
+    candidate 0xb135190
+    candidate 0xb1353c0
+    candidate 0xb1355f0
+    candidate 0xb135820
+    candidate 0xdc94d08
+    candidate 0xdc94f1c
+    candidate 0xdc9535c
+0x8f5d870 -> 0x8f5d870
+0x8f5d8f8 -> 0x8f5d8f8
+0x8fdf200 -> 0x8fdf200  (576 -> 576 bytes, 100% alike)
+0x8fdf440 -> 0x8fdf440  (164 -> 164 bytes, 100% alike, fields the same)
+0x8fed9d0 -> 0x8fed9d0
+0x8feda8c -> 0x8feda8c
+0x90000 -> 0x90000
+0x90000000 -> ? (changed)
+0x90000003 -> ? (changed)
+0x90c84f4 -> 0x90c84f4  (1736 -> 1736 bytes, 100% alike)
+0x90c8bbc -> 0x90c8bbc  (232 -> 232 bytes, 100% alike, fields the same)
+0x90f3ce8 -> 0x90f3ce8  (256 -> 256 bytes, 100% alike, fields the same)
+0x90f3de8 -> 0x90f3de8  (180 -> 180 bytes, 100% alike, fields the same)
+0x90f5820 -> 0x90f5820  (88 -> 88 bytes, 100% alike, fields the same)
+0x90f5878 -> 0x90f5878  (96 -> 96 bytes, 100% alike, fields the same)
+0x90f5d08 -> 0x90f5d08  (92 -> 92 bytes, 100% alike)
+0x90f5d64 -> 0x90f5d64  (20 -> 20 bytes, 100% alike)
+0x91000000 -> ? (changed)
+0x91000063 -> ? (changed)
+0x91000108 -> ? (changed)
+0x91000280 -> ? (changed)
+0x910002e8 -> ? (changed)
+0x91002260 -> ? (changed)
+0x910043e0 -> ? (changed)
+0x910043e1 -> ? (changed)
+0x91004529 -> ? (changed)
+0x91006009 -> ? (changed)
+0x91006261 -> ? (changed)
+0x91006318 -> ? (changed)
+0x9100700a -> ? (changed)
+0x9100a000 -> ? (changed)
+0x9100a3e0 -> ? (changed)
+0x9100c00b -> ? (changed)
+0x9100c3fd -> ? (changed)
+0x910103e2 -> ? (changed)
+0x91048001 -> ? (changed)
+0x910683e8 -> ? (changed)
+0x910f0040 -> ? (changed)
+0x9110014a -> ? (changed)
+0x9112f50 -> 0x9112f50  (180 -> 180 bytes, 100% alike, fields the same)
+0x9113004 -> 0x9113004  (280 -> 280 bytes, 100% alike, fields the same)
+0x911883e2 -> ? (changed)
+0x91200021 -> ? (changed)
+0x9124e3e1 -> ? (changed)
+0x912503e0 -> ? (changed)
+0x912ee268 -> ? (changed)
+0x9130e3e8 -> ? (changed)
+0x913c03e1 -> ? (changed)
+0x914007e1 -> ? (changed)
+0x91400800 -> ? (changed)
+0x91400a96 -> ? (changed)
+0x91401017 -> ? (changed)
+0x91402c14 -> ? (changed)
+0x91417f8 -> 0x91417f8  (676 -> 676 bytes, 100% alike)
+0x9141808 -> 0x9141808
+0x9141a9c -> 0x9141a9c  (52 -> 52 bytes, 100% alike, fields the same)
+0x91692e8 -> 0x91692e8  (84 -> 84 bytes, 100% alike, fields the same)
+0x916933c -> 0x916933c  (92 -> 92 bytes, 100% alike, fields the same)
+0x916c898 -> 0x916c898  (128 -> 128 bytes, 100% alike, fields the same)
+0x916c918 -> 0x916c918  (164 -> 164 bytes, 100% alike, fields the same)
+0x916ca70 -> 0x916ca70  (228 -> 228 bytes, 100% alike, fields the same)
+0x916cb54 -> 0x916cb54  (192 -> 192 bytes, 100% alike, fields the same)
+0x91c4db8 -> 0x91c4db8  (1204 -> 1204 bytes, 100% alike, fields the same)
+0x91c4f20 -> 0x91c4f20
+0x91c526c -> 0x91c526c  (200 -> 200 bytes, 100% alike, fields the same)
+0x91cff18 -> 0x91cff18  (92 -> 92 bytes, 100% alike, fields the same)
+0x91cff74 -> 0x91cff74  (96 -> 96 bytes, 100% alike, fields the same)
+0x921bcb4 -> 0x921bcb4  (168 -> 168 bytes, 100% alike, fields the same)
+0x921bd5c -> 0x921bd5c  (116 -> 116 bytes, 100% alike, fields the same)
+0x922a378 -> 0x922a378  (180 -> 180 bytes, 100% alike, fields the same)
+0x922a42c -> 0x922a42c  (868 -> 868 bytes, 100% alike)
+0x922a790 -> ? (9 identical functions)
+    candidate 0x90ca074
+    candidate 0x90f4db8
+    candidate 0x910000c
+    candidate 0x9101204
+    candidate 0x910c77c
+    candidate 0x911b208
+    candidate 0x922a790  (same down to the numbers)
+    candidate 0x924820c
+    candidate 0x92707ac
+0x922a804 -> 0x922a804  (140 -> 140 bytes, 100% alike, fields the same)
+0x922b744 -> 0x922b744  (2760 -> 2760 bytes, 100% alike)
+0x922c20c -> 0x922c20c  (80 -> 80 bytes, 100% alike, fields the same)
+0x92336b8 -> 0x92336b8  (244 -> 244 bytes, 100% alike, fields the same)
+0x92337ac -> 0x92337ac  (304 -> 304 bytes, 100% alike, fields the same)
+0x923a48c -> 0x923a48c  (1460 -> 1460 bytes, 100% alike)
+0x923aa40 -> 0x923aa40  (32 -> 32 bytes, 100% alike, fields the same)
+0x9247628 -> 0x9247628  (124 -> 124 bytes, 100% alike, fields the same)
+0x9247648 -> 0x9247648
+0x92476a4 -> 0x92476a4  (532 -> 532 bytes, 100% alike)
+0x92676a4 -> 0x92676a4  (16 -> 16 bytes, 100% alike, fields the same)
+0x92676b4 -> 0x92676b4  (88 -> 88 bytes, 100% alike, fields the same)
+0x92800109 -> ? (changed)
+0x928800c -> 0x928800c  (156 -> 156 bytes, 100% alike)
+0x92880a8 -> 0x92880a8  (320 -> 320 bytes, 100% alike, fields the same)
+0x929c57c -> 0x929c57c  (4 -> 4 bytes, 100% alike, fields the same)
+0x929c580 -> 0x929c580  (80 -> 80 bytes, 100% alike, fields the same)
+0x929c670 -> 0x929c670  (80 -> 80 bytes, 100% alike, fields the same)
+0x929c6c0 -> 0x929c6c0  (96 -> 96 bytes, 100% alike, fields the same)
+0x929c720 -> 0x929c720  (112 -> 112 bytes, 100% alike, fields the same)
+0x929c790 -> 0x929c790  (88 -> 88 bytes, 100% alike, fields the same)
+0x929c894 -> 0x929c894  (84 -> 84 bytes, 100% alike, fields the same)
+0x929c8e8 -> 0x929c8e8  (80 -> 80 bytes, 100% alike, fields the same)
+0x929c98c -> 0x929c98c  (80 -> 80 bytes, 100% alike, fields the same)
+0x929c9dc -> 0x929c9dc  (76 -> 76 bytes, 100% alike, fields the same)
+0x929ca88 -> 0x929ca88  (80 -> 80 bytes, 100% alike, fields the same)
+0x929cad8 -> 0x929cad8  (88 -> 88 bytes, 100% alike, fields the same)
+0x93ff688 -> 0x93ff688
+0x93ff760 -> 0x93ff760
+0x94000000 -> ? (changed)
+0x940008ac -> ? (changed)
+0x940d82b3 -> ? (changed)
+0x940e31de -> ? (changed)
+0x941f6e0d -> ? (changed)
+0x9455f50 -> 0x9455f50  (68 -> 68 bytes, 100% alike, fields the same)
+0x9455f60 -> ? (2 identical functions)
+    candidate 0x7f8c4bc  (same down to the numbers)
+    candidate 0x9455f50  (same down to the numbers)
+0x9455f94 -> 0x9455f94  (356 -> 356 bytes, 100% alike, fields the same)
+0x9456b28 -> 0x9456b28  (316 -> 316 bytes, 100% alike, fields the same)
+0x9456ba8 -> ? (2 identical functions)
+    candidate 0x7b72ef8  (same down to the numbers)
+    candidate 0x9456b28  (same down to the numbers)
+0x9456c64 -> 0x9456c64  (360 -> 360 bytes, 100% alike, fields the same)
+0x945c2cc -> 0x945c2cc  (336 -> 336 bytes, 100% alike, fields the same)
+0x945c354 -> ? (2 identical functions)
+    candidate 0x7b7b6ac  (same down to the numbers)
+    candidate 0x945c2cc  (same down to the numbers)
+0x945c41c -> 0x945c41c  (136 -> 136 bytes, 100% alike, fields the same)
+0x947d5dc -> 0x947d5dc  (304 -> 304 bytes, 100% alike, fields the same)
+0x947d6b8 -> ? (2 identical functions)
+    candidate 0x637f65c
+    candidate 0x947d5dc  (same down to the numbers)
+0x947d70c -> 0x947d70c  (180 -> 180 bytes, 100% alike, fields the same)
+0x9498390 -> ? (30324 identical functions)
+0x94983cc -> ? (30324 identical functions)
+0x94a7b58 -> 0x94a7b58  (112 -> 112 bytes, 100% alike, fields the same)
+0x94a7bc8 -> 0x94a7bc8  (220 -> 220 bytes, 100% alike, fields the same)
+0x94a88fc -> 0x94a88fc  (216 -> 216 bytes, 100% alike, fields the same)
+0x94a89d4 -> 0x94a89d4  (88 -> 88 bytes, 100% alike, fields the same)
+0x94a8a2c -> 0x94a8a2c  (732 -> 732 bytes, 100% alike, fields the same)
+0x94a8d08 -> 0x94a8d08  (968 -> 968 bytes, 100% alike)
+0x94ae6b0 -> 0x94ae6b0  (108 -> 108 bytes, 100% alike, fields the same)
+0x94ae71c -> 0x94ae71c  (128 -> 128 bytes, 100% alike, fields the same)
+0x94b494c -> 0x94b494c  (788 -> 788 bytes, 100% alike, fields the same)
+0x94b4c60 -> 0x94b4c60  (132 -> 132 bytes, 100% alike, fields the same)
+0x94c178c -> 0x94c178c  (44 -> 44 bytes, 100% alike)
+0x94c17b8 -> 0x94c17b8  (112 -> 112 bytes, 100% alike)
+0x94c75d0 -> 0x94c75d0  (472 -> 472 bytes, 100% alike, fields the same)
+0x94c77a8 -> 0x94c77a8  (588 -> 588 bytes, 100% alike)
+0x94c79f4 -> 0x94c79f4  (496 -> 496 bytes, 100% alike)
+0x94c7be4 -> 0x94c7be4  (84 -> 84 bytes, 100% alike)
+0x94c933c -> 0x94c933c  (132 -> 132 bytes, 100% alike, fields the same)
+0x94c93c0 -> 0x94c93c0  (1664 -> 1664 bytes, 100% alike, fields the same)
+0x94ff6fd9 -> ? (changed)
+0x9512198 -> ? (4 identical functions)
+    candidate 0x951218c  (same down to the numbers)
+    candidate 0x951231c
+    candidate 0x95124ac
+    candidate 0x951263c
+0x95122d8 -> ? (4 identical functions)
+    candidate 0x951218c  (same down to the numbers)
+    candidate 0x951231c
+    candidate 0x95124ac
+    candidate 0x951263c
+0x9567018 -> 0x9567018  (8 -> 8 bytes, 100% alike, fields the same)
+0x9567020 -> 0x9567020  (44 -> 44 bytes, 100% alike, fields the same)
+0x956704c -> 0x956704c  (56 -> 56 bytes, 100% alike, fields the same)
+0x957ef20 -> 0x957ef20  (92 -> 92 bytes, 100% alike, fields the same)
+0x957ef7c -> 0x957ef7c  (372 -> 372 bytes, 100% alike, fields the same)
+0x9586634 -> 0x9586634  (468 -> 468 bytes, 100% alike, fields the same)
+0x9586808 -> 0x9586808  (148 -> 148 bytes, 100% alike, fields the same)
+0x95a0d48 -> 0x95a0d48  (208 -> 208 bytes, 100% alike)
+0x95a0e18 -> 0x95a0e18  (456 -> 456 bytes, 100% alike)
+0x95cae40 -> 0x95cae40
+0x95eccd8 -> 0x95eccd8  (7540 -> 7540 bytes, 100% alike)
+0x95eea4c -> 0x95eea4c  (148 -> 148 bytes, 100% alike, fields the same)
+0x95f14487 -> ? (changed)
+0x95f2520 -> 0x95f2520
+0x95f2568 -> 0x95f2568
+0x95f5260 -> 0x95f5260  (284 -> 284 bytes, 100% alike, fields the same)
+0x95f537c -> 0x95f537c  (232 -> 232 bytes, 100% alike, fields the same)
+0x960fe84 -> 0x960fe84
+0x960ffbc -> 0x960ffbc
+0x961fc60 -> 0x961fc60  (84 -> 84 bytes, 100% alike, fields the same)
+0x961fcb4 -> 0x961fcb4  (564 -> 564 bytes, 100% alike, fields the same)
+0x9658d28 -> ? (3 identical functions)
+    candidate 0x9658cc0
+    candidate 0x9fc5154
+    candidate 0x9fc7504
+0x9658e20 -> ? (3 identical functions)
+    candidate 0x9658cc0
+    candidate 0x9fc5154
+    candidate 0x9fc7504
+0x967a3d0 -> 0x967a3d0  (136 -> 136 bytes, 100% alike, fields the same)
+0x967a458 -> 0x967a458  (116 -> 116 bytes, 100% alike, fields the same)
+0x96b28dc -> 0x96b28dc  (236 -> 236 bytes, 100% alike, fields the same)
+0x96b29c8 -> 0x96b29c8  (296 -> 296 bytes, 100% alike, fields the same)
+0x96b2f60 -> 0x96b2f60  (900 -> 900 bytes, 100% alike, fields the same)
+0x96b32e4 -> 0x96b32e4  (168 -> 168 bytes, 100% alike, fields the same)
+0x96d9230 -> 0x96d9230  (292 -> 292 bytes, 100% alike, fields the same)
+0x96d9354 -> 0x96d9354  (288 -> 288 bytes, 100% alike, fields the same)
+0x96eec28 -> 0x96eec28  (340 -> 340 bytes, 100% alike)
+0x96eed7c -> 0x96eed7c  (404 -> 404 bytes, 100% alike)
+0x9709aa0 -> 0x9709aa0  (792 -> 792 bytes, 100% alike, fields the same)
+0x9709db8 -> 0x9709db8  (824 -> 824 bytes, 100% alike, fields the same)
+0x97dd668 -> 0x97dd668
+0x97dd700 -> 0x97dd700
+0x97eef367 -> ? (changed)
+0x97f95740 -> ? (changed)
+0x97ffffff -> ? (changed)
+0x9807140 -> 0x9807140  (4388 -> 4388 bytes, 100% alike)
+0x980719c -> 0x980719c
+0x980b8d4 -> 0x980b8d4  (208 -> 208 bytes, 100% alike)
+0x980b9a4 -> 0x980b9a4  (712 -> 712 bytes, 100% alike, fields the same)
+0x9813c54 -> 0x9813c54  (656 -> 656 bytes, 100% alike)
+0x9813ee4 -> 0x9813ee4  (180 -> 180 bytes, 100% alike, fields the same)
+0x9827354 -> 0x9827354  (404 -> 404 bytes, 100% alike, fields the same)
+0x98274e8 -> 0x98274e8  (272 -> 272 bytes, 100% alike, fields the same)
+0x9835b94 -> 0x9835b94  (312 -> 312 bytes, 100% alike, fields the same)
+0x9835ccc -> 0x9835ccc  (312 -> 312 bytes, 100% alike, fields the same)
+0x98403a4 -> 0x98403a4  (104 -> 104 bytes, 100% alike, fields the same)
+0x984040c -> 0x984040c  (1848 -> 1848 bytes, 100% alike, fields the same)
+0x98e1a40 -> 0x98e1a40  (5128 -> 5128 bytes, 100% alike)
+0x98e6824 -> 0x98e6824  (768 -> 768 bytes, 100% alike, fields the same)
+0x98e6b24 -> ? (51 identical functions)
+0x99067d0 -> 0x99067d0  (1240 -> 1240 bytes, 100% alike)
+0x9906ca8 -> 0x9906ca8  (244 -> 244 bytes, 100% alike)
+0x9972b40 -> 0x9972b40  (4360 -> 4360 bytes, 100% alike)
+0x9973c48 -> 0x9973c48  (348 -> 348 bytes, 100% alike, fields the same)
+0x9974e30 -> 0x9974e30  (3408 -> 3408 bytes, 100% alike)
+0x9975b80 -> 0x9975b80  (3312 -> 3312 bytes, 100% alike)
+0x99f1470 -> 0x99f1470  (176 -> 176 bytes, 100% alike)
+0x99f1520 -> 0x99f1520  (224 -> 224 bytes, 100% alike)
+0x99ff418 -> 0x99ff418  (628 -> 628 bytes, 100% alike)
+0x99ff568 -> 0x99ff568
+0x99ff68c -> 0x99ff68c  (164 -> 164 bytes, 100% alike, fields the same)
+0x9a0bb10 -> ? (148 identical functions)
+0x9a0bb1c -> 0x9a0bb1c  (120 -> 120 bytes, 100% alike, fields the same)
+0x9a0bb94 -> ? (2 identical functions)
+    candidate 0x9a0bb94  (same down to the numbers)
+    candidate 0xd386804  (same down to the numbers)
+0x9a47a10 -> 0x9a47a10  (20 -> 20 bytes, 100% alike, fields the same)
+0x9a47a24 -> 0x9a47a24  (232 -> 232 bytes, 100% alike, fields the same)
+0x9a5acc8 -> 0x9a5acc8  (168 -> 168 bytes, 100% alike, fields the same)
+0x9a5ad70 -> 0x9a5ad70  (176 -> 176 bytes, 100% alike, fields the same)
+0x9b150ec -> 0x9b150ec  (1384 -> 1384 bytes, 100% alike, fields the same)
+0x9b15654 -> 0x9b15654  (168 -> 168 bytes, 100% alike, fields the same)
+0x9b39d90 -> 0x9b39d90  (344 -> 344 bytes, 100% alike)
+0x9b39ee8 -> 0x9b39ee8  (400 -> 400 bytes, 100% alike)
+0x9b3cf24 -> 0x9b3cf24  (176 -> 176 bytes, 100% alike, fields the same)
+0x9b3cfd4 -> 0x9b3cfd4  (16972 -> 16972 bytes, 100% alike)
+0x9b43ad0 -> 0x9b43ad0
+0x9b43b14 -> 0x9b43b14
+0x9b57798 -> 0x9b57798  (436 -> 436 bytes, 100% alike, fields the same)
+0x9b5794c -> 0x9b5794c  (224 -> 224 bytes, 100% alike, fields the same)
+0x9bb94ec -> 0x9bb94ec  (328 -> 328 bytes, 100% alike)
+0x9bb9634 -> ? (784 identical functions)
+0x9be9658 -> 0x9be9658  (88 -> 88 bytes, 100% alike, fields the same)
+0x9be96b0 -> 0x9be96b0  (132 -> 132 bytes, 100% alike, fields the same)
+0x9c300e4 -> 0x9c300e4  (204 -> 204 bytes, 100% alike, fields the same)
+0x9c301b0 -> 0x9c301b0  (292 -> 292 bytes, 100% alike, fields the same)
+0x9c4594c -> 0x9c4594c  (56 -> 56 bytes, 100% alike, fields the same)
+0x9c45984 -> 0x9c45984  (796 -> 796 bytes, 100% alike)
+0x9c45dd4 -> 0x9c45dd4  (268 -> 268 bytes, 100% alike, fields the same)
+0x9c45ee0 -> 0x9c45ee0  (8 -> 8 bytes, 100% alike, fields the same)
+0x9c46360 -> 0x9c46360  (8 -> 8 bytes, 100% alike, fields the same)
+0x9c46368 -> 0x9c46368  (412 -> 412 bytes, 100% alike, fields the same)
+0x9c4f498 -> 0x9c4f498  (252 -> 252 bytes, 100% alike, fields the same)
+0x9c4f594 -> 0x9c4f594  (156 -> 156 bytes, 100% alike, fields the same)
+0x9c5bb40 -> 0x9c5bb40  (10376 -> 10376 bytes, 100% alike)
+0x9c68880 -> 0x9c68880  (48 -> 48 bytes, 100% alike, fields the same)
+0x9c688b0 -> 0x9c688b0  (1012 -> 1012 bytes, 100% alike)
+0x9c97394 -> 0x9c97394  (276 -> 276 bytes, 100% alike)
+0x9c974a8 -> 0x9c974a8  (192 -> 192 bytes, 100% alike, fields the same)
+0x9caf2c0 -> 0x9caf2c0  (23488 -> 23488 bytes, 100% alike)
+0x9cb4e80 -> 0x9cb4e80  (1824 -> 1824 bytes, 100% alike)
+0x9cc7594 -> 0x9cc7594  (368 -> 368 bytes, 100% alike, fields the same)
+0x9cc7704 -> 0x9cc7704  (1820 -> 1820 bytes, 100% alike, fields the same)
+0x9cec8a0 -> 0x9cec8a0  (252 -> 252 bytes, 100% alike, fields the same)
+0x9cec99c -> 0x9cec99c  (572 -> 572 bytes, 100% alike)
+0x9d0077c -> 0x9d0077c  (1208 -> 1208 bytes, 100% alike, fields the same)
+0x9d00c34 -> 0x9d00c34  (1036 -> 1036 bytes, 100% alike, fields the same)
+0x9d01204 -> 0x9d01204  (204 -> 204 bytes, 100% alike)
+0x9d012d0 -> 0x9d012d0  (872 -> 872 bytes, 100% alike, fields the same)
+0x9d26170 -> 0x9d26170
+0x9d30020 -> 0x9d30020
+0x9d39ee4 -> 0x9d39ee4
+0x9d3bdf4 -> 0x9d3bdf4  (192 -> 192 bytes, 100% alike)
+0x9d3beb4 -> 0x9d3beb4  (272 -> 272 bytes, 100% alike, fields the same)
+0x9d7ad40 -> 0x9d7ad40  (5052 -> 5052 bytes, 100% alike)
+0x9d7c0fc -> 0x9d7c0fc  (1028 -> 1028 bytes, 100% alike)
+0x9d95440 -> 0x9d95440  (424 -> 424 bytes, 100% alike)
+0x9d955e8 -> 0x9d955e8  (156 -> 156 bytes, 100% alike)
+0x9d95aac -> 0x9d95aac  (972 -> 972 bytes, 100% alike)
+0x9d95e78 -> 0x9d95e78  (2760 -> 2760 bytes, 100% alike, fields the same)
+0x9d9ffdc -> 0x9d9ffdc  (208 -> 208 bytes, 100% alike)
+0x9da0048 -> ? (2 identical functions)
+    candidate 0x9d9ffdc
+    candidate 0x9da2bf0
+0x9da00ac -> 0x9da00ac  (208 -> 208 bytes, 100% alike)
+0x9daf964 -> 0x9daf964  (2012 -> 2012 bytes, 100% alike)
+0x9daf9ac -> 0x9daf9ac
+0x9daf9b4 -> 0x9daf9b4
+0x9daf9b8 -> 0x9daf9b8
+0x9daf9bc -> 0x9daf9bc
+0x9daf9c4 -> 0x9daf9c4
+0x9dafcd0 -> 0x9dafcd0
+0x9daff14 -> 0x9daff14
+0x9daffb4 -> 0x9daffb4
+0x9db0048 -> 0x9db0048
+0x9db00e8 -> 0x9db00e8
+0x9db0140 -> 0x9db0140  (912 -> 912 bytes, 100% alike, fields the same)
+0x9db04d0 -> 0x9db04d0  (216 -> 216 bytes, 100% alike, fields the same)
+0x9db05a8 -> 0x9db05a8  (360 -> 360 bytes, 100% alike, fields the same)
+0x9db5bc0 -> 0x9db5bc0  (336 -> 336 bytes, 100% alike, fields the same)
+0x9db5d10 -> 0x9db5d10  (320 -> 320 bytes, 100% alike, fields the same)
+0x9e25c00 -> 0x9e25c00  (252 -> 252 bytes, 100% alike, fields the same)
+0x9e25cfc -> 0x9e25cfc  (200 -> 200 bytes, 100% alike, fields the same)
+0x9e54144 -> 0x9e54144  (292 -> 292 bytes, 100% alike, fields the same)
+0x9e54268 -> 0x9e54268  (316 -> 316 bytes, 100% alike, fields the same)
+0x9e94dc -> 0x9e94dc  (156 -> 156 bytes, 100% alike, fields the same)
+0x9e9578 -> 0x9e9578  (144 -> 144 bytes, 100% alike, fields the same)
+0x9ec2d0 -> 0x9ec2d0  (156 -> 156 bytes, 100% alike, fields the same)
+0x9ec36c -> 0x9ec36c  (152 -> 152 bytes, 100% alike, fields the same)
+0x9edb7b4 -> 0x9edb7b4  (1172 -> 1172 bytes, 100% alike, fields the same)
+0x9edbc48 -> 0x9edbc48  (204 -> 204 bytes, 100% alike, fields the same)
+0x9eef088 -> 0x9eef088  (712 -> 712 bytes, 100% alike, fields the same)
+0x9eef350 -> 0x9eef350  (88 -> 88 bytes, 100% alike, fields the same)
+0x9f000000 -> ? (changed)
+0x9f00001f -> ? (changed)
+0x9f19c14 -> 0x9f19c14
+0x9f19de4 -> 0x9f19de4
+0x9f19ff4 -> 0x9f19ff4
+0x9f276b4 -> 0x9f276b4  (40 -> 40 bytes, 100% alike, fields the same)
+0x9f276dc -> 0x9f276dc  (160 -> 160 bytes, 100% alike, fields the same)
+0x9f37104 -> 0x9f37104  (172 -> 172 bytes, 100% alike, fields the same)
+0x9f371b0 -> 0x9f371b0  (320 -> 320 bytes, 100% alike)
+0x9f55cfc -> 0x9f55cfc
+0x9f55f14 -> 0x9f55f14
+0x9f59414 -> 0x9f59414
+0x9f5949c -> 0x9f5949c
+0x9f61364 -> 0x9f61364  (1308 -> 1308 bytes, 100% alike)
+0x9f61880 -> 0x9f61880  (980 -> 980 bytes, 100% alike, fields the same)
+0x9f61c54 -> 0x9f61c54  (532 -> 532 bytes, 100% alike, fields the same)
+0x9f9cc7c -> 0x9f9cc7c  (72 -> 72 bytes, 100% alike, fields the same)
+0x9f9ccc4 -> 0x9f9ccc4  (144 -> 144 bytes, 100% alike, fields the same)
+0x9fac990 -> 0x9fac990
+0x9fd05f0 -> 0x9fd05f0  (812 -> 812 bytes, 100% alike, fields the same)
+0x9fd091c -> 0x9fd091c  (360 -> 360 bytes, 100% alike)
+0x9fd13d0 -> 0x9fd13d0  (312 -> 312 bytes, 100% alike)
+0x9fd1508 -> 0x9fd1508  (236 -> 236 bytes, 100% alike)
+0x9fe8108 -> 0x9fe8108
+0x9fe8268 -> ? (2 identical functions)
+    candidate 0x9e05680  (same down to the numbers)
+    candidate 0x9fe81e8  (same down to the numbers)
+0x9ffaaf4 -> 0x9ffaaf4
+0x9ffab30 -> 0x9ffab30
+0x9ffb30c -> ? (2 identical functions)
+    candidate 0x9ffb264  (same down to the numbers)
+    candidate 0x9ffb3a8  (same down to the numbers)
+0x9ffb348 -> ? (2 identical functions)
+    candidate 0x9ffb264  (same down to the numbers)
+    candidate 0x9ffb3a8  (same down to the numbers)
+0xa0000 -> ? (34 identical functions)
+    candidate 0x9fb04  (same down to the numbers)
+    candidate 0x3563e8  (same down to the numbers)
+    candidate 0x76af24  (same down to the numbers)
+    candidate 0x7b0d08  (same down to the numbers)
+    candidate 0xf91c38  (same down to the numbers)
+    candidate 0xfc2168  (same down to the numbers)
+    candidate 0x166fd80  (same down to the numbers)
+    candidate 0x180eb70  (same down to the numbers)
+    candidate 0x1a84378  (same down to the numbers)
+    candidate 0x1baee48  (same down to the numbers)
+    candidate 0x1bfcc80  (same down to the numbers)
+    candidate 0x1c2dac4  (same down to the numbers)
+    candidate 0x2024254  (same down to the numbers)
+    candidate 0x2b86974  (same down to the numbers)
+    candidate 0x2bac4d8  (same down to the numbers)
+    candidate 0x2be0780  (same down to the numbers)
+    candidate 0x2c77f2c  (same down to the numbers)
+    candidate 0x374f008  (same down to the numbers)
+    candidate 0x49ae698  (same down to the numbers)
+    candidate 0x53be560  (same down to the numbers)
+    candidate 0x550098c  (same down to the numbers)
+    candidate 0x5ac5df4  (same down to the numbers)
+    candidate 0x60d88a8  (same down to the numbers)
+    candidate 0x637c3b8  (same down to the numbers)
+    candidate 0x6452dc4  (same down to the numbers)
+    candidate 0x68297ec  (same down to the numbers)
+    candidate 0x6ab47b8  (same down to the numbers)
+    candidate 0x6b495c0  (same down to the numbers)
+    candidate 0x6db61e0  (same down to the numbers)
+    candidate 0x72c4458  (same down to the numbers)
+    candidate 0x748a410  (same down to the numbers)
+    candidate 0x77f3898  (same down to the numbers)
+    candidate 0x7b97da0  (same down to the numbers)
+    candidate 0x7d13200  (same down to the numbers)
+0xa013ca4 -> 0xa013ca4  (240 -> 240 bytes, 100% alike, fields the same)
+0xa013d74 -> 0xa013d74
+0xa04f7c0 -> 0xa04f7c0  (724 -> 724 bytes, 100% alike, fields the same)
+0xa04fa94 -> 0xa04fa94  (492 -> 492 bytes, 100% alike, fields the same)
+0xa0cae5c -> 0xa0cae5c  (1224 -> 1224 bytes, 100% alike)
+0xa0cb324 -> 0xa0cb324  (1216 -> 1216 bytes, 100% alike, fields the same)
+0xa0d8db4 -> 0xa0d8db4
+0xa0eb220 -> ? (248 identical functions)
+0xa0ebb04 -> ? (2 identical functions)
+    candidate 0x3ed904c  (same down to the numbers)
+    candidate 0xa0ebae0  (same down to the numbers)
+0xa0f0998 -> 0xa0f0998
+0xa0f0a58 -> 0xa0f0a58
+0xa102474 -> 0xa102474  (408 -> 408 bytes, 100% alike)
+0xa10260c -> 0xa10260c  (48 -> 48 bytes, 100% alike, fields the same)
+0xa118fec -> 0xa118fec  (380 -> 380 bytes, 100% alike)
+0xa119168 -> 0xa119168  (168 -> 168 bytes, 100% alike, fields the same)
+0xa1199e4 -> 0xa1199e4  (612 -> 612 bytes, 100% alike)
+0xa119c48 -> 0xa119c48  (356 -> 356 bytes, 100% alike)
+0xa11c0004 -> ? (changed)
+0xa11c0005 -> ? (changed)
+0xa1240c4 -> 0xa1240c4
+0xa124100 -> 0xa124100
+0xa12e194 -> 0xa12e194  (16 -> 16 bytes, 100% alike, fields the same)
+0xa12e198 -> ? (5 identical functions)
+    candidate 0x1a0a50c
+    candidate 0x3cd45a4
+    candidate 0xa12e194  (same down to the numbers)
+    candidate 0xa3aa068
+    candidate 0xc131aec
+0xa12e1a4 -> 0xa12e1a4  (608 -> 608 bytes, 100% alike, fields the same)
+0xa12e404 -> 0xa12e404  (536 -> 536 bytes, 100% alike, fields the same)
+0xa139030 -> 0xa139030
+0xa17f664 -> 0xa17f664  (20 -> 20 bytes, 100% alike, fields the same)
+0xa17f678 -> 0xa17f678  (228 -> 228 bytes, 100% alike)
+0xa18027c -> 0xa18027c  (20 -> 20 bytes, 100% alike, fields the same)
+0xa180290 -> 0xa180290  (1168 -> 1168 bytes, 100% alike)
+0xa180720 -> 0xa180720  (620 -> 620 bytes, 100% alike)
+0xa182034 -> 0xa182034  (704 -> 704 bytes, 100% alike)
+0xa1822f4 -> 0xa1822f4  (40 -> 40 bytes, 100% alike)
+0xa18ee30 -> 0xa18ee30  (104 -> 104 bytes, 100% alike, fields the same)
+0xa18ee64 -> 0xa18ee64
+0xa1a40b4 -> 0xa1a40b4  (788 -> 788 bytes, 100% alike, fields the same)
+0xa1a43c8 -> 0xa1a43c8  (504 -> 504 bytes, 100% alike)
+0xa1d7888 -> 0xa1d7888  (192 -> 192 bytes, 100% alike)
+0xa1d86ac -> 0xa1d86ac  (148 -> 148 bytes, 100% alike, fields the same)
+0xa1d8740 -> 0xa1d8740  (3100 -> 3100 bytes, 100% alike)
+0xa1dde8 -> ? (784 identical functions)
+0xa1de04 -> ? (784 identical functions)
+0xa1f02ce -> 0xa1f02ce
+0xa2041e4 -> 0xa2041e4  (1284 -> 1284 bytes, 100% alike)
+0xa20431c -> 0xa20431c
+0xa2046e8 -> 0xa2046e8  (296 -> 296 bytes, 100% alike)
+0xa232b4c -> 0xa232b4c  (1080 -> 1080 bytes, 100% alike, fields the same)
+0xa232f84 -> 0xa232f84  (1624 -> 1624 bytes, 100% alike, fields the same)
+0xa56e870 -> ? (30324 identical functions)
+0xa56e8ac -> 0xa56e8ac  (264 -> 264 bytes, 100% alike, fields the same)
+0xa58c008 -> 0xa58c008  (256 -> 256 bytes, 100% alike)
+0xa58c108 -> 0xa58c108  (36 -> 36 bytes, 100% alike, fields the same)
+0xa593e10 -> 0xa593e10  (116 -> 116 bytes, 100% alike, fields the same)
+0xa593e84 -> 0xa593e84  (284 -> 284 bytes, 100% alike)
+0xa595c78 -> 0xa595c78  (284 -> 284 bytes, 100% alike, fields the same)
+0xa595d44 -> 0xa595d44
+0xa595d94 -> 0xa595d94  (92 -> 92 bytes, 100% alike, fields the same)
+0xa5b2b4c -> 0xa5b2b4c  (68 -> 68 bytes, 100% alike, fields the same)
+0xa5b2b90 -> 0xa5b2b90  (32 -> 32 bytes, 100% alike, fields the same)
+0xa6c48e0 -> 0xa6c48e0  (132 -> 132 bytes, 100% alike, fields the same)
+0xa6c4964 -> 0xa6c4964  (356 -> 356 bytes, 100% alike, fields the same)
+0xa6e8db4 -> 0xa6e8db4  (32 -> 32 bytes, 100% alike, fields the same)
+0xa715c70 -> 0xa715c70  (300 -> 300 bytes, 100% alike, fields the same)
+0xa715d9c -> 0xa715d9c  (2904 -> 2904 bytes, 100% alike, fields the same)
+0xa728418 -> 0xa728418  (12 -> 12 bytes, 100% alike, fields the same)
+0xa728424 -> 0xa728424  (300 -> 300 bytes, 100% alike)
+0xa729540 -> 0xa729540  (48 -> 48 bytes, 100% alike, fields the same)
+0xa729570 -> 0xa729570  (56 -> 56 bytes, 100% alike)
+0xa7297e8 -> 0xa7297e8  (40624 -> 40624 bytes, 100% alike)
+0xa733698 -> 0xa733698  (40644 -> 40644 bytes, 100% alike)
+0xa73d55c -> 0xa73d55c  (224 -> 224 bytes, 100% alike)
+0xa73df64 -> 0xa73df64  (48 -> 48 bytes, 100% alike, fields the same)
+0xa73df94 -> 0xa73df94  (124 -> 124 bytes, 100% alike, fields the same)
+0xa73e010 -> 0xa73e010  (80 -> 80 bytes, 100% alike, fields the same)
+0xa796c1c -> 0xa796c1c  (2100 -> 2100 bytes, 100% alike, fields the same)
+0xa7a1074 -> 0xa7a1074  (44 -> 44 bytes, 100% alike, fields the same)
+0xa7a10a0 -> 0xa7a10a0  (632 -> 632 bytes, 100% alike, fields the same)
+0xa81fc10 -> 0xa81fc10  (1736 -> 1736 bytes, 100% alike, fields the same)
+0xa8202d8 -> 0xa8202d8  (32 -> 32 bytes, 100% alike, fields the same)
+0xa839cd0 -> 0xa839cd0  (180 -> 180 bytes, 100% alike, fields the same)
+0xa85d62c -> 0xa85d62c  (540 -> 540 bytes, 100% alike, fields the same)
+0xa85d848 -> 0xa85d848  (1136 -> 1136 bytes, 100% alike)
+0xa8a1bec -> 0xa8a1bec  (108 -> 108 bytes, 100% alike, fields the same)
+0xa8a1c58 -> 0xa8a1c58  (696 -> 696 bytes, 100% alike, fields the same)
+0xa8a4e10 -> 0xa8a4e10  (2096 -> 2096 bytes, 100% alike, fields the same)
+0xa8a5640 -> 0xa8a5640  (96 -> 96 bytes, 100% alike, fields the same)
+0xa8b1b44 -> 0xa8b1b44  (388 -> 388 bytes, 100% alike, fields the same)
+0xa8b1cc8 -> 0xa8b1cc8  (516 -> 516 bytes, 100% alike, fields the same)
+0xa8c0438 -> 0xa8c0438  (176 -> 176 bytes, 100% alike, fields the same)
+0xa8e1de8 -> 0xa8e1de8  (196 -> 196 bytes, 100% alike, fields the same)
+0xa8e1eac -> 0xa8e1eac  (204 -> 204 bytes, 100% alike, fields the same)
+0xa8fb17c -> 0xa8fb17c  (352 -> 352 bytes, 100% alike, fields the same)
+0xa8fb2dc -> 0xa8fb2dc  (1096 -> 1096 bytes, 100% alike)
+0xa8fbe7c -> 0xa8fbe7c  (212 -> 212 bytes, 100% alike, fields the same)
+0xa8fbf50 -> 0xa8fbf50  (276 -> 276 bytes, 100% alike, fields the same)
+0xa8fc5a0 -> 0xa8fc5a0  (80 -> 80 bytes, 100% alike)
+0xa8fc5f0 -> 0xa8fc5f0  (148 -> 148 bytes, 100% alike)
+0xa8fc684 -> 0xa8fc684  (24 -> 24 bytes, 100% alike, fields the same)
+0xa90027e8 -> ? (changed)
+0xa9024ff4 -> ? (changed)
+0xa903244 -> 0xa903244  (232 -> 232 bytes, 100% alike, fields the same)
+0xa903290 -> 0xa903290
+0xa90332c -> 0xa90332c  (456 -> 456 bytes, 100% alike, fields the same)
+0xa9037bfd -> ? (changed)
+0xa90e054 -> 0xa90e054  (14144 -> 14144 bytes, 100% alike)
+0xa90e0b8 -> 0xa90e0b8
+0xa90e0cc -> 0xa90e0cc
+0xa9103ac -> 0xa9103ac
+0xa9103b0 -> 0xa9103b0
+0xa9103b8 -> 0xa9103b8
+0xa911794 -> 0xa911794  (592 -> 592 bytes, 100% alike)
+0xa92c5dc -> 0xa92c5dc  (264 -> 264 bytes, 100% alike, fields the same)
+0xa92c6e4 -> 0xa92c6e4  (472 -> 472 bytes, 100% alike, fields the same)
+0xa934c04 -> 0xa934c04  (1272 -> 1272 bytes, 100% alike, fields the same)
+0xa9350fc -> 0xa9350fc  (2428 -> 2428 bytes, 100% alike, fields the same)
+0xa93757b7 -> ? (changed)
+0xa9400000 -> ? (changed)
+0xa9400408 -> ? (changed)
+0xa940581c -> ? (changed)
+0xa9408460 -> ? (changed)
+0xa940a408 -> ? (changed)
+0xa9411bb5 -> ? (changed)
+0xa9415035 -> ? (changed)
+0xa94256b9 -> ? (changed)
+0xa9428500 -> ? (changed)
+0xa94322d9 -> ? (changed)
+0xa9438700 -> ? (changed)
+0xa943d299 -> ? (changed)
+0xa943e014 -> ? (changed)
+0xa94572d8 -> ? (changed)
+0xa94c2688 -> ? (changed)
+0xa94c488 -> 0xa94c488  (404 -> 404 bytes, 100% alike, fields the same)
+0xa94c61c -> 0xa94c61c  (444 -> 444 bytes, 100% alike, fields the same)
+0xa94d400 -> 0xa94d400  (680 -> 680 bytes, 100% alike, fields the same)
+0xa94d4a0 -> 0xa94d4a0
+0xa94d518 -> 0xa94d518
+0xa94d5cc -> 0xa94d5cc
+0xa94d644 -> 0xa94d644
+0xa94d6a8 -> 0xa94d6a8  (296 -> 296 bytes, 100% alike, fields the same)
+0xa95065c -> 0xa95065c  (1120 -> 1120 bytes, 100% alike)
+0xa950a728 -> ? (changed)
+0xa950abc -> 0xa950abc  (1476 -> 1476 bytes, 100% alike)
+0xa95d8688 -> ? (changed)
+0xa9800000 -> ? (changed)
+0xa987594 -> 0xa987594  (804 -> 804 bytes, 100% alike, fields the same)
+0xa9878b8 -> 0xa9878b8  (1076 -> 1076 bytes, 100% alike, fields the same)
+0xa993214 -> 0xa993214  (608 -> 608 bytes, 100% alike, fields the same)
+0xa993474 -> 0xa993474  (1556 -> 1556 bytes, 100% alike, fields the same)
+0xa994de4 -> 0xa994de4  (2196 -> 2196 bytes, 100% alike)
+0xa994e14 -> 0xa994e14
+0xa9951d8 -> 0xa9951d8
+0xa9951e8 -> 0xa9951e8
+0xa9953f0 -> 0xa9953f0
+0xa995678 -> 0xa995678  (348 -> 348 bytes, 100% alike, fields the same)
+0xa9d1998 -> 0xa9d1998  (384 -> 384 bytes, 100% alike, fields the same)
+0xa9d19f4 -> 0xa9d19f4
+0xa9d1b18 -> 0xa9d1b18  (24 -> 24 bytes, 100% alike, fields the same)
+0xa9d5d28 -> 0xa9d5d28  (472 -> 472 bytes, 100% alike, fields the same)
+0xa9d5f00 -> 0xa9d5f00  (6528 -> 6528 bytes, 100% alike)
+0xa9dd81c -> 0xa9dd81c  (64 -> 64 bytes, 100% alike, fields the same)
+0xa9dd85c -> 0xa9dd85c  (32 -> 32 bytes, 100% alike, fields the same)
+0xa9e3e30 -> 0xa9e3e30  (9408 -> 9408 bytes, 100% alike)
+0xa9e556c -> 0xa9e556c
+0xa9e62f0 -> 0xa9e62f0  (32 -> 32 bytes, 100% alike, fields the same)
+0xa9e7b14 -> 0xa9e7b14  (532 -> 532 bytes, 100% alike, fields the same)
+0xa9e7d28 -> 0xa9e7d28  (3156 -> 3156 bytes, 100% alike, fields the same)
+0xa9e8e0c -> 0xa9e8e0c  (1580 -> 1580 bytes, 100% alike, fields the same)
+0xa9e9438 -> 0xa9e9438  (56 -> 56 bytes, 100% alike, fields the same)
+0xa9ede7c -> 0xa9ede7c  (192 -> 192 bytes, 100% alike, fields the same)
+0xa9edf3c -> 0xa9edf3c  (184 -> 184 bytes, 100% alike, fields the same)
+0xa9eea78 -> 0xa9eea78  (1528 -> 1528 bytes, 100% alike, fields the same)
+0xa9eecd8 -> 0xa9eecd8
+0xa9eecdc -> 0xa9eecdc
+0xa9ef070 -> 0xa9ef070  (248 -> 248 bytes, 100% alike, fields the same)
+0xa9f67f4 -> 0xa9f67f4  (22312 -> 22312 bytes, 100% alike)
+0xa9fbf1c -> 0xa9fbf1c  (1676 -> 1676 bytes, 100% alike, fields the same)
+0xaa0003fc -> ? (changed)
+0xaa007c0 -> 0xaa007c0  (3264 -> 3264 bytes, 100% alike)
+0xaa01480 -> 0xaa01480  (80 -> 80 bytes, 100% alike, fields the same)
+0xaa0160c -> 0xaa0160c  (44 -> 44 bytes, 100% alike, fields the same)
+0xaa0203e1 -> ? (changed)
+0xaa02080 -> 0xaa02080  (14292 -> 14292 bytes, 100% alike)
+0xaa05854 -> 0xaa05854  (60 -> 60 bytes, 100% alike, fields the same)
+0xaa07998 -> 0xaa07998  (1152 -> 1152 bytes, 100% alike, fields the same)
+0xaa07e18 -> 0xaa07e18  (696 -> 696 bytes, 100% alike, fields the same)
+0xaa0803e0 -> ? (changed)
+0xaa0c0f8 -> 0xaa0c0f8  (64 -> 64 bytes, 100% alike, fields the same)
+0xaa0c138 -> 0xaa0c138  (96 -> 96 bytes, 100% alike, fields the same)
+0xaa0db40 -> 0xaa0db40  (21788 -> 21788 bytes, 100% alike)
+0xaa1303e1 -> ? (changed)
+0xaa1305c -> 0xaa1305c  (436 -> 436 bytes, 100% alike, fields the same)
+0xaa13078 -> 0xaa13078
+0xaa13090 -> 0xaa13090
+0xaa13184 -> 0xaa13184
+0xaa13188 -> 0xaa13188
+0xaa13210 -> 0xaa13210  (52 -> 52 bytes, 100% alike, fields the same)
+0xaa135e0 -> 0xaa135e0  (84 -> 84 bytes, 100% alike, fields the same)
+0xaa13634 -> 0xaa13634  (64 -> 64 bytes, 100% alike, fields the same)
+0xaa1403e0 -> ? (changed)
+0xaa1427c -> 0xaa1427c  (3720 -> 3720 bytes, 100% alike)
+0xaa1503e0 -> ? (changed)
+0xaa1503e3 -> ? (changed)
+0xaa15104 -> 0xaa15104  (5832 -> 5832 bytes, 100% alike)
+0xaa167cc -> 0xaa167cc  (352 -> 352 bytes, 100% alike)
+0xaa1c4c4 -> 0xaa1c4c4  (14808 -> 14808 bytes, 100% alike)
+0xaa1df1c -> 0xaa1df1c
+0xaa1fe9c -> 0xaa1fe9c  (592 -> 592 bytes, 100% alike)
+0xaa33270 -> 0xaa33270  (988 -> 988 bytes, 100% alike)
+0xaa3364c -> 0xaa3364c  (840 -> 840 bytes, 100% alike, fields the same)
+0xaa35a24 -> 0xaa35a24  (92 -> 92 bytes, 100% alike)
+0xaa3e1a4 -> 0xaa3e1a4  (268 -> 268 bytes, 100% alike, fields the same)
+0xaa4e018 -> 0xaa4e018  (232 -> 232 bytes, 100% alike, fields the same)
+0xaa4e100 -> 0xaa4e100  (2816 -> 2816 bytes, 100% alike, fields the same)
+0xaa4ec00 -> 0xaa4ec00  (2776 -> 2776 bytes, 100% alike, fields the same)
+0xaa694f8 -> 0xaa694f8  (508 -> 508 bytes, 100% alike)
+0xaa696f4 -> 0xaa696f4  (528 -> 528 bytes, 100% alike)
+0xaa69904 -> 0xaa69904  (828 -> 828 bytes, 100% alike, fields the same)
+0xaae4288 -> 0xaae4288  (536 -> 536 bytes, 100% alike, fields the same)
+0xaae44a0 -> 0xaae44a0  (612 -> 612 bytes, 100% alike, fields the same)
+0xaae6ab8 -> 0xaae6ab8  (136 -> 136 bytes, 100% alike, fields the same)
+0xaae6b40 -> 0xaae6b40  (136 -> 136 bytes, 100% alike, fields the same)
+0xab0aa28 -> 0xab0aa28  (116 -> 116 bytes, 100% alike, fields the same)
+0xab0aa9c -> 0xab0aa9c  (36 -> 36 bytes, 100% alike, fields the same)
+0xab1a24c -> 0xab1a24c  (204 -> 204 bytes, 100% alike, fields the same)
+0xab1a318 -> 0xab1a318  (184 -> 184 bytes, 100% alike, fields the same)
+0xab26afc -> 0xab26afc  (172 -> 172 bytes, 100% alike, fields the same)
+0xab26ba8 -> 0xab26ba8  (196 -> 196 bytes, 100% alike, fields the same)
+0xab29d18 -> 0xab29d18  (56 -> 56 bytes, 100% alike, fields the same)
+0xab29d50 -> 0xab29d50  (432 -> 432 bytes, 100% alike)
+0xab2ffbc -> 0xab2ffbc  (888 -> 888 bytes, 100% alike)
+0xab32ce8 -> 0xab32ce8  (240 -> 240 bytes, 100% alike, fields the same)
+0xab33400 -> 0xab33400  (8652 -> 8652 bytes, 100% alike)
+0xab355cc -> 0xab355cc  (328 -> 328 bytes, 100% alike, fields the same)
+0xab3fc40 -> 0xab3fc40  (2896 -> 2896 bytes, 100% alike, fields the same)
+0xab40790 -> 0xab40790  (2292 -> 2292 bytes, 100% alike, fields the same)
+0xab41084 -> 0xab41084  (616 -> 616 bytes, 100% alike, fields the same)
+0xab487fc -> 0xab487fc  (60 -> 60 bytes, 100% alike)
+0xab48838 -> 0xab48838  (160 -> 160 bytes, 100% alike)
+0xab54cc8 -> 0xab54cc8  (464 -> 464 bytes, 100% alike, fields the same)
+0xab54e98 -> 0xab54e98  (120 -> 120 bytes, 100% alike, fields the same)
+0xab645a4 -> 0xab645a4  (232 -> 232 bytes, 100% alike)
+0xab645dc -> 0xab645dc
+0xab64608 -> 0xab64608
+0xab6468c -> 0xab6468c  (348 -> 348 bytes, 100% alike, fields the same)
+0xab67214 -> 0xab67214  (336 -> 336 bytes, 100% alike)
+0xab67364 -> 0xab67364  (1064 -> 1064 bytes, 100% alike)
+0xab6778c -> 0xab6778c  (64 -> 64 bytes, 100% alike, fields the same)
+0xab677cc -> 0xab677cc  (196 -> 196 bytes, 100% alike, fields the same)
+0xab73f2c -> 0xab73f2c  (112 -> 112 bytes, 100% alike)
+0xab73f9c -> 0xab73f9c  (28 -> 28 bytes, 100% alike, fields the same)
+0xab74b48 -> 0xab74b48  (92 -> 92 bytes, 100% alike)
+0xab74ba4 -> ? (32 identical functions)
+    candidate 0x26d38fc  (same down to the numbers)
+    candidate 0x275ccc8  (same down to the numbers)
+    candidate 0x34c8268  (same down to the numbers)
+    candidate 0x34c8284  (same down to the numbers)
+    candidate 0x34ca01c  (same down to the numbers)
+    candidate 0x34ca0a8  (same down to the numbers)
+    candidate 0x354f98c  (same down to the numbers)
+    candidate 0x3550e00  (same down to the numbers)
+    candidate 0x3cc8058  (same down to the numbers)
+    candidate 0x3d10990  (same down to the numbers)
+    candidate 0x437a4ec  (same down to the numbers)
+    candidate 0x4394e5c  (same down to the numbers)
+    candidate 0x529495c  (same down to the numbers)
+    candidate 0x8efd008  (same down to the numbers)
+    candidate 0x8eff100  (same down to the numbers)
+    candidate 0x94390bc
+    candidate 0x9439128  (same down to the numbers)
+    candidate 0x9439140
+    candidate 0x9439178
+    candidate 0x9439190
+    candidate 0x94393c8
+    candidate 0x9593120  (same down to the numbers)
+    candidate 0x95a45c8  (same down to the numbers)
+    candidate 0xa2aaf00  (same down to the numbers)
+    candidate 0xa60b0fc  (same down to the numbers)
+    candidate 0xa61652c  (same down to the numbers)
+    candidate 0xab74ba4  (same down to the numbers)
+    candidate 0xab81b88  (same down to the numbers)
+    candidate 0xadbc130  (same down to the numbers)
+    candidate 0xadbc188  (same down to the numbers)
+    candidate 0xdb2199c  (same down to the numbers)
+    candidate 0xe3b17dc
+0xab74bc8 -> 0xab74bc8  (592 -> 592 bytes, 100% alike)
+0xab74e18 -> 0xab74e18  (168 -> 168 bytes, 100% alike, fields the same)
+0xab7d4d8 -> 0xab7d4d8  (384 -> 384 bytes, 100% alike)
+0xab7d658 -> 0xab7d658  (68 -> 68 bytes, 100% alike)
+0xab7e43c -> 0xab7e43c  (612 -> 612 bytes, 100% alike, fields the same)
+0xab7e6a0 -> 0xab7e6a0  (28 -> 28 bytes, 100% alike, fields the same)
+0xab7e6bc -> 0xab7e6bc  (196 -> 196 bytes, 100% alike, fields the same)
+0xab7e780 -> 0xab7e780  (168 -> 168 bytes, 100% alike)
+0xab7ed28 -> 0xab7ed28  (280 -> 280 bytes, 100% alike)
+0xab7eda4 -> 0xab7eda4
+0xab7eda8 -> 0xab7eda8
+0xab7edac -> 0xab7edac
+0xab7ee40 -> 0xab7ee40  (4 -> 4 bytes, 100% alike, fields the same)
+0xab87f04 -> 0xab87f04  (60 -> 60 bytes, 100% alike, fields the same)
+0xab87f40 -> 0xab87f40  (184 -> 184 bytes, 100% alike, fields the same)
+0xab8832c -> 0xab8832c  (144 -> 144 bytes, 100% alike, fields the same)
+0xab883bc -> 0xab883bc  (220 -> 220 bytes, 100% alike, fields the same)
+0xabcdef00 -> ? (changed)
+0xacc7854 -> 0xacc7854
+0xacc7a10 -> 0xacc7a10
+0xae63ad8 -> 0xae63ad8  (748 -> 748 bytes, 100% alike)
+0xae63dc4 -> 0xae63dc4  (684 -> 684 bytes, 100% alike)
+0xae64070 -> 0xae64070  (516 -> 516 bytes, 100% alike, fields the same)
+0xae8eef4 -> 0xae8eef4  (1104 -> 1104 bytes, 100% alike, fields the same)
+0xae8f344 -> 0xae8f344  (392 -> 392 bytes, 100% alike, fields the same)
+0xaf65d10 -> 0xaf65d10  (288 -> 288 bytes, 100% alike, fields the same)
+0xaf65d68 -> 0xaf65d68
+0xaf65e30 -> 0xaf65e30  (148 -> 148 bytes, 100% alike)
+0xaf6dab8 -> 0xaf6dab8  (276 -> 276 bytes, 100% alike, fields the same)
+0xaf6dbcc -> 0xaf6dbcc  (148 -> 148 bytes, 100% alike, fields the same)
+0xaf6e0f8 -> 0xaf6e0f8  (996 -> 996 bytes, 100% alike, fields the same)
+0xaf6e4dc -> 0xaf6e4dc  (72 -> 72 bytes, 100% alike, fields the same)
+0xafea9a0 -> 0xafea9a0
+0xafea9d0 -> 0xafea9d0
+0xb0000 -> 0xb0000
+0xb103fe0 -> ? (145 identical functions)
+0xb103ff0 -> ? (145 identical functions)
+0xb11c900 -> ? (10 identical functions)
+    candidate 0x591b39c
+    candidate 0x591b568
+    candidate 0x629e95c
+    candidate 0x629eb28
+    candidate 0xb11c814  (same down to the numbers)
+    candidate 0xb11c9e0
+    candidate 0xb11cbac
+    candidate 0xb11cd78
+    candidate 0xb11cf44
+    candidate 0xb11d110
+0xb11c914 -> ? (10 identical functions)
+    candidate 0x591b39c
+    candidate 0x591b568
+    candidate 0x629e95c
+    candidate 0x629eb28
+    candidate 0xb11c814  (same down to the numbers)
+    candidate 0xb11c9e0
+    candidate 0xb11cbac
+    candidate 0xb11cd78
+    candidate 0xb11cf44
+    candidate 0xb11d110
+0xb22fe60 -> 0xb22fe60  (4000 -> 4000 bytes, 100% alike)
+0xb230e00 -> ? (87 identical functions)
+0xb4000088 -> ? (changed)
+0xb4000b29 -> ? (changed)
+0xb4740a8 -> 0xb4740a8  (188 -> 188 bytes, 100% alike, fields the same)
+0xb474164 -> 0xb474164  (228 -> 228 bytes, 100% alike, fields the same)
+0xb4c8a18 -> 0xb4c8a18  (680 -> 680 bytes, 100% alike)
+0xb4c8a54 -> 0xb4c8a54
+0xb4c8a58 -> 0xb4c8a58
+0xb4c8b08 -> 0xb4c8b08
+0xb4c8b20 -> 0xb4c8b20
+0xb4c8cc0 -> 0xb4c8cc0  (7976 -> 7976 bytes, 100% alike)
+0xb4d9980 -> 0xb4d9980  (248 -> 248 bytes, 100% alike, fields the same)
+0xb4d9a78 -> 0xb4d9a78  (96 -> 96 bytes, 100% alike, fields the same)
+0xb7440d4 -> 0xb7440d4  (60 -> 60 bytes, 100% alike, fields the same)
+0xb744110 -> 0xb744110  (60 -> 60 bytes, 100% alike, fields the same)
+0xb74766c -> 0xb74766c  (276 -> 276 bytes, 100% alike, fields the same)
+0xb747780 -> 0xb747780  (1312 -> 1312 bytes, 100% alike)
+0xb74a864 -> 0xb74a864  (128 -> 128 bytes, 100% alike, fields the same)
+0xb74a8e4 -> 0xb74a8e4  (52 -> 52 bytes, 100% alike, fields the same)
+0xb74a918 -> 0xb74a918  (360 -> 360 bytes, 100% alike, fields the same)
+0xb7da34c -> 0xb7da24c  (864 -> 864 bytes, 100% alike)
+0xb7da6ac -> 0xb7da5ac  (444 -> 444 bytes, 100% alike)
+0xb7da868 -> 0xb7da768  (420 -> 420 bytes, 100% alike)
+0xb7daa0c -> 0xb7da90c  (988 -> 988 bytes, 100% alike)
+0xb7e8c60 -> 0xb7e8b60  (420 -> 420 bytes, 100% alike)
+0xb7e8c8c -> 0xb7e8b8c
+0xb7e8e04 -> 0xb7e8d04  (512 -> 512 bytes, 100% alike)
+0xb7ebc94 -> 0xb7ebb94  (1012 -> 1012 bytes, 100% alike)
+0xb7ec088 -> 0xb7ebf88  (544 -> 544 bytes, 100% alike)
+0xb80f3a4 -> 0xb80f1c0  (516 -> 516 bytes, 100% alike)
+0xb814e4c -> 0xb814c8c  (448 -> 448 bytes, 100% alike)
+0xb81500c -> 0xb814e4c  (436 -> 436 bytes, 100% alike)
+0xb842a48 -> 0xb842888  (1152 -> 1152 bytes, 100% alike)
+0xb842ec8 -> 0xb842d08  (384 -> 384 bytes, 100% alike)
+0xb855fb8 -> 0xb855df8  (380 -> 380 bytes, 100% alike, fields the same)
+0xb856134 -> 0xb855f74  (664 -> 664 bytes, 100% alike, fields the same)
+0xb85b274 -> 0xb85b0b4  (376 -> 376 bytes, 100% alike, fields the same)
+0xb85b3ec -> 0xb85b22c  (344 -> 344 bytes, 100% alike, fields the same)
+0xb897d58 -> 0xb897a9c  (416 -> 416 bytes, 100% alike, fields the same)
+0xb897ef8 -> 0xb897c3c  (500 -> 500 bytes, 100% alike, fields the same)
+0xb8b986c -> 0xb8b95ac  (1348 -> 1348 bytes, 100% alike)
+0xb8b9b50 -> 0xb8b9890
+0xb8b9db0 -> 0xb8b9af0  (904 -> 904 bytes, 100% alike)
+0xb8dafac -> 0xb8dacec  (444 -> 444 bytes, 100% alike, fields the same)
+0xb8db168 -> 0xb8daea8  (488 -> 488 bytes, 100% alike, fields the same)
+0xb8db350 -> 0xb8db090  (496 -> 496 bytes, 100% alike)
+0xb8db540 -> 0xb8db280  (580 -> 580 bytes, 100% alike)
+0xb902ee7f -> ? (changed)
+0xb9034af8 -> ? (changed)
+0xb9034ef9 -> ? (changed)
+0xb924da0 -> 0xb924ae0  (324 -> 324 bytes, 100% alike)
+0xb924ee4 -> 0xb924c24  (164 -> 164 bytes, 100% alike, fields the same)
+0xb9400000 -> ? (changed)
+0xb940005b -> ? (changed)
+0xb95a82c1 -> ? (changed)
+0xb95cb809 -> ? (changed)
+0xb97d4cc -> 0xb97d218  (208 -> 208 bytes, 100% alike, fields the same)
+0xb97d59c -> 0xb97d2e8  (176 -> 176 bytes, 100% alike, fields the same)
+0xb98017c -> 0xb97fec8  (180 -> 180 bytes, 100% alike, fields the same)
+0xb980230 -> 0xb97ff7c  (244 -> 244 bytes, 100% alike, fields the same)
+0xb9e10cc -> 0xb9e0e2c  (208 -> 208 bytes, 100% alike, fields the same)
+0xb9e119c -> 0xb9e0efc  (208 -> 208 bytes, 100% alike, fields the same)
+0xb9e11f0 -> ? (16 identical functions)
+    candidate 0xb9e0d5c  (same down to the numbers)
+    candidate 0xb9e0e2c  (same down to the numbers)
+    candidate 0xb9e0efc  (same down to the numbers)
+    candidate 0xb9e0fcc  (same down to the numbers)
+    candidate 0xb9e11c4  (same down to the numbers)
+    candidate 0xb9e1294  (same down to the numbers)
+    candidate 0xb9e1364  (same down to the numbers)
+    candidate 0xb9e1434  (same down to the numbers)
+    candidate 0xb9e1504  (same down to the numbers)
+    candidate 0xb9e15d4  (same down to the numbers)
+    candidate 0xbf5eeb8  (same down to the numbers)
+    candidate 0xbf5f058  (same down to the numbers)
+    candidate 0xbf5f378  (same down to the numbers)
+    candidate 0xbf5f448  (same down to the numbers)
+    candidate 0xbf5f518  (same down to the numbers)
+    candidate 0xcb13550  (same down to the numbers)
+0xb9e126c -> 0xb9e0fcc  (208 -> 208 bytes, 100% alike, fields the same)
+0xba122b8 -> 0xba12018  (364 -> 364 bytes, 100% alike)
+0xba12424 -> ? (2 identical functions)
+    candidate 0xba12184  (same down to the numbers)
+    candidate 0xbae4e80  (same down to the numbers)
+0xba37940 -> 0xba37680  (23280 -> 23280 bytes, 100% alike)
+0xba39840 -> 0xba39580
+0xba3a7a8 -> 0xba3a4e8
+0xba3c278 -> 0xba3bfb8
+0xba3c39c -> 0xba3c0dc
+0xba3c3bc -> 0xba3c0fc
+0xba3d430 -> 0xba3d170  (408 -> 408 bytes, 100% alike)
+0xba5daec -> 0xba5d82c  (1616 -> 1616 bytes, 100% alike)
+0xba5e13c -> 0xba5de7c  (1124 -> 1124 bytes, 100% alike)
+0xba79f48 -> 0xba79c8c  (12584 -> 12584 bytes, 100% alike)
+0xba7b9b8 -> 0xba7b6fc
+0xba7c458 -> 0xba7c19c
+0xba7c63c -> 0xba7c380
+0xba7c88c -> 0xba7c5d0
+0xba7c960 -> 0xba7c6a4
+0xba7d070 -> 0xba7cdb4  (432 -> 432 bytes, 100% alike, fields the same)
+0xbac5150 -> 0xbac4e90  (2288 -> 2288 bytes, 100% alike)
+0xbac5160 -> 0xbac4ea0
+0xbac5a40 -> 0xbac5780  (804 -> 804 bytes, 100% alike, fields the same)
+0xbb33390 -> 0xbb33210  (56 -> 56 bytes, 100% alike, fields the same)
+0xbb333c8 -> 0xbb33248  (156 -> 156 bytes, 100% alike, fields the same)
+0xbb33464 -> 0xbb332e4  (176 -> 176 bytes, 100% alike)
+0xbb33514 -> 0xbb33394  (512 -> 512 bytes, 100% alike)
+0xbb33714 -> 0xbb33594  (496 -> 496 bytes, 100% alike)
+0xbb40220 -> 0xbb400a0  (52 -> 52 bytes, 100% alike, fields the same)
+0xbb40254 -> 0xbb400d4  (180 -> 180 bytes, 100% alike)
+0xbb40308 -> 0xbb40188  (416 -> 416 bytes, 100% alike)
+0xbb42960 -> 0xbb427e0  (164 -> 164 bytes, 100% alike, fields the same)
+0xbb4c530 -> 0xbb4c3b0  (2928 -> 2928 bytes, 100% alike)
+0xbb4d0a0 -> 0xbb4cf20  (332 -> 332 bytes, 100% alike, fields the same)
+0xbb5992c -> 0xbb597ac
+0xbb59970 -> 0xbb597f0
+0xbb7caf4 -> 0xbb7c974  (524 -> 524 bytes, 100% alike)
+0xbb7cd00 -> 0xbb7cb80  (316 -> 316 bytes, 100% alike, fields the same)
+0xbb7d318 -> 0xbb7d198  (504 -> 504 bytes, 100% alike, fields the same)
+0xbb7d510 -> 0xbb7d390  (464 -> 464 bytes, 100% alike)
+0xbb7d6e0 -> 0xbb7d560  (428 -> 428 bytes, 100% alike, fields the same)
+0xbbce22c -> 0xbbce0ac  (480 -> 480 bytes, 100% alike)
+0xbbce40c -> 0xbbce28c  (440 -> 440 bytes, 100% alike, fields the same)
+0xbbff7c8 -> 0xbbff648  (240 -> 240 bytes, 100% alike)
+0xbbff8b8 -> 0xbbff738  (476 -> 476 bytes, 100% alike)
+0xbbffa94 -> 0xbbff914  (88 -> 88 bytes, 100% alike, fields the same)
+0xbbffaec -> 0xbbff96c  (880 -> 880 bytes, 100% alike)
+0xbc10dc8 -> 0xbc10c48  (424 -> 424 bytes, 100% alike)
+0xbc10dec -> 0xbc10c6c
+0xbc10e18 -> 0xbc10c98
+0xbc10e6c -> 0xbc10cec
+0xbc10ef8 -> 0xbc10d78
+0xbc10f70 -> 0xbc10df0  (276 -> 276 bytes, 100% alike, fields the same)
+0xbc11084 -> 0xbc10f04  (884 -> 884 bytes, 100% alike)
+0xbc113f8 -> 0xbc11278  (232 -> 232 bytes, 100% alike, fields the same)
+0xbc2dcd4 -> 0xbc2db54  (152 -> 152 bytes, 100% alike, fields the same)
+0xbc2dd6c -> 0xbc2dbec  (24 -> 24 bytes, 100% alike, fields the same)
+0xbc474eed -> ? (changed)
+0xbc480f01 -> ? (changed)
+0xbc656d0 -> 0xbc65550  (420 -> 420 bytes, 100% alike, fields the same)
+0xbc65874 -> 0xbc656f4  (192 -> 192 bytes, 100% alike, fields the same)
+0xbc658c4 -> 0xbc65744
+0xbc667d4 -> 0xbc66654  (556 -> 556 bytes, 100% alike, fields the same)
+0xbc66a00 -> 0xbc66880  (892 -> 892 bytes, 100% alike)
+0xbc66bd8 -> 0xbc66a58
+0xbc66bdc -> 0xbc66a5c
+0xbc66d7c -> 0xbc66bfc  (4 -> 4 bytes, 100% alike, fields the same)
+0xbc68794 -> 0xbc68614  (11116 -> 11116 bytes, 100% alike)
+0xbc6b300 -> 0xbc6b180  (256 -> 256 bytes, 100% alike, fields the same)
+0xbc6d2dc -> 0xbc6d15c  (1348 -> 1348 bytes, 100% alike)
+0xbc6d820 -> 0xbc6d6a0  (228 -> 228 bytes, 100% alike, fields the same)
+0xbc73ac4 -> 0xbc73944  (16 -> 16 bytes, 100% alike, fields the same)
+0xbc73ad4 -> 0xbc73954  (12 -> 12 bytes, 100% alike)
+0xbc86f78 -> 0xbc86df8
+0xbc86f8c -> 0xbc86e0c
+0xbc8db80 -> 0xbc8da00  (452 -> 452 bytes, 100% alike)
+0xbc8dd44 -> 0xbc8dbc4  (80 -> 80 bytes, 100% alike, fields the same)
+0xbcf2c8 -> 0xbcf2c8  (528 -> 528 bytes, 100% alike, fields the same)
+0xbcf4d8 -> 0xbcf4d8  (200 -> 200 bytes, 100% alike, fields the same)
+0xbcf5a0 -> 0xbcf5a0  (360 -> 360 bytes, 100% alike)
+0xbcf7efc -> 0xbcf7d7c
+0xbcfa32c -> 0xbcfa1ac
+0xbd1d5f0 -> 0xbd1d470  (12 -> 12 bytes, 100% alike, fields the same)
+0xbd1d5fc -> 0xbd1d47c  (12 -> 12 bytes, 100% alike, fields the same)
+0xbd40704e -> ? (changed)
+0xbd62b28 -> 0xbd629a8  (256 -> 256 bytes, 100% alike, fields the same)
+0xbd62c28 -> 0xbd62aa8  (864 -> 864 bytes, 100% alike)
+0xbd65738 -> 0xbd655b8  (1124 -> 1124 bytes, 100% alike)
+0xbd65b9c -> 0xbd65a1c  (656 -> 656 bytes, 100% alike, fields the same)
+0xbd68148 -> 0xbd67fc8  (416 -> 416 bytes, 100% alike)
+0xbd682e8 -> 0xbd68168  (52 -> 52 bytes, 100% alike, fields the same)
+0xbd753c4 -> 0xbd75244
+0xbd7d780 -> 0xbd7d580  (120 -> 120 bytes, 100% alike)
+0xbd7d7f8 -> 0xbd7d5f8  (328 -> 328 bytes, 100% alike, fields the same)
+0xbd8b78c -> 0xbd8b58c  (1132 -> 1132 bytes, 100% alike, fields the same)
+0xbd8bbf8 -> 0xbd8b9f8  (44 -> 44 bytes, 100% alike, fields the same)
+0xbd9ed74 -> 0xbd9eb74  (400 -> 400 bytes, 100% alike, fields the same)
+0xbd9ef04 -> 0xbd9ed04  (324 -> 324 bytes, 100% alike, fields the same)
+0xbdb5b54 -> 0xbdb5954  (424 -> 424 bytes, 100% alike)
+0xbdb5cfc -> 0xbdb5afc  (212 -> 212 bytes, 100% alike, fields the same)
+0xbdbae28 -> 0xbdbac28  (680 -> 680 bytes, 100% alike, fields the same)
+0xbdbb0d0 -> 0xbdbaed0  (1492 -> 1492 bytes, 100% alike)
+0xbe3535ff -> ? (changed)
+0xbeb3b58 -> 0xbeb3674  (328 -> 328 bytes, 100% alike, fields the same)
+0xbeb3ca0 -> 0xbeb37bc  (352 -> 352 bytes, 100% alike, fields the same)
+0xbebedcc -> 0xbebe8e8  (240 -> 240 bytes, 100% alike, fields the same)
+0xbebee20 -> 0xbebe93c
+0xbebeebc -> 0xbebe9d8  (272 -> 272 bytes, 100% alike, fields the same)
+0xc0000 -> 0xc0000
+0xc01ab74 -> 0xc05ed70  (964 -> 964 bytes, 100% alike, fields the same)
+0xc01af38 -> 0xc05f134  (252 -> 252 bytes, 100% alike)
+0xc09f2a4 -> 0xc0dfad4  (4448 -> 4448 bytes, 100% alike, fields the same)
+0xc09f2ec -> 0xc0dfb1c
+0xc0a00f0 -> 0xc0e0920
+0xc0a0104 -> 0xc0e0934
+0xc0a0108 -> 0xc0e0938
+0xc0a0404 -> 0xc0e0c34  (16 -> 16 bytes, 100% alike, fields the same)
+0xc0a460c -> 0xc43bd68  (484 -> 472 bytes, 98% alike)
+0xc0a5108 -> 0xc43c63c  (616 -> 616 bytes, 100% alike)
+0xc0a5370 -> 0xc43c8a4  (596 -> 596 bytes, 100% alike)
+0xc0a55c4 -> 0xc43caf8  (588 -> 588 bytes, 100% alike)
+0xc0a5a48 -> 0xc43cf7c  (604 -> 604 bytes, 100% alike)
+0xc0a5ca4 -> 0xc43d1d8  (648 -> 648 bytes, 100% alike)
+0xc0a5f2c -> 0xc43d460  (656 -> 656 bytes, 100% alike, fields the same)
+0xc106ea4 -> 0xc4a46a4  (248 -> 248 bytes, 100% alike, fields the same)
+0xc106f9c -> 0xc4a479c  (248 -> 248 bytes, 100% alike, fields the same)
+0xc108dd0 -> 0xc4a606c  (248 -> 248 bytes, 100% alike, fields the same)
+0xc108ec8 -> 0xc4a6164  (100 -> 100 bytes, 100% alike)
+0xc108f2c -> 0xc4a61c8  (772 -> 772 bytes, 100% alike)
+0xc109230 -> 0xc4a64cc  (312 -> 312 bytes, 100% alike, fields the same)
+0xc11e -> 0xc11e
+0xc344328 -> 0xc2be268  (264 -> 264 bytes, 100% alike, fields the same)
+0xc344430 -> 0xc2be370  (600 -> 600 bytes, 100% alike)
+0xc3f8cec -> 0xc51806c  (472 -> 472 bytes, 100% alike)
+0xc4097d0 -> ? (2233 identical functions)
+0xc4097d8 -> 0xc528dcc  (680 -> 680 bytes, 100% alike)
+0xc40a830 -> 0xc529e24  (304 -> 304 bytes, 100% alike, fields the same)
+0xc40a960 -> ? (1177 identical functions)
+0xc433668 -> ? (changed)
+0xc433ccc -> 0xc553bf4  (420 -> 420 bytes, 100% alike, fields the same)
+0xc4e624 -> 0xc4e624  (260 -> 260 bytes, 100% alike, fields the same)
+0xc4e728 -> 0xc4e728  (276 -> 276 bytes, 100% alike, fields the same)
+0xc5366e8 -> 0xc3240a8  (816 -> 816 bytes, 100% alike)
+0xc536a18 -> 0xc3243d8  (876 -> 876 bytes, 100% alike)
+0xc655844 -> 0xc656284  (204 -> 204 bytes, 100% alike)
+0xc655910 -> 0xc656350  (456 -> 456 bytes, 100% alike, fields the same)
+0xc655ad8 -> 0xc656518  (48 -> 48 bytes, 100% alike, fields the same)
+0xc655b08 -> 0xc656548  (116 -> 116 bytes, 100% alike, fields the same)
+0xc657788 -> 0xc6581c8  (340 -> 340 bytes, 100% alike, fields the same)
+0xc6578dc -> 0xc65831c  (452 -> 452 bytes, 100% alike)
+0xc66c964 -> ? (73310 identical functions)
+0xc66c968 -> 0xc66d3a8  (216 -> 216 bytes, 100% alike, fields the same)
+0xc66d760 -> ? (3 identical functions)
+    candidate 0xb41d01c  (same down to the numbers)
+    candidate 0xc66e1a0  (same down to the numbers)
+    candidate 0xe3977c8  (same down to the numbers)
+0xc66d850 -> 0xc66e290  (408 -> 408 bytes, 100% alike, fields the same)
+0xc680e8 -> 0xc680e8  (1828 -> 1828 bytes, 100% alike)
+0xc68384 -> 0xc68384
+0xc6880c -> ? (5 identical functions)
+    candidate 0xc6880c  (same down to the numbers)
+    candidate 0x1978e88  (same down to the numbers)
+    candidate 0x4239358  (same down to the numbers)
+    candidate 0x423dbe4  (same down to the numbers)
+    candidate 0x423dcc4  (same down to the numbers)
+0xc6a51b8 -> 0xc6a5bf8  (48 -> 48 bytes, 100% alike)
+0xc6a51e8 -> 0xc6a5c28  (24 -> 24 bytes, 100% alike, fields the same)
+0xc6ae440 -> 0xc6aee80  (412 -> 412 bytes, 100% alike)
+0xc6ae5dc -> 0xc6af01c  (296 -> 296 bytes, 100% alike, fields the same)
+0xc6b262c -> 0xc6b306c  (276 -> 276 bytes, 100% alike, fields the same)
+0xc6b2740 -> 0xc6b3180  (36 -> 36 bytes, 100% alike, fields the same)
+0xc6b73b0 -> 0xc6b7df0  (288 -> 288 bytes, 100% alike, fields the same)
+0xc6b74d0 -> 0xc6b7f10  (1040 -> 1040 bytes, 100% alike)
+0xc6b85a8 -> 0xc6b8fe8  (136 -> 136 bytes, 100% alike, fields the same)
+0xc6b8630 -> 0xc6b9070  (152 -> 152 bytes, 100% alike, fields the same)
+0xc6b86c8 -> 0xc6b9108  (1732 -> 1732 bytes, 100% alike)
+0xc6b8d8c -> 0xc6b97cc  (472 -> 472 bytes, 100% alike)
+0xc6b8f64 -> 0xc6b99a4  (172 -> 172 bytes, 100% alike, fields the same)
+0xc6b9010 -> 0xc6b9a50  (152 -> 152 bytes, 100% alike, fields the same)
+0xc6b90a8 -> 0xc6b9ae8  (304 -> 304 bytes, 100% alike)
+0xc6b9d60 -> 0xc6ba7a0  (96 -> 96 bytes, 100% alike, fields the same)
+0xc6b9dc0 -> 0xc6ba800  (132 -> 132 bytes, 100% alike)
+0xc6be228 -> 0xc6bec68  (268 -> 268 bytes, 100% alike, fields the same)
+0xc6be334 -> 0xc6bed74  (292 -> 292 bytes, 100% alike, fields the same)
+0xc6be458 -> 0xc6bee98  (200 -> 200 bytes, 100% alike, fields the same)
+0xc6ca68c -> 0xc6cb0cc  (232 -> 232 bytes, 100% alike, fields the same)
+0xc6ca774 -> 0xc6cb1b4  (116 -> 116 bytes, 100% alike, fields the same)
+0xc6d2ed4 -> 0xc6d3914  (220 -> 220 bytes, 100% alike, fields the same)
+0xc6d2fb0 -> ? (26 identical functions)
+    candidate 0xa7886b4
+    candidate 0xa86df6c  (same down to the numbers)
+    candidate 0xa86df94  (same down to the numbers)
+    candidate 0xb21a4e4  (same down to the numbers)
+    candidate 0xb21a9c4  (same down to the numbers)
+    candidate 0xb3eec18
+    candidate 0xb3eecc4
+    candidate 0xb4d1678
+    candidate 0xb4d1878
+    candidate 0xba99a14
+    candidate 0xbf0be2c
+    candidate 0xc5d1a3c  (same down to the numbers)
+    candidate 0xc5d1b38  (same down to the numbers)
+    candidate 0xc6d39f0  (same down to the numbers)
+    candidate 0xc6d3e08
+    candidate 0xc6d3f60  (same down to the numbers)
+    candidate 0xc6d41f4
+    candidate 0xc735f00  (same down to the numbers)
+    candidate 0xc736218
+    candidate 0xc736ad4  (same down to the numbers)
+    candidate 0xc736dec
+    candidate 0xd65d6d4
+    candidate 0xd65d834
+    candidate 0xd65dcec
+    candidate 0xd65de68
+    candidate 0xe031454
+0xc6d4014 -> 0xc6d4a54  (740 -> 740 bytes, 100% alike, fields the same)
+0xc6d42f8 -> 0xc6d4d38  (284 -> 284 bytes, 100% alike, fields the same)
+0xc6d4414 -> 0xc6d4e54  (132 -> 132 bytes, 100% alike, fields the same)
+0xc6d7c94 -> 0xc6d86d4  (192 -> 192 bytes, 100% alike, fields the same)
+0xc6d7d54 -> 0xc6d8794  (208 -> 208 bytes, 100% alike, fields the same)
+0xc6d9d70 -> 0xc6da7b0  (616 -> 616 bytes, 100% alike, fields the same)
+0xc6d9fd8 -> 0xc6daa18  (352 -> 352 bytes, 100% alike)
+0xc6eaf78 -> 0xc6eb9b8  (336 -> 336 bytes, 100% alike, fields the same)
+0xc6eb0c8 -> 0xc6ebb08  (168 -> 168 bytes, 100% alike, fields the same)
+0xc6ffa18 -> 0xc700458  (1920 -> 1920 bytes, 100% alike)
+0xc700198 -> 0xc700bd8  (4172 -> 4172 bytes, 100% alike)
+0xc7074b0 -> 0xc707ef0  (2652 -> 2652 bytes, 100% alike)
+0xc707f0c -> 0xc70894c  (164 -> 164 bytes, 100% alike, fields the same)
+0xc73bc98 -> 0xc73c6d8  (100 -> 100 bytes, 100% alike, fields the same)
+0xc73bcfc -> 0xc73c73c  (16 -> 16 bytes, 100% alike, fields the same)
+0xc73d924 -> 0xc73e364  (148 -> 148 bytes, 100% alike, fields the same)
+0xc73d9b8 -> 0xc73e3f8  (316 -> 316 bytes, 100% alike, fields the same)
+0xca4c920 -> 0xca4d360  (244 -> 244 bytes, 100% alike, fields the same)
+0xca4ca14 -> 0xca4d454  (616 -> 616 bytes, 100% alike)
+0xca87a38 -> 0xca88478  (436 -> 436 bytes, 100% alike)
+0xca87bec -> 0xca8862c  (476 -> 476 bytes, 100% alike)
+0xcab6dc8 -> 0xcab7808  (312 -> 312 bytes, 100% alike)
+0xcab6f00 -> 0xcab7940  (244 -> 244 bytes, 100% alike)
+0xcac4e -> ? (2 identical functions)
+    candidate 0xca9ac
+    candidate 0x6afa748
+0xcacd974 -> 0xcace3b4  (2864 -> 2864 bytes, 100% alike, fields the same)
+0xcacd9a0 -> 0xcace3e0
+0xcace1e0 -> 0xcacec20
+0xcace4a4 -> 0xcaceee4  (1352 -> 1352 bytes, 100% alike)
+0xcae7e44 -> 0xcae8884  (732 -> 732 bytes, 100% alike, fields the same)
+0xcae8120 -> 0xcae8b60  (152 -> 152 bytes, 100% alike, fields the same)
+0xcb015e4 -> 0xcb02024  (3068 -> 3068 bytes, 100% alike, fields the same)
+0xcb021e0 -> 0xcb02c20  (376 -> 376 bytes, 100% alike, fields the same)
+0xcb0f9e0 -> 0xcb10420  (1388 -> 1388 bytes, 100% alike, fields the same)
+0xcb0ff4c -> 0xcb1098c  (60 -> 60 bytes, 100% alike, fields the same)
+0xcb63ee0 -> 0xcb64920  (956 -> 956 bytes, 100% alike, fields the same)
+0xcb6429c -> 0xcb64cdc  (420 -> 420 bytes, 100% alike)
+0xcb6d998 -> 0xcb6e3d8  (532 -> 532 bytes, 100% alike, fields the same)
+0xcb6d9cc -> 0xcb6e40c
+0xcb6d9d8 -> 0xcb6e418
+0xcb6d9f0 -> 0xcb6e430
+0xcb6da10 -> 0xcb6e450
+0xcb6da1c -> 0xcb6e45c
+0xcb6dbac -> 0xcb6e5ec  (880 -> 880 bytes, 100% alike, fields the same)
+0xcb88fc -> 0xcb88fc  (14768 -> 14768 bytes, 100% alike)
+0xcbc2ac -> 0xcbc2ac  (1452 -> 1452 bytes, 100% alike)
+0xcc59e8 -> 0xcc59e8  (28708 -> 28708 bytes, 100% alike)
+0xcc5a2c -> 0xcc5a2c
+0xcc5a38 -> 0xcc5a38
+0xcc5afc -> 0xcc5afc
+0xcc5b2c -> 0xcc5b2c
+0xcc5d14 -> 0xcc5d14
+0xcc89d8 -> 0xcc89d8
+0xcc8c7c -> 0xcc8c7c
+0xccca0c -> 0xccca0c  (92 -> 92 bytes, 100% alike, fields the same)
+0xce2e8c8 -> 0xce2f308  (1080 -> 1080 bytes, 100% alike)
+0xce2e900 -> 0xce2f340
+0xce2eb7c -> 0xce2f5bc
+0xce2ed00 -> 0xce2f740  (2768 -> 2768 bytes, 100% alike)
+0xce35e9c -> 0xce368dc  (232 -> 232 bytes, 100% alike)
+0xce35f84 -> 0xce369c4  (556 -> 556 bytes, 100% alike, fields the same)
+0xce36128 -> 0xce36b68
+0xce3b7ac -> 0xce3c1ec
+0xce76354 -> 0xce76d94  (116 -> 116 bytes, 100% alike)
+0xcf45cf8 -> 0xcf46738  (1108 -> 1108 bytes, 100% alike)
+0xcf5564c -> 0xcf5608c  (680 -> 680 bytes, 100% alike)
+0xcf904fc -> 0xcf90f3c  (460 -> 460 bytes, 100% alike)
+0xcf906c8 -> 0xcf91108  (92 -> 92 bytes, 100% alike, fields the same)
+0xcfa131c -> 0xcfa1d5c
+0xcfa1398 -> 0xcfa1dd8
+0xcfb1c48 -> 0xcfb2688  (60 -> 60 bytes, 100% alike, fields the same)
+0xcfb1c84 -> 0xcfb26c4  (52 -> 52 bytes, 100% alike, fields the same)
+0xcfb1cb8 -> 0xcfb26f8  (376 -> 376 bytes, 100% alike)
+0xcfb9bf4 -> 0xcfba634  (616 -> 616 bytes, 100% alike)
+0xcfb9e5c -> 0xcfba89c  (56 -> 56 bytes, 100% alike, fields the same)
+0xcfd2fe0 -> 0xcfd3a20  (1452 -> 1452 bytes, 100% alike)
+0xcfd358c -> 0xcfd3fcc  (184 -> 184 bytes, 100% alike)
+0xcfe500c -> 0xcfe5a4c  (72 -> 72 bytes, 100% alike, fields the same)
+0xcfe5054 -> 0xcfe5a94  (492 -> 492 bytes, 100% alike)
+0xd0000 -> 0xd0000
+0xd03a844 -> 0xd03b284  (192 -> 192 bytes, 100% alike, fields the same)
+0xd03a904 -> 0xd03b344  (208 -> 208 bytes, 100% alike, fields the same)
+0xd06c04c -> 0xd06ca8c  (808 -> 808 bytes, 100% alike)
+0xd10103ff -> ? (changed)
+0xd1c1300 -> 0xd1c1d40  (1328 -> 1328 bytes, 100% alike)
+0xd1c1830 -> 0xd1c2270  (272 -> 272 bytes, 100% alike, fields the same)
+0xd20b3bc -> 0xd20bdfc  (52 -> 52 bytes, 100% alike, fields the same)
+0xd20b3f0 -> 0xd20be30  (24 -> 24 bytes, 100% alike, fields the same)
+0xd20b408 -> 0xd20be48  (2696 -> 2696 bytes, 100% alike)
+0xd20be90 -> 0xd20c8d0  (280 -> 280 bytes, 100% alike, fields the same)
+0xd23cd98 -> 0xd23d7d8  (108 -> 108 bytes, 100% alike, fields the same)
+0xd23ce04 -> 0xd23d844  (44 -> 44 bytes, 100% alike, fields the same)
+0xd23d024 -> 0xd23da64  (780 -> 780 bytes, 100% alike)
+0xd23d330 -> 0xd23dd70  (120 -> 120 bytes, 100% alike, fields the same)
+0xd23e510 -> 0xd23ef50  (204 -> 204 bytes, 100% alike, fields the same)
+0xd23e5dc -> 0xd23f01c  (152 -> 152 bytes, 100% alike, fields the same)
+0xd243764 -> 0xd2441a4  (8512 -> 8512 bytes, 100% alike)
+0xd269414 -> 0xd269e54  (164 -> 164 bytes, 100% alike, fields the same)
+0xd2694b8 -> 0xd269ef8  (216 -> 216 bytes, 100% alike, fields the same)
+0xd2800000 -> ? (changed)
+0xd280090a -> ? (changed)
+0xd2802008 -> ? (changed)
+0xd2bcff0 -> 0xd2bda30
+0xd32dbb0 -> 0xd32e5f0  (292 -> 292 bytes, 100% alike, fields the same)
+0xd32dcd4 -> 0xd32e714  (220 -> 220 bytes, 100% alike)
+0xd356b70 -> 0xd3575b0  (3556 -> 3556 bytes, 100% alike)
+0xd357954 -> 0xd358394  (116 -> 116 bytes, 100% alike, fields the same)
+0xd357b24 -> 0xd358564  (60 -> 60 bytes, 100% alike, fields the same)
+0xd357b4c -> 0xd35858c
+0xd357b60 -> 0xd3585a0  (316 -> 316 bytes, 100% alike, fields the same)
+0xd358434 -> 0xd358e74  (280 -> 280 bytes, 100% alike, fields the same)
+0xd35854c -> 0xd358f8c  (136 -> 136 bytes, 100% alike, fields the same)
+0xd35c374 -> 0xd35cdb4  (40 -> 40 bytes, 100% alike, fields the same)
+0xd35c39c -> 0xd35cddc  (1032 -> 1032 bytes, 100% alike)
+0xd378464 -> 0xd378ea4  (200 -> 200 bytes, 100% alike)
+0xd37852c -> 0xd378f6c  (612 -> 612 bytes, 100% alike, fields the same)
+0xd4a4cb4 -> 0xd4a56f4  (1060 -> 1060 bytes, 100% alike)
+0xd4a50d8 -> 0xd4a5b18  (244 -> 244 bytes, 100% alike)
+0xd503201f -> ? (changed)
+0xd61f0060 -> ? (changed)
+0xd63f0000 -> ? (changed)
+0xd65f03c0 -> ? (changed)
+0xd6c1040 -> 0xd6c1a80  (524 -> 524 bytes, 100% alike, fields the same)
+0xd6c10fc -> 0xd6c1b3c
+0xd6daa40 -> 0xd6db480  (28 -> 28 bytes, 100% alike, fields the same)
+0xd6daa4c -> 0xd6db48c
+0xd6daa50 -> 0xd6db490
+0xd6daa54 -> 0xd6db494
+0xd6daa58 -> 0xd6db498
+0xd6daa5c -> 0xd6db49c  (32 -> 32 bytes, 100% alike, fields the same)
+0xd6de6fc -> 0xd6df13c  (124 -> 124 bytes, 100% alike)
+0xd6df660 -> 0xd6e00a0  (516 -> 516 bytes, 100% alike)
+0xd6df864 -> 0xd6e02a4  (832 -> 832 bytes, 100% alike)
+0xd6e0534 -> 0xd6e0f74  (120 -> 120 bytes, 100% alike)
+0xd6e0570 -> 0xd6e0fb0
+0xd6e1d14 -> 0xd6e2754  (728 -> 728 bytes, 100% alike)
+0xd6e1eec -> 0xd6e292c
+0xd6e1fa4 -> 0xd6e29e4
+0xd6e1fec -> 0xd6e2a2c  (80 -> 80 bytes, 100% alike, fields the same)
+0xd6e2144 -> 0xd6e2b84  (88 -> 88 bytes, 100% alike, fields the same)
+0xd6e219c -> 0xd6e2bdc  (60 -> 60 bytes, 100% alike, fields the same)
+0xd6e21d8 -> 0xd6e2c18  (556 -> 556 bytes, 100% alike)
+0xd6e21f0 -> 0xd6e2c30
+0xd6e21f8 -> 0xd6e2c38
+0xd6e2200 -> 0xd6e2c40
+0xd6e2204 -> 0xd6e2c44
+0xd6e2214 -> 0xd6e2c54
+0xd6e238c -> 0xd6e2dcc
+0xd6e2390 -> 0xd6e2dd0
+0xd6e2404 -> 0xd6e2e44  (444 -> 444 bytes, 100% alike)
+0xd719dc4 -> 0xd71a804  (2872 -> 2872 bytes, 100% alike, fields the same)
+0xd71a8fc -> 0xd71b33c  (188 -> 188 bytes, 100% alike, fields the same)
+0xd71aa54 -> 0xd71b494  (408 -> 408 bytes, 100% alike, fields the same)
+0xd71ab6c -> 0xd71b5ac
+0xd71b250 -> 0xd71bc90  (56 -> 56 bytes, 100% alike, fields the same)
+0xd71b258 -> 0xd71bc98
+0xd71b288 -> 0xd71bcc8  (56 -> 56 bytes, 100% alike, fields the same)
+0xd71b290 -> ? (2 identical functions)
+    candidate 0xd71bcc8  (same down to the numbers)
+    candidate 0xe8080f0  (same down to the numbers)
+0xd71ba24 -> 0xd71c464  (352 -> 352 bytes, 100% alike, fields the same)
+0xd71baa4 -> 0xd71c4e4
+0xd71bb84 -> 0xd71c5c4  (8 -> 8 bytes, 100% alike, fields the same)
+0xd71bb8c -> 0xd71c5cc  (292 -> 292 bytes, 100% alike, fields the same)
+0xd71bcb0 -> 0xd71c6f0  (280 -> 280 bytes, 100% alike, fields the same)
+0xd71bdc8 -> 0xd71c808  (420 -> 420 bytes, 100% alike, fields the same)
+0xd71bf6c -> 0xd71c9ac  (276 -> 276 bytes, 100% alike, fields the same)
+0xd71c080 -> 0xd71cac0  (392 -> 392 bytes, 100% alike, fields the same)
+0xd71c208 -> 0xd71cc48  (376 -> 376 bytes, 100% alike, fields the same)
+0xd71c380 -> 0xd71cdc0  (28 -> 28 bytes, 100% alike, fields the same)
+0xd71c388 -> 0xd71cdc8
+0xd71c39c -> 0xd71cddc  (496 -> 496 bytes, 100% alike, fields the same)
+0xd71c418 -> 0xd71ce58
+0xd71c58c -> 0xd71cfcc  (600 -> 600 bytes, 100% alike)
+0xd730a5c -> 0xd73149c  (104 -> 104 bytes, 100% alike, fields the same)
+0xd730ac4 -> 0xd731504  (200 -> 200 bytes, 100% alike)
+0xd732e6c -> 0xd7338ac  (592 -> 592 bytes, 100% alike)
+0xd7330bc -> 0xd733afc  (4 -> 4 bytes, 100% alike, fields the same)
+0xd740870 -> 0xd7412b0  (1800 -> 1800 bytes, 100% alike)
+0xd7410a8 -> 0xd741ae8  (228 -> 228 bytes, 100% alike, fields the same)
+0xd74118c -> 0xd741bcc  (660 -> 660 bytes, 100% alike)
+0xdaca28 -> 0xdaca28  (444 -> 444 bytes, 100% alike)
+0xdacbe4 -> 0xdacbe4  (600 -> 600 bytes, 100% alike)
+0xdbdee1ff -> ? (changed)
+0xdc0fcf8 -> 0xdc10738  (124 -> 124 bytes, 100% alike, fields the same)
+0xdc0fd74 -> 0xdc107b4  (60 -> 60 bytes, 100% alike, fields the same)
+0xdcfa580 -> 0xdcfafc0  (1168 -> 1168 bytes, 100% alike)
+0xdcfaa10 -> 0xdcfb450  (340 -> 340 bytes, 100% alike, fields the same)
+0xddddddff -> ? (changed)
+0xde5604c -> 0xde56a8c  (1068 -> 1068 bytes, 100% alike)
+0xde56478 -> 0xde56eb8  (580 -> 580 bytes, 100% alike, fields the same)
+0xde565c4 -> 0xde57004
+0xde566bc -> 0xde570fc  (292 -> 292 bytes, 100% alike)
+0xde6dc74 -> 0xde6e6b4  (188 -> 188 bytes, 100% alike, fields the same)
+0xde7a018 -> 0xde7aa58  (660 -> 660 bytes, 100% alike, fields the same)
+0xde7a2ac -> 0xde7acec  (436 -> 436 bytes, 100% alike, fields the same)
+0xde98b54 -> 0xde99594  (356 -> 356 bytes, 100% alike, fields the same)
+0xdee57c8 -> 0xdee6208  (424 -> 424 bytes, 100% alike, fields the same)
+0xdee5970 -> 0xdee63b0  (368 -> 368 bytes, 100% alike, fields the same)
+0xdf11cc4 -> 0xdf12704  (856 -> 856 bytes, 100% alike)
+0xdf1201c -> 0xdf12a5c  (2788 -> 2788 bytes, 100% alike, fields the same)
+0xdf53298 -> 0xdf53cd8  (152 -> 152 bytes, 100% alike, fields the same)
+0xdf53330 -> 0xdf53d70  (168 -> 168 bytes, 100% alike, fields the same)
+0xdfbb874 -> 0xdfbc2b4  (1940 -> 1940 bytes, 100% alike, fields the same)
+0xdfbb8f4 -> 0xdfbc334
+0xdfbb96c -> 0xdfbc3ac
+0xdfbc008 -> 0xdfbca48  (92 -> 92 bytes, 100% alike, fields the same)
+0xe0000 -> 0xe0000
+0xe056414 -> 0xe056e54  (392 -> 392 bytes, 100% alike, fields the same)
+0xe05659c -> 0xe056fdc  (572 -> 572 bytes, 100% alike)
+0xe06c3c0 -> 0xe06ce00  (1020 -> 1020 bytes, 100% alike)
+0xe06c7bc -> 0xe06d1fc  (340 -> 340 bytes, 100% alike)
+0xe07014 -> 0xe07014  (292 -> 292 bytes, 100% alike)
+0xe07138 -> 0xe07138  (424 -> 424 bytes, 100% alike)
+0xe079ae4 -> 0xe07a524  (36 -> 36 bytes, 100% alike, fields the same)
+0xe079b08 -> 0xe07a548  (260 -> 260 bytes, 100% alike)
+0xe079c0c -> 0xe07a64c  (64 -> 64 bytes, 100% alike, fields the same)
+0xe079c4c -> 0xe07a68c  (52 -> 52 bytes, 100% alike, fields the same)
+0xe079c80 -> 0xe07a6c0  (556 -> 556 bytes, 100% alike, fields the same)
+0xe079eac -> 0xe07a8ec  (160 -> 160 bytes, 100% alike, fields the same)
+0xe0d6638 -> 0xe0d7078  (520 -> 520 bytes, 100% alike, fields the same)
+0xe0d6840 -> 0xe0d7280  (760 -> 760 bytes, 100% alike)
+0xe0e7e80 -> 0xe0e88c0  (312 -> 312 bytes, 100% alike, fields the same)
+0xe0e7fb8 -> 0xe0e89f8  (76 -> 76 bytes, 100% alike, fields the same)
+0xe0e8794 -> 0xe0e91d4  (324 -> 324 bytes, 100% alike, fields the same)
+0xe0e88d8 -> 0xe0e9318  (344 -> 344 bytes, 100% alike)
+0xe130f40 -> 0xe131980  (372 -> 372 bytes, 100% alike, fields the same)
+0xe1310b4 -> 0xe131af4  (168 -> 168 bytes, 100% alike, fields the same)
+0xe134140 -> 0xe134b80  (876 -> 876 bytes, 100% alike)
+0xe1344ac -> 0xe134eec  (1188 -> 1188 bytes, 100% alike)
+0xe1362c4 -> 0xe136d04  (48 -> 48 bytes, 100% alike, fields the same)
+0xe1362f4 -> 0xe136d34  (404 -> 404 bytes, 100% alike, fields the same)
+0xe15f760 -> 0xe1601a0  (76 -> 76 bytes, 100% alike, fields the same)
+0xe15f7ac -> 0xe1601ec  (520 -> 520 bytes, 100% alike)
+0xe15f9b4 -> 0xe1603f4  (312 -> 312 bytes, 100% alike, fields the same)
+0xe15faec -> 0xe16052c  (596 -> 596 bytes, 100% alike)
+0xe160998 -> 0xe1613d8  (596 -> 596 bytes, 100% alike, fields the same)
+0xe160bec -> 0xe16162c  (180 -> 180 bytes, 100% alike, fields the same)
+0xe162300 -> 0xe162d40  (2132 -> 2132 bytes, 100% alike)
+0xe162b54 -> 0xe163594  (108 -> 108 bytes, 100% alike, fields the same)
+0xe1637ac -> 0xe1641ec  (1472 -> 1472 bytes, 100% alike, fields the same)
+0xe163d6c -> 0xe1647ac  (264 -> 264 bytes, 100% alike, fields the same)
+0xe164418 -> 0xe164e58  (856 -> 856 bytes, 100% alike)
+0xe164770 -> 0xe1651b0  (428 -> 428 bytes, 100% alike, fields the same)
+0xe164d2c -> 0xe16576c  (356 -> 356 bytes, 100% alike, fields the same)
+0xe164e90 -> 0xe1658d0  (568 -> 568 bytes, 100% alike, fields the same)
+0xe166570 -> 0xe166fb0  (3088 -> 3088 bytes, 100% alike)
+0xe167180 -> 0xe167bc0  (268 -> 268 bytes, 100% alike)
+0xe169d90 -> 0xe16a7d0  (732 -> 732 bytes, 100% alike, fields the same)
+0xe16a06c -> 0xe16aaac  (500 -> 500 bytes, 100% alike, fields the same)
+0xe173b14 -> 0xe174554  (24 -> 24 bytes, 100% alike, fields the same)
+0xe173b2c -> ? (4 identical functions)
+    candidate 0x5082b10  (same down to the numbers)
+    candidate 0xe13fb3c  (same down to the numbers)
+    candidate 0xe1420f8  (same down to the numbers)
+    candidate 0xe17456c  (same down to the numbers)
+0xe18b194 -> 0xe18bbd4  (276 -> 276 bytes, 100% alike, fields the same)
+0xe18b2a8 -> 0xe18bce8  (8 -> 8 bytes, 100% alike, fields the same)
+0xe18b2b0 -> 0xe18bcf0  (484 -> 484 bytes, 100% alike, fields the same)
+0xe18b494 -> 0xe18bed4  (620 -> 620 bytes, 100% alike, fields the same)
+0xe1945a4 -> 0xe194fe4  (484 -> 484 bytes, 100% alike)
+0xe1945c4 -> 0xe195004
+0xe1945cc -> 0xe19500c
+0xe1945ec -> 0xe19502c
+0xe1945f0 -> 0xe195030
+0xe1945fc -> 0xe19503c
+0xe194788 -> 0xe1951c8  (568 -> 568 bytes, 100% alike, fields the same)
+0xe196e0c -> 0xe19784c  (308 -> 308 bytes, 100% alike, fields the same)
+0xe196f40 -> 0xe197980  (1000 -> 1000 bytes, 100% alike)
+0xe1a09ec -> 0xe1a142c  (476 -> 476 bytes, 100% alike, fields the same)
+0xe1a0bc8 -> 0xe1a1608  (20 -> 20 bytes, 100% alike, fields the same)
+0xe1bbac4 -> 0xe1bc504  (24 -> 24 bytes, 100% alike, fields the same)
+0xe1bbadc -> 0xe1bc51c  (196 -> 196 bytes, 100% alike, fields the same)
+0xe22897b -> 0xe2293bb
+0xe22acf4 -> 0xe22b734  (772 -> 772 bytes, 100% alike)
+0xe22aff8 -> 0xe22ba38  (280 -> 280 bytes, 100% alike)
+0xe24670 -> 0xe24670  (308 -> 308 bytes, 100% alike, fields the same)
+0xe247a4 -> 0xe247a4  (216 -> 216 bytes, 100% alike, fields the same)
+0xe2570a8 -> 0xe257ae8  (10648 -> 10648 bytes, 100% alike)
+0xe259a40 -> 0xe25a480  (16276 -> 16276 bytes, 100% alike)
+0xe25d9d4 -> 0xe25e414  (288 -> 288 bytes, 100% alike, fields the same)
+0xe34ad8c -> 0xe34b7cc  (68 -> 68 bytes, 100% alike, fields the same)
+0xe34add0 -> 0xe34b810  (184 -> 184 bytes, 100% alike, fields the same)
+0xe42f8cc -> 0xe43030c  (548 -> 548 bytes, 100% alike, fields the same)
+0xe42faf0 -> 0xe430530  (280 -> 280 bytes, 100% alike, fields the same)
+0xe572c0 -> 0xe572c0  (432 -> 432 bytes, 100% alike)
+0xe5738c -> 0xe5738c
+0xe57394 -> 0xe57394
+0xe573bc -> 0xe573bc
+0xe573d0 -> 0xe573d0
+0xe57470 -> 0xe57470  (504 -> 504 bytes, 100% alike, fields the same)
+0xe613958 -> 0xe614398  (300 -> 300 bytes, 100% alike, fields the same)
+0xe613a84 -> 0xe6144c4  (28 -> 28 bytes, 100% alike, fields the same)
+0xe629634 -> 0xe62a074
+0xe6714b8 -> 0xe671ef8  (884 -> 884 bytes, 100% alike)
+0xe67182c -> 0xe67226c  (280 -> 280 bytes, 100% alike)
+0xe6b1e44 -> 0xe6b2884  (800 -> 800 bytes, 100% alike)
+0xe6b2164 -> 0xe6b2ba4  (1008 -> 1008 bytes, 100% alike)
+0xe6b2554 -> 0xe6b2f94  (1112 -> 1112 bytes, 100% alike)
+0xe6b29ac -> 0xe6b33ec  (1920 -> 1920 bytes, 100% alike)
+0xe6b312c -> 0xe6b3b6c  (232 -> 232 bytes, 100% alike, fields the same)
+0xe6ddc1c -> 0xe6de65c  (16 -> 16 bytes, 100% alike, fields the same)
+0xe6ddc2c -> 0xe6de66c  (296 -> 296 bytes, 100% alike, fields the same)
+0xe6e4374 -> 0xe6e4db4  (244 -> 244 bytes, 100% alike)
+0xe6e4468 -> ? (72 identical functions)
+0xe6ff80 -> 0xe6ff80  (1708 -> 1708 bytes, 100% alike)
+0xe7062c -> 0xe7062c  (364 -> 364 bytes, 100% alike, fields the same)
+0xe789d1c -> 0xe78a75c  (10340 -> 10340 bytes, 100% alike)
+0xe78c580 -> 0xe78cfc0  (11156 -> 11156 bytes, 100% alike)
+0xe807f64 -> 0xe8089a4  (396 -> 396 bytes, 100% alike)
+0xe8080f0 -> 0xe808b30  (372 -> 372 bytes, 100% alike, fields the same)
+0xe82ef08 -> ? (2 identical functions)
+    candidate 0xe764a70  (same down to the numbers)
+    candidate 0xe82f890  (same down to the numbers)
+0xe82ef6c -> ? (2 identical functions)
+    candidate 0xe764a70  (same down to the numbers)
+    candidate 0xe82f890  (same down to the numbers)
+0xe8746f8 -> 0xe875138  (144 -> 144 bytes, 100% alike)
+0xe874788 -> 0xe8751c8  (112 -> 112 bytes, 100% alike, fields the same)
+0xe8ccc08 -> ? (40 identical functions)
+    candidate 0x4e050e4
+    candidate 0x8d9debc
+    candidate 0x8e85edc
+    candidate 0x9d96d1c
+    candidate 0x9d97f7c
+    candidate 0xa2ab830
+    candidate 0xa846dcc
+    candidate 0xa847170
+    candidate 0xaa47698
+    candidate 0xad83ef4
+    candidate 0xbed544c
+    candidate 0xbed5610
+    candidate 0xbed56a8
+    candidate 0xbed5ab8
+    candidate 0xbed5c80  (same down to the numbers)
+    candidate 0xbed5f3c
+    candidate 0xbed8218
+    candidate 0xcb7f9c0  (same down to the numbers)
+    candidate 0xcb7fa58
+    candidate 0xcb7fafc
+    candidate 0xd56efe8
+    candidate 0xd56f080
+    candidate 0xd56f198
+    candidate 0xd6fd4f8
+    candidate 0xd6fdffc  (same down to the numbers)
+    candidate 0xd7e50e4
+    candidate 0xd7e52c8
+    candidate 0xdf50204
+    candidate 0xdf53258
+    candidate 0xdf53a98
+    candidate 0xdf54064
+    candidate 0xdf54a9c
+    candidate 0xdf55a54  (same down to the numbers)
+    candidate 0xe6ef43c
+    candidate 0xe6ef554
+    candidate 0xe6ef7cc
+    candidate 0xe8cd614  (same down to the numbers)
+    candidate 0xe8cd6ac
+    candidate 0xe9374d4
+    candidate 0xe937b40  (same down to the numbers)
+0xe8ccd84 -> 0xe8cd7c4  (128 -> 128 bytes, 100% alike, fields the same)
+0xe8ccdb0 -> ? (1817 identical functions)
+0xe9298d8 -> 0xe92a318  (316 -> 316 bytes, 100% alike, fields the same)
+0xe929a14 -> 0xe92a454  (128 -> 128 bytes, 100% alike)
+0xea1a1a4 -> 0xea1abe4  (392 -> 392 bytes, 100% alike)
+0xea1a32c -> 0xea1ad6c  (444 -> 444 bytes, 100% alike)
+0xea1a53c -> 0xea1af7c  (204 -> 204 bytes, 100% alike, fields the same)
+0xea1a608 -> 0xea1b048  (16 -> 16 bytes, 100% alike, fields the same)
+0xea1a618 -> 0xea1b058  (3192 -> 3192 bytes, 100% alike)
+0xea1b698 -> 0xea1c0d8  (176 -> 176 bytes, 100% alike)
+0xea1b748 -> 0xea1c188  (68 -> 68 bytes, 100% alike, fields the same)
+0xea1b78c -> 0xea1c1cc  (636 -> 636 bytes, 100% alike)
+0xea1ba08 -> 0xea1c448  (52 -> 52 bytes, 100% alike, fields the same)
+0xeb08013f -> ? (changed)
+0xecceea4 -> 0xeccf8e4  (38236 -> 38236 bytes, 100% alike)
+0xecd8400 -> 0xecd8e40  (1320 -> 1320 bytes, 100% alike)
+0xed7d9e0 -> 0xed7e420  (128 -> 128 bytes, 100% alike, fields the same)
+0xed7da60 -> 0xed7e4a0  (84 -> 84 bytes, 100% alike, fields the same)
+0xee458d8 -> 0xee46398  (132 -> 132 bytes, 100% alike)
+0xee4595c -> 0xee4641c  (496 -> 496 bytes, 100% alike)
+0xee98360 -> 0xee98e20  (656 -> 656 bytes, 100% alike)
+0xee985f0 -> 0xee990b0  (1268 -> 1268 bytes, 100% alike)
+0xee98ae4 -> 0xee995a4  (772 -> 772 bytes, 100% alike)
+0xf0000 -> 0xf0000
+0xf100091f -> ? (changed)
+0xf13f68 -> 0xf13f68  (1096 -> 1096 bytes, 100% alike)
+0xf143b0 -> 0xf143b0  (248 -> 248 bytes, 100% alike, fields the same)
+0xf15728 -> 0xf15728  (732 -> 732 bytes, 100% alike, fields the same)
+0xf15a04 -> 0xf15a04  (736 -> 736 bytes, 100% alike)
+0xf15ce4 -> 0xf15ce4  (4536 -> 4536 bytes, 100% alike)
+0xf16e9c -> 0xf16e9c  (940 -> 940 bytes, 100% alike, fields the same)
+0xf17248 -> 0xf17248  (256 -> 256 bytes, 100% alike, fields the same)
+0xf23f4380 -> ? (changed)
+0xf26454 -> 0xf26454  (8072 -> 8072 bytes, 100% alike)
+0xf2800000 -> ? (changed)
+0xf283dc -> 0xf283dc  (248 -> 248 bytes, 100% alike)
+0xf2871c -> 0xf2871c  (1064 -> 1064 bytes, 100% alike)
+0xf28b44 -> 0xf28b44  (3204 -> 3204 bytes, 100% alike, fields the same)
+0xf2a02008 -> ? (changed)
+0xf2c00028 -> ? (changed)
+0xf2efffe9 -> ? (changed)
+0xf53958 -> 0xf53958  (280 -> 280 bytes, 100% alike)
+0xf53a70 -> 0xf53a70  (256 -> 256 bytes, 100% alike)
+0xf7a1a0 -> 0xf7a1a0  (396 -> 396 bytes, 100% alike, fields the same)
+0xf7a32c -> 0xf7a32c  (448 -> 448 bytes, 100% alike, fields the same)
+0xf8400c00 -> ? (changed)
+0xf8408408 -> ? (changed)
+0xf8879c -> 0xf8879c  (1096 -> 1096 bytes, 100% alike)
+0xf88be4 -> 0xf88be4  (116 -> 116 bytes, 100% alike, fields the same)
+0xf900dbf4 -> ? (changed)
+0xf901229f -> ? (changed)
+0xf901de76 -> ? (changed)
+0xf901debf -> ? (changed)
+0xf901e275 -> ? (changed)
+0xf901e2b6 -> ? (changed)
+0xf902027b -> ? (changed)
+0xf907aff8 -> ? (changed)
+0xf9400000 -> ? (changed)
+0xf9400008 -> ? (changed)
+0xf9400009 -> ? (changed)
+0xf9400013 -> ? (changed)
+0xf9400018 -> ? (changed)
+0xf9400033 -> ? (changed)
+0xf9400048 -> ? (changed)
+0xf9400060 -> ? (changed)
+0xf9400062 -> ? (changed)
+0xf9400260 -> ? (changed)
+0xf9400279 -> ? (changed)
+0xf9400288 -> ? (changed)
+0xf940029a -> ? (changed)
+0xf94002a0 -> ? (changed)
+0xf94002c0 -> ? (changed)
+0xf94002d8 -> ? (changed)
+0xf9400696 -> ? (changed)
+0xf94006b7 -> ? (changed)
+0xf9400909 -> ? (changed)
+0xf9400a61 -> ? (changed)
+0xf9401328 -> ? (changed)
+0xf9401923 -> ? (changed)
+0xf940aa88 -> ? (changed)
+0xf940ae89 -> ? (changed)
+0xf9410c15 -> ? (changed)
+0xf941c695 -> ? (changed)
+0xf941dc48 -> ? (changed)
+0xf94d5268 -> ? (changed)
+0xf94e5a69 -> ? (changed)
+0xf9573a68 -> ? (changed)
+0xf95cc008 -> ? (changed)
+0xfa9b08 -> 0xfa9b08  (288 -> 288 bytes, 100% alike, fields the same)
+0xfa9c28 -> 0xfa9c28  (1420 -> 1420 bytes, 100% alike, fields the same)
+0xfaa85c -> 0xfaa85c  (168 -> 168 bytes, 100% alike, fields the same)
+0xfaa904 -> 0xfaa904  (120 -> 120 bytes, 100% alike, fields the same)
+0xfaa97c -> 0xfaa97c  (6236 -> 6236 bytes, 100% alike)
+0xfac1d8 -> 0xfac1d8  (2568 -> 2568 bytes, 100% alike)
+0xfacbe0 -> 0xfacbe0  (244 -> 244 bytes, 100% alike)
+0xfacd38 -> 0xfacd38  (196 -> 196 bytes, 100% alike, fields the same)
+0xfacdfc -> 0xfacdfc  (460 -> 460 bytes, 100% alike, fields the same)
+0xfacfc8 -> 0xfacfc8  (136 -> 136 bytes, 100% alike, fields the same)
+0xfad050 -> 0xfad050  (1828 -> 1828 bytes, 100% alike)
+0xfad774 -> 0xfad774  (1328 -> 1328 bytes, 100% alike)
+0xfc000000 -> ? (changed)
+0xfc2ef4 -> 0xfc2ef4  (512 -> 512 bytes, 100% alike)
+0xfc30f4 -> ? (4 identical functions)
+    candidate 0xfc30f4  (same down to the numbers)
+    candidate 0x2be7558  (same down to the numbers)
+    candidate 0x50efe74  (same down to the numbers)
+    candidate 0x50eff00  (same down to the numbers)
+0xfcf018 -> 0xfcf018  (516 -> 516 bytes, 100% alike, fields the same)
+0xfcf21c -> 0xfcf21c  (56 -> 56 bytes, 100% alike, fields the same)
+0xfd022c -> 0xfd022c  (960 -> 960 bytes, 100% alike, fields the same)
+0xfd05ec -> 0xfd05ec  (152 -> 152 bytes, 100% alike, fields the same)
+0xff0000 -> ? (2 identical functions)
+    candidate 0xfeff60  (same down to the numbers)
+    candidate 0x2f66dc4
+0xff800000 -> ? (changed)
+0xffc00000 -> ? (changed)
+0xffc003ff -> ? (changed)
+0xffc07fff -> ? (changed)
+0xfff8001f -> ? (changed)
+0xfffffc1f -> ? (changed)
+0xffffff -> 0xffffff
+0xffffffe0 -> ? (changed)
+0xfffffff -> ? (changed)
+0xffffffff -> ? (changed)
+0xfffffffff -> ? (changed)

@@ -1,5 +1,5 @@
 //! ViewIcons in the profile editor: "View Avatar" and the others at the end of the menu that the
-//! pencil on your own avatar opens. Stable 2.0.101989; `vault/Research/Menu Plugins - Icons.md`.
+//! pencil on your own avatar opens. Stable 2.0.102170; `vault/Research/Menu Plugins - Icons.md`.
 //!
 //! [`ENTRIES`] makes the menu's entries each time they are needed. A choice comes back to
 //! [`CHOOSE`] as the entry's id, which makes the entries again, closes the menu and does what the
@@ -18,22 +18,22 @@ use crate::view_icons::{of_person, on, person};
 type Range = (u64, u64, u64);
 
 /// `(editor) -> Vec<Entry>`.
-const ENTRIES: Range = (0x73a8ac0, 0x73a8b70, 0x343d03c732a7f0a2);
+const ENTRIES: Range = (0x73a8ac0, 0x73a8b70, 0x25a40b2c38f3cc6c);
 /// `(editor, id, its length, cx)`.
-const CHOOSE: Range = (0x7397d74, 0x7398640, 0x449894d7fd10050f);
+const CHOOSE: Range = (0x7397d74, 0x7398640, 0xbbe5bf008481112e);
 /// `(&(editor, window, cx), ..) -> node`.
-const DRAW: Range = (0x73443b0, 0x734443c, 0xd84abf2e1b5e676e);
+const DRAW: Range = (0x73443b0, 0x734443c, 0x141fd69182dd4efe);
 /// `(editor, cx)` closes the menu; `(&mut Vec<Entry>, &Entry)` moves one in; `(editor) -> (whether
 /// it is a server's profile, server)`.
 const CLOSE: Range = (0x7397d08, 0x7397d74, 0x529273261de4853c);
-const PUSH: Range = (0x72f0140, 0x72f021c, 0xb2ac2c004661742d);
+const PUSH: Range = (0x72f0140, 0x72f021c, 0x3713a0b8ab3c2b59);
 const SERVER: Range = (0x73a8b70, 0x73a8bb8, 0x00232cdb35d2c204);
 /// Not called: the entries themselves, and the way from the view's window to [`DRAW`].
 const RELIED: [Range; 4] = [
-    (0x73e9c58, 0x73ea864, 0x40c55e3496f35100),
-    (0x734cd98, 0x734d4d4, 0x0998ca583cbdb491),
-    (0x7342240, 0x73422cc, 0x64259b72d02274a8),
-    (0x7344b88, 0x7344c0c, 0xcee258ec7a896a3b),
+    (0x73e9c58, 0x73ea864, 0xf74cc66d614b84e5),
+    (0x734cd98, 0x734d4d4, 0xcacf553bb3bbd04d),
+    (0x7342240, 0x73422cc, 0x65cc0b6f571984e0),
+    (0x7344b88, 0x7344c0c, 0x287e29a277a6c70c),
 ];
 /// In the editor: 1 for the avatar's pencil, 0 for the banner's.
 const OF_AVATAR: u64 = 0x50;
@@ -134,7 +134,7 @@ mod tests {
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let data = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let data = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&data).unwrap();
         for range in [ENTRIES, CHOOSE, DRAW, CLOSE, PUSH, SERVER].into_iter().chain(RELIED) { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in [ENTRIES, CHOOSE, DRAW] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap(); }

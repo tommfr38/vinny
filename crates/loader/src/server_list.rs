@@ -4,7 +4,7 @@
 //!
 //! Research and hook recipe: `vault/Research/Server List.md`.
 //!
-//! Stable 2.0.101989 (`discord_desktop_guild_rail_view`) [V]:
+//! Stable 2.0.102170 (`discord_desktop_guild_rail_view`) [V]:
 //! - The server list is a list of rows, view+0x380 (address) and +0x388 (how
 //!   many), 16 bytes each, the first word its kind: 0 is the Discord button, always
 //!   first. `+0x1b7cddc` draws one row and gives back its element.
@@ -36,25 +36,25 @@ use crate::ui::{self, Color};
 type Range = (u64, u64, u64);
 
 /// Draws one row. Replaced.
-const ROW: Range = (0x1b7cddc, 0x1b8205c, 0xf550464aa1a5e5fb);
+const ROW: Range = (0x1b7cddc, 0x1b8205c, 0x3209f525ffd9b7ed);
 /// Called: a pixel size at the window's zoom, the view's session, its name, the
 /// session of that name, and "mark these servers as read".
 const SCALED: Range = (0x4c4c464, 0x4c4c490, 0x1c3b0715f1f0e373);
-const SESSION: Range = (0x9586634, 0x9586808, 0xeee89fb428e8ed2b);
-const NAME: Range = (0x9567020, 0x956704c, 0xf3bcf49dc07d6ba6);
-const NAMED: Range = (0x957ef20, 0x957ef7c, 0xa9d39b19083be1da);
-const MARK_READ: Range = (0x603e2e0, 0x603e3f0, 0x735a85d6002870af);
+const SESSION: Range = (0x9586634, 0x9586808, 0x7a8d07fce818cc2b);
+const NAME: Range = (0x9567020, 0x956704c, 0x5f19d91b9c525786);
+const NAMED: Range = (0x957ef20, 0x957ef7c, 0x7f0fd06663b674ba);
+const MARK_READ: Range = (0x603e2e0, 0x603e3f0, 0x6ecd967c4a320042);
 /// Relied on: who builds the rows and draws them, how a row finds its session, and
 /// what marking as read goes on to do.
-const ROWS: Range = (0x1b84210, 0x1b88c5c, 0xc97be580bfbc61e2);
-const LIST: Range = (0x1b6b258, 0x1b6c4d0, 0x03a0f799b1e66570);
-const ROW_SESSION: Range = (0x1bec70c, 0x1bec798, 0x9c085e4b05676b8a);
-const SPAWN: Range = (0x6034c6c, 0x6034d7c, 0xc97f4373e10f937f);
-const GATHER: Range = (0x6056614, 0x6056b00, 0xb4082cf94799d797);
+const ROWS: Range = (0x1b84210, 0x1b88c5c, 0x1043a4a360787310);
+const LIST: Range = (0x1b6b258, 0x1b6c4d0, 0x1c9cf182c26d8e70);
+const ROW_SESSION: Range = (0x1bec70c, 0x1bec798, 0xbaadc7b8247419ba);
+const SPAWN: Range = (0x6034c6c, 0x6034d7c, 0xa2179488aea7dfa5);
+const GATHER: Range = (0x6056614, 0x6056b00, 0xbad8550d6f0f4406);
 /// And for measuring the row again: the rail's draw, the rows' keys, and forgetting a height.
-const RENDER: Range = (0x1b790dc, 0x1b7c5d0, 0x69ff8084936c0a60);
-const KEYS: Range = (0x1b59fe0, 0x1b5a15c, 0x7b51a2bad8dca85c);
-const FORGET: Range = (0x9edb7b4, 0x9edbc48, 0x7fd68ac5eaf705c6);
+const RENDER: Range = (0x1b790dc, 0x1b7c5d0, 0x0c39a653888fe396);
+const KEYS: Range = (0x1b59fe0, 0x1b5a15c, 0xb8f83986e62d0584);
+const FORGET: Range = (0x9edb7b4, 0x9edbc48, 0x721b6c659d153a66);
 const GUARDS: [Range; 14] = [RENDER, KEYS, FORGET, ROW, SCALED, SESSION, NAME, NAMED, MARK_READ, ROWS, LIST, ROW_SESSION, SPAWN, GATHER];
 
 /// In the view: its rows and its servers, an address and a count each.
@@ -380,12 +380,12 @@ mod tests {
     #[test]
     fn a_press_without_the_hook_does_nothing() { clicked(READ_ALL, 0, 0); }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         vinny_hook::points::hookable(&m, m.text_base + ROW.0).unwrap();

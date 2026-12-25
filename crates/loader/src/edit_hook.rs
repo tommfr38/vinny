@@ -1,10 +1,10 @@
 //! The text of an edit, just before Discord saves it: plugins can change it, as
 //! Vencord's `addMessagePreEditListener` (ClearURLs, Unindent, FakeNitro).
 //!
-//! Stable 2.0.101989 (research: `vault/Research/Message Edit Save.md`). Enter in
+//! Stable 2.0.102170 (research: `vault/Research/Message Edit Save.md`). Enter in
 //! the edit box runs the chat pane's "save the edit" (pane_edit.rs:332-358,
 //! `+0x3ca318c`). It copies the box's text and asks the client what to do with
-//! it: `+0xbd65738(client, channel, message, text, length) -> Outcome`
+//! it: `+0xbd655b8(client, channel, message, text, length) -> Outcome`
 //! (ops/composer.rs:507/522). That function trims the text, resolves mentions and
 //! emoji, compares it with the message as it is, and checks the length limit.
 //! Only then does the box close and the request start, from the text in the
@@ -39,10 +39,10 @@ use std::time::{Duration, Instant};
 use vinny::core::{EmojiFacts, Outgoing, Place, Question, Verdict};
 
 /// "What becomes of this edit?" (ops/composer.rs:507/522). Replaced.
-const PREPARE: (u64, u64, u64) = (0xbd65738, 0xbd65b9c, 0x803bda5d89b32cb0);
+const PREPARE: (u64, u64, u64) = (0xbd655b8, 0xbd65a1c, 0x8500f7914df68cc2);
 /// Saves the edit (pane_edit.rs:332-358): the one caller of `PREPARE`. Checked:
 /// it owns the text it passes, and reads the `Outcome` as described here.
-const SAVE: (u64, u64, u64) = (0x3ca318c, 0x3ca3b5c, 0x828f84308bda3f40);
+const SAVE: (u64, u64, u64) = (0x3ca318c, 0x3ca3b5c, 0xf897861af2c924d0);
 /// Discord's "you're sending messages too quickly" notice: `(pane, context)`.
 /// Replaced, only to leave it out after a plugin cancelled an edit.
 const TOO_QUICK: (u64, u64, u64) = (0x3c71678, 0x3c716f4, 0x954b54667690030b);
@@ -50,7 +50,7 @@ const TOO_QUICK: (u64, u64, u64) = (0x3c71678, 0x3c716f4, 0x954b54667690030b);
 /// (`+0x3acef88`, which copies it with `+0x37bba1c`) and calls the second one, a
 /// jump to `TOO_QUICK`. Checked.
 const TABLE_LOOKUP: (u64, u64, u64) = (0x3acef88, 0x3acefbc, 0x7f60cd4492935005);
-const TABLE_COPY: (u64, u64, u64) = (0x37bba1c, 0x37bbac8, 0x8952be17476423d1);
+const TABLE_COPY: (u64, u64, u64) = (0x37bba1c, 0x37bbac8, 0xcbedcba28044f71b);
 const TOO_QUICK_JUMP: (u64, u64, u64) = (0x3a00aa4, 0x3a00aa8, 0x6566b812779cc1bb);
 /// Where that second function is in the table (a pointer in the file's data).
 const TABLE_SECOND: u64 = 0x19f4fe98;
@@ -173,7 +173,7 @@ const CLIENT_CACHE: u64 = 0x7d8;
 
 /// What Discord knows about the text's custom emoji, if a plugin wants to know.
 /// `PREPARE` takes the cache's lock for reading itself, whatever the text
-/// (`+0xb80f3a4`), and `SAVE` holds none when it calls it, so it may be taken here.
+/// (`+0xb80f1c0`), and `SAVE` holds none when it calls it, so it may be taken here.
 ///
 /// # Safety
 /// The arguments must be the ones Discord gave `PREPARE`, which gets to the
@@ -386,12 +386,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen
-    /// copy of stable 2.0.101989.
+    /// copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let mut other = file.clone();
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));

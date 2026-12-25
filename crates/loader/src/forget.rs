@@ -1,17 +1,17 @@
 //! Making Discord forget messages on demand: MessageLogger's "Clear Message
 //! History" / "Clear Message Log" on a message it kept after a delete.
 //!
-//! Discord's own step for that (stable 2.0.101989): `+0xb85b274(client, &key,
+//! Discord's own step for that (stable 2.0.102170): `+0xb85b0b4(client, &key,
 //! 1, &channel, &message, &Location)` (1: how many keys) removes a message from
-//! its channel if the channel is loaded (`+0xe196e0c`: a lookup, never an
-//! insert), and `+0xbb4c530(client, &event, 0, 0)` with local event 9 `{channel}` tells the
+//! its channel if the channel is loaded (`+0xe19784c`: a lookup, never an
+//! insert), and `+0xbb4c3b0(client, &event, 0, 0)` with local event 9 `{channel}` tells the
 //! views (its last two are a list, none here, that only event 6 reads). That
 //! is how Discord removes AutoMod-blocked messages (automod_blocked.rs:132,
-//! the loop at `+0xbb5992c`); the redraw follows by itself.
+//! the loop at `+0xbb597ac`); the redraw follows by itself.
 //!
 //! The remove takes Discord's cache write lock, and its lock-order check
 //! panics (a panic in Discord's code aborts the app) if the thread already
-//! holds a cache guard (`+0xc0a460c`, cache_lock.rs). So it runs on its own thread ("vinny-forget"), never
+//! holds a cache guard (`+0xc43bd68`, cache_lock.rs). So it runs on its own thread ("vinny-forget"), never
 //! from a draw, a click or a gateway hook.
 //!
 //! `client` is `&Client`: a pointer to one word, the `Arc<ClientInner>`. The
@@ -27,9 +27,9 @@ use vinny_hook::inline::safe_read;
 
 /// Remove a message if its channel is loaded; the lookup it does that with;
 /// local event dispatch.
-const REMOVE: (u64, u64, u64) = (0xb85b274, 0xb85b3ec, 0xdd3a2bfdfc9a3ca0);
-const LOOKUP: (u64, u64, u64) = (0xe196e0c, 0xe196f40, 0x8266dd7e9fda302b);
-const LOCAL_EVENT: (u64, u64, u64) = (0xbb4c530, 0xbb4d0a0, 0xa6470b552d53f1a8);
+const REMOVE: (u64, u64, u64) = (0xb85b0b4, 0xb85b22c, 0x05e884558a98e20f);
+const LOOKUP: (u64, u64, u64) = (0xe19784c, 0xe197980, 0xf77dba5de5bd0d9d);
+const LOCAL_EVENT: (u64, u64, u64) = (0xbb4c3b0, 0xbb4cf20, 0xbdf5a85ad4fda32d);
 /// `core::panic::Location` of ops/messages.rs:1303 (Discord's own drop), for the remove's lock.
 const LOCATION: u64 = 0x1a566840;
 /// Where `ClientInner` keeps its cache (a pointer; the lock is 0x10 into it).
@@ -267,12 +267,12 @@ mod tests {
         let mut dead = Box::new([0u64, 1, 0, 0]);
         assert!(!upgrade(dead.as_mut_ptr() as u64), "a client with no strong reference left isn't used");
     }
-    /// Needs the frozen copy of stable 2.0.101989 (`--ignored`).
+    /// Needs the frozen copy of stable 2.0.102170 (`--ignored`).
     #[test]
     #[ignore]
     fn the_guards_fit_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let fits = |file: &[u8], r: (u64, u64, u64)| crate::settings_menu::section_hash(&vinny_hook::macho::MachO::parse(file).unwrap(), r) == Some(r.2);
         let (base, text) = { let m = vinny_hook::macho::MachO::parse(&file).unwrap(); let t = m.section("__TEXT", "__text").unwrap(); (m.text_base, m.data.as_ptr() as usize - file.as_ptr() as usize + t.offset as usize - (t.addr - m.text_base) as usize) };
         for r in [REMOVE, LOOKUP, LOCAL_EVENT] {
@@ -284,7 +284,7 @@ mod tests {
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let word = |off: u64| u32::from_le_bytes(file[text + off as usize..][..4].try_into().unwrap());
         let calls = |from: u64, to: u64| word(from) >> 26 == 0b100101 && (from as i64 + (((word(from) << 6) as i32) >> 6) as i64 * 4) as u64 == to;
-        assert!(calls(0xbb59970, REMOVE.0), "AutoMod's own use of the remove");
+        assert!(calls(0xbb597f0, REMOVE.0), "AutoMod's own use of the remove");
         let data = |vm: u64, n: usize| { let s = m.sections.iter().find(|s| s.addr <= vm && vm < s.addr + s.size).unwrap(); let at = (m.data.as_ptr() as usize - file.as_ptr() as usize) + (s.offset as u64 + vm - s.addr) as usize; file[at..at + n].to_vec() };
         let loc = data(base + LOCATION, 24);
         let int = |i: usize| u64::from_le_bytes(loc[i..i + 8].try_into().unwrap());

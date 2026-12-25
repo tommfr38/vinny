@@ -3,6 +3,8 @@
 //! `vinny-locate <binary> --survey`: which of Vinny's hook points this build has.
 //! `vinny-locate <new binary> --rematch <old binary> <offset>...`: where each of the old
 //!   build's addresses is in the new one (the patch helper's matcher).
+//! `vinny-locate <new binary> --port <old binary> <offset>...`: the same, and what the function
+//!   really differs in once its addresses are worked out ("PROVEN": in nothing). Start a port here.
 //! `vinny-locate <binary> --lines <file>...`: the functions that name a source file
 //!   (their panic locations), by line: what survives an update, so where to look first.
 //! Offline: reads the file on disk, so it works without running Discord.
@@ -39,6 +41,7 @@ fn main() {
         }
         return;
     }
+    if needles.first().map(String::as_str) == Some("--port") { return port(&m, &needles[1], &needles[2..]); }
     if needles.first().map(String::as_str) == Some("--rematch") {
         let old_file = std::fs::read(&needles[1]).unwrap_or_else(|e| { eprintln!("{}: {e}", needles[1]); std::process::exit(1) });
         let old = MachO::parse(&old_file).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
@@ -178,5 +181,38 @@ fn main() {
         let fns = refs.functions_using(&m, n.as_bytes());
         println!("{n:?}: {} occurrence(s), used by {} function(s): {}", at.len(), fns.len(),
             fns.iter().take(if std::env::var_os("ALL").is_some() { usize::MAX } else { 8 }).map(|f| format!("{:#x}", f - m.text_base)).collect::<Vec<_>>().join(" "));
+    }
+}
+
+/// One line per address: old, new, then PROVEN, "calls" (only addresses nothing vouches for),
+/// "fields" (other numbers or registers), "code" (another length), data or lost; details below it.
+fn port(m: &MachO, old_path: &str, offsets: &[String]) {
+    let old_file = std::fs::read(old_path).unwrap_or_else(|e| { eprintln!("{old_path}: {e}"); std::process::exit(1) });
+    let old = MachO::parse(&old_file).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(1) });
+    let index = vinny_hook::rematch::index(m);
+    let mut map = vinny_hook::rematch::propagate(&old, m, &index, 12);
+    let data: Vec<u64> = offsets.iter().map(|x| old.text_base + u64::from_str_radix(x.trim_start_matches("0x"), 16).expect("hex offset")).collect();
+    vinny_hook::rematch::between(&old, m, &mut map, &data);
+    let (o, n) = (|a: u64| a - old.text_base, |a: u64| a - m.text_base);
+    for offset in offsets {
+        let v = u64::from_str_radix(offset.trim_start_matches("0x"), 16).expect("hex offset");
+        let at = old.text_base + v;
+        let text = old.section("__TEXT", "__text").unwrap();
+        if at < text.addr || at >= text.addr + text.size {
+            println!("{v:#x} {}", map.get(&at).map_or("? data".into(), |u| format!("{:#x} data", n(*u))));
+            continue;
+        }
+        let Some(f) = old.function_of(at) else { println!("{v:#x} ? lost"); continue };
+        let Some(&g) = map.get(&f) else { println!("{v:#x} ? lost (in {:#x})", o(f)); continue };
+        let Some(d) = vinny_hook::rematch::differences(&old, f, m, g, &map) else {
+            let (a, b, l) = vinny_hook::rematch::likeness(&old, f, m, g);
+            println!("{v:#x} {} code ({a} -> {b} bytes, {:.0}% alike, function {:#x} -> {:#x})", if at == f { format!("{:#x}", n(g)) } else { "?".into() }, l * 100.0, o(f), n(g));
+            continue;
+        };
+        let kind = if !d.real.is_empty() { "fields" } else if !d.unproven.is_empty() { "calls" } else { "PROVEN" };
+        println!("{v:#x} {:#x} {kind}{}", n(g + (at - f)), if at == f { String::new() } else { format!(" (in {:#x} -> {:#x})", o(f), n(g)) });
+        if at != f { continue; }
+        for (i, x, y) in d.real.iter().take(24) { println!("    +{i:#x}: {x:08x} -> {y:08x}"); }
+        for (i, t, u) in d.unproven.iter().take(24) { println!("    +{i:#x}: {:#x} -> {:#x} ?", o(*t), n(*u)); }
     }
 }

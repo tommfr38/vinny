@@ -1,7 +1,7 @@
 //! Translate's "Translate" dialog (Vencord's `TranslateModal`), its button in the message bar
 //! (drawn by `composer.rs`), and the question asked once when that button turns Auto Translate on.
 //!
-//! Stable 2.0.101989; research and what is a guess: `vault/Research/Translate Dialog.md`.
+//! Stable 2.0.102170; research and what is a guess: `vault/Research/Translate Dialog.md`.
 //!
 //! - **Drawn** over the window like Vinny's other dialogs, by the root's draw (`question.rs`).
 //! - **Changes** are saved at once, through the settings page's own rows (`native.rs`), which

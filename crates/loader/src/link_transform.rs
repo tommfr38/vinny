@@ -3,18 +3,18 @@
 //! rules). Only the drawing changes: the message, its cache and what you copy or edit keep
 //! the text that was sent.
 //!
-//! Stable 2.0.101989 (`vault/Research/FakeNitro Transform.md`, measured on 2.0.101652; the
+//! Stable 2.0.102170 (`vault/Research/FakeNitro Transform.md`, measured on 2.0.101652; the
 //! addresses here and their proof: `vault/Research/Port 989 Emoji.md`). Discord's caching parser
-//! `+0xd719dc4 (out, cache, key, &text, flag)` parses every message text the chat shows: a
+//! `+0xd71a804 (out, cache, key, &text, flag)` parses every message text the chat shows: a
 //! cached result is used only while its text equals the text given, so a different text is
-//! parsed afresh (measured: the parse core `+0xd740870` saw a new message's 13 bytes,
+//! parsed afresh (measured: the parse core `+0xd7412b0` saw a new message's 13 bytes,
 //! 2026-12-18). What is drawn comes from the chat model's preparers (`prepare.rs`):
 //! `+0x7b19a20`, `+0x7b1c2f4` and `+0x7b1ca88` each call the parser through a small wrapper;
 //! a message preview (search results) parses its text in `+0x3a312a8`. The view-data builder
 //! `+0xa90e054` (`list_hub.rs`) parses the same texts for its own use; rewriting only there
 //! changed nothing on screen (2026-12-18).
 //!
-//! A reply's quote parses its message's text in `+0xd6e1d14` (measured 2026-12-18); only the
+//! A reply's quote parses its message's text in `+0xd6e2754` (measured 2026-12-18); only the
 //! reply quote's own call chain into it counts ([`QUOTE_PARSE`]).
 //!
 //! Vinny replaces the caching parser. When the function that called the parser's wrapper is
@@ -29,7 +29,7 @@
 //!
 //! The embed under a transformed link (Vencord's `shouldIgnoreEmbed`): the main preparer maps
 //! each of the message's embeds to what is drawn (`+0x7ad7c90`, collected by `+0x7af5b9c`),
-//! and an embed for which `+0xd6e2144 (embed) -> bool` is true is drawn as nothing (Discord
+//! and an embed for which `+0xd6e2b84 (embed) -> bool` is true is drawn as nothing (Discord
 //! uses it for some "article" embeds). Vinny replaces that check: an embed
 //! [`hides_embed`] says to hide is hidden, else Discord's answer stands. The message comes
 //! from the collect's frame (the preparer's x20, saved there), and is used only when the
@@ -38,9 +38,9 @@
 //! (`Arc<str>`) at `+0x1d8`.
 //!
 //! A reply's quote (and a message preview built the same way) asks
-//! `+0xd6e21d8 (message) -> bool` whether the message is only a link to its one image or GIF
+//! `+0xd6e2c18 (message) -> bool` whether the message is only a link to its one image or GIF
 //! embed; if so the quote says "Click to see attachment" (`REPLY_QUOTE_NO_TEXT_CONTENT`) and
-//! not the text. Its callers are the quote builders (`+0xd6e1d14`, `+0xd6df660`, both under
+//! not the text. Its callers are the quote builders (`+0xd6e2754`, `+0xd6e00a0`, both under
 //! the reply quote of `+0x7afd77c`). Vencord's transform reaches the reply preview too, so a
 //! message whose text Vinny rewrites isn't "only a link" (measured 2026-12-18: one call when
 //! a reply to an emoji link was drawn, answer 1).
@@ -58,34 +58,34 @@ use vinny_hook::inline::safe_read;
 type Range = (u64, u64, u64);
 
 /// Discord's caching parser (whole function).
-const CACHED_PARSE: Range = (0xd719dc4, 0xd71a8fc, 0x1e1acfb9217f1460);
+const CACHED_PARSE: Range = (0xd71a804, 0xd71b33c, 0x210c3a391bee73bc);
 /// The functions whose parses are drawn (whole functions): the chat model's three
 /// preparers, the chat's view-data builder, and a message preview's text (search results;
 /// `ui/content.rs`, `chat/message/preview.rs`).
 const DRAWERS: [Range; 5] = [
-    (0x7b19a20, 0x7b1c014, 0x2dc84e7faaba6abe),
-    (0x7b1c2f4, 0x7b1ca88, 0xa75c2cc07dc557d8),
-    (0x7b1ca88, 0x7b1cde8, 0xfdd9a3629555690b),
-    (0xa90e054, 0xa911794, 0x2fe0501920cfc4bb),
-    (0x3a312a8, 0x3a315fc, 0x090a1b94e367950a),
+    (0x7b19a20, 0x7b1c014, 0x872f406854c08f65),
+    (0x7b1c2f4, 0x7b1ca88, 0xa5d7d7b69fe155ce),
+    (0x7b1ca88, 0x7b1cde8, 0x8911f0a5e9a1d055),
+    (0xa90e054, 0xa911794, 0x71c7d0802e085ff1),
+    (0x3a312a8, 0x3a315fc, 0xcdea0abd086fca1d),
 ];
-/// A reply's quote: the quote builder `+0xd6e1d14` (whole function) parses its message's text
-/// through `+0xd6c1040` (handed to it as a function) and the wrapper `+0xd71aa54`. It is also
-/// reached from `+0xd6de6fc` (a vtable's view, not identified), so only the reply quote's own
-/// chain counts: the return addresses above the wrapper's, into `+0xd6c1040`, the builder and
-/// `+0xd6e0534` (the reply quote of the preparers `+0x7afd77c` and `+0x7b1c2f4`).
-const QUOTE_BUILDER: Range = (0xd6e1d14, 0xd6e1fec, 0x0d56bfff85eb7b25);
-const QUOTE_PARSE: [u64; 3] = [0xd6c10fc, 0xd6e1eec, 0xd6e0570];
+/// A reply's quote: the quote builder `+0xd6e2754` (whole function) parses its message's text
+/// through `+0xd6c1a80` (handed to it as a function) and the wrapper `+0xd71b494`. It is also
+/// reached from `+0xd6df13c` (a vtable's view, not identified), so only the reply quote's own
+/// chain counts: the return addresses above the wrapper's, into `+0xd6c1a80`, the builder and
+/// `+0xd6e0f74` (the reply quote of the preparers `+0x7afd77c` and `+0x7b1c2f4`).
+const QUOTE_BUILDER: Range = (0xd6e2754, 0xd6e2a2c, 0xfae3e6b697a61d01);
+const QUOTE_PARSE: [u64; 3] = [0xd6c1b3c, 0xd6e292c, 0xd6e0fb0];
 /// The return addresses above the image-link check when the reply quote asks.
-const QUOTE_CHECK: [u64; 2] = [0xd6e1fa4, 0xd6e0570];
+const QUOTE_CHECK: [u64; 2] = [0xd6e29e4, 0xd6e0fb0];
 /// Return addresses looked at above the parser: its wrapper's, then up to three callers'.
 const DEPTH: usize = 4;
 /// "Is this embed drawn as nothing" (whole function), and the two functions above it whose
 /// frames are read: the per-embed map and its collect.
-const EMBED_HIDDEN: Range = (0xd6e2144, 0xd6e219c, 0x57dcfd79060a0ea3);
-const EMBED_MAP: Range = (0x7ad7c90, 0x7ad7ef0, 0xfa73c84b0df45727);
-const EMBED_COLLECT: Range = (0x7af5b9c, 0x7af5c48, 0xe25b20de8b13d366);
-/// The return addresses above `+0xd6e2144` when the main preparer asks: into the map, into
+const EMBED_HIDDEN: Range = (0xd6e2b84, 0xd6e2bdc, 0x57dcfd79060a0ea3);
+const EMBED_MAP: Range = (0x7ad7c90, 0x7ad7ef0, 0xd77fc0ecd3207384);
+const EMBED_COLLECT: Range = (0x7af5b9c, 0x7af5c48, 0xa741f928035ce7f5);
+/// The return addresses above `+0xd6e2b84` when the main preparer asks: into the map, into
 /// the collect, into the preparer.
 const EMBED_CALLERS: [u64; 3] = [0x7ad7de8, 0x7af5c08, 0x7b1a150];
 /// The collect saves the preparer's x20 (the message) here, below its frame record.
@@ -98,7 +98,7 @@ const CONTENT: u64 = 0x1d8;
 /// "Is this message only a link to its picture" (whole function), and where it reads a
 /// forward's text instead of the message's: `[message+0x218]` with bytes `+0x60` set and
 /// `+0x61` == 1, and `[message+0x158]` set, take the text at `[message+0x150]` `+0x28`.
-const IMAGE_LINK_ONLY: Range = (0xd6e21d8, 0xd6e2404, 0x712ef0af7b476e22);
+const IMAGE_LINK_ONLY: Range = (0xd6e2c18, 0xd6e2e44, 0xd950568df06d9a01);
 const FORWARD: u64 = 0x218;
 const FORWARD_KIND: u64 = 0x60;
 const SNAPSHOT_SET: u64 = 0x158;
@@ -210,7 +210,7 @@ unsafe extern "C" fn image_link_only(message: u64) -> bool {
     only
 }
 
-/// The text `+0xd6e21d8` parses: a forward's (a borrowed `(ptr, len)`), else the message's own.
+/// The text `+0xd6e2c18` parses: a forward's (a borrowed `(ptr, len)`), else the message's own.
 unsafe fn quoted_text(message: u64) -> Option<[u64; 2]> {
     let word = |at: u64| -> Option<u64> { Some(u64::from_le_bytes(safe_read(at, 8)?.try_into().ok()?)) };
     let forward = word(message.checked_add(FORWARD)?)?;
@@ -372,14 +372,14 @@ mod tests {
         let base = 0x1_0000_0000u64;
         let mut stack = [0u64; 6];
         let at = stack.as_mut_ptr() as u64;
-        stack[0] = at + 16; stack[1] = base + 0xd71baa4; // the wrapper's return address
+        stack[0] = at + 16; stack[1] = base + 0xd71c4e4; // the wrapper's return address
         stack[2] = at + 32; stack[3] = base + 0x7b19bc8; // the preparer, past the wrapper
         stack[4] = 0;       stack[5] = base + 0x3801930;
         let addrs = return_addresses(&unsafe { records(at) });
-        assert_eq!(addrs, vec![base + 0xd71baa4, base + 0x7b19bc8, base + 0x3801930]);
+        assert_eq!(addrs, vec![base + 0xd71c4e4, base + 0x7b19bc8, base + 0x3801930]);
         assert!(drawn(&addrs, base));
         // The outbox's parse: no drawing function above it.
-        assert!(!drawn(&[base + 0xd71c418, base + 0xbcfa32c, base + 0xbcf7efc], base));
+        assert!(!drawn(&[base + 0xd71ce58, base + 0xbcfa1ac, base + 0xbcf7d7c], base));
         // The wrapper's own return address doesn't count, even if it were in range.
         assert!(!drawn(&[base + 0x7b19bc8], base));
         // A record that doesn't go up the stack ends the walk.
@@ -397,12 +397,12 @@ mod tests {
         assert!(!addrs.is_empty() && addrs.iter().all(|&a| a != 0), "{addrs:x?}");
     }
 
-    /// Needs the frozen copy of stable 2.0.101989.
+    /// Needs the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn the_parsers_are_the_frozen_builds() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for r in DRAWERS.iter().chain([&CACHED_PARSE, &EMBED_HIDDEN, &EMBED_MAP, &EMBED_COLLECT, &IMAGE_LINK_ONLY, &QUOTE_BUILDER]) {
             assert_eq!(crate::settings_menu::section_hash(&m, *r), Some(r.2), "+{:#x}", r.0);
@@ -416,28 +416,28 @@ mod tests {
         let calls = |from: u64, to: u64| -> Vec<u64> { (from..to).step_by(4).filter_map(|off| { let w = word(off); (w >> 26 == 0b100101 || w >> 26 == 0b000101).then(|| (off as i64 + (((w & 0x03ff_ffff) << 6) as i32 >> 6) as i64 * 4) as u64) }).collect() };
         // Each wrapper (whole function) calls the caching parser itself; the short entries set
         // an option, or only bridge the distance, and go on into one of them.
-        let wrappers = [(0xd71ba24, 0xd71bb84), (0xd71bb8c, 0xd71bcb0), (0xd71bcb0, 0xd71bdc8), (0xd71bf6c, 0xd71c080), (0xd71c208, 0xd71c380), (0xd71c39c, 0xd71c58c)];
+        let wrappers = [(0xd71c464, 0xd71c5c4), (0xd71c5cc, 0xd71c6f0), (0xd71c6f0, 0xd71c808), (0xd71c9ac, 0xd71cac0), (0xd71cc48, 0xd71cdc0), (0xd71cddc, 0xd71cfcc)];
         for (a, b) in wrappers { assert!(calls(a, b).contains(&CACHED_PARSE.0), "+{a:#x}"); }
-        let entries = [(0xd71b250, 0xd71b258, 0xd71ba24), (0xd71b288, 0xd71b290, 0xd71bb8c), (0xd71bb84, 0xd71bb8c, 0xd71c208), (0xd71c380, 0xd71c388, 0xd71c39c), (0x7c21738, 0x7c2173c, 0xd71ba24), (0x7c2173c, 0x7c21740, 0xd71c39c)];
+        let entries = [(0xd71bc90, 0xd71bc98, 0xd71c464), (0xd71bcc8, 0xd71bcd0, 0xd71c5cc), (0xd71c5c4, 0xd71c5cc, 0xd71cc48), (0xd71cdc0, 0xd71cdc8, 0xd71cddc), (0x7c21760, 0x7c21764, 0xd71c464), (0x7c21764, 0x7c21768, 0xd71cddc)];
         for (a, b, to) in entries { assert_eq!(calls(a, b), vec![to], "+{a:#x}"); }
         let reach = |r: Range| calls(r.0, r.1).into_iter().filter(|c| wrappers.iter().any(|w| w.0 == *c) || entries.iter().any(|e| e.0 == *c)).count();
         // Every drawer parses through one of them, and the outbox's caller isn't a drawer.
         for r in DRAWERS { assert!(reach(r) > 0, "+{:#x}", r.0); }
-        // The reply quote's chain: the wrapper `+0xd71aa54` calls the caching parser;
-        // `+0xd6c1040` calls the wrapper; the builder calls `+0xd6c1040` through a register
-        // (blr); `+0xd6e0534` calls the builder, and is called by the two preparers.
+        // The reply quote's chain: the wrapper `+0xd71b494` calls the caching parser;
+        // `+0xd6c1a80` calls the wrapper; the builder calls `+0xd6c1a80` through a register
+        // (blr); `+0xd6e0f74` calls the builder, and is called by the two preparers.
         let call_at = |ret: u64| calls(ret - 4, ret).first().copied();
-        assert!(calls(0xd71aa54, 0xd71ab6c).contains(&CACHED_PARSE.0));
-        assert_eq!(call_at(QUOTE_PARSE[0]), Some(0xd71aa54));
+        assert!(calls(0xd71b494, 0xd71b5ac).contains(&CACHED_PARSE.0));
+        assert_eq!(call_at(QUOTE_PARSE[0]), Some(0xd71b494));
         assert_eq!(word(QUOTE_PARSE[1] - 4) & 0xffff_fc1f, 0xd63f_0000, "blr");
         assert!((QUOTE_BUILDER.0..QUOTE_BUILDER.1).contains(&QUOTE_PARSE[1]));
         assert_eq!(call_at(QUOTE_PARSE[2]), Some(QUOTE_BUILDER.0));
         assert_eq!(call_at(QUOTE_CHECK[0]), Some(IMAGE_LINK_ONLY.0));
         assert_eq!(QUOTE_CHECK[1], QUOTE_PARSE[2]);
-        assert_eq!(calls(0x7afd77c, 0x7afe85c).iter().filter(|&&c| c == 0xd6e0534).count(), 1);
-        assert!(calls(0x7b1c2f4, 0x7b1ca88).contains(&0xd6e0534));
+        assert_eq!(calls(0x7afd77c, 0x7afe85c).iter().filter(|&&c| c == 0xd6e0f74).count(), 1);
+        assert!(calls(0x7b1c2f4, 0x7b1ca88).contains(&0xd6e0f74));
         assert!(DEPTH >= 4);
-        assert!(!DRAWERS.iter().any(|r| (r.0..r.1).contains(&0xbcfa32c)));
+        assert!(!DRAWERS.iter().any(|r| (r.0..r.1).contains(&0xbcfa1ac)));
         // The embed check's callers: each return address follows a call of the next one down.
         assert_eq!(call_at(EMBED_CALLERS[0]), Some(EMBED_HIDDEN.0));
         assert_eq!(call_at(EMBED_CALLERS[1]), Some(EMBED_MAP.0));
@@ -455,9 +455,9 @@ mod tests {
         // `quoted_text` does: ldr x21, [x0, #0x218]; ldrb w8, [x21, #0x60]; ldrb w8, [x21, #0x61];
         // ldr x9, [x20, #0x158]; ldp x8, x1, [x20, #0x1d8]; ldr x8, [x20, #0x150];
         // ldp x0, x1, [x8, #0x28].
-        assert!(calls(0xd6e1d14, 0xd6e1fec).contains(&IMAGE_LINK_ONLY.0));
-        assert!(calls(0xd6df660, 0xd6df864).contains(&IMAGE_LINK_ONLY.0));
-        let reads = [(0xd6e21f0, 0xf9410c15), (0xd6e21f8, 0x394182a8), (0xd6e2200, 0x394186a8), (0xd6e2204, 0xf940ae89), (0xd6e2214, 0xa95d8688), (0xd6e238c, 0xf940aa88), (0xd6e2390, 0xa9428500)];
+        assert!(calls(0xd6e2754, 0xd6e2a2c).contains(&IMAGE_LINK_ONLY.0));
+        assert!(calls(0xd6e00a0, 0xd6e02a4).contains(&IMAGE_LINK_ONLY.0));
+        let reads = [(0xd6e2c30, 0xf9410c15), (0xd6e2c38, 0x394182a8), (0xd6e2c40, 0x394186a8), (0xd6e2c44, 0xf940ae89), (0xd6e2c54, 0xa95d8688), (0xd6e2dcc, 0xf940aa88), (0xd6e2dd0, 0xa9428500)];
         for (off, w) in reads { assert_eq!(word(off), w, "+{off:#x}"); }
         assert_eq!((FORWARD, FORWARD_KIND, SNAPSHOT_SET, SNAPSHOT, SNAPSHOT_TEXT, CONTENT), (0x218, 0x60, 0x158, 0x150, 0x28, 0x1d8));
     }

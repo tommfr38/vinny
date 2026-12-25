@@ -1,6 +1,6 @@
 //! Vencord's `TranslationAccessory`: a translation drawn under its message.
 //!
-//! Stable 2.0.101989 (`vault/Research/Translate Row.md`). Discord's row renderer
+//! Stable 2.0.102170 (`vault/Research/Translate Row.md`). Discord's row renderer
 //! builds a message as a column: name, text, then its accessories (attachments,
 //! embeds, reactions, thread). The last thing it calls for that column is
 //! `+0x669a98c (column, &args) -> column`, which adds "Only you can see this" to
@@ -163,55 +163,55 @@ unsafe fn parse(text: &str) -> Option<Box<Tree>> {
     })
 }
 
-// What Discord's code is, stable 2.0.101989. "How to find again" is in the note.
+// What Discord's code is, stable 2.0.102170. "How to find again" is in the note.
 
 /// (column, &[`Args`]) -> column: the end of a message. Replaced.
-const END: Range = (0x669a98c, 0x669aa40, 0xc8599add6c551c8b);
+const END: Range = (0x669a98c, 0x669aa40, 0xa2f60f5b88ced261);
 /// Text -> [`Parsed`].
-const PARSE: Range = (0x7aed5b8, 0x7aed90c, 0x0821108b3d50e008);
-const TREE_DROP: Range = (0x64dc0bc, 0x64dc0f8, 0x989183461c307c39);
-const USERS_DROP: Range = (0x3813c50, 0x3813c8c, 0x0bf2084b3cacff00);
+const PARSE: Range = (0x7aed5b8, 0x7aed90c, 0x083f30e3297627fa);
+const TREE_DROP: Range = (0x64dc0bc, 0x64dc0f8, 0x683da7234b516b44);
+const USERS_DROP: Range = (0x3813c50, 0x3813c8c, 0x20f8108fa407b206);
 /// (&tree, message id, env, &[`TextStyle`], mark, leading, 0, hang) -> box.
-const RICH_TEXT: Range = (0x69a2908, 0x69a2f7c, 0x4adcbe995f4bc73f);
+const RICH_TEXT: Range = (0x69a2908, 0x69a2f7c, 0xeeeb566243e33edd);
 /// (&SharedString moved in, &message moved in, env) -> box: Discord's "Dismiss" link.
-const LINK: Range = (0x656a314, 0x656a498, 0x06de3ec08627ba44);
+const LINK: Range = (0x656a314, 0x656a498, 0x60a9b34ddae91c36);
 /// (box) -> box: messages from inside it become the app's.
 const MAP: Range = (0x68b7d74, 0x68b7d78, 0xd0b89d9b0486c9e1);
 /// (box, &[`Icon`]) -> box.
-const ICON: Range = (0x72b9974, 0x72b9a18, 0x8eb888936df7317c);
+const ICON: Range = (0x72b9974, 0x72b9a18, 0x41630e18e8e7d93d);
 /// (box) -> box: italic.
-const ITALIC: Range = (0x67d8be8, 0x67d8c38, 0x1339d2a19672eb55);
+const ITALIC: Range = (0x67d8be8, 0x67d8c38, 0xc304b1ada2083217);
 /// (box, name) -> box: the name its insides are told apart by.
-const NAME: Range = (0x66fd188, 0x66fd258, 0x005c4ca589fc7cb8);
+const NAME: Range = (0x66fd188, 0x66fd258, 0x4900a16e1e6b3829);
 /// (text) -> a SharedString of its own.
-pub(crate) const STRING: Range = (0xab8832c, 0xab883bc, 0x95beb5fc2ea55859);
+pub(crate) const STRING: Range = (0xab8832c, 0xab883bc, 0xb770313be5f4926e);
 /// (&mut box) -> its style.
-pub(crate) const STYLE: Range = (0x928800c, 0x92880a8, 0x4de8205615f7fa30);
+pub(crate) const STYLE: Range = (0x928800c, 0x92880a8, 0x9654f00339c6e474);
 /// Not called, but relied on.
 const RELIED: &[Range] = &[
-    (0x674fd74, 0x6753124, 0x8b7c3ddf4a822b7c), // the row renderer: END's only caller, its args
-    (0x6561944, 0x65620b8, 0xd978fc69d82a92f7), // a bio: how PARSE is called, and what is dropped
-    (0x66944f8, 0x66946b8, 0x73e1ad08d87a8132), // a forwarded text: how RICH_TEXT is called
-    (0x69a20e8, 0x69a2294, 0xe599f1beac1fcff4), // RICH_TEXT's inside
-    (0x64b84d4, 0x64b892c, 0xed526a597656c8ba), // the ephemeral line, which uses LINK
-    (0x666f134, 0x666f3d0, 0x4ee6adcad890b54d), // where it does
-    (0x7f445f4, 0x7f44744, 0xb28611f933d52746), // LINK's click: the message moved into an Rc
-    (0x68b7d10, 0x68b7d74, 0x6da9eb03901ad950), // MAP: how the click becomes the toolbar's message
-    (0x68e4f98, 0x68e5068, 0xb94a3ab9cad0453e),
+    (0x674fd74, 0x6753124, 0xc6e2322df17b85e4), // the row renderer: END's only caller, its args
+    (0x6561944, 0x65620b8, 0x3df3c576e6f8fd0a), // a bio: how PARSE is called, and what is dropped
+    (0x66944f8, 0x66946b8, 0x6ef0206e5c7cc258), // a forwarded text: how RICH_TEXT is called
+    (0x69a20e8, 0x69a2294, 0xdaa9d97817a685eb), // RICH_TEXT's inside
+    (0x64b84d4, 0x64b892c, 0xd92211ff9c079fca), // the ephemeral line, which uses LINK
+    (0x666f134, 0x666f3d0, 0xe135cb70872f0aa5), // where it does
+    (0x7f44618, 0x7f44768, 0x9f63ac8ac7d4b8fc), // LINK's click: the message moved into an Rc
+    (0x68b7d10, 0x68b7d74, 0x30149abc6dedd902), // MAP: how the click becomes the toolbar's message
+    (0x68e4f98, 0x68e5068, 0x3802b0ebe918eb28),
     (0x690b6b8, 0x690b6d8, 0xc0dc0c8ba10a55ce),
-    (0x68f961c, 0x68f976c, 0x6bc3811fe918ab37),
+    (0x68f961c, 0x68f976c, 0x864c4b988a7c2245),
     (0x7a7e5f4, 0x7a7e670, 0x3edac4225d0ec281),
-    (0x695bad4, 0x695c698, 0x427e262fa1de833b), // copies the message: the kind byte as it is
-    (0x7f24c88, 0x7f24f44, 0x4a2df3e975d8d479), // drops it: nothing to free in this variant
-    (0x7b143dc, 0x7b144a4, 0x7b55d7e7679c92bf), // PARSE's two halves
-    (0xd7410a8, 0xd74118c, 0x93a6c1c56231659e),
+    (0x695bad4, 0x695c698, 0x650b1148f6033ece), // copies the message: the kind byte as it is
+    (0x7f24cac, 0x7f24f68, 0x61ba759a4a757f6c), // drops it: nothing to free in this variant
+    (0x7b143dc, 0x7b144a4, 0x5b4e309905edc2b1), // PARSE's two halves
+    (0xd741ae8, 0xd741bcc, 0xe8da0703450a6e86),
     (0x7af73ec, 0x7af73f8, 0x012a72735a56d1ad), // the drops' insides
     (0x67a33c0, 0x67a33cc, 0x9ac266c4a04a0bca),
-    (0x7af7678, 0x7af76f8, 0xf50299fc1d5665f9),
+    (0x7af7678, 0x7af76f8, 0x24419d38be8878b1),
     (0x3cc41c8, 0x3cc41d4, 0x1c5f999a56cd5c07),
 ];
 /// Where "icons/Language.svg" is said, and its number: what Discord's own translate action shows.
-const ICON_PATH: (u64, &str) = (0x152c15e9, "icons/Language.svg");
+const ICON_PATH: (u64, &str) = (0x152c21e9, "icons/Language.svg");
 const ICON_NUMBER: u16 = 0x178;
 
 /// What [`END`] gets in x1.
@@ -399,12 +399,12 @@ mod tests {
         assert!(!ANY.load(Ordering::Relaxed) && with_store(|s| s.order.is_empty()));
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in [END, PARSE, TREE_DROP, USERS_DROP, RICH_TEXT, LINK, MAP, ICON, ITALIC, NAME, STRING, STYLE].into_iter().chain(RELIED.iter().copied()) {
             assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0);

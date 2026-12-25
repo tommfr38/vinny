@@ -3,7 +3,7 @@
 //! Research and hook recipe: `vault/Research/Easy Ports - Look.md`.
 //!
 //! Discord picks a status's colour and its shape separately, and the shape in
-//! three places (stable 2.0.101989) [V]:
+//! three places (stable 2.0.102170) [V]:
 //! - `+0xa1199e4(status, on a phone, size)` draws it: disc, moon, bar, ring, the
 //!   streaming triangle, or a phone for somebody online on one;
 //! - `+0xa0cae5c(out, size, status, on a phone, typing)` gives the numbers for
@@ -20,14 +20,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering, fence};
 /// A function of this build: where it starts and ends, and its code's FNV-1a.
 type Range = (u64, u64, u64);
 
-const SHAPE: Range = (0xa1199e4, 0xa119c48, 0xd4c2c6ec744299b6);
-const MORPH: Range = (0xa0cae5c, 0xa0cb324, 0x11dbdf12a5cecaae);
-const PAINT_SVG: Range = (0xaa07998, 0xaa07e18, 0x244bfb1680f7c604);
+const SHAPE: Range = (0xa1199e4, 0xa119c48, 0x21c69bc83fb7b3f1);
+const MORPH: Range = (0xa0cae5c, 0xa0cb324, 0x03d0a1a6e0300e9e);
+const PAINT_SVG: Range = (0xaa07998, 0xaa07e18, 0xab99ed910c18ceee);
 /// Called: frees a `SharedString`'s text when nobody else has it.
 const FREE_TEXT: Range = (0x4995a90, 0x4995ac0, 0xae0d7c14bea5834d);
 /// Relied on: who calls the first two (the shape by kind, and the status that
 /// changes), and with what.
-const BY_KIND: Range = (0xa118fec, 0xa119168, 0xee9c2fc9d483e5df);
+const BY_KIND: Range = (0xa118fec, 0xa119168, 0xd8b7f1c264afba3f);
 const GUARDS: [Range; 5] = [SHAPE, MORPH, PAINT_SVG, FREE_TEXT, BY_KIND];
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -262,12 +262,12 @@ mod tests {
         assert_eq!(APP.load(Ordering::Relaxed), 9);
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in [SHAPE, MORPH, PAINT_SVG] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

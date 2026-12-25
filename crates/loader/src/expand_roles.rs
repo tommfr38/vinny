@@ -3,7 +3,7 @@
 //!
 //! Research and hook recipe: `vault/Research/Easy Ports - Look.md`.
 //!
-//! A profile popout (stable 2.0.101989) keeps whether its roles are expanded in
+//! A profile popout (stable 2.0.102170) keeps whether its roles are expanded in
 //! one byte, false in a new popout and flipped by the button (`+0xc4e624`). It
 //! is read in three places [V]:
 //! - `+0x7565b6c(widths, count, fitting, expanded, …)`: which roles to show, and
@@ -23,12 +23,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 type Range = (u64, u64, u64);
 
 const FIT: Range = (0x7565b6c, 0x7565be8, 0x8b83673cc293a6f0);
-const BUTTON: Range = (0x73cb864, 0x73cbc18, 0xef44884b7f1d9be5);
+const BUTTON: Range = (0x73cb864, 0x73cbc18, 0x718503baf17aadce);
 /// Relied on: the click, the flip, and the popout's body, which reads the byte
 /// and hands it to the other two.
-const CLICK: Range = (0xc680e8, 0xc6880c, 0x7b9acc61d709bfc5);
-const FLIP: Range = (0xc4e624, 0xc4e728, 0x81e5f3b3b83b4b05);
-const BODY: Range = (0xcc59e8, 0xccca0c, 0x3650bc1df72bcb42);
+const CLICK: Range = (0xc680e8, 0xc6880c, 0x2a2b5c4b80a91cca);
+const FLIP: Range = (0xc4e624, 0xc4e728, 0xcc0d28c06238f060);
+const BODY: Range = (0xcc59e8, 0xccca0c, 0xcfa46d11f48bc09c);
 const GUARDS: [Range; 5] = [FIT, BUTTON, CLICK, FLIP, BODY];
 
 /// In [`CLICK`], after which "expanded" picks the name for the statistics:
@@ -119,12 +119,12 @@ mod tests {
         assert!(!*PATCHED.lock().unwrap(), "not installed: nothing is patched");
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in [FIT, BUTTON] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

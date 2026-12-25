@@ -2,12 +2,12 @@
 //! `GET /auth/sessions` (each login's `id_hash` and device), not the gateway's
 //! live connections.
 //!
-//! Stable 2.0.101989. Discord asks for it itself when User Settings opens
+//! Stable 2.0.102170. Discord asks for it itself when User Settings opens
 //! (`desktop/discord-desktop-user-settings-view/src/account/mod.rs:144`
 //! through `ops/account.rs:313`; the route is `crates/http/src/routes/
-//! account.rs:208`, `+0xcf5564c`). Its reply is read by `+0xd03a844`, serde's
+//! account.rs:208`, `+0xcf5608c`). Its reply is read by `+0xd03b284`, serde's
 //! "read a list of logins from bytes", the only caller of the `user_sessions`
-//! reader `+0xd06c04c`. Its x0 is the reply: {pointer, length, …}, measured
+//! reader `+0xd06ca8c`. Its x0 is the reply: {pointer, length, …}, measured
 //! 2026-12-18 (2874 bytes starting `{"user_sessions"`).
 //!
 //! A probe reads that reply as it goes by (Discord's call goes on untouched)
@@ -28,10 +28,10 @@ type Range = (u64, u64, u64);
 pub const EVENT: &str = "VINNY_AUTH_SESSIONS";
 
 /// serde's "read the login list from bytes" (whole function).
-const READ_LIST: Range = (0xd03a844, 0xd03a904, 0x59a4f3d7e57db63a);
+const READ_LIST: Range = (0xd03b284, 0xd03b344, 0xe28afef0aab6db6d);
 /// The `user_sessions` reader it calls, the only thing it reads.
 #[cfg(test)]
-const READ_SESSIONS: u64 = 0xd06c04c;
+const READ_SESSIONS: u64 = 0xd06ca8c;
 const PROBE: u64 = 213;
 /// A reply far larger than any login list isn't one.
 const LONGEST: u64 = 1 << 20;
@@ -103,12 +103,12 @@ mod tests {
         assert_eq!(logins(b"not json"), None);
     }
 
-    /// Needs the frozen copy of stable 2.0.101989.
+    /// Needs the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn the_reader_is_the_frozen_builds() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(crate::settings_menu::section_hash(&m, READ_LIST), Some(READ_LIST.2));
         vinny_hook::points::hookable(&m, m.text_base + READ_LIST.0).unwrap();

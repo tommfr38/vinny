@@ -3,7 +3,7 @@
 //!
 //! Research: `vault/Research/Easy Ports - App.md`.
 //!
-//! Stable 2.0.101989 [V] (`onboarding_flow.rs`): when the page gets to its cover (`+0x6417d78`
+//! Stable 2.0.102170 [V] (`onboarding_flow.rs`): when the page gets to its cover (`+0x6417d78`
 //! draws it), `+0x640b9b8` starts a task, `+0x642b6d8`. That waits on gpui's timer for 3 s, made
 //! at `+0x642b7a8` (`mov w1, #3`, the nanoseconds are 0), and then `+0x640b39c` goes on to the
 //! questions, if the cover is still there. The timer (`+0xab0aa28`) answers a time of 0 with a
@@ -19,13 +19,13 @@ use std::sync::Mutex;
 type Range = (u64, u64, u64);
 
 /// The task that waits; one word of it is changed.
-const WAIT: Range = (0x642b6d8, 0x642bae8, 0xeb0dc4c17fe262be);
+const WAIT: Range = (0x642b6d8, 0x642bae8, 0x79ce7633c8a90a46);
 /// Relied on: what starts it, what follows it, the cover, the timer and the wait for it.
-const START: Range = (0x640b9b8, 0x640bd9c, 0x840286f3eb69b614);
-const NEXT: Range = (0x640b39c, 0x640b55c, 0x47543d9d68ead8e1);
-const COVER: Range = (0x6417d78, 0x6418650, 0xde2ec1a923dc26b9);
+const START: Range = (0x640b9b8, 0x640bd9c, 0x2c6361997d14c1df);
+const NEXT: Range = (0x640b39c, 0x640b55c, 0xd1ba7e12f6b2cbd4);
+const COVER: Range = (0x6417d78, 0x6418650, 0xb8802b3da2b8309f);
 const TIMER: Range = (0xab0aa28, 0xab0aa9c, 0xe0396a34ca0de01b);
-const POLL: Range = (0xab7d4d8, 0xab7d658, 0x44fbbedba389a0b7);
+const POLL: Range = (0xab7d4d8, 0xab7d658, 0x1057996845fad6fa);
 const GUARDS: [Range; 6] = [WAIT, START, NEXT, COVER, TIMER, POLL];
 
 /// Where the seconds are.
@@ -82,12 +82,12 @@ mod tests {
         set(false);
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         let text = m.section("__TEXT", "__text").unwrap();

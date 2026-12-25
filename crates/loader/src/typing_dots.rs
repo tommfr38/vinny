@@ -2,12 +2,12 @@
 //!
 //! Research and hook recipe: `vault/Research/Easy Ports - Look.md`.
 //!
-//! All of Discord's typing dots (stable 2.0.101989) are timed by the same
+//! All of Discord's typing dots (stable 2.0.102170) are timed by the same
 //! settings (one round in 1.2 s, 2.4 s with reduced motion, a frame every 25 ms),
 //! handed to one of two functions that also ask for the next frame [V]:
 //! - `+0xa04f7c0(id, settings, window, app)` for the avatars' dots
 //!   (`+0xa2041e4`) and every other kind (`+0x99ff418`);
-//! - `+0x7fecb88` for the dots on a call's chat button (`+0x40109f4`).
+//! - `+0x7fecbac` for the dots on a call's chat button (`+0x40109f4`).
 //!
 //! Both answer "not running" at once, without asking for a frame, when a round
 //! takes no time. So while the plugin is on the first gets such settings, and
@@ -24,11 +24,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 /// A function of this build: where it starts and ends, and its code's FNV-1a.
 type Range = (u64, u64, u64);
 
-const ANIMATE: Range = (0xa04f7c0, 0xa04fa94, 0x310ce27f83bba680);
+const ANIMATE: Range = (0xa04f7c0, 0xa04fa94, 0x5f7422a80ba5fcec);
 /// The dots themselves: other kinds, avatars, call button.
-const DOTS: Range = (0x99ff418, 0x99ff68c, 0xdef4d93dc92bbba3);
-const AVATAR_DOTS: Range = (0xa2041e4, 0xa2046e8, 0xbbb835b91cc33159);
-const CALL_DOTS: Range = (0x40109f4, 0x4011648, 0xf5d2a0c9bed9a2c2);
+const DOTS: Range = (0x99ff418, 0x99ff68c, 0xd88b55b05e1f66a5);
+const AVATAR_DOTS: Range = (0xa2041e4, 0xa2046e8, 0xf549024bb6207280);
+const CALL_DOTS: Range = (0x40109f4, 0x4011648, 0x25c192434bf698f2);
 const GUARDS: [Range; 4] = [ANIMATE, DOTS, AVATAR_DOTS, CALL_DOTS];
 
 /// The dots' curve, which their settings point to and nothing else's do.
@@ -42,7 +42,7 @@ const PATCHES: [(u64, u32, u32); 3] = [
     (0xa20431c, 0x3600_0100, 0xd503_201f),
     // The call button's animation (bl): not running (mov w0, #0). Its arguments
     // are a text that is never freed and borrows.
-    (0x4010c24, 0x94ff_6fd9, 0x5280_0000),
+    (0x4010c24, 0x94ff_6fe2, 0x5280_0000),
 ];
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -166,12 +166,12 @@ mod tests {
         assert_eq!(*PATCHED.lock().unwrap(), [false; 3]);
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         vinny_hook::points::hookable(&m, m.text_base + ANIMATE.0).unwrap();

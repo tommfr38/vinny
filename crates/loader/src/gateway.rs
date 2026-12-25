@@ -1,11 +1,11 @@
 //! Gateway events: read out of Phoenix's event batches, and rewritten before
 //! Discord applies them.
 //!
-//! An event is 9 words (stable 2.0.101989, read in the code that builds it,
-//! `+0xce3b7ac`, and the code that frees it, `+0xba3a7a8`):
+//! An event is 9 words (stable 2.0.102170, read in the code that builds it,
+//! `+0xce3c1ec`, and the code that frees it, `+0xba3a4e8`):
 //! `[has seq (0/1; 2 = no event), seq, name.cap, name.ptr, name.len, ?, json tag, json, json.len]`.
 //! The name is a `String`. The JSON (the payload's "d") has three forms, told
-//! apart by the low byte of word 6 (`+0xce35e9c` reads them):
+//! apart by the low byte of word 6 (`+0xce368dc` reads them):
 //! 0 = its own text, pointer and length in words 7 and 8 (any payload up to
 //! 1 MB); 1 = word 7 points at a box `{cap, ptr, len, start, end}`, a slice of
 //! the whole payload (bigger ones); 2 = the same behind an `Arc` (16 bytes
@@ -14,13 +14,13 @@
 //! validated (an uppercase event name, JSON that starts with `{` or `[`), so a
 //! layout change yields no events instead of a crash.
 //!
-//! Order inside Discord's connection task (`+0xba37940`): "apply_batch"
-//! (`+0xbc68794`, `gateway.parse` here: the client in x0, the batch's first
+//! Order inside Discord's connection task (`+0xba37680`): "apply_batch"
+//! (`+0xbc68614`, `gateway.parse` here: the client in x0, the batch's first
 //! event in x1) loops over events, taking the next one from a queue or
 //! straight from the gateway's channel until the batch is full. For each it
-//! calls connection.rs's "dispatch" closure (`+0xba122b8`: the event in x1,
+//! calls connection.rs's "dispatch" closure (`+0xba12018`: the event in x1,
 //! x2 = 0 before applying, 1 after), and only then decides the kind from the
-//! name (`+0xde98b54`), reads the JSON and applies it. It returns a Vec of the
+//! name (`+0xde99594`), reads the JSON and applies it. It returns a Vec of the
 //! applied events, which `gateway.apply` (in x1) finishes. An event has one
 //! owner all the way: it is moved from x1 to the loop's next slot, to the
 //! loop's current slot (`sp+0x2a8`, the closure's x1) and into that Vec, so
@@ -56,7 +56,7 @@ fn name_of(w: &[u64; 9]) -> Option<String> {
 }
 
 /// Where an event's JSON text is: (address, length), as Discord's own
-/// `+0xce35e9c` finds it.
+/// `+0xce368dc` finds it.
 fn json_span(w: &[u64; 9]) -> Option<(u64, u64)> {
     let slice = |at: u64| {
         let b = safe_read(at, 4 * 8)?;
@@ -84,7 +84,7 @@ fn event_at(addr: u64) -> Option<(u64, String, String)> {
     Some((w[1], name_of(&w)?, json_of(&w)?))
 }
 
-/// Size of one event in the batch `gateway.apply` gets (stable 2.0.101989:
+/// Size of one event in the batch `gateway.apply` gets (stable 2.0.102170:
 /// the 9 words, then what applying it gave).
 const IN_BATCH: usize = 0xe8;
 /// The same, once known: set when the hooks go in, or (on a build they refuse)
@@ -417,7 +417,7 @@ fn handle(event: u64, wanted: &[String], at: &str, rewrite: Rewrite) {
     if asked { rewrite_at(event, name, json, at, rewrite); }
 }
 
-/// Discord is about to apply a batch (`+0xbc68794`, the client in x0, its
+/// Discord is about to apply a batch (`+0xbc68614`, the client in x0, its
 /// first event in x1): that event is settled here, before Discord takes its
 /// cache lock.
 pub fn parse(regs: &[u64; 9]) {
@@ -437,7 +437,7 @@ fn first(event: u64, wanted: &[String], rewrite: Rewrite) {
     SETTLED.with(|s| s.set(words(event).map(|w| (w[1], w[7]))));
 }
 
-/// The event connection.rs's dispatch closure (`+0xba122b8`) was called with,
+/// The event connection.rs's dispatch closure (`+0xba12018`) was called with,
 /// if it is about to be applied (x2 = 0; it is called again after, x2 = 1).
 fn about_to_apply(regs: &[u64; 9]) -> Option<u64> { (regs[2] == 0).then_some(regs[1]) }
 
@@ -485,16 +485,16 @@ pub fn apply(batch: u64) {
     }
 }
 
-/// Stable 2.0.101989, (start, end, FNV of its code): "apply_batch" (whole),
-const PARSE: (u64, u64, u64) = (0xbc68794, 0xbc6b300, 0xa0e42caf0bd28b55);
+/// Stable 2.0.102170, (start, end, FNV of its code): "apply_batch" (whole),
+const PARSE: (u64, u64, u64) = (0xbc68614, 0xbc6b180, 0xb2c536571b230207);
 /// the gateway task's call to it (the client, the first event, the closures),
-const PARSE_CALL: (u64, u64, u64) = (0xba3c278, 0xba3c3bc, 0x32e3f5da506953ec);
+const PARSE_CALL: (u64, u64, u64) = (0xba3bfb8, 0xba3c0fc, 0x190d0d6a40f97f33);
 /// the per-event "dispatch" closure its loop calls (whole),
-const DISPATCH: (u64, u64, u64) = (0xba122b8, 0xba12424, 0xa5754ddbb4072390);
+const DISPATCH: (u64, u64, u64) = (0xba12018, 0xba12184, 0x5755dc1fe5e56167);
 /// how an event's JSON is read (its three forms),
-const JSON: (u64, u64, u64) = (0xce35e9c, 0xce35f84, 0xea2476d81d022cdf);
+const JSON: (u64, u64, u64) = (0xce368dc, 0xce369c4, 0x84a6f9843e5257cf);
 /// and how it is freed (form 0: the pointer, through the system `free`).
-const JSON_DROP: (u64, u64, u64) = (0xb97d4cc, 0xb97d59c, 0xcf16f4fdf5a8617b);
+const JSON_DROP: (u64, u64, u64) = (0xb97d218, 0xb97d2e8, 0x62314ae4048287b0);
 
 /// Hooks the parse step and its per-event closure, if this is the build
 /// Vinny knows. `ids` are two free probe ids (parse, dispatch).
@@ -829,12 +829,12 @@ mod tests {
         assert_eq!(got, ["MESSAGE_CREATE", "TYPING_START"], "the one without an object is passed over");
         for e in &events { free_all(&[e[3], e[7]]); }
     }
-    /// Needs the frozen copy of stable 2.0.101989 (`--ignored`).
+    /// Needs the frozen copy of stable 2.0.102170 (`--ignored`).
     #[test]
     #[ignore]
     fn the_guards_fit_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let fits = |file: &[u8], r: (u64, u64, u64)| crate::settings_menu::section_hash(&vinny_hook::macho::MachO::parse(file).unwrap(), r) == Some(r.2);
         let (base, text) = { let m = vinny_hook::macho::MachO::parse(&file).unwrap(); let t = m.section("__TEXT", "__text").unwrap(); (m.text_base, m.data.as_ptr() as usize - file.as_ptr() as usize + t.offset as usize - (t.addr - m.text_base) as usize) };
         for r in [PARSE, PARSE_CALL, DISPATCH, JSON, JSON_DROP] {
@@ -847,7 +847,7 @@ mod tests {
         for at in [PARSE.0, DISPATCH.0] { vinny_hook::points::hookable(&m, base + at).unwrap(); }
         let word = |off: u64| u32::from_le_bytes(file[text + off as usize..][..4].try_into().unwrap());
         let calls = |from: u64, to: u64| word(from) >> 26 == 0b100101 && (from as i64 + (((word(from) << 6) as i32) >> 6) as i64 * 4) as u64 == to;
-        assert!(calls(0xba3c39c, PARSE.0), "the connection task calls it");
+        assert!(calls(0xba3c0dc, PARSE.0), "the connection task calls it");
     }
 
     /// What keeping a purged message rests on (`vault/Research/Bulk Deletes.md`):
@@ -856,14 +856,14 @@ mod tests {
     #[test]
     #[ignore]
     fn the_delete_reducer_is_the_one_read() {
-        const REDUCER: (u64, u64, u64) = (0xe2570a8, 0xe259a40, 0x657aef5f0393b7ed);
+        const REDUCER: (u64, u64, u64) = (0xe257ae8, 0xe25a480, 0xd0fac611e5f6f63c);
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(crate::settings_menu::section_hash(&m, REDUCER), Some(REDUCER.2));
         // Discord's table of handlers: {name, length, function}.
         let data = |off: u64, n: usize| { let vm = m.text_base + off; let s = m.sections.iter().find(|s| s.addr <= vm && vm < s.addr + s.size).unwrap(); let at = (s.offset as u64 + vm - s.addr) as usize; file[at..at + n].to_vec() };
-        for (row, name) in [(0x1a802890, "MESSAGE_DELETE"), (0x1a8028a8, "MESSAGE_DELETE_BULK")] {
+        for (row, name) in [(0x1a802930, "MESSAGE_DELETE"), (0x1a802948, "MESSAGE_DELETE_BULK")] {
             let r = data(row, 24);
             assert_eq!(&data(word(&r, 0) & 0xffff_ffff, word(&r, 1) as usize)[..], name.as_bytes());
             assert_eq!(word(&r, 2) & 0xffff_ffff, REDUCER.0, "{name}");

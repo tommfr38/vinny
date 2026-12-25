@@ -1,5 +1,5 @@
 //! Redrawing every cached view of Discord's windows once: gpui's
-//! `Window::refresh` (stable 2.0.101989, `+0xaa135e0`).
+//! `Window::refresh` (stable 2.0.102170, `+0xaa135e0`).
 //!
 //! A message row's notify marks the row and the views above it changed, not
 //! the views inside it, so a cached child (the reaction bar: its own views,
@@ -30,22 +30,22 @@ use std::time::Duration;
 
 use vinny_hook::inline::safe_read;
 
-/// Stable 2.0.101989, (start, end, FNV of its code): `Window::refresh`,
-const REFRESH: (u64, u64, u64) = (0xaa135e0, 0xaa13634, 0x3138d70b6868bbe5);
+/// Stable 2.0.102170, (start, end, FNV of its code): `Window::refresh`,
+const REFRESH: (u64, u64, u64) = (0xaa135e0, 0xaa13634, 0xe5da98b4f1a120f2);
 /// `set_dirty` (it tail-calls; it wakes the platform for a frame),
-const SET_DIRTY: (u64, u64, u64) = (0xa9d5d28, 0xa9d5f00, 0xcff40b236921362c);
+const SET_DIRTY: (u64, u64, u64) = (0xa9d5d28, 0xa9d5f00, 0xbececf7ab3c387a2);
 /// the cached prepaint that reads `refreshing`, the view prepaint that calls it,
 /// `dirty_views.contains`,
-const CACHED_PREPAINT: (u64, u64, u64) = (0xaa1c4c4, 0xaa1fe9c, 0xfa2f2f160a849e8d);
-const VIEW_PREPAINT: (u64, u64, u64) = (0xaa15104, 0xaa167cc, 0xda0e5bc00ee3484a);
+const CACHED_PREPAINT: (u64, u64, u64) = (0xaa1c4c4, 0xaa1fe9c, 0x27aecdf5d8cc9d51);
+const VIEW_PREPAINT: (u64, u64, u64) = (0xaa15104, 0xaa167cc, 0x36bf44a277000892);
 const DIRTY_CONTAINS: (u64, u64, u64) = (0xa92c5dc, 0xa92c6e4, 0x2407d822007d6c58);
 /// `flush_effects` (the window slots' layout), `is_paint` (the phase),
-const FLUSH_EFFECTS: (u64, u64, u64) = (0xa9e3e30, 0xa9e62f0, 0x5afff5210584c1b9);
-const IS_PAINT: (u64, u64, u64) = (0xa9dd81c, 0xa9dd85c, 0x504756c53f3cd051);
+const FLUSH_EFFECTS: (u64, u64, u64) = (0xa9e3e30, 0xa9e62f0, 0x5234c0168526d2b4);
+const IS_PAINT: (u64, u64, u64) = (0xa9dd81c, 0xa9dd85c, 0x5474f364629848e4);
 /// notify (the same App), the draw and `draw_roots` (where the phase is set).
-const NOTIFY: (u64, u64, u64) = (0xa9e8e0c, 0xa9e9438, 0x843e186f7f39e559);
-const DRAW: (u64, u64, u64) = (0xaa0db40, 0xaa1305c, 0x796221cf7f476244);
-const DRAW_ROOTS: (u64, u64, u64) = (0xa9f67f4, 0xa9fbf1c, 0x86e5bf949e952c63);
+const NOTIFY: (u64, u64, u64) = (0xa9e8e0c, 0xa9e9438, 0xae773ede3239888a);
+const DRAW: (u64, u64, u64) = (0xaa0db40, 0xaa1305c, 0x672140a9ad7eb370);
+const DRAW_ROOTS: (u64, u64, u64) = (0xa9f67f4, 0xa9fbf1c, 0xbc17a96a425f7f98);
 const GUARDS: [(u64, u64, u64); 10] = [REFRESH, SET_DIRTY, CACHED_PREPAINT, VIEW_PREPAINT, DIRTY_CONTAINS, FLUSH_EFFECTS, IS_PAINT, NOTIFY, DRAW, DRAW_ROOTS];
 
 const APP_WINDOWS: u64 = 0x108;
@@ -210,12 +210,12 @@ mod tests {
         assert!(live(&[]).is_empty());
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         // What the reads rest on, decoded: refresh's loads and store, the slot walk.

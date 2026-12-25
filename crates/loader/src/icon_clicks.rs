@@ -1,5 +1,5 @@
 //! ViewIcons: a click on an avatar, a banner or a group's icon opens it in Discord's viewer.
-//! Stable 2.0.101989; `vault/Research/Menu Plugins - Icons.md`.
+//! Stable 2.0.102170; `vault/Research/Menu Plugins - Icons.md`.
 //!
 //! A box's click message goes to the handler of the surface the box is in, by many ways (mouse,
 //! keyboard, accessibility), and that handler panics on a message of another type than its own.
@@ -31,16 +31,16 @@ use crate::who_reacted::styled;
 type Range = (u64, u64, u64);
 
 /// `(node) -> node`: the hand as the mouse pointer.
-const CURSOR: Range = (0x9d9ffdc, 0x9da00ac, 0xb4a04d45e26e441e);
+const CURSOR: Range = (0x9d9ffdc, 0x9da00ac, 0x0fc27ec1afa65ac2);
 /// `(node) -> node`: a click on it sends `()`; `(node, &message) -> node`: one of the surface's
 /// messages, for the start of a DM, the top of a DM, and the large card.
-const PRESS: Range = (0x9c4f498, 0x9c4f594, 0x7079667d5d4536eb);
-const DM_PRESS: Range = (0x6700da4, 0x6700ea8, 0x21976ddea6bb19cb);
-const TOP_PRESS: Range = (0x66fe828, 0x66fe968, 0x5d8a21089416622f);
-const CARD_PRESS: Range = (0x75255b4, 0x75256ec, 0xa97ef996d2baecba);
+const PRESS: Range = (0x9c4f498, 0x9c4f594, 0x7bda87fb71fb74f9);
+const DM_PRESS: Range = (0x6700da4, 0x6700ea8, 0xfad6dc611c5be3f4);
+const TOP_PRESS: Range = (0x66fe828, 0x66fe968, 0x603e2d0c4c4f7a5d);
+const CARD_PRESS: Range = (0x75255b4, 0x75256ec, 0xb538c13fe1231104);
 /// The start of a group has none: its messages are one byte, 0 to 2. A box's data, made unique, has
 /// the message's `Rc<dyn Any>` at [`MESSAGE_SLOT`]; this is the vtable.
-const UNIQUE: Range = (0x9d01204, 0x9d012d0, 0xbdc7beb43f2a3699);
+const UNIQUE: Range = (0x9d01204, 0x9d012d0, 0x0a90b958e92e56d6);
 const MESSAGE_SLOT: u64 = 0x90;
 const GROUP_MESSAGE: u64 = 0x1a161f78;
 const GROUP_TOKEN: u8 = 0xfd;
@@ -50,18 +50,18 @@ const GROUP_TOKEN: u8 = 0xfd;
 const TOKEN: u64 = 0xd649_4e4e_5949_434f;
 /// `(handler, &message, window, app)`, what all messages of a type end in: the start of a DM, the
 /// start of a group, the top of a DM.
-const HANDLERS: [Range; 3] = [(0x17dc8d4, 0x17dcbd0, 0xbc9215879d3b650f), (0x17dbcdc, 0x17dbe1c, 0x8104d5c3c13e90c6), (0x5173c0c, 0x5173f64, 0xdf8f920d5dabc6ff)];
+const HANDLERS: [Range; 3] = [(0x17dc8d4, 0x17dcbd0, 0x65b0f4c63f2c53d8), (0x17dbcdc, 0x17dbe1c, 0x28cd81a22b56428c), (0x5173c0c, 0x5173f64, 0xc7df4707aadb0b34)];
 /// In the group's handler: the group.
 const HANDLER_GROUP: u64 = 0x20;
 /// The large card's `(handler, &Rc<dyn Any> message, window, app)`, and its messages' vtable.
 const CARD_HANDLER: Range = (0x7362e2c, 0x7362e98, 0xc744203d19767787);
 const CARD_MESSAGE: u64 = 0x1a1e6b08;
 /// `(&Rc<dyn ..>)`: frees it, after its last count is taken away.
-const DROP_RC: Range = (0xab26afc, 0xab26ba8, 0x6f977ae12f6d7e74);
+const DROP_RC: Range = (0xab26afc, 0xab26ba8, 0xf0d6b29959b29fda);
 
 /// `(view, profile, window, cx)`, the top of a profile's popup and side panel; `(id, node, handler
 /// or 0, its vtable) -> element`, a surface; it takes the id and the node over.
-const PROFILE_TOP: Range = (0xcb88fc, 0xcbc2ac, 0x3bda0686ce36182e);
+const PROFILE_TOP: Range = (0xcb88fc, 0xcbc2ac, 0x7e4c6c845480cea2);
 const SURFACE: Range = (0x74b6938, 0x74b696c, 0x864d2a0ee9687749);
 /// In the view: the server's id after whether there is one, the user's, where it is shown (2: beside
 /// a DM), and what is being edited (`u64::MAX`: nothing).
@@ -73,66 +73,66 @@ const BESIDE_DM: u8 = 2;
 const BANNER: u64 = 0x4d8;
 const BANNER_ADDRESSES: [u64; 2] = [0x108, 0xa8];
 /// The names of those two surfaces, and of the large card's banner.
-const BANNER_HOST: (u64, &str) = (0x10a1a02d, "profile-banner-host");
-const AVATAR_HOST: (u64, &str) = (0x10a1a1bb, "profile-avatar-host");
-const CARD_BANNER: (u64, &str) = (0x1354427e, "profile-card-banner");
+const BANNER_HOST: (u64, &str) = (0x10a1ac3d, "profile-banner-host");
+const AVATAR_HOST: (u64, &str) = (0x10a1adcb, "profile-avatar-host");
+const CARD_BANNER: (u64, &str) = (0x13544e7e, "profile-card-banner");
 
 /// `(props, ..)`, the top of the large card; `(node, name, length) -> node`.
-const CARD: Range = (0x7499200, 0x749a090, 0xc72fead2ae453dea);
-const NAMED: Range = (0x742f088, 0x742f13c, 0x5c2acf755777604a);
+const CARD: Range = (0x7499200, 0x749a090, 0xfbb66873b22b0a07);
+const NAMED: Range = (0x742f088, 0x742f13c, 0x3a3a5d629edd4771);
 const PROPS_BANNER: u64 = 0x150;
 /// `(user, whether there is a server, server, window, app)`: "View Profile Picture".
 const VIEW_PICTURE: Range = (0x922a790, 0x922a804, 0x68d38499e14f08a6);
 
 /// `(node, args) -> node`: the picture beside a DM's name on top.
-const TOP_ICON: Range = (0x6692194, 0x6692678, 0x73591443cc37120b);
+const TOP_ICON: Range = (0x6692194, 0x6692678, 0xb2f77f5c42cf7731);
 /// In the args: where the picture's address is, which goes to the avatar as it is.
 const TOP_ADDRESS: u64 = 0x18;
 /// `(data, window, app) -> element` (x8), the top of a group, with the group's id; `(title, picture
 /// or 0) -> title`, called in it; `(node, handler, its vtable) -> node`, a click there.
-const GROUP_TOP: Range = (0x5202b0c, 0x5202fb0, 0x6dbbfe7ce258d820);
+const GROUP_TOP: Range = (0x5202b0c, 0x5202fb0, 0x7729dcdd1251f0eb);
 const GROUP_ID: u64 = 0x38;
-const GROUP_PICTURE: Range = (0x511cca0, 0x511cd80, 0x51b73ffbbf7bb224);
-const GROUP_PRESS: Range = (0x519cde4, 0x519cf14, 0x7d5582765ab4fc95);
+const GROUP_PICTURE: Range = (0x511cca0, 0x511cd80, 0xe4230142bc9cb516);
+const GROUP_PRESS: Range = (0x519cde4, 0x519cf14, 0x802dad09932d7a89);
 /// `(data, prebuilt picture, ..) -> node` and `(data, ..) -> node`: the start of a DM and a group.
-const DM_START: Range = (0x672a558, 0x672ab78, 0xd19579ddd93ea35c);
+const DM_START: Range = (0x672a558, 0x672ab78, 0xeb693105d6e68244);
 const DM_ADDRESS: u64 = 0x98;
-const GROUP_START: Range = (0x655c198, 0x655cae4, 0xdd6b0bc74a40f83e);
+const GROUP_START: Range = (0x655c198, 0x655cae4, 0x8896e0f2e33ad33e);
 /// `(spec, env) -> node`: an avatar, and a pile of them; `(node, prebuilt) -> node`.
-const AVATAR: Range = (0x98e6824, 0x98e6b24, 0xa0c869f5cb580c0c);
-const PILE: Range = (0x648a5c0, 0x648a7c8, 0x5b9a2a7d6b6e60be);
-const PREBUILT: Range = (0x65b3e6c, 0x65b3f2c, 0x5d99d72841577311);
+const AVATAR: Range = (0x98e6824, 0x98e6b24, 0xaf1145fa4a31c942);
+const PILE: Range = (0x648a5c0, 0x648a7c8, 0x47eed6588f450bb4);
+const PREBUILT: Range = (0x65b3e6c, 0x65b3f2c, 0xcc1fcc32a3eb7785);
 
 /// Not called; what the layouts above come from.
 const PROFILE_RELIED: [Range; 6] = [
-    (0xa8a4e10, 0xa8a5640, 0xa08960394fce8e05), // makes the banner's addresses
+    (0xa8a4e10, 0xa8a5640, 0x1104eec5da696709), // makes the banner's addresses
     (0xa8a1bec, 0xa8a1c58, 0xebd5aaf0bf719551), // reads them
-    (0xbcf4d8, 0xbcf5a0, 0x6eea86f236ef4fa1),   // the banner's node
-    (0xbcf2c8, 0xbcf4d8, 0x714b193ae5e9be5d),   // the avatar's, whose click is `()`
-    (0x9bb94ec, 0x9bb9634, 0x3c79934c69863b05), // checks for `()`, then calls the handler
-    (0x9b3cf24, 0x9b3cfd4, 0x56e731236b508f79), // puts that around the handler
+    (0xbcf4d8, 0xbcf5a0, 0x1365a88ffd43be8f),   // the banner's node
+    (0xbcf2c8, 0xbcf4d8, 0xef2046dceeb0b1ac),   // the avatar's, whose click is `()`
+    (0x9bb94ec, 0x9bb9634, 0xa724ad6d05d8b67c), // checks for `()`, then calls the handler
+    (0x9b3cf24, 0x9b3cfd4, 0x0c4798bbdfdbc30d), // puts that around the handler
 ];
 const CHAT_RELIED: [Range; 9] = [
-    (0x17e5208, 0x17e54e4, 0x20f270d5eb6e6d32), // the start of a group, with its handler
-    (0x17e6380, 0x17e7d98, 0x20950deff2209e90), // the start of a DM, with its handler
-    (0x672aea8, 0x672bcd0, 0xca2aa8234bea0db2), // the start of a DM's data
-    (0x6763f6c, 0x6764d44, 0x3922c56176499cdc), // the top of a DM
+    (0x17e5208, 0x17e54e4, 0x87a263c1032b461c), // the start of a group, with its handler
+    (0x17e6380, 0x17e7d98, 0xd28e511a680ae43a), // the start of a DM, with its handler
+    (0x672aea8, 0x672bcd0, 0x3473029fa0dde5fa), // the start of a DM's data
+    (0x6763f6c, 0x6764d44, 0x6652e34acd041c78), // the top of a DM
     (0x65e10d0, 0x65e114c, 0x0301bb2a16b8d473), // the only checks for the three types
     (0x65e1054, 0x65e10d0, 0xcb09b4972831394d),
-    (0x65e0df0, 0x65e0e80, 0x760f1c7ef01826c2),
+    (0x65e0df0, 0x65e0e80, 0x9a04ceca35211552),
     (0x66407f8, 0x664083c, 0xbbbc007045eed2bf), // frees a message of the top
     (0x6692090, 0x66920c8, 0xb4932546d5f33636), // Discord's own click there
 ];
 const GROUP_TOP_RELIED: [Range; 4] = [
-    (0x510c2b0, 0x510c8c4, 0x27baf8c6f65b4349), // the title, whose own click is "Edit Group"
-    (0x96eec28, 0x96eed7c, 0x0e28c91fe1dd6407), // the only checks for the type; both call the handler
-    (0x9b39d90, 0x9b39ee8, 0xb3f3b8819ff34775),
+    (0x510c2b0, 0x510c8c4, 0x8e527b8f87731cb3), // the title, whose own click is "Edit Group"
+    (0x96eec28, 0x96eed7c, 0x37a3732bf6c21354), // the only checks for the type; both call the handler
+    (0x9b39d90, 0x9b39ee8, 0x8f4a617b45785ede),
     (0x50e3118, 0x50e3134, 0x33da0d85c93611c8), // frees a message
 ];
 const CARD_RELIED: [Range; 3] = [
-    (0x744e118, 0x744e1a8, 0x9fe3c9eb280331ee), // the only check for the type
+    (0x744e118, 0x744e1a8, 0xe80f9fd99d105617), // the only check for the type
     (0x747b9b4, 0x747ba04, 0xbcdbda911a5c90e5), // frees a message
-    (0x74292d8, 0x7429514, 0x6829776e5ce92281), // Discord's own click there
+    (0x74292d8, 0x7429514, 0x7971376fb42c58a8), // Discord's own click there
 ];
 
 /// What a click opens.
@@ -504,7 +504,7 @@ mod tests {
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let data = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let data = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&data).unwrap();
         let replaced: Vec<Range> = profiles().iter().chain(&cards()).chain(&pictures()).chain(&groups()).chain(&chats()).map(|r| r.0).collect();
         let noted: Vec<Range> = [PROFILE_NOTES, CARD_NOTES, GROUP_NOTES].concat().iter().map(|n| n.0).collect();

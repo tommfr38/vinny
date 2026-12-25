@@ -1,7 +1,7 @@
 //! What MessageClickActions needs of a clicked message, and what it has Discord
 //! do with it: open its editor, reply to it, delete it without asking.
 //!
-//! Stable 2.0.101989 (`vault/Research/Message Click Actions - Actions.md`).
+//! Stable 2.0.102170 (`vault/Research/Message Click Actions - Actions.md`).
 //! Discord has one function for everything its message toolbar, menus and rows
 //! do, [`ACTION`] `(&{pane, window, cx}, what, message id, flag)`. Vinny calls
 //! that, with the pane updated by gpui as for Discord's own clicks
@@ -31,13 +31,13 @@ use crate::question::{self, Waiting};
 type Range = (u64, u64, u64);
 
 /// `(&{pane, window, cx}, what, message id, flag)`: a message action.
-const ACTION: Range = (0x3af9fdc, 0x3afa4c0, 0x91903aaafe7f7bf6);
+const ACTION: Range = (0x3af9fdc, 0x3afa4c0, 0x4915f9030a270236);
 /// `(cx) -> what the pane's account has`, and `(that) -> &Client`.
-const STORE: Range = (0x3d06ea0, 0x3d06f2c, 0xf218e637aa17a800);
+const STORE: Range = (0x3d06ea0, 0x3d06f2c, 0xb58bd51cf4b4fd59);
 const CLIENT_REF: Range = (0x9567018, 0x9567020, 0x71e0d9b63650a972);
 /// `(cache, &message) -> 0 sent (or not loaded), 1 on its way, 2 failed`. Reads
 /// only the message's id and its channel's.
-const STATE: Range = (0xc657788, 0xc6578dc, 0xac523af596ae2437);
+const STATE: Range = (0xc6581c8, 0xc65831c, 0xd734bd383ab4290d);
 
 const CALLED: [Range; 8] = [ACTION, STORE, CLIENT_REF, STATE, LOCK, UNLOCK, CHANNEL, PERMISSIONS];
 
@@ -53,28 +53,28 @@ const RELIED_ON: [Range; 25] = [
     (0x3a00bf8, 0x3a00bfc, 0x608b8a3e6cdf7748),
     (0x3a00bfc, 0x3a00c00, 0x1f5a9485ffcad3ba),
     (0x3a00c08, 0x3a00c0c, 0x5200bc583496f660),
-    (0x3ca4a40, 0x3ca4bb4, 0xcdc009502910af8f),
-    (0x3ca3b5c, 0x3ca4438, 0x99bb36c61544a229),
+    (0x3ca4a40, 0x3ca4bb4, 0xec566de1d4d6bf29),
+    (0x3ca3b5c, 0x3ca4438, 0x7525c92c717325c8),
     (0x3ca2df4, 0x3ca2ed4, 0x84b07ae36981e138),
-    (0x3b06c8c, 0x3b06dd0, 0x3885b9c89111dbbf),
-    (0x3bea8ec, 0x3bea9e4, 0x370ffe76136c2d63), // the message in the pane's list
-    (0x39ccc2c, 0x39ccca8, 0x99dbe9d3c7e64363), // a row's own call of `ACTION`, with Shift; the pane's state
-    (0x39491c4, 0x3949c1c, 0x6a88adc71e44e329), // the row view's draw
-    (0x3bf45f8, 0x3bf5914, 0x644d82879c98210a), // the pane's list makes what a row is drawn with
-    (0x39dd840, 0x39ddc08, 0x4dc3ded33a71ee31), // a copy of that
-    (0x395adbc, 0x395ae34, 0xc0129c2de8409a51), // the end of that: the same for the list's and the row view's
-    (0x3af7944, 0x3af7a58, 0x8fd40aa5aa22ef03), // the use of its handle to the pane, and the pane's type
-    (0x3941af8, 0x3941bec, 0xd8ddf68e5c09b923), // the pane's state from a row
-    (0x39dc4bc, 0x39dc5b8, 0x14aef9c49ed5f2da), // "is this message being edited"
+    (0x3b06c8c, 0x3b06dd0, 0xdd9dfc9cd8169f2d),
+    (0x3bea8ec, 0x3bea9e4, 0x906afa3a5d6e6bea), // the message in the pane's list
+    (0x39ccc2c, 0x39ccca8, 0x97036b2678b32e4e), // a row's own call of `ACTION`, with Shift; the pane's state
+    (0x39491c4, 0x3949c1c, 0x8c390bdee95530ba), // the row view's draw
+    (0x3bf45f8, 0x3bf5914, 0x2fb10ce74428fad1), // the pane's list makes what a row is drawn with
+    (0x39dd840, 0x39ddc08, 0x08b0a49565e58474), // a copy of that
+    (0x395adbc, 0x395ae34, 0xedfa65e07fd37bc0), // the end of that: the same for the list's and the row view's
+    (0x3af7944, 0x3af7a58, 0xafcfe7ff06fc5e3d), // the use of its handle to the pane, and the pane's type
+    (0x3941af8, 0x3941bec, 0xa3295ab4ed596e05), // the pane's state from a row
+    (0x39dc4bc, 0x39dc5b8, 0x818e463cd88834ab), // "is this message being edited"
     (0xa8fbe7c, 0xa8fbf50, 0x8cc8c765ee083da6), // "may edit": you, the author, the types
-    (0xe22acf4, 0xe22aff8, 0x32f734acbcd6c170), // "may reply": the types, the flag, Send Messages (threads too)
-    (0xa8fc5a0, 0xa8fc5f0, 0x3d89a66db7aafa98), // "yours or your app's"
-    (0x3a07120, 0x3a072b0, 0xd8d3de81d3b7bea1), // Discord's own update of the pane from a row
-    (0x3a0e564, 0x3a0e614, 0xf5adb6cead688ca2), // "may delete without asking", for a failed message
+    (0xe22b734, 0xe22ba38, 0x74a7b867334f23d3), // "may reply": the types, the flag, Send Messages (threads too)
+    (0xa8fc5a0, 0xa8fc5f0, 0x2a999dc6bb91dd48), // "yours or your app's"
+    (0x3a07120, 0x3a072b0, 0xe1df759c439310fa), // Discord's own update of the pane from a row
+    (0x3a0e564, 0x3a0e614, 0x4fed229740470d03), // "may delete without asking", for a failed message
 ];
 
 /// `ACTION`'s jump table: a byte per action, times 4, from the place after it.
-const JUMPS: u64 = 0x10cc0c3f;
+const JUMPS: u64 = 0x10cc184f;
 const JUMPS_FROM: u64 = 0x3afa048;
 const REPLY: u8 = 0;
 const EDIT: u8 = 1;
@@ -228,7 +228,7 @@ struct Said { mine: bool, my_app: bool, replyable: bool }
 /// An id, which JSON has as text.
 fn id(v: &Value) -> Option<u64> { v.as_u64().or_else(|| v.as_str()?.parse().ok()).filter(|i| *i != 0) }
 
-/// The message types Discord lets you reply to (its "may reply", `+0xe22acf4`).
+/// The message types Discord lets you reply to (its "may reply", `+0xe22b734`).
 fn can_be_replied_to(kind: u64) -> bool { matches!(kind, 0 | 7 | 19 | 20 | 23..=25 | 32..=42 | 45 | 46 | 69) }
 
 fn said(json: &str, message: u64, me: u64) -> Option<Said> {
@@ -605,7 +605,7 @@ mod tests {
     #[ignore = "needs the frozen Discord"]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for r in relied_on() { assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0); }
         let mut flipped = ACTION;

@@ -4,14 +4,14 @@
 //!
 //! Research: `vault/Research/Better Folders - Actions.md`.
 //!
-//! Stable 2.0.101989 [V]:
-//! - Each client (account) keeps the ids of its open folders. `+0xbb33464` reads
-//!   them, `+0xbb33514` opens or closes one, `+0xbb333c8` closes all; each takes
+//! Stable 2.0.102170 [V]:
+//! - Each client (account) keeps the ids of its open folders. `+0xbb332e4` reads
+//!   them, `+0xbb33394` opens or closes one, `+0xbb33248` closes all; each takes
 //!   the client and its cache's lock, never a view.
 //! - The server list keeps a copy. It reads the ids again when told so
 //!   ([`changes`], `folder_sidebar.rs`).
 //! - `+0x94a8a2c` puts another place on screen, `+0x94a7b58` is the home button,
-//!   `+0xbc2dcd4` ends a session.
+//!   `+0xbc2db54` ends a session.
 //!
 //! The first two of those run inside an update of Discord's, so what they lead to
 //! is done right after it, on the main queue.
@@ -27,26 +27,26 @@ use crate::emoji_facts::{careful, word, Location, Lock, Locked, Unlock, CACHE_LO
 type Range = (u64, u64, u64);
 
 /// `(&client, x8: &mut Vec<u64>)`: the open folders' ids.
-const READ: Range = (0xbb33464, 0xbb33514, 0x076e72e46d6d2367);
+const READ: Range = (0xbb332e4, 0xbb33394, 0x2cf0975af5ed3e30);
 /// `(&mut Vec<u64>)`: frees it.
 const FREE: Range = (0x498b0dc, 0x498b0e8, 0x11a7d77019a5012b);
 /// `(&client, folder, open)`. Replaced.
-const SET: Range = (0xbb33514, 0xbb33714, 0x374e7b56b30ade52);
+const SET: Range = (0xbb33394, 0xbb33594, 0x70a0883d3958858b);
 /// `(&client)`.
-const CLOSE_ALL: Range = (0xbb333c8, 0xbb33464, 0xb1ce785d1b6d3802);
+const CLOSE_ALL: Range = (0xbb33248, 0xbb332e4, 0xef5602cab9704b8b);
 /// `(&mut PlaceModel, &Place, cx)`. Probed.
-const PLACE: Range = (0x94a8a2c, 0x94a8d08, 0x8186dccadee1b377);
+const PLACE: Range = (0x94a8a2c, 0x94a8d08, 0x6b21223fed35a966);
 /// `(&Place) -> (whether it has a server, the server)`.
 const PLACE_SERVER: Range = (0x94ae6b0, 0x94ae71c, 0x3d981baf1e4bbd82);
 /// `(&mut PlaceModel, cx)`. Probed.
-const HOME: Range = (0x94a7b58, 0x94a7bc8, 0xa7d034757647a13a);
+const HOME: Range = (0x94a7b58, 0x94a7bc8, 0x75ee127861aaac1a);
 /// `(&client, reason, &account)`. Probed.
-const SESSION_END: Range = (0xbc2dcd4, 0xbc2dd6c, 0xcf04b80036234fe0);
+const SESSION_END: Range = (0xbc2db54, 0xbc2dbec, 0xe738b6be1e3aa869);
 /// Relied on: who else changes the open folders, how a PlaceModel is laid out, and
 /// who reads the ordered folders in the cache.
-const TOGGLE: Range = (0xbb33390, 0xbb333c8, 0x340c0a64e93fcef9);
-const PLACE_NEW: Range = (0x94a88fc, 0x94a89d4, 0xc346569d51394408);
-const FILTER: Range = (0xb7ebc94, 0xb7ec088, 0x36e5049657d8af00);
+const TOGGLE: Range = (0xbb33210, 0xbb33248, 0x340c0a64e93fcef9);
+const PLACE_NEW: Range = (0x94a88fc, 0x94a89d4, 0xc51d79e509f9ca81);
+const FILTER: Range = (0xb7ebb94, 0xb7ebf88, 0xd864e925a13cd503);
 const GUARDS: [Range; 13] = [READ, FREE, SET, CLOSE_ALL, PLACE, PLACE_SERVER, HOME, SESSION_END, TOGGLE, PLACE_NEW, FILTER, LOCK, UNLOCK];
 
 /// In a PlaceModel: its client, and the place on screen until now.
@@ -303,12 +303,12 @@ mod tests {
         assert!(last.len() < 40);
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in [SET, PLACE, HOME, SESSION_END] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

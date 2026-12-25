@@ -148,35 +148,35 @@ static BUILDS: [PanelBuild; 3] = [PanelBuild {
     icon_names: [0x12974b46, 0x12976bcc],
     also: &[(0x8da827c, 0x8da8410, 0xc2fc1a16b707d643)],
 }, PanelBuild {
-    name: "Stable 2.0.101989",
-    pair: (0x72b24d0, 0x72b3844, 0xfabfe32832422c02),
-    new: (0x9cec8a0, 0x9cec99c, 0xb0cca9e0a494e036),
-    style: (0x72ce4e0, 0x72ce57c, 0x62e811670e76e188),
-    child: (0x72b9834, 0x72b98b4, 0x4f13c2872d202725),
-    icon: (0x72b9974, 0x72b9a18, 0x8eb888936df7317c),
-    id: (0x72b9778, 0x72b9834, 0x1b486698e4042c28),
+    name: "Stable 2.0.102170",
+    pair: (0x72b24d0, 0x72b3844, 0xfb8798981fd7fb4d),
+    new: (0x9cec8a0, 0x9cec99c, 0x5f033a997332c4b7),
+    style: (0x72ce4e0, 0x72ce57c, 0xa501a0e5255d18e4),
+    child: (0x72b9834, 0x72b98b4, 0xff9d7861cef7b894),
+    icon: (0x72b9974, 0x72b9a18, 0x41630e18e8e7d93d),
+    id: (0x72b9778, 0x72b9834, 0xde6201f0dff1a788),
     click: Click::Slot {
         at: 0x90,
-        set: (0x72cd538, 0x72cd644, 0x650620189bf9519f),
-        drop: (0x96b2f60, 0x96b32e4, 0xc5ff92f9fd973185),
-        free: (0x98403a4, 0x984040c, 0x67ff3a08805d12b6),
+        set: (0x72cd538, 0x72cd644, 0x7a37a89b7d06dd82),
+        drop: (0x96b2f60, 0x96b32e4, 0x987ee1cc7b850ca5),
+        free: (0x98403a4, 0x984040c, 0x97c79fae53bb5d54),
     },
-    unique: (0x9d01204, 0x9d012d0, 0xbdc7beb43f2a3699),
+    unique: (0x9d01204, 0x9d012d0, 0x0a90b958e92e56d6),
     hover: (0x9c46360, 0x9c46368, 0x80b959e133b183bc),
-    text: (0x9a5acc8, 0x9a5ad70, 0xabea647e8e3eb77e),
+    text: (0x9a5acc8, 0x9a5ad70, 0x62710b2b54332279),
     scaled: (0x4c4c464, 0x4c4c490, 0x1c3b0715f1f0e373),
     deliver: (0x6edb154, 0x6edb1f0, 0x8386896cb474b00b),
     message: 3,
-    read: (0xb814e4c, 0xb81500c, 0xcb2cad34b4b6d641),
-    place: Some((0x1a5674f8, (0xbc86f78, 0xbc86f8c, 0xdb33173db626e05f))),
-    write: (0xbd7d780, 0xbd7d7f8, 0xba71dca81bf634d6),
-    store: (0xbc73ac4, 0xbc73ad4, 0xe4fc3e516754011e),
-    setting: (0x16, 0x1a8186f0, 0x161740c8),
-    icon_names: [0x152c0f7a, 0x152c3000],
+    read: (0xb814c8c, 0xb814e4c, 0x8dbc523da584c758),
+    place: Some((0x1a5674f8, (0xbc86df8, 0xbc86e0c, 0xc65916b7b5cb784f))),
+    write: (0xbd7d580, 0xbd7d5f8, 0x6e7cf03107f2aebb),
+    store: (0xbc73944, 0xbc73954, 0x3501121df55a4eb1),
+    setting: (0x16, 0x1a818790, 0x16174948),
+    icon_names: [0x152c1b7a, 0x152c3c00],
     // What `hover` jumps to; the way a box goes back to the pool, with its own
     // copy of `drop`; the pool; the closure that shows `deliver`'s word order.
-    also: &[(0x9827354, 0x98274e8, 0xe3fcd80bc368f492), (0x9d0077c, 0x9d00c34, 0x15fdca77ce3f5d31),
-        (0x9b150ec, 0x9b15654, 0x164b5da510fcc1f4), (0x9b57798, 0x9b5794c, 0xde5213dcfaa9d74e),
+    also: &[(0x9827354, 0x98274e8, 0xbbdc5651f9c37508), (0x9d0077c, 0x9d00c34, 0x2261ea2cd1fabed2),
+        (0x9b150ec, 0x9b15654, 0x81dd3ff68bc5d364), (0x9b57798, 0x9b5794c, 0x4922bb25fc5f14f6),
         (0x6f27c64, 0x6f27c80, 0x98a4aeaa034d5633)],
 }];
 
@@ -777,7 +777,7 @@ mod tests {
     #[ignore]
     fn the_frozen_build_is_known() {
         let home = std::env::var("HOME").unwrap();
-        for (version, at) in [("2.0.101652", 1), ("2.0.101989", 2)] {
+        for (version, at) in [("2.0.101652", 1), ("2.0.102170", 2)] {
             let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-{version}/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
             let m = vinny_hook::macho::MachO::parse(&file).unwrap();
             assert_eq!(choose(&m), Ok(at), "{version}");

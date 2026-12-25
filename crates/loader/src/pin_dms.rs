@@ -1,4 +1,4 @@
-//! PinDMs in Discord's DM list, stable 2.0.101989. Research: vault `Research/Pin DMs.md`,
+//! PinDMs in Discord's DM list, stable 2.0.102170. Research: vault `Research/Pin DMs.md`,
 //! `Pin DMs - List.md` and `Pin DMs - Menus.md`.
 //!
 //! One function hands out the DM ids in the order shown (`+0x6fd1b90`). Vinny puts numbers no
@@ -33,31 +33,31 @@ type Range = (u64, u64, u64);
 
 /// Hooked: the pass before each draw, the ids in order, one row, the rows the keyboard can be on,
 /// and the unread counts the Alt+Shift keys go by.
-const PASS: Range = (0xfd022c, 0xfd05ec, 0xfdfba9c9728bbf6e);
-const IDS: Range = (0x6fd1b90, 0x6fd1c64, 0xfd13d0b1ee66aa4f);
-const ROW: Range = (0xfad050, 0xfad774, 0x1dd5a1f866ec3c69);
-const FOCUS: Range = (0xfa9b08, 0xfa9c28, 0x62c1563bae32d2ec);
-const COUNTS: Range = (0xa8b1b44, 0xa8b1cc8, 0x553418e2448f8d5b);
+const PASS: Range = (0xfd022c, 0xfd05ec, 0x95b644b67323f4ff);
+const IDS: Range = (0x6fd1b90, 0x6fd1c64, 0xefa248ae0e739d78);
+const ROW: Range = (0xfad050, 0xfad774, 0xe4d779cf0b498adc);
+const FOCUS: Range = (0xfa9b08, 0xfa9c28, 0xc712df182b39b5f7);
+const COUNTS: Range = (0xa8b1b44, 0xa8b1cc8, 0xd99fa702787dcc98);
 /// Called: where the window is, and that as a kind and an id (it takes the first's answer over);
 /// a number of pixels at the interface's size; the density of the sidebar.
-const PLACE: Range = (0x6fcb07c, 0x6fcb0f4, 0x1222cd0d23f797b0);
-const PLACE_ID: Range = (0xfcf018, 0xfcf21c, 0x17b76024179df0ae);
-const PIXELS: Range = (0xa729540, 0xa729570, 0xdc21037d150c6c5e);
-const DENSITY: Range = (0x9c68880, 0x9c688b0, 0xfac110c7a194b512);
+const PLACE: Range = (0x6fcb07c, 0x6fcb0f4, 0xb23fdb5ec2d14be6);
+const PLACE_ID: Range = (0xfcf018, 0xfcf21c, 0x4481095785eaf51f);
+const PIXELS: Range = (0xa729540, 0xa729570, 0x4c31a413ff0b5bbe);
+const DENSITY: Range = (0x9c68880, 0x9c688b0, 0x537fd2368741fd33);
 /// Relied on: the list's sync, the fixed rows and header, the index of a row to its id, the scroll
 /// to the selected DM, the page's state, its sections, the keys, and what leads to the pass.
 const RELIED: [Range; 11] = [
-    (0xfac1d8, 0xfacbe0, 0xa9833f2b7a4c5147),
-    (0xfaa97c, 0xfac1d8, 0xd3f000206180384e),
+    (0xfac1d8, 0xfacbe0, 0x786102aaab95a849),
+    (0xfaa97c, 0xfac1d8, 0xabc0c93cc2d3757d),
     (0xfacd38, 0xfacdfc, 0xfbdec657f6becba1),
     (0xfacdfc, 0xfacfc8, 0x383949f414f1eb23),
-    (0xf8879c, 0xf88be4, 0xec3d8cc47b86eb3e),
-    (0xfaa85c, 0xfaa904, 0x0dd21e162c0020a3),
-    (0x6fd41cc, 0x6fd4b44, 0x156f171ed780a188),
-    (0x71b2098, 0x71b2514, 0xb43d02a35724cd51),
-    (0x71125e4, 0x71128dc, 0x98dde0e2b6ec4533),
-    (0xfc2ef4, 0xfc30f4, 0xbd08b8d88d64671f),
-    (0x94b494c, 0x94b4c60, 0xf698cabde04b002f),
+    (0xf8879c, 0xf88be4, 0x5f7368455017287f),
+    (0xfaa85c, 0xfaa904, 0xbfd2bb50e7d0c4b4),
+    (0x6fd41cc, 0x6fd4b44, 0xd3e7793b42f3fdac),
+    (0x71b2098, 0x71b2514, 0x0a6222b697f2a0f6),
+    (0x71125e4, 0x71128dc, 0xb9231f8b7b5390ef),
+    (0xfc2ef4, 0xfc30f4, 0x3409fbc8b891fe3c),
+    (0x94b494c, 0x94b4c60, 0xb51ad6867813fcee),
 ];
 /// The thread-local the density is in, as the header asks for it.
 const DENSITY_KEY: u64 = 0x19d4a388;
@@ -665,12 +665,12 @@ mod tests {
         }
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in guards() { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in [PASS, IDS, ROW, FOCUS, COUNTS] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap(); }

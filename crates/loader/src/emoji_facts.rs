@@ -3,7 +3,7 @@
 //! channel, whether you have Nitro. For FakeNitro, which decides with it as
 //! Vencord's does ([`EmojiFacts`]).
 //!
-//! Stable 2.0.101989 (`vault/Research/Message Send.md`, "FakeNitro's facts"; addresses and
+//! Stable 2.0.102170 (`vault/Research/Message Send.md`, "FakeNitro's facts"; addresses and
 //! their proof: `vault/Research/Port 989 Emoji.md`).
 //! Discord answers such questions from its cache: one big struct behind a
 //! read/write lock. It may be taken at both hook points: before a message is
@@ -26,17 +26,17 @@ use vinny_hook::inline::safe_read;
 type Range = (u64, u64, u64);
 
 /// `(lock, &place in the source) -> guard`: takes the cache's lock for reading.
-pub(crate) const LOCK: Range = (0xc106ea4, 0xc106f9c, 0x5bdb0b11e258a3e4);
+pub(crate) const LOCK: Range = (0xc4a46a4, 0xc4a479c, 0x7c745359ae8f3037);
 /// `(&guard)`: gives it back.
-pub(crate) const UNLOCK: Range = (0xb924da0, 0xb924ee4, 0xb41568987a783739);
+pub(crate) const UNLOCK: Range = (0xb924ae0, 0xb924c24, 0x487d690b2b5eb915);
 /// `(channels, &channel id) -> &record`, or 0.
-pub(crate) const CHANNEL: Range = (0xe0e8794, 0xe0e88d8, 0x4c0eb9e88a69c9e4);
+pub(crate) const CHANNEL: Range = (0xe0e91d4, 0xe0e9318, 0x0f1376040cdfaea6);
 /// `(cache, channel id) -> bits`: your permissions there, 0 if Discord can't say.
-pub(crate) const PERMISSIONS: Range = (0xe162300, 0xe162b54, 0x6f1b6495c0605691);
+pub(crate) const PERMISSIONS: Range = (0xe162d40, 0xe163594, 0x1fe2b644e2fad9a8);
 /// `(cache, channel id, what for) -> Asking`.
-const ASKING: Range = (0xc6be228, 0xc6be334, 0x739ee376d5cf549f);
+const ASKING: Range = (0xc6bec68, 0xc6bed74, 0x739ee376d5cf549f);
 /// `(&Asking, server id) -> (ptr, length)`: your roles there.
-const MY_ROLES: Range = (0xc6d42f8, 0xc6d4414, 0x37a68411d1444f63);
+const MY_ROLES: Range = (0xc6d4d38, 0xc6d4e54, 0x92bf05429972f4f9);
 // "may use" `(&Asking, emoji's server, your roles there, their number, &emoji) -> answer`
 // belongs to `emoji_unlock.rs`, which checks it and hooks it; Vinny asks its original.
 
@@ -47,12 +47,12 @@ const CALLED: [Range; 6] = [LOCK, UNLOCK, CHANNEL, PERMISSIONS, ASKING, MY_ROLES
 /// name; your permissions in a server; a thread's channel; your Nitro; the emoji
 /// you may use from every server (which also takes the lock as Vinny does).
 const READ_ALIKE: [Range; 6] = [
-    (0x62da1a8, 0x62da32c, 0xceaca5bbebeb2c4f),
-    (0xc6b262c, 0xc6b2740, 0x4984551f546be564),
-    (0xe169d90, 0xe16a06c, 0x5ba4c53ec6be096c),
-    (0xde56478, 0xde566bc, 0x60253fe44e99fd9d),
-    (0xe130f40, 0xe1310b4, 0x9ca9e864adcad1e8),
-    (0xb842a48, 0xb842ec8, 0xa4bc33990ccac1cb),
+    (0x62da1a8, 0x62da32c, 0xb29951aefbc73964),
+    (0xc6b306c, 0xc6b3180, 0x066494676a2dbc7a),
+    (0xe16a7d0, 0xe16aaac, 0x0e240eb168b5d109),
+    (0xde56eb8, 0xde570fc, 0x60253fe44e99fd9d),
+    (0xe131980, 0xe131af4, 0x9ca9e864adcad1e8),
+    (0xb842888, 0xb842d08, 0x8b4d294285d1da60),
 ];
 
 /// The lock in the cache's allocation (the client's `+0x7d8`), and the cache
@@ -656,12 +656,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen
-    /// copy of stable 2.0.101989.
+    /// copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn these_are_the_functions_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         let mut other = file.clone();

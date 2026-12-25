@@ -1,7 +1,7 @@
 //! What ViewRaw shows: a message, channel, server, user, role or profile as Discord itself
 //! writes it to JSON, from its cache.
 //!
-//! Stable 2.0.101989; evidence, layouts and what each lacks: `vault/Research/Menu Plugins - Raw.md`.
+//! Stable 2.0.102170; evidence, layouts and what each lacks: `vault/Research/Menu Plugins - Raw.md`.
 //! Nothing here knows a record's fields. Discord's own serializers write them: the one that sends
 //! a channel on ([`CHANNEL_JSON`], a message's is in `cached_messages.rs`), and those that keep
 //! users, servers and profiles on disk. A server's comes from the copy Discord makes for its disk,
@@ -31,30 +31,30 @@ use crate::who_reacted::USER;
 type Range = (u64, u64, u64);
 
 /// `(&mut out, &Channel)`: a `String` with its JSON, or -1 and a boxed error. Threads and group DMs too.
-const CHANNEL_JSON: Range = (0xb9e10cc, 0xb9e119c, 0x1beef99b97587b06);
+const CHANNEL_JSON: Range = (0xb9e0e2c, 0xb9e0efc, 0xa525d0a5e19217cc);
 /// `(&record, &mut Serializer) -> boxed error, or 0`: serde_json's, of a user and of a profile.
-const USER_JSON: Range = (0xe6b1e44, 0xe6b2164, 0x1cb1fd18160c43e9);
-const PROFILE_JSON: Range = (0xe6714b8, 0xe67182c, 0x8aa64f9bb650fec5);
+const USER_JSON: Range = (0xe6b2884, 0xe6b2ba4, 0x6ff9c9c05bc40d26);
+const PROFILE_JSON: Range = (0xe671ef8, 0xe67226c, 0x6b4e23e564e765fd);
 /// `(&server's record) -> its copy for the disk`, through x8; that copy's serializer; and its drop.
-const SERVER_COPY: Range = (0xcacd974, 0xcace4a4, 0x8e81fac684f2126a);
-const SERVER_JSON: Range = (0xca87a38, 0xca87bec, 0xf93fdfea1ba61be6);
-const SERVER_DROP: Range = (0xcb0f9e0, 0xcb0ff4c, 0xf070b38991d4ad9a);
+const SERVER_COPY: Range = (0xcace3b4, 0xcaceee4, 0x99f68b5655cd2ff4);
+const SERVER_JSON: Range = (0xca88478, 0xca8862c, 0x7aa691a2f73d017c);
+const SERVER_DROP: Range = (0xcb10420, 0xcb1098c, 0xf59b8431d69bc885);
 
 const ALL: [Range; 12] = [LOCK, UNLOCK, CHANNEL, USER, FREE, FREE_ERROR, CHANNEL_JSON, USER_JSON, PROFILE_JSON, SERVER_COPY, SERVER_JSON, SERVER_DROP];
 
 /// Relied on, not called: Discord writing a cached channel; how it walks its profiles (keys beside
 /// values) and copies one to disk; its loop over a server's roles; and its own use of the server's three.
 const WITNESSES: [Range; 10] = [
-    (0xb8b986c, 0xb8b9db0, 0x457a481608b368ca),
-    (0xcb6d998, 0xcb6dbac, 0x6ae12a5c44982a91),
-    (0xe1bbac4, 0xe1bbadc, 0x693e7993b8a540fa),
-    (0xb7e8c60, 0xb7e8e04, 0x2e4d2a9fad4e97b2),
-    (0xcab6dc8, 0xcab6f00, 0x6e574769dfb7bfb3),
-    (0xcb015e4, 0xcb021e0, 0x54ad7f55a343c563),
+    (0xb8b95ac, 0xb8b9af0, 0xa5269f5425c4ec98),
+    (0xcb6e3d8, 0xcb6e5ec, 0xcef33c9762e7e500),
+    (0xe1bc504, 0xe1bc51c, 0x693e7993b8a540fa),
+    (0xb7e8b60, 0xb7e8d04, 0x45bc7fd5f0a718a9),
+    (0xcab7808, 0xcab7940, 0x9aa9bd0716d1dc25),
+    (0xcb02024, 0xcb02c20, 0xe9ae443b878b8942),
     (0x6b8b1bc, 0x6b8b1ec, 0x55596a873b13411d),
     (0x5c92ea8, 0x5c92f18, 0x6190a058653128bb),
-    (0xcae7e44, 0xcae8120, 0xcc3017e11988a63c),
-    (0xcb63ee0, 0xcb6429c, 0x21cda812cb284467),
+    (0xcae8884, 0xcae8b60, 0x5e2c456925fa2236),
+    (0xcb64920, 0xcb64cdc, 0xdbd428f1a03a32ae),
 ];
 
 const USERS: u64 = 0x3a90;
@@ -428,24 +428,24 @@ mod tests {
     #[test]
     fn nothing_without_discords_functions() { assert_eq!(read(&Of::User(1 << 40), None), None); }
 
-    /// `cargo test -p vinny-loader -- --ignored`: against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn this_is_the_code_it_relies_on() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for r in ALL.into_iter().chain(WITNESSES) { assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0); }
         let t = m.section("__TEXT", "__text").unwrap();
         let word = |off: u64| u32::from_le_bytes(file[(t.offset + m.text_base + off - t.addr) as usize..][..4].try_into().unwrap());
         let calls = |from: u64, to: u64| word(from) >> 26 == 0b100101 && (from as i64 + (((word(from) << 6) as i32) >> 6) as i64 * 4) as u64 == to;
-        assert!(calls(0xb8b9b50, CHANNEL_JSON.0), "Discord writes a channel with it");
+        assert!(calls(0xb8b9890, CHANNEL_JSON.0), "Discord writes a channel with it");
         // The walk over the profiles: a key is 0x18, empty at 2, a record 0x4a8, both lists' places.
-        assert_eq!([0xcb6d9d8, 0xcb6d9f0, 0xcb6d9cc, 0xcb6da10, 0xcb6da1c].map(word),
+        assert_eq!([0xcb6e418, 0xcb6e430, 0xcb6e40c, 0xcb6e450, 0xcb6e45c].map(word),
             [0x9100_6318, 0xf100_091f, 0x5280_0008 | (PROFILE_RECORD as u32) << 5, 0xf940_0288 | (PROFILE_RECORDS as u32 + 8) / 8 << 10, 0xf940_029a | PROFILE_RECORDS as u32 / 8 << 10]);
-        assert_eq!(word(0xb7e8c8c), 0x5280_0009 | (LOCKED + PROFILES + PROFILE_KEYS - 8) as u32 * 32, "mov w9, #0xb0c0: the profiles' keys, from the lock");
-        assert_eq!(word(0xcacd9a0), 0xf940_0009 | ROLES as u32 / 8 << 10, "ldr x9, [x0, #0x2e0]: the roles");
+        assert_eq!(word(0xb7e8b8c), 0x5280_0009 | (LOCKED + PROFILES + PROFILE_KEYS - 8) as u32 * 32, "mov w9, #0xb0c0: the profiles' keys, from the lock");
+        assert_eq!(word(0xcace3e0), 0xf940_0009 | ROLES as u32 / 8 << 10, "ldr x9, [x0, #0x2e0]: the roles");
         assert_eq!(word(0x5c92ef4), 0x5280_000b | (ROLE_SIZE as u32) << 5, "mov w11, #0x98: a role's entry");
-        assert_eq!(word(0xcace1e0), 0xf901_229f, "str xzr, [x20, #0x240]: the disk copy has no emoji");
+        assert_eq!(word(0xcacec20), 0xf901_229f, "str xzr, [x20, #0x240]: the disk copy has no emoji");
     }
 }

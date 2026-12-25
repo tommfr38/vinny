@@ -3,7 +3,7 @@
 //!
 //! Research: `vault/Research/Easy Ports - Quotes and Calls.md`.
 //!
-//! Stable 2.0.101989 (`discord_desktop::app::StartupScreen`, `discord-desktop-auth-view/src/connecting.rs`) [V]:
+//! Stable 2.0.102170 (`discord_desktop::app::StartupScreen`, `discord-desktop-auth-view/src/connecting.rs`) [V]:
 //! - When a loading screen opens and none was open, `+0x51b0140` picks a line: it asks
 //!   `+0x6e13a54` how many there are (58, one more in English) and `+0x6e13a34` for a random one,
 //!   and keeps its number for as long as a loading screen is open.
@@ -25,13 +25,13 @@ type Range = (u64, u64, u64);
 /// (how many, a random number from 0 to 1) -> which. Replaced.
 const PICK: Range = (0x6e13a34, 0x6e13a54, 0x4e3d93d0fb65c0f4);
 /// (which) -> its text. Replaced.
-const TEXT: Range = (0x6e127f4, 0x6e139b8, 0x535f35cec8ba08d9);
+const TEXT: Range = (0x6e127f4, 0x6e139b8, 0x195158ff72365e97);
 /// Relied on: how many lines there are, the only caller of the pick, the screen (the only caller
 /// of the text), and what draws the text.
-const COUNT: Range = (0x6e13a54, 0x6e13a80, 0x7ad230b658e6c52b);
-const OPEN: Range = (0x51b0140, 0x51b0488, 0x0c0a97b39bdbb08a);
-const SCREEN: Range = (0x6d954d0, 0x6d9574c, 0x7e941dd873d9cf6c);
-const DRAW: Range = (0x6d96498, 0x6d96718, 0xb5b91cdfa424abc0);
+const COUNT: Range = (0x6e13a54, 0x6e13a80, 0xae16b7c730bcbf4c);
+const OPEN: Range = (0x51b0140, 0x51b0488, 0x9baeeaae27ca6764);
+const SCREEN: Range = (0x6d954d0, 0x6d9574c, 0xbcea15ddb2635823);
+const DRAW: Range = (0x6d96498, 0x6d96718, 0xfdfcc0fee232f6e3);
 const GUARDS: [Range; 6] = [PICK, TEXT, COUNT, OPEN, SCREEN, DRAW];
 
 /// The number of a line of Vinny's.
@@ -153,12 +153,12 @@ mod tests {
         assert_eq!(std::mem::size_of::<Line>(), 0x20);
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in [PICK, TEXT] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

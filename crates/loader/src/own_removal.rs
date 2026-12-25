@@ -3,15 +3,15 @@
 //! friend you remove, a server you leave or a group you leave isn't told back
 //! to you as if someone else did it.
 //!
-//! Stable 2.0.101989. Each is the one place Discord's HTTP client builds that
+//! Stable 2.0.102170. Each is the one place Discord's HTTP client builds that
 //! request (every caller reaches it, some through a branch island, e.g.
-//! `+0x7c1f904`), with the id in x1:
+//! `+0x7c1f92c`), with the id in x1:
 //! - `DELETE /users/@me/relationships/{id}`: removing a friend, cancelling or
 //!   ignoring a request, unblocking. It builds the path from the template at
-//!   `+0x164a8db4` and sends it with no body. The same path with a body is
+//!   `+0x164a966d` and sends it with no body. The same path with a body is
 //!   another function: a nickname (`relationships.rs:162`) or adding one (`:89`).
 //! - `DELETE /users/@me/guilds/{id}` with `{"lurking": …}`: leaving a server
-//!   (`guild_admin.rs:733`, template `+0x164c840f`).
+//!   (`guild_admin.rs:733`, template `+0x164c8ccb`).
 //! - `DELETE /channels/{id}` with `silent`: leaving a group (`group_dms.rs:161`).
 //! - `POST /users/@me/channels/bulk-leave` with `channel_ids`: leaving several
 //!   groups at once ("Clean Up Inactive Group DMs", `group_dms.rs:73`). Its
@@ -51,10 +51,10 @@ pub const EVENTS: [&str; 3] = ["RELATIONSHIP_REMOVE", "GUILD_DELETE", "CHANNEL_D
 
 /// The request builders (whole functions), and the probe ids they get.
 const BUILDERS: [(Range, Kind, u64); 4] = [
-    ((0xcf904fc, 0xcf906c8, 0x06d3cbbcd2f4fb90), Kind::Relationship, 210),
-    ((0xcfb9bf4, 0xcfb9e5c, 0xfb2d8b366257f302), Kind::Server, 211),
-    ((0xcfb1c48, 0xcfb1c84, 0xe7a4c9f7fedd7e08), Kind::Group, 212),
-    ((0xcfb1c84, 0xcfb1cb8, 0xdb912c98968b1325), Kind::Group, BULK),
+    ((0xcf90f3c, 0xcf91108, 0x3b54135a74d2cb28), Kind::Relationship, 210),
+    ((0xcfba634, 0xcfba89c, 0xf82a4fe20c0d68ef), Kind::Server, 211),
+    ((0xcfb2688, 0xcfb26c4, 0xe7a4c9f7fedd7e08), Kind::Group, 212),
+    ((0xcfb26c4, 0xcfb26f8, 0xdb912c98968b1325), Kind::Group, BULK),
 ];
 /// The bulk-leave builder's probe: its ids are a slice (x1, x2), not one id.
 const BULK: u64 = 214;
@@ -217,12 +217,12 @@ mod tests {
         }
     }
 
-    /// Needs the frozen copy of stable 2.0.101989.
+    /// Needs the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn the_builders_are_the_frozen_builds() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).expect("the frozen build");
         for (r, _, _) in BUILDERS {
             assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0);
@@ -231,10 +231,10 @@ mod tests {
         // The bulk-leave builder boxes the future whose poll builds `/users/@me/channels/bulk-leave`.
         let text = m.section("__TEXT", "__text").unwrap();
         let word = |off: u64| { let at = (text.offset + m.text_base + off - text.addr) as usize; u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) };
-        let call = (0xcfb1c84..0xcfb1cb8).step_by(4).find_map(|off: u64| { let w = word(off); (w >> 26 == 0b100101).then(|| (off as i64 + (((w & 0x03ff_ffff) << 6) as i32 >> 6) as i64 * 4) as u64) });
-        assert_eq!(call, Some(0xce76354), "the bulk-leave boxing");
+        let call = (0xcfb26c4..0xcfb26f8).step_by(4).find_map(|off: u64| { let w = word(off); (w >> 26 == 0b100101).then(|| (off as i64 + (((w & 0x03ff_ffff) << 6) as i32 >> 6) as i64 * 4) as u64) });
+        assert_eq!(call, Some(0xce76d94), "the bulk-leave boxing");
         let data = |vm: u64| { let s = m.sections.iter().find(|s| s.addr <= vm && vm < s.addr + s.size).unwrap(); let at = (s.offset + vm - s.addr) as usize; u64::from_le_bytes(file[at..at + 8].try_into().unwrap()) & 0xf_ffff_ffff };
-        assert_eq!(data(m.text_base + 0x1a60a500).wrapping_sub(m.text_base) & 0xfff_ffff, 0xcf45cf8, "its vtable's poll");
+        assert_eq!(data(m.text_base + 0x1a60a5a8).wrapping_sub(m.text_base) & 0xfff_ffff, 0xcf46738, "its vtable's poll");
         let path = b"/users/@me/channels/bulk-leave";
         assert!(file.windows(path.len()).any(|w| w == path));
     }

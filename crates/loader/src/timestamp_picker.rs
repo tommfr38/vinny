@@ -2,7 +2,7 @@
 //! message bar (`composer.rs`): a date and time, the nine formats as Discord writes them, Copy
 //! and Insert.
 //!
-//! Stable 2.0.101989; research, evidence and how to find each address again:
+//! Stable 2.0.102170; research, evidence and how to find each address again:
 //! `vault/Research/SendTimestamps Calendar.md`.
 //!
 //! - **Drawn** over the window like Vinny's other dialogs, by the root's draw (`question.rs`).
@@ -35,18 +35,18 @@ type Range = (u64, u64, u64);
 
 /// Discord's text for a timestamp: `(locale, length, zone, 24 hours, time s, format char, now s)
 /// -> String` through x8. What a message's `<t:…>` and Discord's own timestamp editor show.
-const FORMAT: Range = (0xe9298d8, 0xe929a14, 0x1cfa22e8b5696cf3);
+const FORMAT: Range = (0xe92a318, 0xe92a454, 0x1cfa22e8b5696cf3);
 /// What `FORMAT` needs, `(&client) -> {zone, locale, length, 24 hours}` through x8: a zone that
 /// lives as long as Discord, a built-in locale name and a byte. Nothing in it is to be freed.
-const CONTEXT: Range = (0x90f3ce8, 0x90f3de8, 0xd3189075a63dedb6);
+const CONTEXT: Range = (0x90f3ce8, 0x90f3de8, 0x9702455ce24729ca);
 /// `RichTextState`: text at the caret, `(state, text, length, &cx)`; and the keyboard to the box,
 /// `(state, window, app)`.
 const INSERT: Range = (0xa12e1a4, 0xa12e404, 0x1ebbf7b3f3e14eaa);
 const FOCUS: Range = (0xa12e194, 0xa12e1a4, 0x73956cfbb1df3c03);
 /// As in `drive_upload.rs`: the box's weak handle, Discord's free, and the client of a Context.
 const DOWNGRADE: Range = (0xab29d18, 0xab29d50, 0xd4eeebe9097f943f);
-const FREE: Range = (0x50630c8, 0x5063114, 0xecded33f6dbd295c);
-const CLIENT: Range = (0x3d06ea0, 0x3d06f2c, 0xf218e637aa17a800);
+const FREE: Range = (0x50630c8, 0x5063114, 0x7679fd45eb4f62b3);
+const CLIENT: Range = (0x3d06ea0, 0x3d06f2c, 0xb58bd51cf4b4fd59);
 const CLIENT_REF: Range = (0x9567018, 0x9567020, 0x71e0d9b63650a972);
 const CALLED: [Range; 8] = [FORMAT, CONTEXT, INSERT, FOCUS, DOWNGRADE, FREE, CLIENT, CLIENT_REF];
 /// Relied on, not called: Discord's own picker insert, which calls `DOWNGRADE`, `INSERT` and
@@ -54,11 +54,11 @@ const CALLED: [Range; 8] = [FORMAT, CONTEXT, INSERT, FOCUS, DOWNGRADE, FREE, CLI
 /// label, which hands them to `FORMAT`; and the bar's button loop, which gives a button the pane,
 /// the window and the pane's Context.
 const MEANING: [Range; 5] = [
-    (0x3b717fc, 0x3b7193c, 0xa9a099cffda9399d),
-    (0xbbce22c, 0xbbce40c, 0xeca991aeb70c3ab1),
-    (0x61dedb4, 0x61deef4, 0x0e6296d2c05cd715),
-    (0xd6daa40, 0xd6daa5c, 0xd1f0fe7471e3e934),
-    (0x3c9bb14, 0x3c9bd4c, 0x97d11b93f02831b2),
+    (0x3b717fc, 0x3b7193c, 0x3895a379dbe11f7d),
+    (0xbbce0ac, 0xbbce28c, 0xef97a8b9208f0f96),
+    (0x61dedb4, 0x61deef4, 0x99ef4c55afe877ec),
+    (0xd6db480, 0xd6db49c, 0xd1f0fe7471e3e934),
+    (0x3c9bb14, 0x3c9bd4c, 0xb862785801033642),
 ];
 
 /// The pane's box, its text and its type (as `drive_upload.rs`).
@@ -984,7 +984,7 @@ mod tests {
     #[ignore]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         check(&m).unwrap();
         let text = m.section("__TEXT", "__text").unwrap();
@@ -996,11 +996,11 @@ mod tests {
         calls(0x3b718d4, FOCUS.0);
         calls(0x61deeb8, CLIENT_REF.0);
         calls(0x61deec0, CONTEXT.0);
-        calls(0x61deed8, 0xd6daa40);
-        calls(0xd6daa58, FORMAT.0);
-        assert_eq!(at(0xd6daa4c), 0xa9408460, "ldp x0, x1, [x3, #8] (the locale's name and length)");
-        assert_eq!(at(0xd6daa50), 0xf9400062, "ldr x2, [x3] (the zone)");
-        assert_eq!(at(0xd6daa54), 0x39406063, "ldrb w3, [x3, #0x18] (24 hours)");
+        calls(0x61deed8, 0xd6db480);
+        calls(0xd6db498, FORMAT.0);
+        assert_eq!(at(0xd6db48c), 0xa9408460, "ldp x0, x1, [x3, #8] (the locale's name and length)");
+        assert_eq!(at(0xd6db490), 0xf9400062, "ldr x2, [x3] (the zone)");
+        assert_eq!(at(0xd6db494), 0x39406063, "ldrb w3, [x3, #0x18] (24 hours)");
         assert_eq!(at(0x3c9bbe8), 0xaa1503e3, "mov x3, x21 (a bar button's fourth argument: the pane's Context)");
     }
 }

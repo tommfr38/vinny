@@ -1,4 +1,4 @@
-//! Clicks on chat messages, for MessageClickActions (stable 2.0.101989).
+//! Clicks on chat messages, for MessageClickActions (stable 2.0.102170).
 //!
 //! While Discord draws a chat row it builds one box for the message itself
 //! (`+0x67317a0`) and gives it the hover handler that shows the message's
@@ -36,15 +36,15 @@ use crate::message_actions::{self, Ctx};
 type Range = (u64, u64, u64);
 
 /// Gives the message's box its hover handler: (box, &closure), the box again through x8.
-const HOVER: Range = (0x66a69f8, 0x66a6aa0, 0x38c5830785775911);
+const HOVER: Range = (0x66a69f8, 0x66a6aa0, 0x622d7bba7b79e3a3);
 /// The message renderer, `HOVER`'s only caller (what the closure holds),
-const RENDERER: Range = (0x67317a0, 0x6733d34, 0x12885f66abbc1e8d);
+const RENDERER: Range = (0x67317a0, 0x6733d34, 0x46ec59c87cbe3be3);
 /// where the closure goes in the box, `Vec::push` for listeners, and whether the mouse is on a hitbox.
-const SET_HOVER: Range = (0x65e22d4, 0x65e2384, 0xa859b38734f75f29);
-const LISTEN: Range = (0xdc0fcf8, 0xdc0fd74, 0x344e7e61cdeed240);
+const SET_HOVER: Range = (0x65e22d4, 0x65e2384, 0x77cd0ef93bd9b0c6);
+const LISTEN: Range = (0xdc10738, 0xdc107b4, 0xd02d2da183d6b4ea);
 const HOVERED: Range = (0xa9ede7c, 0xa9edf3c, 0x863983e2a81cd66e);
 /// Relied on: gpui turning a box's listeners into the window's (the two lists' places, the events).
-const PAINT_LISTENERS: Range = (0xab33400, 0xab355cc, 0xe46488e123f9f3ef);
+const PAINT_LISTENERS: Range = (0xab33400, 0xab355cc, 0xac5a929573e25fc2);
 const GUARDS: [Range; 6] = [HOVER, RENDERER, SET_HOVER, LISTEN, HOVERED, PAINT_LISTENERS];
 
 /// The message id in the hover closure.
@@ -470,12 +470,12 @@ mod tests {
         assert!(!h.held(false));
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         vinny_hook::points::hookable(&m, m.text_base + HOVER.0).unwrap();

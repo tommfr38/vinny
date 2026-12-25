@@ -1,7 +1,7 @@
 //! CopyEmojiMarkdown: "Copy Emoji Markdown" at the end of the menu that a right-click on an emoji
 //! in an emoji picker opens. `vault/Research/Menu Plugins - Pictures and Emoji.md`.
 //!
-//! Stable 2.0.101989 has two such menus, one per picker, and neither is made of the
+//! Stable 2.0.102170 has two such menus, one per picker, and neither is made of the
 //! `Vec<MenuItem>` of the other menus [V]:
 //! - [`CHAT_MENU`] (`discord-desktop-expressions`): a menu that starts with a Vec of rows of 0xe8
 //!   bytes, each with its own click handler, an `Rc<dyn Fn(&event, window, app)>`;
@@ -28,35 +28,35 @@ use crate::menus::icons::COPY;
 type Range = (u64, u64, u64);
 
 /// `about(&client, &Emoji) -> About` (x8): only the menus call it.
-const ABOUT: Range = (0xb4d9980, 0xb4d9a78, 0xc793a678668407b9);
+const ABOUT: Range = (0xb4d9980, 0xb4d9a78, 0xb6d83ce85e73262c);
 /// `menu(&About, &image link, favourite: Rc<dyn Fn>) -> Menu` (x8).
-const CHAT_MENU: Range = (0x62a7510, 0x62a7f28, 0x745e13f5e8945d28);
+const CHAT_MENU: Range = (0x62a7510, 0x62a7f28, 0x03407cfe8b785075);
 /// `rows(&About, has an image link) -> Vec<Row>` (x8).
-const PICKER_MENU: Range = (0x63ccf74, 0x63cd4ec, 0x6a8cdb62473f70bc);
+const PICKER_MENU: Range = (0x63ccf74, 0x63cd4ec, 0x78fc78b3a2c99d8d);
 /// `click(&what the menu is about, &the row's id, app)`.
-const PICKER_CLICK: Range = (0x62ebe54, 0x62ec2d0, 0xdb0910872ec07b41);
+const PICKER_CLICK: Range = (0x62ebe54, 0x62ec2d0, 0xd67ef8e73d4efd2b);
 /// Called for a row of the chat picker's menu: a new one `(id, length, &label)`, its icon, its
 /// click handler (on the row's part at +0x38), and what adds it to the menu.
 const CHAT_ROW: Range = (0x9455f50, 0x9455f94, 0xa21e5b031314d1c6);
-const CHAT_ICON: Range = (0x9835b94, 0x9835ccc, 0x682319b7c6240682);
-const CHAT_CLICK: Range = (0x627b8d0, 0x627b9a0, 0xf29d1ecf3cccbd6d);
-const CHAT_ADD: Range = (0x9456b28, 0x9456c64, 0x0c0514ca63ac036a);
+const CHAT_ICON: Range = (0x9835b94, 0x9835ccc, 0xb6ba8f0b3ed93c0f);
+const CHAT_CLICK: Range = (0x627b8d0, 0x627b9a0, 0x1a90a2974b41f3b7);
+const CHAT_ADD: Range = (0x9456b28, 0x9456c64, 0x7dd103e9320aac48);
 /// And for the other picker's: a new row `(id, length, &label)`, and room for one more in a Vec.
-const PICKER_ROW: Range = (0x945c2cc, 0x945c41c, 0x90ff36ba5c5d9bba);
-const PICKER_GROW: Range = (0x5940b68, 0x5940b98, 0x39ce1563e6dc78d3);
+const PICKER_ROW: Range = (0x945c2cc, 0x945c41c, 0xea785018eb2ad826);
+const PICKER_GROW: Range = (0x5940b68, 0x5940b98, 0x1b780c0a6a31365c);
 /// The entry of a default emoji, by its characters: `(address, length) -> entry`, 0 if none.
-const DEFAULT_EMOJI: Range = (0xd732e6c, 0xd7330bc, 0x00a4871cccea7534);
+const DEFAULT_EMOJI: Range = (0xd7338ac, 0xd733afc, 0x53b8d6eeb290abf5);
 /// Discord's allocator: `alloc(size, align)`.
-const ALLOC: Range = (0x5063058, 0x50630c8, 0xd33211794d888c6c);
+const ALLOC: Range = (0x5063058, 0x50630c8, 0x4b093a0992eee73d);
 /// Relied on: what `ABOUT` says and reads of the emoji, the first name of an entry, "Copy Emoji"'s
 /// handler and how it is set and dropped (an `Rc`), and the insides of a chat picker's new row.
 const WITNESSES: [Range; 6] = [
-    (0xb4c8a18, 0xb4c8cc0, 0x39e13c22466bd1f8),
-    (0xc6a51b8, 0xc6a51e8, 0xfeb0bd981a6652ec),
-    (0x629cc60, 0x629ccbc, 0x67720dd0a9dd5b20),
-    (0x627bc30, 0x627bd04, 0xffeae8bf614c3d5d),
-    (0xab26afc, 0xab26ba8, 0x6f977ae12f6d7e74),
-    (0x9db5bc0, 0x9db5d10, 0xe32761653dd1a214),
+    (0xb4c8a18, 0xb4c8cc0, 0xc265347f38b1328d),
+    (0xc6a5bf8, 0xc6a5c28, 0x5d64e8101baa6f2d),
+    (0x629cc60, 0x629ccbc, 0xfc0e79df3d063c99),
+    (0x627bc30, 0x627bd04, 0x43a8ca9883e6c575),
+    (0xab26afc, 0xab26ba8, 0xf0d6b29959b29fda),
+    (0x9db5bc0, 0x9db5d10, 0x81dcadee963c5e92),
 ];
 const HOOKED: [Range; 4] = [ABOUT, CHAT_MENU, PICKER_MENU, PICKER_CLICK];
 const CALLED: [Range; 8] = [CHAT_ROW, CHAT_ICON, CHAT_CLICK, CHAT_ADD, PICKER_ROW, PICKER_GROW, DEFAULT_EMOJI, ALLOC];
@@ -311,7 +311,7 @@ mod tests {
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in HOOKED.iter().chain(&CALLED).chain(&WITNESSES) { assert_eq!(crate::settings_menu::section_hash(&m, *range), Some(range.2), "+{:#x}", range.0); }
         for range in HOOKED { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
@@ -320,7 +320,7 @@ mod tests {
         assert_eq!([0xb4c8a54u64, 0xb4c8a58, 0xb4c8b08, 0xb4c8b20].map(word), [
             0xa940_581c, 0xf940_0018 | (EMOJI_TEXT as u32 / 8) << 10, 0x3940_02e8 | (EMOJI_ANIMATED as u32) << 10, 0x9100_02e8 | (EMOJI_NAME as u32) << 10]);
         // What Discord writes of them itself: "<", animated, ":", name, ":", id, ">".
-        assert_eq!(&file[0x163e_8238..][..12], b"\x01<\xc0\x01:\xc0\x01:\xc0\x01>\0");
+        assert_eq!(&file[0x163e_89e8..][..12], b"\x01<\xc0\x01:\xc0\x01:\xc0\x01>\0");
         // ldrb w23, [x0, #sticker] and ldrb w22, [x0, #sticker]: both menus.
         assert_eq!([word(0x62a7544), word(0x63ccf9c)], [0x3940_0017 | (ABOUT_STICKER as u32) << 10, 0x3940_0016 | (ABOUT_STICKER as u32) << 10]);
         // mov w9, #0xe8; mov w9, #0x4b0: the rows. strh w9, [x19, #icon]: a new row has none.

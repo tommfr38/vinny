@@ -23,26 +23,26 @@ use crate::menus::{icons, Line, Place, Rich};
 type Range = (u64, u64, u64);
 
 /// `items(&groups, &Rc<Media>, &address) -> [Vec<MenuItem>; 2]` (x8), for the viewer's menu only.
-const VIEWER_ITEMS: Range = (0x49a7818, 0x49a790c, 0xea7211789736c7ee);
+const VIEWER_ITEMS: Range = (0x49a7818, 0x49a790c, 0x57238bd585f65d0d);
 /// Relied on: its caller (the viewer's image menu), what puts the sections together, which address
 /// of a `Media` is shown and which is its link, and its constructor for attachments and embeds.
 /// The viewer draws the items its own way: one item, and what a submenu opens (it asks the
 /// content's closure, as the message menu does). [`CLICK`] and what it calls run an item's click.
 const WITNESSES: [Range; 9] = [
-    (0x4a1edb0, 0x4a1f5f4, 0x1e02add1fc090089),
-    (0x4a06b98, 0x4a06d5c, 0xe6931b082409a081),
-    (0x4a01730, 0x4a04a58, 0xb00bf970c0f30178),
-    (0x4a131fc, 0x4a13360, 0xbbf78b6e486889e7),
+    (0x4a1edb0, 0x4a1f5f4, 0xe55602f4b7404d3c),
+    (0x4a06b98, 0x4a06d5c, 0x86145b53d8b64732),
+    (0x4a01730, 0x4a04a58, 0xc6607ab05393a1ff),
+    (0x4a131fc, 0x4a13360, 0xf82bb4ba6ed1c575),
     CLICK,
-    (0x92336b8, 0x92337ac, 0x08e8149c2972d162),
+    (0x92336b8, 0x92337ac, 0xe8e61762b21c8d33),
     SHOWN,
     LINK,
     MEDIA_NEW,
 ];
 const CLICK: Range = (0x49c6050, 0x49c6068, 0xe58945fe397d97e4);
-const SHOWN: Range = (0xd357b24, 0xd357b60, 0xc8040fd1cfd7a87c);
-const LINK: Range = (0xa903244, 0xa90332c, 0x37814765bb6aed85);
-const MEDIA_NEW: Range = (0xd356b70, 0xd357954, 0xc9df7b8998819e99);
+const SHOWN: Range = (0xd358564, 0xd3585a0, 0xc8040fd1cfd7a87c);
+const LINK: Range = (0xa903244, 0xa90332c, 0x237d95a2ab915153);
+const MEDIA_NEW: Range = (0xd3575b0, 0xd358394, 0xd8317106be1db8be);
 
 /// In the message menu's props: the clicked media, 0 if none.
 const PROPS_MEDIA: u64 = 0xa8;
@@ -183,13 +183,13 @@ mod tests {
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in WITNESSES.iter().chain([&VIEWER_ITEMS]) { assert_eq!(crate::settings_menu::section_hash(&m, *range), Some(range.2), "+{:#x}", range.0); }
         vinny_hook::points::hookable(&m, m.text_base + VIEWER_ITEMS.0).unwrap();
         let word = |at: u64| u32::from_le_bytes(file[at as usize..at as usize + 4].try_into().unwrap());
         // ldrb w8, [x0, #form]; ldp x8, x1, [x0, #shown + 8]: what is shown, unless it is a video.
-        assert_eq!([word(SHOWN.0), word(0xd357b4c)], [0x3940_0008 | (MEDIA_FORM as u32) << 10, 0xa940_0408 | (MEDIA_SHOWN as u32 / 8 + 1) << 15]);
+        assert_eq!([word(SHOWN.0), word(0xd35858c)], [0x3940_0008 | (MEDIA_FORM as u32) << 10, 0xa940_0408 | (MEDIA_SHOWN as u32 / 8 + 1) << 15]);
         // add x0, x20, #link: a media's link.
         assert_eq!(word(0xa903290), 0x9100_0280 | (MEDIA_LINK as u32) << 10);
         // ldr x25, [x19, #media]: the message menu's props (x19) have the media.

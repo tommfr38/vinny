@@ -2,7 +2,7 @@
 //! dialogs. Vinny draws it over the whole window, with Discord's own buttons, and nothing is
 //! sent while it is open.
 //!
-//! Stable 2.0.101989 (research: `vault/Research/FakeNitro Hold On.md`; the addresses and how to
+//! Stable 2.0.102170 (research: `vault/Research/FakeNitro Hold On.md`; the addresses and how to
 //! find them again: `vault/Research/Port 989 Drive.md`).
 //!
 //! **Where it is drawn.** The window's root view draw (`+0x4f4da0c(state, cx, window) ->
@@ -46,21 +46,21 @@ use crate::ui;
 type Range = (u64, u64, u64);
 
 /// The window's root view draw. Wrapped.
-const ROOT: Range = (0x4f4da0c, 0x4f4e20c, 0x4cfe2c8c8c218238);
+const ROOT: Range = (0x4f4da0c, 0x4f4e20c, 0x1bb9c18d751048ba);
 /// gpui's entity read: `(app + ENTITIES, id low, id high) -> (data, vtable)`.
-const READ: Range = (0xab1a24c, 0xab1a318, 0x846b1d798823e61b);
+const READ: Range = (0xab1a24c, 0xab1a318, 0x5aa004624a185d98);
 /// gpui's update of an entity.
-const UPDATE: Range = (0xa9e7b14, 0xa9e7d28, 0x3c638c83832d8309);
+const UPDATE: Range = (0xa9e7b14, 0xa9e7d28, 0xa50d849f73b4cf23);
 /// Relied on, not called: what `UPDATE` calls to lease the entity and run the closure.
-const LEASE: Range = (0xab645a4, 0xab6468c, 0xc90b1a1382390f6a);
+const LEASE: Range = (0xab645a4, 0xab6468c, 0x4915c6afb54f6344);
 /// gpui's notify: `(app, id low, id high)`.
-const NOTIFY: Range = (0xa9e8e0c, 0xa9e9438, 0x843e186f7f39e559);
+const NOTIFY: Range = (0xa9e8e0c, 0xa9e9438, 0xae773ede3239888a);
 /// Asks for another frame and notifies the view being drawn: `(window, app)`. Only during a draw.
 const NEXT_FRAME: Range = (0xa1d86ac, 0xa1d8740, 0xa6a25f20b5009b19);
 /// The chat pane's submit, what Enter does: `(pane, 1, window, cx)`.
-const SUBMIT: Range = (0x3c6ff0c, 0x3c70734, 0xd847f99daca55978);
+const SUBMIT: Range = (0x3c6ff0c, 0x3c70734, 0x96658ed45f81edaf);
 /// The chat pane's "save the edit", what Enter does in the edit box: `(pane, window, cx)`.
-const SAVE: Range = (0x3ca318c, 0x3ca3b5c, 0x828f84308bda3f40);
+const SAVE: Range = (0x3ca318c, 0x3ca3b5c, 0xf897861af2c924d0);
 const ALL: [Range; 8] = [ROOT, READ, UPDATE, LEASE, NOTIFY, NEXT_FRAME, SUBMIT, SAVE];
 
 /// In gpui's App: its entities (what `READ` takes).
@@ -778,7 +778,7 @@ mod tests {
     #[test]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for r in ALL { assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0); }
         vinny_hook::points::hookable(&m, m.text_base + ROOT.0).unwrap();

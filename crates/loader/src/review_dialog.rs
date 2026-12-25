@@ -2,7 +2,7 @@
 //! "Are you sure?" over either, and ReviewDB's notices to you (Vencord's `ReviewModal.tsx`, the
 //! files beside it, and `start` in `index.tsx`).
 //!
-//! Stable 2.0.101989; research, evidence, guesses and every difference from Vencord:
+//! Stable 2.0.102170; research, evidence, guesses and every difference from Vencord:
 //! `vault/Research/ReviewDB - Popup.md`.
 //!
 //! - **Drawn** over the window by the root's draw (`question.rs`); "Blocked Users" opened from
@@ -35,25 +35,25 @@ use crate::who_reacted::{NAME_END, PROFILE, SESSION_ACCOUNT, SESSION_CLIENT};
 type Range = (u64, u64, u64);
 
 /// gpui's `Window::focus`, `(window, &id, app)`: of the handle it takes, it reads the id only.
-const FOCUS: Range = (0xaa1305c, 0xaa13210, 0xf9e41c8ad3cc39e4);
+const FOCUS: Range = (0xaa1305c, 0xaa13210, 0x1fd214849ae38bda);
 /// Relied on, not called: how Discord gives a text box the keyboard, [`HANDLE`] bytes into its state.
 const BOX_FOCUS: Range = (0xa12e194, 0xa12e1a4, 0x73956cfbb1df3c03);
 /// (window, app) -> the window's session, or 0.
-const IN_WINDOW: Range = (0x95a0d48, 0x95a0e18, 0x610933eab56a599f);
+const IN_WINDOW: Range = (0x95a0d48, 0x95a0e18, 0xccb03148d529fef4);
 /// (app, window) -> a text box's state that holds several lines. The same code as
 /// [`ui::new_input`]'s but for the call that says so.
-const NEW_LINES: Range = (0x47c27cc, 0x47c2a2c, 0x11e8ab9cc3b9cd29);
+const NEW_LINES: Range = (0x47c27cc, 0x47c2a2c, 0x3695cefe5a400b6d);
 /// (&state) -> Discord's text area showing it.
 const AREA: Range = (0x9c300e4, 0x9c301b0, 0xe98f3d4aa38f8493);
 /// (&area, moved) -> element.
-const AREA_ELEMENT: Range = (0x9d3bdf4, 0x9d3beb4, 0xa53d435f467e6052);
+const AREA_ELEMENT: Range = (0x9d3bdf4, 0x9d3beb4, 0x748e8966a582cf4b);
 /// Relied on, not called: the text area's render, which reads [`AREA_WORDS`] and [`AREA_ROWS`].
-const AREA_DRAWN: Range = (0x9d7ad40, 0x9d7c0fc, 0x6932cf49a054ecb1);
+const AREA_DRAWN: Range = (0x9d7ad40, 0x9d7c0fc, 0xd556119e8d07474a);
 /// Relied on, not called: the two makers of a text state, one line and several, and what both run.
-const STATES: [Range; 3] = [(0xa18027c, 0xa180290, 0xb1c4b6a24cbd3d38), (0xa17f664, 0xa17f678, 0x77a2ca9cd6fbebcb), (0xa180290, 0xa180720, 0x23d975ead8f408c5)];
+const STATES: [Range; 3] = [(0xa18027c, 0xa180290, 0xb1c4b6a24cbd3d38), (0xa17f664, 0xa17f678, 0x77a2ca9cd6fbebcb), (0xa180290, 0xa180720, 0xb6bb1c704dcf6ebd)];
 /// Relied on, not called: what [`ui::Style::italic`], [`ui::Style::struck`] and
 /// [`ui::Style::line_height`] write as.
-const STYLES: [Range; 3] = [(0x67d8be8, 0x67d8c38, 0x1339d2a19672eb55), (0xaa33270, 0xaa3364c, 0x9dc0a454155beac7), (0x7f36470, 0x7f364d0, 0x84c24495e9c10212)];
+const STYLES: [Range; 3] = [(0x67d8be8, 0x67d8c38, 0xc304b1ada2083217), (0xaa33270, 0xaa3364c, 0xca3d5aad618c4aa7), (0x7f36494, 0x7f364f4, 0xde425ae236985287)];
 const ALL: [Range; 16] = [FOCUS, BOX_FOCUS, IN_WINDOW, NAME_END, PROFILE, crate::translation_row::STRING, NEW_LINES, AREA, AREA_ELEMENT, AREA_DRAWN,
     STATES[0], STATES[1], STATES[2], STYLES[0], STYLES[1], STYLES[2]];
 
@@ -1862,12 +1862,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored review`: the guards against the frozen copy of
-    /// stable 2.0.101989, and that the icons are in it.
+    /// stable 2.0.102170, and that the icons are in it.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in ALL { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for icon in include_str!("review_dialog.rs").split('"').filter(|s| s.starts_with("icons/") && s.ends_with(".svg")) {

@@ -3,7 +3,7 @@
 //! which one it was. Discord knows: the name is in its cache until it applies
 //! the event.
 //!
-//! Stable 2.0.101989 (`vault/Research/Server Names.md`). [`before`] runs at the
+//! Stable 2.0.102170 (`vault/Research/Server Names.md`). [`before`] runs at the
 //! gateway's "dispatch" closure, right before Discord looks at an event
 //! (`gateway::dispatch`). Discord's loop holds its cache lock there the whole
 //! time, in the form that lets others read but nobody write, and goes back to
@@ -33,20 +33,20 @@ type Range = (u64, u64, u64);
 /// Not called; each shows that a fact used here still holds. "apply_batch":
 /// where the cache is in the client, and that its lock is taken before the loop
 /// over the events and given back after it;
-const APPLY_BATCH: Range = (0xbc68794, 0xbc6b300, 0xa0e42caf0bd28b55);
+const APPLY_BATCH: Range = (0xbc68614, 0xbc6b180, 0xb2c536571b230207);
 /// how it takes that lock: others may read, nobody may write;
-const BATCH_LOCK: Range = (0xc108f2c, 0xc109230, 0xc15e315354d2a5c6);
+const BATCH_LOCK: Range = (0xc4a61c8, 0xc4a64cc, 0x356fbc16a59e513d);
 /// Discord's own "name of this server": the table, and the name in an entry;
-const NAME_OF: Range = (0xe15f9b4, 0xe15faec, 0x8a2ee09f4f12b9ec);
+const NAME_OF: Range = (0xe1603f4, 0xe16052c, 0x623b4760dd7ceac5);
 /// and every step of the loop that writes to the cache: each turns the lock to
 /// "write" and back before it returns, so nothing is half written at [`before`].
 /// The first two apply the event, the only way one is applied.
 const WRITE_STEPS: [Range; 5] = [
-    (0xc0a5108, 0xc0a5370, 0x80f490a59eb059e2),
-    (0xc01ab74, 0xc01af38, 0x47c7cee841ecccc6),
-    (0xc0a5370, 0xc0a55c4, 0xd695e2274129c4fd),
-    (0xc0a5a48, 0xc0a5ca4, 0xcd12073d9a491aad),
-    (0xc0a5ca4, 0xc0a5f2c, 0x78adaa14334a8b8d),
+    (0xc43c63c, 0xc43c8a4, 0x37ddbc258223a0e7),
+    (0xc05ed70, 0xc05f134, 0x072feb0244ecb210),
+    (0xc43c8a4, 0xc43caf8, 0xa7f8de5e513ff91e),
+    (0xc43cf7c, 0xc43d1d8, 0x2eefcca3acae78f0),
+    (0xc43d1d8, 0xc43d460, 0x1a5951d4cab8e69d),
 ];
 
 /// The cache's allocation in the client.
@@ -365,10 +365,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs the frozen Discord 2.0.101989"]
+    #[ignore = "needs the frozen Discord 2.0.102170"]
     fn this_is_the_code_it_relies_on() {
         let home = std::env::var("HOME").unwrap();
-        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         let text = m.section("__TEXT", "__text").unwrap();

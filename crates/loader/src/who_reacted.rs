@@ -1,7 +1,7 @@
 //! Vencord's WhoReacted: the pictures of the people who reacted, in each reaction
 //! under a message.
 //!
-//! Stable 2.0.101989 (`vault/Research/Who Reacted.md`). Three parts:
+//! Stable 2.0.102170 (`vault/Research/Who Reacted.md`). Three parts:
 //!
 //! **Drawing.** The row of reactions is `+0x23433e0 (ctx, &message, .., app)`:
 //! Vinny notes the message there. Each reaction is `+0x676e99c (message id,
@@ -25,7 +25,7 @@
 //!
 //! **Asking.** For a reaction Discord has no list of, [`next`] calls what
 //! Discord's tooltip calls, one at a time, 250 ms apart and each once, as Vencord
-//! does. `+0xc433668` stores the answer; Vinny looks again after it.
+//! does. `+0xc553588` stores the answer; Vinny looks again after it.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::cell::{Cell, RefCell};
@@ -42,79 +42,79 @@ use crate::message_row::{self as row, f, Node, Range, KIT};
 use crate::send_wait::{on_main, on_main_after};
 use crate::translation_row::{string, STRING, STYLE};
 
-const ROW: Range = (0x23433e0, 0x2348158, 0xf4111bb9e69ef267);
-const ONE: Range = (0x676e99c, 0x676ecd4, 0xcd38959b3ba42a99);
+const ROW: Range = (0x23433e0, 0x2348158, 0xa3db9f55dc7fbe1f);
+const ONE: Range = (0x676e99c, 0x676ecd4, 0xa64b9a680f5ec2a8);
 /// A forum post's bar: (its reactions, 0x80 bytes each, how many, how many fit). The row comes right after, with the same list.
-const FITS: Range = (0xc655844, 0xc655910, 0x8a9350ae7bd42e26);
+const FITS: Range = (0xc656284, 0xc656350, 0xf55ece3fa444116d);
 /// (name, its length, &the row, ..) -> the box the bar has its row in. Its one caller is the bar.
-const BAR_BOX: Range = (0x213c12c, 0x213c214, 0x03076dc5f787c351);
-const FILL: Range = (0x66a2194, 0x66a22d0, 0x0ed81b87188eb882);
+const BAR_BOX: Range = (0x213c12c, 0x213c214, 0x907db183b541c39d);
+const FILL: Range = (0x66a2194, 0x66a22d0, 0xea519c177adde1c7);
 /// (get, channel, message, emoji, its length, super, how many people, ..).
-const GET_PEOPLE: Range = (0xcfe500c, 0xcfe5054, 0x56eee62bc5592f13);
+const GET_PEOPLE: Range = (0xcfe5a4c, 0xcfe5a94, 0x56eee62bc5592f13);
 /// (&answer): puts the people into the list.
-const STORED: Range = (0xc433668, 0xc433ccc, 0xbc644b2d125da408);
+const STORED: Range = (0xc553588, 0xc553bf4, 0x511a5946adf43872);
 
 /// (&pile, colours) -> box.
-const PILE: Range = (0x9813c54, 0x9813ee4, 0x18877dca584eb654);
+const PILE: Range = (0x9813c54, 0x9813ee4, 0xfb62a01316dd61f4);
 /// (box, &message moved in) -> box: a click on it sends the message.
-const ON_CLICK: Range = (0x7f44228, 0x7f4438c, 0x8b3dbf8284be85cb);
+const ON_CLICK: Range = (0x7f4424c, 0x7f443b0, 0xa29ec739822d3413);
 /// (name, name, app) -> session or 0.
-const NAMED: Range = (0x957ef20, 0x957ef7c, 0xa9d39b19083be1da);
+const NAMED: Range = (0x957ef20, 0x957ef7c, 0x7f0fd06663b674ba);
 /// (view, version, app) -> session or 0.
-const SESSION: Range = (0x9586634, 0x9586808, 0xeee89fb428e8ed2b);
+const SESSION: Range = (0x9586634, 0x9586808, 0x7a8d07fce818cc2b);
 /// (session) -> &client.
 const CLIENT_REF: Range = (0x9567018, 0x9567020, 0x71e0d9b63650a972);
 /// (list, &key) -> &ids or 0; (list, &key) -> whether asking failed.
-const PEOPLE: Range = (0xc4097d0, 0xc4097d8, 0xc20e820207e142ef);
+const PEOPLE: Range = (0xc528dc4, 0xc528dcc, 0xdd9be71449c05c65);
 /// The list's lock, when it is taken; and when someone waits for it.
-const LOCK_SLOW: Range = (0xee985f0, 0xee98ae4, 0x0d81755d38f2911b);
-const UNLOCK_SLOW: Range = (0xee98360, 0xee985f0, 0x0d354fe1b97a8eb1);
+const LOCK_SLOW: Range = (0xee990b0, 0xee995a4, 0xf6da2a31b6d97e42);
+const UNLOCK_SLOW: Range = (0xee98e20, 0xee990b0, 0x97403a565f4609ef);
 /// (users, &id) -> &user or 0, in the locked cache.
-pub(crate) const USER: Range = (0xe0e7e80, 0xe0e7fb8, 0xef70a7a08c8fb658);
+pub(crate) const USER: Range = (0xe0e88c0, 0xe0e89f8, 0x436cb334802c586b);
 /// (user, in a server, server, &client, &options, x8 out) -> their picture's address.
-pub(crate) const PICTURE: Range = (0x94c75d0, 0x94c77a8, 0x0900081295b36547);
+pub(crate) const PICTURE: Range = (0x94c75d0, 0x94c77a8, 0xef57554e88983d09);
 /// (pane, &reaction, &context): asks who reacted.
-const ASK: Range = (0x235019c, 0x2350580, 0x2c53a15e277b5e99);
+const ASK: Range = (0x235019c, 0x2350580, 0xc1ef934a737c5661);
 /// (name, name, app, &who) -> whether it opens: a person's profile at the mouse.
 pub(crate) const PROFILE: Range = (0x2855298, 0x28552f4, 0x633073bd52bfc412);
 
 /// A card's reaction: (card, &reaction, context, window, app) -> boxes. The reaction is an entry of a bar's list.
-const CARD: Range = (0x2188ac8, 0x21890d4, 0x8e0a2bc513815ef6);
+const CARD: Range = (0x2188ac8, 0x21890d4, 0x0de5fcbe4eca2f16);
 /// (&id, name, its length, count) -> what [`PILL`] draws, inside [`CARD`].
-const MADE: Range = (0x20fd3ec, 0x20fd598, 0x6e87d963481c8b4f);
+const MADE: Range = (0x20fd3ec, 0x20fd598, 0x22d3f65094cc9d4e);
 /// (what [`MADE`] made, window, app) -> its box.
-const PILL: Range = (0x82960f8, 0x8297ca4, 0x7c40d4c4756e5142);
+const PILL: Range = (0x829611c, 0x8297cc8, 0x216eaa1a3a875ce1);
 /// (box, &what is needed for the count) -> box. Its one caller is [`PILL`].
-const COUNT: Range = (0x8004578, 0x8004624, 0x2bb500d56128b008);
+const COUNT: Range = (0x800459c, 0x8004648, 0x2bb500d56128b008);
 /// (window, app) -> the window's session. [`CARD`] calls it too.
-const IN_WINDOW: Range = (0x95a0d48, 0x95a0e18, 0x610933eab56a599f);
+const IN_WINDOW: Range = (0x95a0d48, 0x95a0e18, 0xccb03148d529fef4);
 /// (session + 0x20) -> the second half of its name.
-pub(crate) const NAME_END: Range = (0xbd1d5f0, 0xbd1d5fc, 0xf018ae9b7c0392d0);
+pub(crate) const NAME_END: Range = (0xbd1d470, 0xbd1d47c, 0x09c68c20ee1ce7d3);
 const CARD_RELIED: [Range; 2] = [
-    (0x2160a00, 0x2160e94, 0xf8aacf1dfaf6808a), // calls `MADE`
-    (0x218c35c, 0x218c710, 0xbcd534081ae9f693), // the view, for its tooltip
+    (0x2160a00, 0x2160e94, 0xf127cabb520ceac1), // calls `MADE`
+    (0x218c35c, 0x218c710, 0xeaca2a4c199bd96e), // the view, for its tooltip
 ];
 const CARD_HOOKED: [Range; 4] = [CARD, MADE, PILL, COUNT];
 const CARD_USED: [Range; 2] = [IN_WINDOW, NAME_END];
 /// A forum shown as a list draws its cards with the chat's boxes, in other functions.
 /// One row: (forum, which, window, context) -> boxes. In the context: the app, then the view.
-const LIST_ROW: Range = (0x20d2a58, 0x20d35e4, 0xa32c7e668a809f74);
+const LIST_ROW: Range = (0x20d2a58, 0x20d35e4, 0x9267b964491f4b78);
 /// (post, &reaction, view's two words, app) -> box. Reached only from [`LIST_ROW`].
-const LIST_ONE: Range = (0x212ef30, 0x212f938, 0x6c7252ce33ead109);
+const LIST_ONE: Range = (0x212ef30, 0x212f938, 0xfbf4900c94fa68be);
 /// (window, app, &handler, &Rc<dyn Any> message): all that is pressed in there comes through it.
 const LIST_DELIVER: Range = (0x207bc20, 0x207bcbc, 0xd403f6b0ceed3f7a);
 /// (box, &message moved in) -> box: [`ON_CLICK`] with the forum's messages (0x60 bytes).
-const LIST_ON_CLICK: Range = (0x216e79c, 0x216e900, 0x934fede8f82b31a3);
+const LIST_ON_CLICK: Range = (0x216e79c, 0x216e900, 0x724f8594c399f3d7);
 const LIST_HOOKED: [Range; 3] = [LIST_ROW, LIST_ONE, LIST_DELIVER];
 const LIST_RELIED: [Range; 9] = [
     LIST_ON_CLICK, SESSION,
-    (0x2102a6c, 0x2102afc, 0x277bb17629c96b17), // the only test for the message's type; only LIST_DELIVER leads to it
+    (0x2102a6c, 0x2102afc, 0x7eddbab5f07deb07), // the only test for the message's type; only LIST_DELIVER leads to it
     (0x211e608, 0x211e61c, 0xaa9436be5079ccae), // drops a message: nothing for a first word above 1
-    (0x212fc14, 0x2130950, 0xff67af27f5b36244), // the card, then its reactions
-    (0x212e720, 0x212ef30, 0xb33cd612eb904c21),
-    (0x20f9c14, 0x20f9d24, 0xbafcd8ccd2d6ad97),
-    (0x2149920, 0x2149a2c, 0x7cfa94bf26332701), // the count, +0x88, none if +0x8d
-    (0x21494c4, 0x21496f4, 0x3e90c34f6f401b15), // the emoji (as in a bar's entry) and +0x8e, super
+    (0x212fc14, 0x2130950, 0x9ebaaa07cb954bd9), // the card, then its reactions
+    (0x212e720, 0x212ef30, 0x9b0cbc232466dd83),
+    (0x20f9c14, 0x20f9d24, 0xbd660d54970143bd),
+    (0x2149920, 0x2149a2c, 0x2eec08c945e08592), // the count, +0x88, none if +0x8d
+    (0x21494c4, 0x21496f4, 0xa88b051cf513f412), // the emoji (as in a bar's entry) and +0x8e, super
 ];
 /// The first word of Vinny's message in there; Discord's are small. The second is the person's token.
 const LIST_CLICK: u64 = 0x5649_4e4e_5946_4143;
@@ -131,18 +131,18 @@ const ID_NUMBER: u64 = 5;
 
 /// Not called: their layouts, which Vinny reads or fills in, come from these.
 const RELIED: [Range; 12] = [
-    (0x218ec64, 0x21901b8, 0x1641ffe934cbc731), // the bar: gives that box an 18-letter name
-    (0xc655ad8, 0xc655b08, 0xabff59ac204f39af), // how many fit in a bar: (width - 280) / 58, 3 before it was measured
-    (0x6724d5c, 0x672552c, 0xe08b52e5b619c60a), // the reaction's props
-    (0x676ecd4, 0x676ee44, 0x0a228da5b8927ffb), // its box and its own click
+    (0x218ec64, 0x21901b8, 0xf4fdd7e4f8ee05fd), // the bar: gives that box an 18-letter name
+    (0xc656518, 0xc656548, 0xabff59ac204f39af), // how many fit in a bar: (width - 280) / 58, 3 before it was measured
+    (0x6724d5c, 0x672552c, 0x8b6616fb96c1f84f), // the reaction's props
+    (0x676ecd4, 0x676ee44, 0x830521b0aa39b124), // its box and its own click
     (0x39ccba8, 0x39ccbb4, 0xd25bb034c6bbd926), // the row's surroundings
-    (0x9709aa0, 0x9709db8, 0xc91f24496db5be34), // the pile
-    (0x96b28dc, 0x96b29c8, 0x18074afb8cedab2c), // frees it
-    (0xbdbae28, 0xbdbb0d0, 0x2671f7e02d43925a), // whether to ask: the list's place and lock
-    (0x223dcd0, 0x223e66c, 0xd94f906e4e7256b5), // asking, on the way
-    (0x21f3718, 0x21f3850, 0x4fa2afa2ae9179f4),
-    (0x2854a78, 0x2854afc, 0x882bf874393e1694), // the profile
-    (0x700282c, 0x7002870, 0x7cb68b226363ec0d),
+    (0x9709aa0, 0x9709db8, 0x019ae0190665e4ff), // the pile
+    (0x96b28dc, 0x96b29c8, 0x4025d2343d02f745), // frees it
+    (0xbdbac28, 0xbdbaed0, 0x55606e24c6174316), // whether to ask: the list's place and lock
+    (0x223dcd0, 0x223e66c, 0x24e7c379f412fa6a), // asking, on the way
+    (0x21f3718, 0x21f3850, 0x41f80132efa33354),
+    (0x2854a78, 0x2854afc, 0x68931a07d8a02fd7), // the profile
+    (0x700282c, 0x7002870, 0x4db19c8a036de3c1),
 ];
 
 /// Hooked, then called.
@@ -1314,12 +1314,12 @@ mod tests {
         assert_eq!(click(9)[..4], [171, 0x8000_0000_0000_003e, 9, crate::hover_bar::FACE_KIND as u64]);
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in USED.into_iter().chain(RELIED).chain(CARD_HOOKED).chain(CARD_USED).chain(CARD_RELIED).chain(LIST_HOOKED).chain(LIST_RELIED) { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in HOOKED.into_iter().chain(CARD_HOOKED).chain(LIST_HOOKED) { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

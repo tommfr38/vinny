@@ -3,7 +3,7 @@
 //!
 //! Research and hook recipe: `vault/Research/Folder Icon.md`.
 //!
-//! Stable 2.0.101989 (`discord_desktop_guild_rail_view`, `rail/tile_view.rs`) [V]:
+//! Stable 2.0.102170 (`discord_desktop_guild_rail_view`, `rail/tile_view.rs`) [V]:
 //! - `+0x1b8ef88` builds a folder's tile. It keeps how far the folder is open
 //!   (0 to 1, at its sp+0x184) and draws the face by it: 1 is the open
 //!   folder's icon, 0 the tinted tile with up to four small server icons, and
@@ -48,24 +48,24 @@ type Range = (u64, u64, u64);
 /// The closed folder's tile with its small icons, the open folder's icon,
 /// "which of these servers has a voice or stream badge", and "add that badge to
 /// this box". All replaced.
-const FACE: Range = (0x1bb1e20, 0x1bb2468, 0xdde4f65975ac4370);
-const ICON: Range = (0x1b7099c, 0x1b70c54, 0x0af62ca4e9cee1ea);
-const BADGE: Range = (0x1b5547c, 0x1b554e0, 0x0b4b6536f4b315af);
-const ADD_BADGE: Range = (0x60638b8, 0x6063b88, 0x039802cd1fc9c4bc);
+const FACE: Range = (0x1bb1e20, 0x1bb2468, 0xf51849b795790939);
+const ICON: Range = (0x1b7099c, 0x1b70c54, 0x39b103784029add8);
+const BADGE: Range = (0x1b5547c, 0x1b554e0, 0xc176bd75e7750d75);
+const ADD_BADGE: Range = (0x60638b8, 0x6063b88, 0x6d27eae3cb65514f);
 /// A box with a hover layer, which only the open folder's icon uses. Replaced.
-const LAYER: Range = (0x1b571d4, 0x1b57248, 0x06d34e21c2bd9e65);
+const LAYER: Range = (0x1b571d4, 0x1b57248, 0xa4fcdf6fb56cd5c4);
 /// Called: a box with a folder picture (the same icon's), the state of the mouse
 /// over an element, the theme, and the fill of a folder without a colour.
-const PICTURE: Range = (0x1b572d4, 0x1b573b8, 0x34ea3e0dffe72368);
+const PICTURE: Range = (0x1b572d4, 0x1b573b8, 0x751b0bf9fc0ec437);
 const HOVERED: Range = (0x9f276b4, 0x9f276dc, 0x564ea03c7255498e);
-const THEME: Range = (0xa182034, 0xa1822f4, 0x7b6d873d4e799da6);
+const THEME: Range = (0xa182034, 0xa1822f4, 0x4ebf64fd7eacc1a6);
 const NEUTRAL: Range = (0x961fc60, 0x961fcb4, 0xf64c7c2c36b1005f);
 /// Relied on: the folder's tile, the only caller of the first two and the owner
 /// of the frame [`Drawn`] is read from; the folder's colour; the icon's painter;
 /// the start of every such box (no picture, no layer).
-const TILE: Range = (0x1b8ef88, 0x1b9105c, 0x31cdc33cfab4355e);
-const COLOUR: Range = (0x1be2a9c, 0x1be2bd0, 0xe1dd91f1a1f3997c);
-const PAINT: Range = (0x1b71660, 0x1b71798, 0x355ce5ff2ded36cd);
+const TILE: Range = (0x1b8ef88, 0x1b9105c, 0xf745c216f30349d9);
+const COLOUR: Range = (0x1be2a9c, 0x1be2bd0, 0xe2086885cd6ea3c7);
+const PAINT: Range = (0x1b71660, 0x1b71798, 0x573de4c514ccadaf);
 const NEW_BOX: Range = (0x6045de8, 0x6045e60, 0x64f4b199b59570fe);
 const GUARDS: [Range; 13] = [THEME, NEUTRAL, FACE, ICON, BADGE, ADD_BADGE, LAYER, PICTURE, HOVERED, TILE, COLOUR, PAINT, NEW_BOX];
 
@@ -398,12 +398,12 @@ mod tests {
         set(false);
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in [FACE, ICON, BADGE, ADD_BADGE, LAYER] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

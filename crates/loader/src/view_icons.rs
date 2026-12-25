@@ -19,15 +19,15 @@ use crate::who_reacted::{PICTURE, USER};
 type Range = (u64, u64, u64);
 
 /// `(cache, server, user) -> (text, length)`: their avatar in that server, 0 without one.
-const SERVER_AVATAR: Range = (0xe1362c4, 0xe1362f4, 0x7c24aacddec57a30);
+const SERVER_AVATAR: Range = (0xe136d04, 0xe136d34, 0x7c24aacddec57a30);
 /// Not called; the layouts below come from them. [`PICTURE`]: a user, your own record, an avatar.
 const RELIED: [Range; 6] = [
     PICTURE,
-    (0xe8746f8, 0xe874788, 0x72f31d1307373518), // a user's discriminator
-    (0xa85d62c, 0xa85d848, 0xccc6a8a133aa244e), // a server's banner, else its icon
-    (0x94c79f4, 0x94c7be4, 0x817203b68e39bc41), // a group's icon
-    (0x51a0a34, 0x51a0be4, 0xaa37e33f1a49e26e), // the picture of a group without one
-    (0xd32dbb0, 0xd32dcd4, 0x26210f13011ed023), // the number of a default avatar
+    (0xe875138, 0xe8751c8, 0xf75322285c1717a6), // a user's discriminator
+    (0xa85d62c, 0xa85d848, 0xfc10ffced6ca5435), // a server's banner, else its icon
+    (0x94c79f4, 0x94c7be4, 0xf3c35e5195a12fc5), // a group's icon
+    (0x51a0a34, 0x51a0be4, 0x3812c9a69af44713), // the picture of a group without one
+    (0xd32e5f0, 0xd32e714, 0x26210f13011ed023), // the number of a default avatar
 ];
 
 /// In the client, its cache; in the cache, the users, and the record of who is signed in (2: none).
@@ -249,7 +249,7 @@ mod tests {
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let data = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let data = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&data).unwrap();
         for range in [LOCK, UNLOCK, USER, CHANNEL, SERVER_AVATAR].into_iter().chain(RELIED) { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         // A pointer in the file has its place in the low 36 bits.

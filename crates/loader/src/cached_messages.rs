@@ -4,7 +4,7 @@
 //! is asked for the message when its edit or delete arrives, before Discord
 //! applies it.
 //!
-//! Stable 2.0.101989 (`vault/Research/MessageLogger History.md`). Discord finds the
+//! Stable 2.0.102170 (`vault/Research/MessageLogger History.md`). Discord finds the
 //! message itself (`FIND`) and writes it as JSON itself (`JSON`, what it does
 //! with a cached message to take a refused edit back), so nothing here knows
 //! how a message is laid out but where its id is. [`with_facts`] puts the
@@ -38,13 +38,13 @@ type Range = (u64, u64, u64);
 
 /// `(cache, channel id, message id) -> &Message`, or 0. Reads only: the
 /// channel's messages in a table, then the one with that id.
-const FIND: Range = (0xe1945a4, 0xe194788, 0xbad81740383b884d);
+const FIND: Range = (0xe194fe4, 0xe1951c8, 0x70eff4848a2120fc);
 /// `(&mut out, &Message)`: a `String` with its JSON, or -1 and a boxed error.
-const JSON: Range = (0xb9e119c, 0xb9e126c, 0x0f016cbee39bd54e);
+const JSON: Range = (0xb9e0efc, 0xb9e0fcc, 0x6f9f0c9fdab9041f);
 /// `(&mut String)`: frees one.
 pub(crate) const FREE: Range = (0x498b0d0, 0x498b0dc, 0x23059ea3f68689f6);
 /// `(box)`: frees `JSON`'s error.
-pub(crate) const FREE_ERROR: Range = (0xb98017c, 0xb980230, 0x32135906ea777adf);
+pub(crate) const FREE_ERROR: Range = (0xb97fec8, 0xb97ff7c, 0x745f84be585d43b0);
 
 const CALLED: [Range; 7] = [LOCK, UNLOCK, CHANNEL, FIND, JSON, FREE, FREE_ERROR];
 
@@ -53,23 +53,23 @@ const CALLED: [Range; 7] = [LOCK, UNLOCK, CHANNEL, FIND, JSON, FREE, FREE_ERROR]
 /// Discord's own use of `JSON` on a cached message, handed to the local apply;
 /// a thread's parent in its channel's record;
 const READ_ALIKE: [Range; 5] = [
-    (0xe6ddc1c, 0xe6ddc2c, 0xa60f210f2097d581),
-    (0xe6b29ac, 0xe6b312c, 0xd4d852cc6114253e),
+    (0xe6de65c, 0xe6de66c, 0xa60f210f2097d581),
+    (0xe6b33ec, 0xe6b3b6c, 0x2549729d375d6189),
     (0x4e9bbd0, 0x4e9bc20, 0x0601889cd719e332),
-    (0xbc10dc8, 0xbc10f70, 0xccb77c8a449cfdc2),
-    (0xde56478, 0xde566bc, 0x60253fe44e99fd9d),
+    (0xbc10c48, 0xbc10df0, 0x7ab4d60284fd75f5),
+    (0xde56eb8, 0xde570fc, 0x60253fe44e99fd9d),
 ];
 /// "apply_batch" takes the cache's lock before its loop; how it takes it; and
 /// each step of the loop that writes, which ends in the reading form again
 /// (the same as in `server_names.rs`).
 const BATCH: [Range; 7] = [
-    (0xbc68794, 0xbc6b300, 0xa0e42caf0bd28b55),
-    (0xc108f2c, 0xc109230, 0xc15e315354d2a5c6),
-    (0xc0a5108, 0xc0a5370, 0x80f490a59eb059e2),
-    (0xc01ab74, 0xc01af38, 0x47c7cee841ecccc6),
-    (0xc0a5370, 0xc0a55c4, 0xd695e2274129c4fd),
-    (0xc0a5a48, 0xc0a5ca4, 0xcd12073d9a491aad),
-    (0xc0a5ca4, 0xc0a5f2c, 0x78adaa14334a8b8d),
+    (0xbc68614, 0xbc6b180, 0xb2c536571b230207),
+    (0xc4a61c8, 0xc4a64cc, 0x356fbc16a59e513d),
+    (0xc43c63c, 0xc43c8a4, 0x37ddbc258223a0e7),
+    (0xc05ed70, 0xc05f134, 0x072feb0244ecb210),
+    (0xc43c8a4, 0xc43caf8, 0xa7f8de5e513ff91e),
+    (0xc43cf7c, 0xc43d1d8, 0x2eefcca3acae78f0),
+    (0xc43d1d8, 0xc43d460, 0x1a5951d4cab8e69d),
 ];
 
 /// The cache's allocation in the client.
@@ -459,10 +459,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs the frozen Discord 2.0.101989"]
+    #[ignore = "needs the frozen Discord 2.0.102170"]
     fn this_is_the_code_it_relies_on() {
         let home = std::env::var("HOME").unwrap();
-        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         let t = m.section("__TEXT", "__text").unwrap();
@@ -470,14 +470,14 @@ mod tests {
         let ranges: Vec<(u64, usize)> = relied_on().map(|r| (r.0, place(r.0 + 4))).collect();
         let word = |off: u64| u32::from_le_bytes(file[place(off)..][..4].try_into().unwrap());
         let calls = |from: u64, to: u64| word(from) >> 26 == 0b100101 && (from as i64 + (((word(from) << 6) as i32) >> 6) as i64 * 4) as u64 == to;
-        assert!(calls(0xb9e11f0, READ_ALIKE[0].0), "JSON writes a message");
-        assert!(calls(0xbc10dec, JSON.0), "Discord writes a cached message with it");
-        assert!(calls(0xbc10e18, FREE_ERROR.0), "and frees its error");
-        assert!(calls(0xbc10ef8, FREE.0), "and its text");
-        assert!(calls(0xde565c4, CHANNEL.0), "a thread's parent is looked up as a channel");
+        assert!(calls(0xb9e0f50, READ_ALIKE[0].0), "JSON writes a message");
+        assert!(calls(0xbc10c6c, JSON.0), "Discord writes a cached message with it");
+        assert!(calls(0xbc10c98, FREE_ERROR.0), "and frees its error");
+        assert!(calls(0xbc10d78, FREE.0), "and its text");
+        assert!(calls(0xde57004, CHANNEL.0), "a thread's parent is looked up as a channel");
         // FIND's table: `x20 = cache + 0xb000`, then control bytes, mask and count, and an entry's size.
         let ldr = |at: u64, to: u32| 0xf940_0000 | (((LISTS - 0xb000 + at) as u32) / 8) << 10 | 20 << 5 | to;
-        assert_eq!([0xe1945c4, 0xe1945cc, 0xe1945ec, 0xe1945f0, 0xe1945fc].map(word), [0x9140_2c14, ldr(0x18, 8), ldr(8, 22), ldr(0, 23), 0x5280_0018 | (LIST_SIZE as u32) << 5]);
+        assert_eq!([0xe195004, 0xe19500c, 0xe19502c, 0xe195030, 0xe19503c].map(word), [0x9140_2c14, ldr(0x18, 8), ldr(8, 22), ldr(0, 23), 0x5280_0018 | (LIST_SIZE as u32) << 5]);
         for (off, at) in ranges {
             file[at] ^= 1;
             assert!(check(&vinny_hook::macho::MachO::parse(&file).unwrap()).is_err(), "+{off:#x}: one changed bit is refused");

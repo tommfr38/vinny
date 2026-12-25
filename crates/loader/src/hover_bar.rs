@@ -3,7 +3,7 @@
 //!
 //! Research and hook recipe: `vault/Research/Hover Toolbar.md`.
 //!
-//! Stable 2.0.101989 (`vault/Research/Port 989 Rows.md`, section 4; first measured
+//! Stable 2.0.102170 (`vault/Research/Port 989 Rows.md`, section 4; first measured
 //! on 687742, where [L] was seen live; everything below was read again in the new code):
 //! - Discord builds the bar in `+0x661f244 (&props, theme, scale byte)`,
 //!   reached only from the row renderer `+0x674fd74` (through the scale scope
@@ -103,45 +103,45 @@ struct Build {
     relied: &'static [Range],
 }
 
-/// Stable 2.0.101989.
+/// Stable 2.0.102170.
 static BUILD: Build = Build {
-    bar: (0x661f244, 0x661f5b0, 0xa397a957b18f34a7),
-    react: (0x6694d20, 0x6694e18, 0x09135d26d08d6151),
-    button: (0x66b969c, 0x66b9c74, 0xde0d869dfdd565cc),
-    factory: (0x66b19f4, 0x66b1acc, 0x37cdeba33505e28e),
-    attach: (0x67280e0, 0x6728238, 0xaa090eb624d0045f),
+    bar: (0x661f244, 0x661f5b0, 0x7c80a3503035abbf),
+    react: (0x6694d20, 0x6694e18, 0x9d43bf869086de1f),
+    button: (0x66b969c, 0x66b9c74, 0xd0a1604ad9a7ca0c),
+    factory: (0x66b19f4, 0x66b1acc, 0x3b2f5567aa23b7f5),
+    attach: (0x67280e0, 0x6728238, 0x0cb9753991f45010),
     deliver: (0x3d23270, 0x3d2330c, 0xb82ceb829486027b),
     deliver_quests: (0x9e94dc, 0x9e9578, 0x83063db681c07768),
     deliver_flagged: (0x66bb570, 0x66bb5dc, 0x554806fe1fe08f79),
-    child: (0x916c898, 0x916c918, 0x3e7600f0ccb98ca6),
-    new: (0x9cec8a0, 0x9cec99c, 0xb0cca9e0a494e036),
-    style: (0x928800c, 0x92880a8, 0x4de8205615f7fa30),
+    child: (0x916c898, 0x916c918, 0x7d21ba11a1977277),
+    new: (0x9cec8a0, 0x9cec99c, 0x5f033a997332c4b7),
+    style: (0x928800c, 0x92880a8, 0x9654f00339c6e474),
     downcast: (0x685904c, 0x68590c8, 0x8348ea0aa6c785e0),
     relied: &[
-        (0x674fd74, 0x6753124, 0x8b7c3ddf4a822b7c), // the row renderer: the last of the props
-        (0x679fde0, 0x679ff90, 0xd6374367dd8555cc), // the rest of them, copied
-        (0x6622288, 0x66222f8, 0x4ef985c8cab6cb1f), // from it to the bar builder, inside a scale scope
-        (0x66fc56c, 0x66fc5c0, 0x5695112838baf084), // what it sets on the box it gets back
-        (0x65c44d8, 0x65c4918, 0x7f91a10d1b2b1c8e), // extras
-        (0x65c0cec, 0x65c1718, 0x3742b4968f462e92), // quick reactions
-        (0x7f052f4, 0x7f05384, 0xc0b6b44d1a6365c6), // the divider: no box, no child
-        (0x6694e18, 0x6694f10, 0x323c5fda735be854), // edit
-        (0x6694f10, 0x6695018, 0x75ebe7544a84cc03), // reply
-        (0x6695018, 0x6695120, 0x7e16740db2f2b844), // forward
-        (0x6695120, 0x6695218, 0xb53789ddc68b4fdf), // thread
-        (0x6695218, 0x6695310, 0x6c7df24ca8a0574f), // view thread
-        (0x6695310, 0x669546c, 0x9f7e7c299f70ae5f), // official
-        (0x669e384, 0x669e4e4, 0xa98c2272781d9850), // publish (2 = none)
-        (0x669546c, 0x6695564, 0xf18d3438b9537f54), // delete
-        (0x6695564, 0x669566c, 0x5cd18dd42eac7c0a), // "..."
-        (0x65be8f0, 0x65be9f0, 0x19865f07dd118834), // a button's factory
-        (0x65c74e8, 0x65c75e0, 0x869738aeee15838c), // the bar's hover message
-        (0x66b299c, 0x66b2a68, 0x03c89720759dc267), // its variant 72: id and a bool
-        (0x65e0f10, 0x65e0f48, 0x3c63a1a97485ee42), // the downcast's only caller
+        (0x674fd74, 0x6753124, 0xc6e2322df17b85e4), // the row renderer: the last of the props
+        (0x679fde0, 0x679ff90, 0x721354691ddcb426), // the rest of them, copied
+        (0x6622288, 0x66222f8, 0x63562f158c315de5), // from it to the bar builder, inside a scale scope
+        (0x66fc56c, 0x66fc5c0, 0x8eb1c0a3656d930a), // what it sets on the box it gets back
+        (0x65c44d8, 0x65c4918, 0x11e37be9d6c94f8f), // extras
+        (0x65c0cec, 0x65c1718, 0x290459f5ff316148), // quick reactions
+        (0x7f05318, 0x7f053a8, 0x1bf6a1eeb3a03cec), // the divider: no box, no child
+        (0x6694e18, 0x6694f10, 0x6301845cd8f162fe), // edit
+        (0x6694f10, 0x6695018, 0x681681c3007f5745), // reply
+        (0x6695018, 0x6695120, 0xd6aa0539eb1d972a), // forward
+        (0x6695120, 0x6695218, 0xed3861f8bdc45cdd), // thread
+        (0x6695218, 0x6695310, 0xf82c5daf3cdbbc59), // view thread
+        (0x6695310, 0x669546c, 0x18ad157d69ff5bf1), // official
+        (0x669e384, 0x669e4e4, 0xd0c418e60f4dfe6a), // publish (2 = none)
+        (0x669546c, 0x6695564, 0xbdb0820811968dea), // delete
+        (0x6695564, 0x669566c, 0x9dd2acd08d016758), // "..."
+        (0x65be8f0, 0x65be9f0, 0x671c4f7fc39fa016), // a button's factory
+        (0x65c74e8, 0x65c75e0, 0x17503e7cee2c1062), // the bar's hover message
+        (0x66b299c, 0x66b2a68, 0xe391e5d29e7fe2c2), // its variant 72: id and a bool
+        (0x65e0f10, 0x65e0f48, 0x73718fd3c6d4d332), // the downcast's only caller
         (0x3d253dc, 0x3d253f8, 0x709ecc04686d88e1), // the chat's handler: calls its deliver
-        (0x3d23708, 0x3d237a4, 0x542e784285e5f463), // the chat's deliver, its other half
+        (0x3d23708, 0x3d237a4, 0xf46aa335cf135ad9), // the chat's deliver, its other half
         (0xa1dde8, 0xa1de04, 0x63cf66cd97b9b4f7), // the quests crate's handler: calls its deliver
-        (0x9ec2d0, 0x9ec36c, 0x9b69f2edd829b8ca), // the quests crate's deliver, its other half
+        (0x9ec2d0, 0x9ec36c, 0xf13238ebcc25cd48), // the quests crate's deliver, its other half
     ],
 };
 
@@ -524,12 +524,12 @@ mod tests {
         }
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let b = &BUILD;
         let all = [b.bar, b.react, b.button, b.factory, b.attach, b.deliver, b.deliver_quests, b.deliver_flagged, b.child, b.new, b.style, b.downcast]

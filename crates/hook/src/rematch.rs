@@ -200,3 +200,118 @@ pub fn exact_shape(code: &[u8]) -> u64 {
         fnv(h, keep)
     })
 }
+
+/// What a function and its match in another build really differ in, once every
+/// address in them is worked out.
+#[derive(Default)]
+pub struct Differences {
+    /// (bytes into the function, old instruction, new instruction): another field,
+    /// constant or register. What the old code showed doesn't hold there.
+    pub real: Vec<(u64, u32, u32)>,
+    /// (bytes into the function, old address, new address): called or loaded, and
+    /// nothing else says that they are the same thing.
+    pub unproven: Vec<(u64, u64, u64)>,
+}
+
+/// Compares `f` in `old` with `g` in `new`, one instruction at a time; `None` if one has more.
+pub fn differences(old: &MachO, f: u64, new: &MachO, g: u64, map: &HashMap<u64, u64>) -> Option<Differences> {
+    let (a, b): (Vec<_>, Vec<_>) = (words(old, f)?.collect(), words(new, g)?.collect());
+    if a.len() != b.len() { return None; }
+    let size = 4 * a.len() as u64;
+    let mut out = Differences::default();
+    let mut page: [Option<(u64, u64)>; 32] = [None; 32];
+    for (&(p, x), &(q, y)) in a.iter().zip(&b) {
+        let at = p - f;
+        if shape(x) != shape(y) { out.real.push((at, x, y)); page = [None; 32]; continue; }
+        let mut points = |t: u64, u: u64| {
+            let inside = t.wrapping_sub(f) < size || u.wrapping_sub(g) < size;
+            let same = if inside { t.wrapping_sub(f) == u.wrapping_sub(g) } else { map.get(&t).map_or_else(|| same_text(old, t, new, u), |m| *m == u) };
+            if !same { out.unproven.push((at, t, u)); }
+        };
+        if let (Some((r, d)), Some((_, e))) = (crate::arm64::adrp(x), crate::arm64::adrp(y)) {
+            page[r as usize] = Some((((p & !0xfff) as i64 + d) as u64, ((q & !0xfff) as i64 + e) as u64));
+            continue;
+        }
+        if let (Some((link, d)), Some((_, e))) = (crate::arm64::branch(x), crate::arm64::branch(y)) {
+            points((p as i64 + d) as u64, (q as i64 + e) as u64);
+            if link { page[..19].fill(None); }
+            continue;
+        }
+        let add = x & 0x7f80_0000 == 0x1100_0000;
+        let memory = x & 0x3b00_0000 == 0x3900_0000;
+        let rn = (x >> 5 & 31) as usize;
+        if add || memory {
+            // Through a page's address: where it leads counts, not the number.
+            let scale = if add { if x >> 22 & 1 == 1 { 12 } else { 0 } } else if x >> 26 & 1 == 1 && x >> 23 & 1 == 1 { 4 } else { x >> 30 };
+            let number = |w: u32| ((w >> 10 & 0xfff) as u64) << scale;
+            match page[rn] {
+                Some((s, t)) => points(s + number(x), t + number(y)),
+                None if x != y => out.real.push((at, x, y)),
+                None => {}
+            }
+        } else if x != y {
+            // Short branches and literals: the distance, which must be the same within the function.
+            out.real.push((at, x, y));
+        }
+        // Whatever this wrote is no page's address any more. (A page forgotten too early hides a difference in what is loaded through it.)
+        page[(x & 31) as usize] = None;
+        if x & 0x3a00_0000 == 0x2800_0000 { page[(x >> 10 & 31) as usize] = None; page[rn] = None; }
+        if x & 0x3b20_0400 == 0x3800_0400 { page[rn] = None; }
+    }
+    Some(out)
+}
+
+/// Whether both addresses hold the same read-only bytes (a text or a constant), for a few words.
+fn same_text(old: &MachO, t: u64, new: &MachO, u: u64) -> bool {
+    let bytes = |m: &MachO, a: u64| -> Option<Vec<u8>> {
+        let s = m.sections.iter().find(|s| s.segment == "__TEXT" && s.name != "__text" && s.name != "__stubs" && a >= s.addr && a < s.addr + s.size)?;
+        let o = (s.offset + a - s.addr) as usize;
+        Some(m.data.get(o..o + 16)?.to_vec())
+    };
+    bytes(old, t).is_some_and(|x| bytes(new, u) == Some(x))
+}
+
+/// Adds what lies between two matched functions, or two matched places in the data, to `map`.
+/// Functions: as many between them in both builds, each with its counterpart's shape.
+/// Data: the same distance to both, and the same content (numbers alike, addresses matched).
+pub fn between(old: &MachO, new: &MachO, map: &mut HashMap<u64, u64>, data: &[u64]) {
+    let mut last: Option<(usize, usize)> = None;
+    let mut found = Vec::new();
+    for (i, f) in old.functions.iter().enumerate() {
+        let Some(j) = map.get(f).and_then(|g| new.functions.binary_search(g).ok()) else { continue };
+        if let Some((a, b)) = last {
+            if j > b && j - b == i - a && i - a > 1 {
+                let pairs = (1..i - a).map(|k| (old.functions[a + k], new.functions[b + k]));
+                if pairs.clone().all(|(f, g)| function_hash(old, f).is_some() && function_hash(old, f) == function_hash(new, g)) { found.extend(pairs); }
+            }
+        }
+        last = Some((i, j));
+    }
+    map.extend(found);
+
+    let text = |m: &MachO, a: u64| m.section("__TEXT", "__text").is_some_and(|s| a >= s.addr && a < s.addr + s.size);
+    let mut known: Vec<(u64, u64)> = map.iter().filter(|(t, _)| !text(old, **t)).map(|(t, u)| (*t, *u)).collect();
+    known.sort_unstable();
+    for &d in data {
+        if map.contains_key(&d) || text(old, d) { continue; }
+        let i = known.partition_point(|k| k.0 < d);
+        let near = known[i.saturating_sub(4)..(i + 4).min(known.len())].iter().map(|(t, u)| u.wrapping_sub(*t));
+        let mut fits: Vec<u64> = near.map(|by| d.wrapping_add(by)).filter(|u| same_content(old, d, new, *u, map)).collect();
+        fits.sort_unstable();
+        fits.dedup();
+        if let [u] = fits[..] { map.insert(d, u); }
+    }
+}
+
+/// Whether four words are the same: equal, or addresses that are matched. All zeros say nothing.
+fn same_content(old: &MachO, t: u64, new: &MachO, u: u64, map: &HashMap<u64, u64>) -> bool {
+    let words = |m: &MachO, a: u64| -> Option<(String, Vec<u64>)> {
+        let s = m.sections.iter().find(|s| a >= s.addr && a < s.addr + s.size && s.offset != 0)?;
+        let o = (s.offset + a - s.addr) as usize;
+        Some((s.name.clone(), m.data.get(o..o + 32)?.chunks_exact(8).map(|w| u64::from_le_bytes(w.try_into().unwrap())).collect()))
+    };
+    let (Some((n, a)), Some((k, b))) = (words(old, t), words(new, u)) else { return false };
+    // An address in the file: its low 36 bits are the target, from the start of the executable.
+    let to = |m: &MachO, w: u64| { let v = w & 0xf_ffff_ffff; if v < m.text_base { v + m.text_base } else { v } };
+    n == k && a.iter().any(|w| *w != 0) && a.iter().zip(&b).all(|(x, y)| x == y || map.get(&to(old, *x)) == Some(&to(new, *y)))
+}

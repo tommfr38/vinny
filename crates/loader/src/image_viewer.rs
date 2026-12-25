@@ -1,5 +1,5 @@
 //! Opens Discord's own media viewer on a picture's address, as Vencord's `openImageModal` does.
-//! Stable 2.0.101989; `vault/Research/Menu Plugins - Icons.md`.
+//! Stable 2.0.102170; `vault/Research/Menu Plugins - Icons.md`.
 //!
 //! [`OPEN`] is what Discord calls for a profile's media: `(&mut Vec<Item>, index, source, its
 //! length, window, app) -> bool`, no argument on the stack. It takes the Vec over. An item has one
@@ -20,22 +20,22 @@ use std::sync::OnceLock;
 
 type Range = (u64, u64, u64);
 
-const OPEN: Range = (0x922a378, 0x922a42c, 0x2913a644bf128f05);
+const OPEN: Range = (0x922a378, 0x922a42c, 0xf2d58c2a9f00ccfd);
 /// `(&mut Vec<Model>, items)`: a [`MODEL`] for each item.
-const MODELS: Range = (0xd1c1300, 0xd1c1830, 0x608e8e504dbab9b4);
+const MODELS: Range = (0xd1c1d40, 0xd1c2270, 0x4272a53ea5409718);
 /// `(items, count, clicked, look) -> options` (x8), which calls [`MODELS`].
-const SHOW: Range = (0xd358434, 0xd35854c, 0xa1f2b1e652366bff);
+const SHOW: Range = (0xd358e74, 0xd358f8c, 0xb48ea3b6deb73831);
 /// `(size, align) -> memory` and `(memory, size, align)`, Discord's.
-const ALLOC: Range = (0x5063058, 0x50630c8, 0xd33211794d888c6c);
-const FREE: Range = (0x50630c8, 0x5063114, 0xecded33f6dbd295c);
+const ALLOC: Range = (0x5063058, 0x50630c8, 0x4b093a0992eee73d);
+const FREE: Range = (0x50630c8, 0x5063114, 0x7679fd45eb4f62b3);
 /// Not called: the way from [`OPEN`] to [`MODELS`], which all runs before `OPEN` returns, and what
 /// tells a picture by its type.
 const RELIED: [Range; 9] = [
-    (0x49d9d18, 0x49d9dd4, 0xb41c7ec77ec68064),
-    (0x49da968, 0x49dae04, 0xc664281bc69bc86d),
-    (0x922b744, 0x922c20c, 0xe6f0fe410cd3b318),
-    (0xd269414, 0xd2694b8, 0x4f6ef87a16347abb),
-    (0xd378464, 0xd37852c, 0xae803b983d2b32ea),
+    (0x49d9d18, 0x49d9dd4, 0xb3db75c9ff5db15e),
+    (0x49da968, 0x49dae04, 0x11b3f4d3d933c553),
+    (0x922b744, 0x922c20c, 0x2ce33c6f64a32320),
+    (0xd269e54, 0xd269ef8, 0x73d08e9b78182e9f),
+    (0xd378ea4, 0xd378f6c, 0xe97d6250f1c450fc),
     PILLS,
     MENU,
     CHOICE,
@@ -44,12 +44,12 @@ const RELIED: [Range; 9] = [
 
 /// The viewer's buttons, and its right-click menu's picture: both read the options at 0x210 in the
 /// viewer; `(picture, no buttons, ..)`: none without buttons.
-const PILLS: Range = (0x4a2fdbc, 0x4a328f8, 0x5a0fead75dfb7674);
-const MENU: Range = (0x4a32ad8, 0x4a32bbc, 0x75b4e1df041abf59);
-const CHOICE: Range = (0xd35c374, 0xd35c39c, 0xd0a4f47b5b794e42);
+const PILLS: Range = (0x4a2fdbc, 0x4a328f8, 0xbd76ba0565152924);
+const MENU: Range = (0x4a32ad8, 0x4a32bbc, 0x8f73c1e470e50c19);
+const CHOICE: Range = (0xd35cdb4, 0xd35cddc, 0xd0a4f47b5b794e42);
 
 /// Makes the items of that menu; those of the link copy the address they are given.
-const LINKS: Range = (0x49a5e60, 0x49a6408, 0xdc2d7591e064652c);
+const LINKS: Range = (0x49a5e60, 0x49a6408, 0x39cbe8427c20bbb9);
 
 /// In the options: whether there are no buttons.
 const NO_BUTTONS: u64 = 0x21;
@@ -277,7 +277,7 @@ mod tests {
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let data = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let data = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&data).unwrap();
         for range in [OPEN, MODELS, SHOW, ALLOC, FREE].into_iter().chain(RELIED) { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for r in [MODELS, SHOW] { vinny_hook::points::hookable(&m, m.text_base + r.0).unwrap(); }

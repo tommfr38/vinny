@@ -3,7 +3,7 @@
 //!
 //! Research: `vault/Research/Better Folders - Rail.md` and `Better Folders - Layout.md`.
 //!
-//! Stable 2.0.101989 [V]:
+//! Stable 2.0.102170 [V]:
 //! - The server list ("rail") is an entity of state, made by `+0x1b91ce0`, and a view
 //!   of it. The workspace keeps the state at +0xe18; `+0x723fc1c` makes the view, with
 //!   the callbacks that open servers, menus and so on. Vinny has both made once more,
@@ -34,62 +34,62 @@ use crate::ui;
 type Range = (u64, u64, u64);
 
 /// `(weak workspace (moved), window, app) -> state`.
-const STATE: Range = (0x1b91ce0, 0x1b920f0, 0x1517ff5743f5dc3c);
+const STATE: Range = (0x1b91ce0, 0x1b920f0, 0x86cd21dc4effad09);
 /// `(cx) -> weak entity`: the entity `cx` is of.
 const WEAK: Range = (0x55ad4a8, 0x55ad4e0, 0xba62040f6b649936);
 /// `(workspace, entity (moved), cx) -> `[`View`].
-const VIEW: Range = (0x723fc1c, 0x72402fc, 0xf72f00440aca549c);
+const VIEW: Range = (0x723fc1c, 0x72402fc, 0x590a50085764308d);
 /// Relied on: the only caller of [`VIEW`], which shows what it is given.
-const REGIONS: Range = (0x7228a64, 0x722a470, 0xa665ded1fde8156b);
+const REGIONS: Range = (0x7228a64, 0x722a470, 0xf592e5f43098bf2e);
 /// What the view needs of the workspace: `(workspace + 0xad8) -> &entity`, and "a copy of it".
-const OF_REGIONS: Range = (0x7048e8c, 0x7048f20, 0x4d881788e03db7d9);
-const CLONE: Range = (0xab74bc8, 0xab74e18, 0x3543e07b1d2d537a);
+const OF_REGIONS: Range = (0x7048e8c, 0x7048f20, 0x8513bfd0ea934dcb);
+const CLONE: Range = (0xab74bc8, 0xab74e18, 0xee6831a2e7954f9f);
 /// Drops an entity's handle, and one of the view's subscriptions.
-const DROP: Range = (0x1b5f6b8, 0x1b5f6f4, 0x15b133eccf262ba8);
-const UNSUBSCRIBE: Range = (0x70f8b00, 0x70f8b3c, 0x2d391c82daa35fae);
+const DROP: Range = (0x1b5f6b8, 0x1b5f6f4, 0xa5603f8cddc81d9a);
+const UNSUBSCRIBE: Range = (0x70f8b00, 0x70f8b3c, 0x484c4e423cf6f2ee);
 /// `(&view, style (moved), whether to draw it every time) -> element`.
-const INTO_ELEMENT: Range = (0xa715c70, 0xa715d9c, 0xf37cb81a2f60583b);
+const INTO_ELEMENT: Range = (0xa715c70, 0xa715d9c, 0x3c539a2450ceaf21);
 const NEXT_FRAME: Range = (0xa1d86ac, 0xa1d8740, 0xa6a25f20b5009b19);
 /// `(window, app)`: whether a video fills the screen.
-const FULL_SCREEN: Range = (0x90f5d08, 0x90f5d64, 0xbec2863bcfa6ac93);
+const FULL_SCREEN: Range = (0x90f5d08, 0x90f5d64, 0x20eae93445a0c423);
 /// `(rail, cx)`: reads the open folders again.
-const LOAD: Range = (0x1b824d0, 0x1b825c0, 0x82b7ea2aae3dbafc);
+const LOAD: Range = (0x1b824d0, 0x1b825c0, 0x5e26f2978677e479);
 /// `(&set, &id) -> bool`.
 const CONTAINS: Range = (0x6033c10, 0x6033ce4, 0xd2621129815db59c);
 /// `(&entry) -> entry`: a copy.
-const COPY_ENTRY: Range = (0x1b77544, 0x1b77660, 0xf62a144e9881bc86);
+const COPY_ENTRY: Range = (0x1b77544, 0x1b77660, 0x148d3482b41de37b);
 /// `(0) -> &f32`: the zoom.
-const ZOOM: Range = (0x6a0b304, 0x6a0b324, 0x3e17e7d332f23384);
-const ALLOCATE: Range = (0x5063058, 0x50630c8, 0xd33211794d888c6c);
+const ZOOM: Range = (0x6a0b304, 0x6a0b324, 0xbbc0db8c60219b24);
+const ALLOCATE: Range = (0x5063058, 0x50630c8, 0x4b093a0992eee73d);
 /// `(&list)`: frees one nobody holds any more.
-const FREE_LIST: Range = (0xa8e1de8, 0xa8e1eac, 0x0781f39525ec95af);
+const FREE_LIST: Range = (0xa8e1de8, 0xa8e1eac, 0x692eedfbd8597803);
 
 /// Hooked: a frame of the workspace, the row of rail and page, the rail's width, its draw, its
 /// rows, a row's height before it was drawn, how far a folder is open, and "forget folders that
 /// aren't in this rail".
-const FRAME: Range = (0x6f99a88, 0x6fa203c, 0xb52ec517860be7b6);
-const BODY: Range = (0x923a48c, 0x923aa40, 0x244bc18af0926fd0);
-const WIDTH: Range = (0x94c178c, 0x94c17b8, 0x47665b3d5d7a4c74);
-const RENDER: Range = (0x1b790dc, 0x1b7c5d0, 0x69ff8084936c0a60);
-const ROWS: Range = (0x1b84210, 0x1b88c5c, 0xc97be580bfbc61e2);
-const GUESS: Range = (0x1be2c0c, 0x1be2d4c, 0x0600cc9182f99597);
-const MOTION: Range = (0x1b67788, 0x1b67a1c, 0x85c7b4e7ad3214ab);
-const TIDY: Range = (0x1b61820, 0x1b619b4, 0x6b65ee10111de04e);
+const FRAME: Range = (0x6f99a88, 0x6fa203c, 0x21b5938180326a9c);
+const BODY: Range = (0x923a48c, 0x923aa40, 0x447efa8b1fcdb934);
+const WIDTH: Range = (0x94c178c, 0x94c17b8, 0x901fc5f799b39e84);
+const RENDER: Range = (0x1b790dc, 0x1b7c5d0, 0x0c39a653888fe396);
+const ROWS: Range = (0x1b84210, 0x1b88c5c, 0x1043a4a360787310);
+const GUESS: Range = (0x1be2c0c, 0x1be2d4c, 0x9178a75e43e618b7);
+const MOTION: Range = (0x1b67788, 0x1b67a1c, 0xea707c648da0a8c6);
+const TIDY: Range = (0x1b61820, 0x1b619b4, 0xd7cd97471cbea897);
 const HOOKED: [Range; 8] = [FRAME, BODY, WIDTH, RENDER, ROWS, GUESS, MOTION, TIDY];
 
 /// Who asks for the rail's width and means "where the channel list starts": the return address,
 /// and its function. The user panel (four of them, only right together), the menu under a
 /// server's name, and the room for pages, calls and stages.
-const PANEL: Range = (0x7242598, 0x7247154, 0xed560ae8f8be9376);
+const PANEL: Range = (0x7242598, 0x7247154, 0xa7237c3c8daf6e68);
 const PAGE: Range = (0x3c35834, 0x3c358a0, 0x31b3501f37102979);
 const SIDE_PAGE: Range = (0x3c369e0, 0x3c36b54, 0xc02a8f79e2348059);
 const STARTS: [(u64, Range); 10] = [
-    (0x91c4f20, (0x91c4db8, 0x91c526c, 0x73f92e13af5e976c)), (0x6f9c23c, FRAME), (0x724517c, PANEL), (0x7243b58, PANEL),
+    (0x91c4f20, (0x91c4db8, 0x91c526c, 0x76f2b2ba77947055)), (0x6f9c23c, FRAME), (0x724517c, PANEL), (0x7243b58, PANEL),
     (0x9247648, (0x9247628, 0x92476a4, 0x57f68a7bb64e1495)), (0x6f9d804, FRAME), (0x3c3586c, PAGE), (0x3c36a30, SIDE_PAGE),
-    (0x4367fe0, (0x4367710, 0x436af2c, 0x5f9a28fd987fe1a8)), (0x43817c0, (0x4381048, 0x4383310, 0x00a237338ce32bdb)),
+    (0x4367fe0, (0x4367710, 0x436af2c, 0xbd91b53c247c7f4e)), (0x43817c0, (0x4381048, 0x4383310, 0x593cf085ac9b4982)),
 ];
 const CALLED: [Range; 18] = [STATE, WEAK, VIEW, REGIONS, OF_REGIONS, CLONE, DROP, UNSUBSCRIBE, INTO_ELEMENT, NEXT_FRAME, FULL_SCREEN, LOAD, CONTAINS,
-    COPY_ENTRY, ZOOM, ALLOCATE, FREE_LIST, (0x1b8ef88, 0x1b9105c, 0x31cdc33cfab4355e)];
+    COPY_ENTRY, ZOOM, ALLOCATE, FREE_LIST, (0x1b8ef88, 0x1b9105c, 0xf745c216f30349d9)];
 
 /// In the workspace: the rail's state, and where [`OF_REGIONS`] looks.
 const RAIL_AT: u64 = 0xe18;
@@ -705,12 +705,12 @@ mod tests {
         for (from, range) in STARTS { assert!((range.0..range.1).contains(&from), "{from:#x}"); }
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let wrong: Vec<String> = CALLED.into_iter().chain(HOOKED).chain(STARTS.map(|s| s.1))
             .filter_map(|r| { let h = crate::settings_menu::section_hash(&m, r); (h != Some(r.2)).then(|| format!("+{:#x} is {:#x?}", r.0, h)) }).collect();

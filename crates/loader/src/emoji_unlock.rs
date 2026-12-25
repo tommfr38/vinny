@@ -3,9 +3,9 @@
 //! `find: ".getUserIsAdmin("`). With them an emoji you can't use in chat is offered as if
 //! you could, and FakeNitro's send hook turns it into a link.
 //!
-//! Stable 2.0.101989 (`vault/Research/FakeNitro Picker.md`; addresses and their proof:
+//! Stable 2.0.102170 (`vault/Research/FakeNitro Picker.md`; addresses and their proof:
 //! `vault/Research/Port 989 Emoji.md`). Discord asks one function,
-//! "may use" `+0xc6d4014(&asking, emoji's server, your roles there, their number, &emoji)`,
+//! "may use" `+0xc6d4a54(&asking, emoji's server, your roles there, their number, &emoji)`,
 //! a line-by-line port of the web client's `getEmojiUnavailableReason`. It answers a byte:
 //! 0 external emoji not allowed here (or a role you lack), 1 unavailable, 2 needs Nitro,
 //! 3 no custom emoji here, 4/5 role subscription, 0xff usable. Every custom emoji the picker,
@@ -37,17 +37,17 @@ use crate::native::{UNLOCK_IN_CHAT, UNLOCK_ROLE_SUBSCRIPTIONS};
 type Range = (u64, u64, u64);
 
 /// "may use", hooked. Its first 16 bytes have nothing PC-relative.
-const MAY_USE: Range = (0xc6d4014, 0xc6d42f8, 0x4e8f9f6c2420ee72);
+const MAY_USE: Range = (0xc6d4a54, 0xc6d4d38, 0xe375d864e63098d2);
 /// Relied on for what the bytes mean, not called: the two makers of `asking` (+0x19..+0x1c);
 /// the role-subscription check (0/1 only for a purchasable subscription emoji, so 4/5 → 0xff
 /// is exact); the role check (doesn't read the "available" byte the copy changes); the Nitro
 /// getter the makers ask.
 const MEANING: [Range; 5] = [
-    (0xc6be228, 0xc6be334, 0x739ee376d5cf549f),
-    (0xc6be334, 0xc6be458, 0x7cb0713fd0f9d86e),
-    (0xc6ca68c, 0xc6ca774, 0xfef5189ce173ef7f),
-    (0xd730a5c, 0xd730ac4, 0x7c6bd48f8eb5d429),
-    (0xe130f40, 0xe1310b4, 0x9ca9e864adcad1e8),
+    (0xc6bec68, 0xc6bed74, 0x739ee376d5cf549f),
+    (0xc6bed74, 0xc6bee98, 0x7cb0713fd0f9d86e),
+    (0xc6cb0cc, 0xc6cb1b4, 0x6e008192e447a70f),
+    (0xd73149c, 0xd731504, 0x823d4ee7f593234c),
+    (0xe131980, 0xe131af4, 0x9ca9e864adcad1e8),
 ];
 
 /// `asking`: 0x20 bytes Discord made; "may use" reads +0x0..+0x1c and never passes it on.
@@ -87,9 +87,9 @@ const CONTEXT: Range = (0x3be4bc4, 0x3be4c34, 0xe749e5980c4aa913);
 /// (+0xa60/+0xa68 once "what for" is set); Discord's own setter, used for the custom-status
 /// picker, whose server and "what for" writes the hook repeats.
 const POLL_MEANING: [Range; 3] = [
-    (0x3c8130c, 0x3c83204, 0x7bcea091ae5d2c45),
+    (0x3c8130c, 0x3c83204, 0x59cbc7819ba87395),
     (0x2282e98, 0x2282f34, 0x7d996ad2760d29fe),
-    (0x3c87dc8, 0x3c87f2c, 0xa270d3beca2e924e),
+    (0x3c87dc8, 0x3c87f2c, 0x7564033b6d58da2d),
 ];
 /// The pane: its picker (+0xa38, 2 = none open), the picker's kind, "what for" and server.
 const PICKER: usize = 0xa38;
@@ -428,12 +428,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of
-    /// stable 2.0.101989.
+    /// stable 2.0.102170.
     #[test]
     #[ignore]
     fn these_are_the_functions_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let all = |m: &vinny_hook::macho::MachO| [check(m, [MAY_USE]), check(m, MEANING), check(m, [POLL_OPENER, CONTEXT]), check(m, POLL_MEANING)];
         assert_eq!(all(&m), [Ok(()), Ok(()), Ok(()), Ok(())]);

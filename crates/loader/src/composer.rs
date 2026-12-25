@@ -27,14 +27,14 @@ pub const SILENT_TOGGLE: u64 = 0x7a11_0001;
 /// Which kind a chat pane is, in the pane: gpui's `ChatPaneView` of a Main (0), Thread (1, beside
 /// its channel), Inline (2, a voice channel's chat), Call Popout (3) or Overlay (4), as Discord
 /// itself names them (`KINDS[2]`). The pane's constructor stores its first argument there
-/// (`+0x3be5a9c`), and the main pane's maker passes 0 (`+0x3884618`). Stable 2.0.101989;
+/// (`+0x3be5a9c`), and the main pane's maker passes 0 (`+0x3884618`). Stable 2.0.102170;
 /// `vault/Research/Translate Dialog.md`.
 const PANE_KIND: u64 = 0x274a;
 const MAIN: u8 = 0;
 const KINDS: [(u64, u64, u64); 3] = [
-    (0x3be50e8, 0x3be62b8, 0x8908492297fbcd63),
-    (0x3884520, 0x3884800, 0x8c80335a6ecbbeab),
-    (0x3cc328c, 0x3cc32b4, 0x34c89ec8498916ea),
+    (0x3be50e8, 0x3be62b8, 0xbb4d2675e0420fa7),
+    (0x3884520, 0x3884800, 0x59bc7be24d97e68b),
+    (0x3cc328c, 0x3cc32b4, 0xb78992f91bb31385),
 ];
 /// Whether this build has [`PANE_KIND`].
 static KIND_KNOWN: AtomicBool = AtomicBool::new(false);
@@ -59,11 +59,11 @@ static ANNOUNCEMENT_AT: AtomicUsize = AtomicUsize::new(0);
 /// flag. 2.0.101652: the flag (`+0x518fce4`: the channel's type is 5) is stored
 /// at `+0x522f074` in the struct passed at `+0x522f118`, 0x27 bytes in, and the
 /// loop tests the same flag at `+0x522f144` before it keeps kinds 1 and 3 only.
-/// 2.0.101989 is the same: flag from `+0x3c1b70c`, stored at `+0x3c9bb38`, struct
+/// 2.0.102170 is the same: flag from `+0x3c1b70c`, stored at `+0x3c9bb38`, struct
 /// passed at `+0x3c9bbdc`, tested at `+0x3c9bc0c`.
 const LOOPS: [((u64, u64, u64), usize); 2] = [
     ((0x522f050, 0x522f288, 0xcacb1849d9df8dab), 0x27),
-    ((0x3c9bb14, 0x3c9bd4c, 0x97d11b93f02831b2), 0x27),
+    ((0x3c9bb14, 0x3c9bd4c, 0xb862785801033642), 0x27),
 ];
 
 #[repr(C)]
@@ -461,7 +461,7 @@ mod tests {
     #[ignore]
     fn the_frozen_builds_have_the_bar_as_read() {
         let home = std::env::var("HOME").unwrap();
-        for (version, view, lookup) in [("2.0.101652", 0x522bdec, 0x502e554), ("2.0.101989", 0x3c98880, 0x3acf434)] {
+        for (version, view, lookup) in [("2.0.101652", 0x522bdec, 0x502e554), ("2.0.102170", 0x3c98880, 0x3acf434)] {
             let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-{version}/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
             let m = vinny_hook::macho::MachO::parse(&file).unwrap();
             let bar = find(&m).unwrap();
@@ -491,12 +491,12 @@ mod tests {
         KIND_KNOWN.store(false, Ordering::Relaxed);
     }
 
-    /// Needs the frozen copy of stable 2.0.101989.
+    /// Needs the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn the_panes_kind_is_where_it_was_read() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert!(kinds_match(&m));
         let text = m.section("__TEXT", "__text").unwrap();

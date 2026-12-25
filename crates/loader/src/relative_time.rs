@@ -3,15 +3,15 @@
 //!
 //! Research: `vault/Research/Easy Ports - Chat.md`.
 //!
-//! Stable 2.0.101989 [V]: Discord has one copy of moment's `relativeTime`:
-//! - `+0xea1a1a4 (seconds, fine) -> {unit, has a count, count}` picks the unit and
+//! Stable 2.0.102170 [V]: Discord has one copy of moment's `relativeTime`:
+//! - `+0xea1abe4 (seconds, fine) -> {unit, has a count, count}` picks the unit and
 //!   rounds, with moment's thresholds; `fine` is what `<t:...:R>` uses (seconds are
 //!   counted, minutes go to 60).
-//! - `+0xea1a53c (locale, length, target - now, fine)` is moment's `fromNow`, and
-//!   `+0xea1a608` its `humanize` (call durations). Both only reach the text through
+//! - `+0xea1af7c (locale, length, target - now, fine)` is moment's `fromNow`, and
+//!   `+0xea1b048` its `humanize` (call durations). Both only reach the text through
 //!   the first one.
-//! - `+0xea1b698 (age, fine)` is the next age at which the text changes, and
-//!   `+0xea1b748` the last one: when Discord writes a text again. They round too.
+//! - `+0xea1c0d8 (age, fine)` is the next age at which the text changes, and
+//!   `+0xea1c188` the last one: when Discord writes a text again. They round too.
 //!
 //! On, Vinny answers the first and the last two itself. For `fromNow` it also keeps
 //! the difference at hand, because moment counts calendar months there: two years
@@ -26,13 +26,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 type Range = (u64, u64, u64);
 
 /// The unit and count, `fromNow`, the next and the last change. All replaced.
-const SPLIT: Range = (0xea1a1a4, 0xea1a32c, 0x37f9295ad4925915);
-const FROM_NOW: Range = (0xea1a53c, 0xea1a608, 0xfc2eaffb2149846c);
-const NEXT: Range = (0xea1b698, 0xea1b748, 0x9f596579b703782f);
-const LAST: Range = (0xea1b748, 0xea1b78c, 0x133dea5fbcf23592);
+const SPLIT: Range = (0xea1abe4, 0xea1ad6c, 0xf3490e7c246ba68b);
+const FROM_NOW: Range = (0xea1af7c, 0xea1b048, 0x6075aadbffda7bac);
+const NEXT: Range = (0xea1c0d8, 0xea1c188, 0xd7687ef37731e12b);
+const LAST: Range = (0xea1c188, 0xea1c1cc, 0x133dea5fbcf23592);
 /// Relied on: `humanize`, and the text made from the unit and count.
-const HUMANIZE: Range = (0xea1a608, 0xea1a618, 0x70e8d6e2f78fc60f);
-const TEXT: Range = (0xea1b78c, 0xea1ba08, 0x56e1f8c5c5ae5aac);
+const HUMANIZE: Range = (0xea1b048, 0xea1b058, 0x70e8d6e2f78fc60f);
+const TEXT: Range = (0xea1c1cc, 0xea1c448, 0x2b5e25107d37f97e);
 const GUARDS: [Range; 6] = [SPLIT, FROM_NOW, NEXT, LAST, HUMANIZE, TEXT];
 
 const MINUTE: u64 = 60;
@@ -313,10 +313,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs the frozen 2.0.101989 build"]
+    #[ignore = "needs the frozen 2.0.102170 build"]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in [SPLIT, FROM_NOW, NEXT, LAST] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

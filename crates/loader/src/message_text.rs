@@ -1,7 +1,7 @@
 //! A message's own text for plugins that asked for it (Translate): what its
 //! menu and its hover toolbar are about ([`MenuSubject::text`]).
 //!
-//! Stable 2.0.101989 (`vault/Research/Translate Menu.md`). The text is Vencord's
+//! Stable 2.0.102170 (`vault/Research/Translate Menu.md`). The text is Vencord's
 //! `getMessageContent`: the content, else the first forwarded message's, else an
 //! AutoMod embed's description. It comes from Discord's cache
 //! (`cached_messages.rs`), whose lock may not be taken by a thread that has it

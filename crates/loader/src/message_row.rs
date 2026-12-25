@@ -1,7 +1,7 @@
 //! How a message row looks, for MessageLogger: a deleted message is drawn in
 //! Discord's danger colour, like Vencord's "Red text" delete style.
 //!
-//! Stable 2.0.101989 (`vault/Research/Port 989 Rows.md`; what and why:
+//! Stable 2.0.102170 (`vault/Research/Port 989 Rows.md`; what and why:
 //! `Port Rows.md`; first measured on 687742):
 //! each message is its own row view, drawn by `+0x39491c4` (`x0` = the row, its
 //! message id at `+0x88`). A row is drawn again when its message changes or the
@@ -153,7 +153,7 @@ fn left(account: Option<u64>, id: u64, was: Option<Look>) {
 
 /// Each message's row view as it last drew: (App, entity id). The row draw
 /// gets its Context in x2, which starts (&mut App, entity id, ..), as the
-/// composer's does (stable 2.0.101989).
+/// composer's does (stable 2.0.102170).
 static ROWS: Mutex<Option<HashMap<u64, (u64, u64)>>> = Mutex::new(None);
 
 fn remember_row(message: u64, cx: u64) -> Option<u64> {
@@ -295,8 +295,8 @@ pub fn look(id: u64) -> Option<Look> {
 static FAKE: AtomicBool = AtomicBool::new(false);
 fn fake_deleted(id: u64) -> bool { (id >> 22) % 3 == 0 }
 
-/// Discord's row draw for stable 2.0.101989: (start, end, FNV of its code).
-const ROW: (u64, u64, u64) = (0x39491c4, 0x3949c1c, 0x6a88adc71e44e329);
+/// Discord's row draw for stable 2.0.102170: (start, end, FNV of its code).
+const ROW: (u64, u64, u64) = (0x39491c4, 0x3949c1c, 0x8c390bdee95530ba);
 const MESSAGE_ID: u64 = 0x88;
 
 /// Vencord's deleteStyleText.css: these colours turn red in a deleted message.
@@ -360,11 +360,11 @@ thread_local! {
     static BOXES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Research (VINNY_ROW_MAP), stable 2.0.101989: Div → AnyElement.
+/// Research (VINNY_ROW_MAP), stable 2.0.102170: Div → AnyElement.
 /// While a row with earlier versions draws, the k-th box Discord finishes gets
 /// a border of the k-th colour (1 px for k < 8, 2 px up to 15, ...), and the
 /// log says (k, where it was finished). Offsets only, no text.
-const INTO_ANY: (u64, u64, u64) = (0xaa696f4, 0xaa69904, 0x6144b39a75479889);
+const INTO_ANY: (u64, u64, u64) = (0xaa696f4, 0xaa69904, 0x8aac5befd2698fe9);
 
 extern "C" fn map_box(_: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| unsafe {
@@ -415,7 +415,7 @@ pub(crate) fn colour_of(c: u32, scale: f32) -> crate::ui::Color {
     crate::ui::Color(h.h, h.s, h.l, h.a)
 }
 
-// Earlier versions (Inline Edits), stable 2.0.101989 (`Port 989 Rows.md`, section 3).
+// Earlier versions (Inline Edits), stable 2.0.102170 (`Port 989 Rows.md`, section 3).
 //
 // Inside the row's draw, Discord's row renderer builds an ordinary message as a
 // column: name, then text. One function adds the text to that column:
@@ -471,53 +471,53 @@ pub(crate) struct Kit {
     relied: &'static [Range],
 }
 
-/// Stable 2.0.101989.
+/// Stable 2.0.102170.
 pub(crate) static KIT: Kit = Kit {
-    content: (0x6697044, 0x6697548, 0xc5f777da00c6deaf),
-    new: (0x9cec8a0, 0x9cec99c, 0xb0cca9e0a494e036),
-    child: (0x916c898, 0x916c918, 0x3e7600f0ccb98ca6),
-    text: (0x7f045b0, 0x7f04600, 0x45ef8ed2349e3ecf),
-    copy_string: (0xed7d9e0, 0xed7da60, 0x2824a157915f8df2),
-    flex: (0x929c670, 0x929c6c0, 0xf11714d36bb8c0a7),
-    column: (0x929c98c, 0x929c9dc, 0x4944a47adf981366),
-    wrap: (0x929ca88, 0x929cad8, 0x7e2597504bb1a081),
-    items_end: (0x7f7a944, 0x7f7a994, 0xb3b1f789e58db38d),
-    full_width: (0x929c894, 0x929c8e8, 0x542f2fd2b06129c6),
-    can_shrink: (0x7f7a830, 0x7f7a87c, 0x75517ea18301614e),
-    flex_none: (0x929c720, 0x929c790, 0xa0fc187d2411d34f),
-    weight: (0x7f7a4d8, 0x7f7a538, 0x5c526b96a512e404),
-    text_size: (0x7f367dc, 0x7f36838, 0x6fc15adb4fbdfbdb),
-    line_height: (0x7f36470, 0x7f364d0, 0x84c24495e9c10212),
-    margin_left: (0x7f364d0, 0x7f36530, 0xcfef9fd5d4d44895),
-    colour: (0x91cff18, 0x91cff74, 0xfc2687097a113937),
-    zoom: (0x6a0b304, 0x6a0b324, 0x3e17e7d332f23384),
-    font_scale: (0x6a0b2e4, 0x6a0b304, 0x5ba120c6da02dfc4),
+    content: (0x6697044, 0x6697548, 0xe24b15a74371c942),
+    new: (0x9cec8a0, 0x9cec99c, 0x5f033a997332c4b7),
+    child: (0x916c898, 0x916c918, 0x7d21ba11a1977277),
+    text: (0x7f045d4, 0x7f04624, 0x6d92d0b9e5c91e0d),
+    copy_string: (0xed7e420, 0xed7e4a0, 0x2824a157915f8df2),
+    flex: (0x929c670, 0x929c6c0, 0xe4173b4b9da3a0d3),
+    column: (0x929c98c, 0x929c9dc, 0x0104e1ce28713ad2),
+    wrap: (0x929ca88, 0x929cad8, 0xed060d6b0da19585),
+    items_end: (0x7f7a968, 0x7f7a9b8, 0xb61e07e897233bb1),
+    full_width: (0x929c894, 0x929c8e8, 0x4781acbadef8a8c5),
+    can_shrink: (0x7f7a854, 0x7f7a8a0, 0xf685b76023cecf50),
+    flex_none: (0x929c720, 0x929c790, 0x25b73f6a523cc632),
+    weight: (0x7f7a4fc, 0x7f7a55c, 0x432b5a4f49453749),
+    text_size: (0x7f36800, 0x7f3685c, 0x785532d0e75135cd),
+    line_height: (0x7f36494, 0x7f364f4, 0xde425ae236985287),
+    margin_left: (0x7f364f4, 0x7f36554, 0x685180144a923250),
+    colour: (0x91cff18, 0x91cff74, 0x72ae5cf6d28818c2),
+    zoom: (0x6a0b304, 0x6a0b324, 0xbbc0db8c60219b24),
+    font_scale: (0x6a0b2e4, 0x6a0b304, 0xb6c0fa56b51a1de4),
     font_fixed: (0xa728418, 0xa728424, 0xe2f785e2584948c5),
     relied: &[
-        (0x66d5784, 0x66d5a24, 0xb4a372eb26463d98), // the only caller: lays out the args
-        (0x674fd74, 0x6753124, 0x8b7c3ddf4a822b7c), // the row renderer: the column, the header, the mark
-        (0x6699c58, 0x6699d38, 0xf25357836afe2327), // what it does to the column: padding only
-        (0x6699d38, 0x6699e0c, 0xc897629a5d8e5170),
-        (0x6699e0c, 0x6699ef4, 0x857ccf0e7eddcb6a),
-        (0x6699ef4, 0x6699f7c, 0xca093af094162314),
-        (0x6699f7c, 0x6699ff0, 0x7eaec77a77a675a2),
-        (0x66a0204, 0x66a0284, 0xac02974bca4eb944),
-        (0x6699ff0, 0x669a98c, 0x8e24c33048a0531a), // avatar and name into it
-        (0x6696fd8, 0x6697044, 0x9058493a3ae1e817), // the parts between name and text: absolute,
-        (0x6697548, 0x6697a24, 0xf65cd7fe2dba795e), // so they take no room,
-        (0x669e72c, 0x669e7ac, 0xaf56ed7bbc2cc590), // or the inline editor
-        (0x7f052f4, 0x7f05384, 0xc0b6b44d1a6365c6), // an optional child
-        (0x69a2908, 0x69a2f7c, 0x4adcbe995f4bc73f), // the text: the env's weight,
-        (0x69a1f3c, 0x69a20e8, 0x380283a31cff35ed), // its size and line height
-        (0x64b7820, 0x64b78dc, 0x1001b1178b92ec90), // the mark: the env's label,
-        (0x6563480, 0x65636dc, 0x3c457979cd73b574), // its size, line height and margin
-        (0xa73df64, 0xa73df94, 0x1c594340331eefc2), // how Discord reads the two scales
-        (0xa73df94, 0xa73e010, 0xd3ec2c9e41bf6321), // font_fixed's other half
-        (0x928800c, 0x92880a8, 0x4de8205615f7fa30), // the box's style, for every setter
+        (0x66d5784, 0x66d5a24, 0x5085e6ca0873d58f), // the only caller: lays out the args
+        (0x674fd74, 0x6753124, 0xc6e2322df17b85e4), // the row renderer: the column, the header, the mark
+        (0x6699c58, 0x6699d38, 0x10fb9f42ee2271d1), // what it does to the column: padding only
+        (0x6699d38, 0x6699e0c, 0x7f5c4f7cd57dc7ab),
+        (0x6699e0c, 0x6699ef4, 0x2c8c39aba910c110),
+        (0x6699ef4, 0x6699f7c, 0xfc36bca7f944d266),
+        (0x6699f7c, 0x6699ff0, 0x328d9aa3067cdd60),
+        (0x66a0204, 0x66a0284, 0xd215770129ebf297),
+        (0x6699ff0, 0x669a98c, 0x1ca5e8893661d459), // avatar and name into it
+        (0x6696fd8, 0x6697044, 0x3359019e5d4cac59), // the parts between name and text: absolute,
+        (0x6697548, 0x6697a24, 0x9148788062c33626), // so they take no room,
+        (0x669e72c, 0x669e7ac, 0x1f0d307f29f42f26), // or the inline editor
+        (0x7f05318, 0x7f053a8, 0x1bf6a1eeb3a03cec), // an optional child
+        (0x69a2908, 0x69a2f7c, 0xeeeb566243e33edd), // the text: the env's weight,
+        (0x69a1f3c, 0x69a20e8, 0xdeeff7168a71679f), // its size and line height
+        (0x64b7820, 0x64b78dc, 0x8650a6d4e8b06746), // the mark: the env's label,
+        (0x6563480, 0x65636dc, 0x8ff304f0c5ff9915), // its size, line height and margin
+        (0xa73df64, 0xa73df94, 0x28914284f2fe2743), // how Discord reads the two scales
+        (0xa73df94, 0xa73e010, 0x96f31e0312ae4f12), // font_fixed's other half
+        (0x928800c, 0x92880a8, 0x9654f00339c6e474), // the box's style, for every setter
         (0x929c57c, 0x929c580, 0x5f8254809f908e0d), // its text style
-        (0x91692e8, 0x916933c, 0x2884b74838682d2b), // text's other half
-        (0x7f7b52c, 0x7f7b58c, 0x456775e6b4e5fa46),
-        (0x9c45dd4, 0x9c45ee0, 0xbd4964c6d519a688), // box and text children: the same push
+        (0x91692e8, 0x916933c, 0x9e230fba91229fdf), // text's other half
+        (0x7f7b550, 0x7f7b5b0, 0x2dffb882ba790982),
+        (0x9c45dd4, 0x9c45ee0, 0x04a8f1a6f4eb1dd3), // box and text children: the same push
     ],
 };
 
@@ -799,12 +799,12 @@ mod tests {
         assert_eq!(of(""), [" "], "an empty earlier version still has a line");
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let k = &KIT;
         let all = [ROW, INTO_ANY, k.content, k.new, k.child, k.text, k.copy_string, k.flex, k.column, k.wrap, k.items_end, k.full_width, k.can_shrink,

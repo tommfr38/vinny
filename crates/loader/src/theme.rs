@@ -58,7 +58,7 @@ fn record(theme: &[u8]) -> Option<u64> {
     (tag == 0 && colour_tag == 0 && record != 0 && colours == record.wrapping_add(header() as u64)).then_some(record)
 }
 
-// The colours in use, stable 2.0.101989 (`vault/Handoff Themes.md`).
+// The colours in use, stable 2.0.102170 (`vault/Handoff Themes.md`).
 //
 // A theme starts with two tagged references, (tag, pointer) each: its record
 // and its colours. Discord reads the second as: tag 0, the table itself; 1, a
@@ -67,16 +67,16 @@ fn record(theme: &[u8]) -> Option<u64> {
 type Range = (u64, u64, u64);
 /// (&App) -> &theme: the one Discord draws with now (a part's own, else the
 /// window's, else the app's). The message list takes its rows' colours from it.
-const ACTIVE: Range = (0xa182034, 0xa1822f4, 0x7b6d873d4e799da6);
+const ACTIVE: Range = (0xa182034, 0xa1822f4, 0x4ebf64fd7eacc1a6);
 /// (&[tag, pointer, tag, pointer]): lets go of two references to colours (second tag -1: none).
 const LET_GO: Range = (0xa013ca4, 0xa013d74, 0x553d44b60cf03351);
 /// Not called, but relied on.
 const RELIED: [Range; 5] = [
     (0xa18ee30, 0xa18ee64, 0xc861ff3aa13a8bb7), // frees a counted table: 0x10 + the colours
-    (0x9fd05f0, 0x9fd091c, 0xbf8d97a26ce1d667), // makes a custom theme's: tag 2, counters, colours at +0x10
-    (0xa1a40b4, 0xa1a43c8, 0x6a66e679bb2c59bd), // reads a colour through each of the three tags
-    (0x3bf45f8, 0x3bf5914, 0x644d82879c98210a), // the message list: takes ACTIVE's reference for its rows
-    (0x3d30214, 0x3d3e608, 0x330029ad73f3a12c), // a message's body: copies the table through it as it draws
+    (0x9fd05f0, 0x9fd091c, 0x027858f3c0e9fbdb), // makes a custom theme's: tag 2, counters, colours at +0x10
+    (0xa1a40b4, 0xa1a43c8, 0xef749925534e22d3), // reads a colour through each of the three tags
+    (0x3bf45f8, 0x3bf5914, 0x2fb10ce74428fad1), // the message list: takes ACTIVE's reference for its rows
+    (0x3d30214, 0x3d3e608, 0xd508252e697190a8), // a message's body: copies the table through it as it draws
 ];
 /// The two counters in front of what is counted.
 const COUNTERS: u64 = 0x10;
@@ -419,12 +419,12 @@ mod tests {
         assert!(swapped.held.is_none() && swapped.was.is_empty());
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in [ACTIVE, LET_GO].into_iter().chain(RELIED) {
             assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0);

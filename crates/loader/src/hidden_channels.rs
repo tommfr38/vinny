@@ -6,13 +6,13 @@
 //!
 //! Research: `vault/Research/Show Hidden Channels.md` and the notes it names.
 //!
-//! Stable 2.0.101989 [V]:
-//! - `+0xc6ffa18` builds the list of a server. In it, `+0xde5604c` picks the channels, and asks
-//!   `+0xde56478` for the user's permissions in each. Only there, a channel to show gets "View".
-//! - `+0xc6eaf78` keeps built lists. While the plugin is on it builds anew, so that no list with
+//! Stable 2.0.102170 [V]:
+//! - `+0xc700458` builds the list of a server. In it, `+0xde56a8c` picks the channels, and asks
+//!   `+0xde56eb8` for the user's permissions in each. Only there, a channel to show gets "View".
+//! - `+0xc6eb9b8` keeps built lists. While the plugin is on it builds anew, so that no list with
 //!   hidden channels is ever kept.
-//! - `+0x2c28868` draws a voice or stage row, `+0x2c80cc4` a text row. Both take the facts for their icon from `+0xc73bc98`, whose last byte is always 0
-//!   and reaches `+0x7ed2bf4`, which picks the icon: Vinny marks a hidden channel's facts there.
+//! - `+0x2c28868` draws a voice or stage row, `+0x2c80cc4` a text row. Both take the facts for their icon from `+0xc73c6d8`, whose last byte is always 0
+//!   and reaches `+0x7ed2c18`, which picks the icon: Vinny marks a hidden channel's facts there.
 //!
 //! The page a click opens is `hidden_page.rs`.
 
@@ -34,68 +34,68 @@ type Range = (u64, u64, u64);
 type Regs = *const [u64; 9];
 
 /// `(cache, server, selected?, id, now, bool)`: the rows of a server's channel list. Around.
-const BUILD: Range = (0xc6ffa18, 0xc700198, 0xe78540fb39536c4b);
+const BUILD: Range = (0xc700458, 0xc700bd8, 0xb53fdae842341057);
 /// `(&ctx, selected?, id, &gated)`: the channels in it. Around.
-const PICK: Range = (0xde5604c, 0xde56478, 0x4ca51bf527337757);
+const PICK: Range = (0xde56a8c, 0xde56eb8, 0x420399a179a10e86);
 /// `(&ctx, &channel) -> permissions`. Replaced.
-const PERMISSIONS: Range = (0xde56478, 0xde566bc, 0x60253fe44e99fd9d);
+const PERMISSIONS: Range = (0xde56eb8, 0xde570fc, 0x60253fe44e99fd9d);
 /// Gives a kept list or builds one. Around.
-const KEPT: Range = (0xc6eaf78, 0xc6eb0c8, 0x586023fb8dd77d52);
+const KEPT: Range = (0xc6eb9b8, 0xc6ebb08, 0x5b1f1dbcc78543a5);
 /// `(cache) -> bool`: whether kept results may be used. Replaced.
-const MAY_KEEP: Range = (0xe18b194, 0xe18b2a8, 0x0150755e51024d10);
+const MAY_KEEP: Range = (0xe18bbd4, 0xe18bce8, 0x0b35a28d3868578f);
 /// `(&row, window, app) -> element`. Around.
-const ROW: Range = (0x2c28868, 0x2c297f0, 0x002c28979aab1a00);
+const ROW: Range = (0x2c28868, 0x2c297f0, 0x69ed4258be4a207f);
 /// `(&row, 6 more) -> node`: draws a text row; [`ROW`] is for voice and stage. Replaced.
-const TEXT_ROW: Range = (0x2c80cc4, 0x2c827c8, 0x20bbb53f7110837f);
+const TEXT_ROW: Range = (0x2c80cc4, 0x2c827c8, 0x33e746a54f2ddce8);
 /// A node is Discord's own kind of box, not gpui's element. `(&node) -> &mut what is in it`;
 /// `(&mut that, &child)`: adds a child, moved in.
-const IN_NODE: Range = (0x9d01204, 0x9d012d0, 0xbdc7beb43f2a3699);
-const ADD_CHILD: Range = (0x9c45dd4, 0x9c45ee0, 0xbd4964c6d519a688);
+const IN_NODE: Range = (0x9d01204, 0x9d012d0, 0x0a90b958e92e56d6);
+const ADD_CHILD: Range = (0x9c45dd4, 0x9c45ee0, 0x04a8f1a6f4eb1dd3);
 /// Draws a node's child that draws itself ([`DRAWS_ITSELF`]). Relied on: how it asks one.
-const ASK_CHILD: Range = (0x9974e30, 0x9975b80, 0xbe79f84aa6796c98);
+const ASK_CHILD: Range = (0x9974e30, 0x9975b80, 0xa26c2e5ae95bf8ab);
 /// `(&style)`: lets go of the style such a child is asked to be drawn with.
-const DROP_STYLE: Range = (0x967a3d0, 0x967a458, 0x010882d26308e72d);
+const DROP_STYLE: Range = (0x967a3d0, 0x967a458, 0xcc12a422e42211eb);
 /// What a child that never changes answers in Discord: no style of its own; nothing to watch (it
 /// lets go of what would have been told); nothing to tell.
 const NO_STYLE: Range = (0x9a0bb10, 0x9a0bb1c, 0x409960b7b99a8c27);
-const NO_WATCH: Range = (0x9a0bb1c, 0x9a0bb94, 0x14c7ef78201f5c9a);
+const NO_WATCH: Range = (0x9a0bb1c, 0x9a0bb94, 0xff9af03e226042e0);
 const NO_TELL: Range = (0x9a47a10, 0x9a47a24, 0x91ccc2b10b774485);
 /// `(&channel in the list) -> 14 bytes of facts for its icon`. Around.
-const FACTS: Range = (0xc73bc98, 0xc73bcfc, 0xb14f28af0efd3643);
+const FACTS: Range = (0xc73c6d8, 0xc73c73c, 0xb14f28af0efd3643);
 /// `(type, muted, selected) -> bool`: whether a row looks muted. Replaced.
 const LOOKS_MUTED: Range = (0x5674484, 0x56744b0, 0x94777a2fcd19e352);
 /// `(type, &facts) -> icon`. Replaced.
-const ICON: Range = (0x7ed2bf4, 0x7ed2db8, 0x346a93f2a339cb9c);
+const ICON: Range = (0x7ed2c18, 0x7ed2ddc, 0xbc8b28871ad1648b);
 /// `(cache, channel, bool) -> bool`: whether a row has the invite button. Replaced.
-const INVITE: Range = (0xc73d924, 0xc73d9b8, 0x7a22401741eca8f6);
+const INVITE: Range = (0xc73e364, 0xc73e3f8, 0x7a22401741eca8f6);
 /// `(channel, window, app)`: load messages early, on hover and on press. Replaced.
-const HOVER: Range = (0x2c21440, 0x2c215ac, 0x3d94f960dd440cc6);
-const PRESS: Range = (0x2c215ac, 0x2c21790, 0xb2dee5599aee41d1);
+const HOVER: Range = (0x2c21440, 0x2c215ac, 0xf19eded0687762ce);
+const PRESS: Range = (0x2c215ac, 0x2c21790, 0xd6d2967d9d7a912c);
 /// `(cache, channel) -> bool`: whether the user can view it. Replaced.
-const CAN_VIEW: Range = (0xe173b14, 0xe173b2c, 0xa40472c9c490a8bc);
+const CAN_VIEW: Range = (0xe174554, 0xe17456c, 0xa40472c9c490a8bc);
 /// `(cache, &channel) -> bool`: whether the user can view it, and connect if it is a voice channel.
 /// The message bar asks this. Replaced.
-const CAN_USE: Range = (0xe15f760, 0xe15f7ac, 0x198136065759060a);
+const CAN_USE: Range = (0xe1601a0, 0xe1601ec, 0x198136065759060a);
 /// The message bar's list of channels for a `#`, and a server's tooltip. Around: in them, and
 /// nowhere else, hidden channels can be viewed.
-const HASHTAG: Range = (0xc6ae440, 0xc6ae5dc, 0xfb795e29e644d63b);
-const TOOLTIP: Range = (0xa81fc10, 0xa8202d8, 0xcce3b1d8273a3ac1);
+const HASHTAG: Range = (0xc6aee80, 0xc6af01c, 0xd4274f0b992e97c6);
+const TOOLTIP: Range = (0xa81fc10, 0xa8202d8, 0x223976c884f077df);
 /// `(workspace, entry, window, cx) -> bool`: goes to a place in the history. It first asks the
 /// last of these, `(cache, channel) -> bool`, whether the user can go there. Around; replaced.
-const GO_TO: Range = (0x6fa6558, 0x6fa673c, 0x159a9c614701df7b);
+const GO_TO: Range = (0x6fa6558, 0x6fa673c, 0xf2726d1f577c30c3);
 /// `(workspace, channel, 4 more) -> bool`: opens a link to a channel. It asks the same first. Around.
-const FOLLOW: Range = (0x6faefa8, 0x6faf120, 0x1b6cf2a62691c8a4);
-const CAN_GO: Range = (0xe056414, 0xe05659c, 0x3b88563deb7da7a9);
+const FOLLOW: Range = (0x6faefa8, 0x6faf120, 0x3c3b95eb1b793ac2);
+const CAN_GO: Range = (0xe056e54, 0xe056fdc, 0x235c3006b92be5c1);
 /// `(&the list's rows) -> Vec<(kind, channel)>`: where the keys for the next and previous channel,
 /// and unread channel, can stop. Replaced.
-const STEPS: Range = (0x726d654, 0x726d790, 0xb0116116394b09db);
+const STEPS: Range = (0x726d654, 0x726d790, 0xded22ad9b9b15643);
 /// `(cache, &voice, user) -> (can view, channel)`: where someone is, for Active Now. Replaced.
-const ACTIVE_NOW: Range = (0xe0d6638, 0xe0d6840, 0x56b79f9c23d3dfcd);
+const ACTIVE_NOW: Range = (0xe0d7078, 0xe0d7280, 0xaa7c453f9a033f6b);
 /// `(cache, channel) -> Vec<&voice state>`.
-const VOICE_USERS: Range = (0xe164418, 0xe164770, 0xb9d4089d57cfc907);
+const VOICE_USERS: Range = (0xe164e58, 0xe1651b0, 0x5168f280ebc7bc75);
 /// Relied on: who asks for permissions in [`PICK`], and how a row's facts are laid out.
-const ITERATOR: Range = (0xdf11cc4, 0xdf1201c, 0x9d4bf87e69264fe3);
-const SHAPE: Range = (0xc7074b0, 0xc707f0c, 0xc84696d231828feb);
+const ITERATOR: Range = (0xdf12704, 0xdf12a5c, 0xd0d20de78fd69705);
+const SHAPE: Range = (0xc707ef0, 0xc70894c, 0xeedc360976007b87);
 const GUARDS: [Range; 32] = [BUILD, PICK, PERMISSIONS, KEPT, MAY_KEEP, ROW, TEXT_ROW, FACTS, LOOKS_MUTED, ICON, INVITE, HOVER, PRESS, CAN_VIEW, CAN_USE, HASHTAG, TOOLTIP, ACTIVE_NOW, VOICE_USERS, ITERATOR, SHAPE,
     IN_NODE, ADD_CHILD, ASK_CHILD, DROP_STYLE, NO_STYLE, NO_WATCH, NO_TELL, GO_TO, FOLLOW, CAN_GO, STEPS];
 const HOOKS: [Range; 22] = [BUILD, PICK, PERMISSIONS, KEPT, MAY_KEEP, ROW, TEXT_ROW, FACTS, LOOKS_MUTED, ICON, INVITE, HOVER, PRESS, CAN_VIEW, CAN_USE, HASHTAG, TOOLTIP, ACTIVE_NOW,
@@ -501,12 +501,12 @@ pub(crate) mod tests {
         set(None);
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in HOOKS { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

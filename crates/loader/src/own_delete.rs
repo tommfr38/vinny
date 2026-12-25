@@ -2,15 +2,15 @@
 //!
 //! When your delete request succeeds, Discord drops the message itself,
 //! before (or after) the gateway's MESSAGE_DELETE comes back: in
-//! `ops/messages.rs:1303`, `+0xbc65874(client, channel id, message id)`
-//! (stable 2.0.101989). The delete task (`+0x3b8f724`, `ops/messages.rs:964`)
+//! `ops/messages.rs:1303`, `+0xbc656f4(client, channel id, message id)`
+//! (stable 2.0.102170). The delete task (`+0x3b8f724`, `ops/messages.rs:964`)
 //! calls it when the request succeeded; a message still in the outbox takes
 //! another way, before any request. Rewriting the gateway's event can't keep
 //! a message Discord has already dropped.
 //!
 //! That function is also compiled into the outbox of pending edits and deletes
-//! (`+0xba79f48`, five times), so Vinny stands in for the step
-//! all six share and nothing else calls: `+0xb855fb8(client, &cache key, 1,
+//! (`+0xba79c8c`, five times), so Vinny stands in for the step
+//! all six share and nothing else calls: `+0xb855df8(client, &cache key, 1,
 //! &channel id, &message id, &Location)`, which takes the message out of
 //! Discord's cache. What follows it runs either way: it ends the message's
 //! blocked notice, redraws the channel and shows "message deleted". The step
@@ -27,7 +27,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// `ops/messages.rs:1303`'s cache step: Discord drops a message you deleted.
-const LOCAL_DELETE: (u64, u64, u64) = (0xb855fb8, 0xb856134, 0x651db5ee96ead795);
+const LOCAL_DELETE: (u64, u64, u64) = (0xb855df8, 0xb855f74, 0x42a8c5824e49af4f);
 static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 
 /// What happened to a message's delete so far.
@@ -173,12 +173,12 @@ mod tests {
         assert_eq!(delete_id(r#"{"op":0,"t":"MESSAGE_DELETE","d":{"id":"12"}}"#), Some(12));
         assert_eq!(delete_id("{}"), None);
     }
-    /// Needs the frozen copy of stable 2.0.101989 (`--ignored`).
+    /// Needs the frozen copy of stable 2.0.102170 (`--ignored`).
     #[test]
     #[ignore]
     fn the_guard_fits_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let mut file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let fits = |file: &[u8], r: (u64, u64, u64)| crate::settings_menu::section_hash(&vinny_hook::macho::MachO::parse(file).unwrap(), r) == Some(r.2);
         let (base, text) = { let m = vinny_hook::macho::MachO::parse(&file).unwrap(); let t = m.section("__TEXT", "__text").unwrap(); (m.text_base, m.data.as_ptr() as usize - file.as_ptr() as usize + t.offset as usize - (t.addr - m.text_base) as usize) };
         for r in [LOCAL_DELETE] {
@@ -192,6 +192,6 @@ mod tests {
         let word = |off: u64| u32::from_le_bytes(file[text + off as usize..][..4].try_into().unwrap());
         let calls = |from: u64, to: u64| word(from) >> 26 == 0b100101 && (from as i64 + (((word(from) << 6) as i32) >> 6) as i64 * 4) as u64 == to;
         // Your own delete, then the outbox's pending ones.
-        for from in [0xbc658c4, 0xba7b9b8, 0xba7c458, 0xba7c63c, 0xba7c88c, 0xba7c960] { assert!(calls(from, LOCAL_DELETE.0), "+{from:#x}"); }
+        for from in [0xbc65744, 0xba7b6fc, 0xba7c19c, 0xba7c380, 0xba7c5d0, 0xba7c6a4] { assert!(calls(from, LOCAL_DELETE.0), "+{from:#x}"); }
     }
 }

@@ -4,7 +4,7 @@
 //! The Modify (pencil) and Download buttons stay as Discord shows them: Vencord
 //! touches only `canRemoveItem`.
 //!
-//! Stable 2.0.101989 (`vault/Research/Port 989 Media.md`; how it was found:
+//! Stable 2.0.102170 (`vault/Research/Port 989 Media.md`; how it was found:
 //! `MessageLogger Media.md`, "Hiding Remove on a deleted attachment (agent 6)"):
 //! - Discord's chat makes a media tile's hover-button props in `+0x3c5eb40`
 //!   (a method of the chat's host, slot `+0x218` of the table `+0x19f555e0`;
@@ -12,9 +12,9 @@
 //!   `x0` = the host, `x1` = `&[u8; 3]` "may" flags, `x2` = the attachment,
 //!   `x3`, `x4`, `x5` passed on; 0xb8 bytes of props, or none (-1 at +0), through
 //!   `x8`).
-//! - `x1` is read once, by `+0xd23cd98`, whose answer keeps byte 1 as it is;
-//!   `+0xd20b3bc` pairs the answer's bytes with the button kinds (Modify 0,
-//!   Remove 1, Download 2) and `+0xc66d760` keeps the kinds whose flag is set.
+//! - `x1` is read once, by `+0xd23d7d8`, whose answer keeps byte 1 as it is;
+//!   `+0xd20bdfc` pairs the answer's bytes with the button kinds (Modify 0,
+//!   Remove 1, Download 2) and `+0xc66e1a0` keeps the kinds whose flag is set.
 //!   `+0x95eccd8` builds one button per kind: kind 1 is "Remove Message
 //!   Attachment" (`REMOVE_ATTACHMENT_TOOLTIP_TEXT`), its action the props'
 //!   `+0x80`, set only by `+0x3a1126c`, only from here. No kinds: no props, so
@@ -42,19 +42,19 @@ use vinny_hook::inline::safe_read;
 /// A function of this build: where it starts and ends, and its code's FNV-1a.
 type Range = (u64, u64, u64);
 /// The hover-button props for one media tile. Replaced.
-const PROPS: Range = (0x3c5eb40, 0x3c5f0e4, 0x8f7e886cbd42beff);
+const PROPS: Range = (0x3c5eb40, 0x3c5f0e4, 0x7004e28e74d0218b);
 /// The host's message id (a two-step call through the host's `Rc<dyn _>`). Called.
 const MESSAGE_OF: Range = (0x7af426c, 0x7af428c, 0x15ad938917db472d);
 /// Not called, but relied on: the flags' byte 1 kept as is, the (flag, kind)
 /// pairs, the collect that keeps the set ones, the buttons (kind 1 = Remove),
 /// and the only place Remove's action is set.
 const RELIED: &[Range] = &[
-    (0xd23cd98, 0xd23ce04, 0xddb884d7242c7bb7),
-    (0xd20b3bc, 0xd20b3f0, 0x83860a950ffe4ce9),
-    (0xc66c964, 0xc66c968, 0x636185397205fd53),
-    (0xc66d760, 0xc66d850, 0xdc3efe6c411b28bf),
-    (0x95eccd8, 0x95eea4c, 0xd4b41006feb1eeef),
-    (0x3a1126c, 0x3a11330, 0x0ac548bb41656488),
+    (0xd23d7d8, 0xd23d844, 0xddb884d7242c7bb7),
+    (0xd20bdfc, 0xd20be30, 0x83860a950ffe4ce9),
+    (0xc66d3a4, 0xc66d3a8, 0x636185397205fd53),
+    (0xc66e1a0, 0xc66e290, 0xd3c1e56b8b50db05),
+    (0x95eccd8, 0x95eea4c, 0xef136ab253f0f110),
+    (0x3a1126c, 0x3a11330, 0x0eb3f65e3a686e3d),
 ];
 
 /// Discord's "may" flags: Modify, Remove, a third.
@@ -251,12 +251,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable
-    /// 2.0.101989.
+    /// 2.0.102170.
     #[test]
     #[ignore]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         let text = m.section("__TEXT", "__text").unwrap();

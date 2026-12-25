@@ -5,7 +5,7 @@
 //! box's submit); Vinny goes further here, so a link is cleaned or an emoji made a link in a first
 //! message too.
 //!
-//! Stable 2.0.101989 (`vault/Research/Thread and Forum Send.md`). Both views have one submit, on
+//! Stable 2.0.102170 (`vault/Research/Thread and Forum Send.md`). Both views have one submit, on
 //! the UI thread, run before anything is read or created:
 //! - a thread: `+0x20c22d4(view, &mut Option<String> text, &mut Option<Vec<u64>> stickers, cx)`.
 //!   With no text it reads its box, with no stickers the one waiting above it. Vinny hands it the
@@ -34,46 +34,46 @@ use crate::sticker_file::Got;
 type Range = (u64, u64, u64);
 
 /// `(view, &mut Option<String>, &mut Option<Vec<u64>>, cx)`: creates the thread. Takes both.
-const THREAD: Range = (0x20c22d4, 0x20c2ec4, 0xc0424d764fafa4a7);
+const THREAD: Range = (0x20c22d4, 0x20c2ec4, 0x06779cd36c9feea9);
 /// `(form, cx)`: creates the post.
-const FORUM: Range = (0x60f6378, 0x60f6958, 0xce98229e9c84954b);
+const FORUM: Range = (0x60f6378, 0x60f6958, 0xce9b276f8fe97b36);
 
 /// `(view + 0x368 or form) -> &client`.
 const CLIENT_REF: Range = (0x9567018, 0x9567020, 0x71e0d9b63650a972);
 /// `(ptr, len) -> (ptr, len)`: Discord's trim.
-const TRIM: Range = (0x8fdf200, 0x8fdf440, 0xb1b553d12f766272);
+const TRIM: Range = (0x8fdf200, 0x8fdf440, 0x02f221f964aeae92);
 /// `(&client, channel, ptr, len; x8 = result)`: the text as it is sent (`:name:` made an emoji),
 /// if it isn't too long. First word 0 = the String after it; 1 = too long (numbers, nothing owned).
-const THREAD_TEXT: Range = (0xbb40220, 0xbb40254, 0xb5a61e9b266acbc2);
+const THREAD_TEXT: Range = (0xbb400a0, 0xbb400d4, 0x40cb038a43832ba2);
 /// The same for a post. First word (32 bits) -1 = the String after it; 7 = too long, with a String.
-const FORUM_TEXT: Range = (0xb4740a8, 0xb474164, 0xb9f0d8add74006f8);
+const FORUM_TEXT: Range = (0xb4740a8, 0xb474164, 0x732ac52ce81be276);
 /// `(&client, channel, kind; x8 = item or -1)`: a copy of the sticker waiting in a view.
-const PEEK: Range = (0x60df0d0, 0x60df19c, 0x9db0b15b019f9363);
+const PEEK: Range = (0x60df0d0, 0x60df19c, 0xefcc0e0b67832583);
 /// `(&client, channel, kind, &item)`: puts a sticker there. Takes the item.
-const STAGE: Range = (0x60df19c, 0x60df2a4, 0xf27be7d7952a3110);
+const STAGE: Range = (0x60df19c, 0x60df2a4, 0x66337c85d7997338);
 /// `(&client, channel, kind) -> removed`.
-const UNSTAGE: Range = (0x60df314, 0x60df3f4, 0x1bdf33b27bdc72ff);
+const UNSTAGE: Range = (0x60df314, 0x60df3f4, 0x9a5a9cdcf06cc48f);
 /// `(&item)`: frees a copy.
-const DROP_ITEM: Range = (0x60ca884, 0x60ca8c0, 0x58c9eb95a1f66810);
+const DROP_ITEM: Range = (0x60ca884, 0x60ca8c0, 0x3854ff531bf4d18e);
 /// Copies of the files waiting: `(&client, channel, kind; x8)`, `(&client, channel; x8)`, and
 /// `(&Vec)` frees either.
-const THREAD_FILES: Range = (0xb8db168, 0xb8db350, 0x0d196958186f06b4);
-const FORUM_FILES: Range = (0xb8dafac, 0xb8db168, 0x4c7cee933a0f5b45);
-const DROP_FILES: Range = (0x60ca244, 0x60ca280, 0x8b46a130a6f015ba);
+const THREAD_FILES: Range = (0xb8daea8, 0xb8db090, 0x7c781ce29dbada0d);
+const FORUM_FILES: Range = (0xb8dacec, 0xb8daea8, 0x120f6adb6ee3f344);
+const DROP_FILES: Range = (0x60ca244, 0x60ca280, 0x784486c5cf0ee9f1);
 /// `(form) -> 1` if posts can be made here; `(form, app) -> what is missing`, both reading only.
-const FORUM_OPEN: Range = (0x60f69cc, 0x60f6a40, 0x2dac8d6d48789ed4);
-const FORUM_MISSING: Range = (0x60f2680, 0x60f27c0, 0x57f36f92a55c7397);
+const FORUM_OPEN: Range = (0x60f69cc, 0x60f6a40, 0xcddff29c5591bd21);
+const FORUM_MISSING: Range = (0x60f2680, 0x60f27c0, 0xdef30f42c7d29df4);
 /// `(form)`: saves the body as the forum's draft.
-const FORUM_DRAFT: Range = (0x60f6cdc, 0x60f6da8, 0xf37dadde06f63f8a);
+const FORUM_DRAFT: Range = (0x60f6cdc, 0x60f6da8, 0x05832e9ab28c7684);
 /// The views' own adds of a pasted file: `(view, &Vec<file>, cx)`, `(form, &Vec<file>, 0, cx)`.
 const THREAD_ADD: Range = (0x20c14a4, 0x20c14b8, 0xd15c65f72ca9cd07);
-const FORUM_ADD: Range = (0x60f22f4, 0x60f2508, 0xc8d2c65209a703e3);
+const FORUM_ADD: Range = (0x60f22f4, 0x60f2508, 0xe0c26c578e27eb5e);
 /// `(&String name, size; x8 = file)`: a file from its name, less the last 0x10 bytes. Takes the name.
-const FILE: Range = (0xc5366e8, 0xc536a18, 0xc25e7057a02a2a67);
-const ALLOC: Range = (0x5063058, 0x50630c8, 0xd33211794d888c6c);
-const FREE: Range = (0x50630c8, 0x5063114, 0xecded33f6dbd295c);
+const FILE: Range = (0xc3240a8, 0xc3243d8, 0xd220b7c31f8b8d82);
+const ALLOC: Range = (0x5063058, 0x50630c8, 0x4b093a0992eee73d);
+const FREE: Range = (0x50630c8, 0x5063114, 0x7679fd45eb4f62b3);
 /// `(cache, channel) -> (1, server)`.
-const SERVER_OF: Range = (0xbc8db80, 0xbc8dd44, 0xd6553fd2e1bba632);
+const SERVER_OF: Range = (0xbc8da00, 0xbc8dbc4, 0x4c392a7eb212c32d);
 
 const CALLED: [Range; 22] = [
     CLIENT_REF, TRIM, THREAD_TEXT, FORUM_TEXT, PEEK, STAGE, UNSTAGE, DROP_ITEM, THREAD_FILES, FORUM_FILES, DROP_FILES,
@@ -82,20 +82,20 @@ const CALLED: [Range; 22] = [
 /// Relied on, not called: what the submits and the functions above are read from.
 const MEANING: [Range; 19] = [
     // The text: the lock and the limit, and the post's copy of both.
-    (0xb7da868, 0xb7daa0c, 0x7d10039e082bd4f1), (0xc6b8f64, 0xc6b9010, 0x38f9f41b72b8268f),
-    (0xc6b9010, 0xc6b90a8, 0xeb673f4b00bfcd49), (0xc6b85a8, 0xc6b8630, 0x5b5aac857785c4f3),
-    (0xbb40254, 0xbb40308, 0x8ab8b5007a3851cd),
+    (0xb7da768, 0xb7da90c, 0x2c15987523ed01cb), (0xc6b99a4, 0xc6b9a50, 0x31a99f47c54da0cf),
+    (0xc6b9a50, 0xc6b9ae8, 0xeb673f4b00bfcd49), (0xc6b8fe8, 0xc6b9070, 0x5b5aac857785c4f3),
+    (0xbb400d4, 0xbb40188, 0x8ab114d4884a4631),
     // The submits' own read of the sticker, and the free of its name.
-    (0x60df2a4, 0x60df314, 0x4cbdc93688099de7), (0x498b0d0, 0x498b0dc, 0x23059ea3f68689f6),
+    (0x60df2a4, 0x60df314, 0xf7b922382b4c2221), (0x498b0d0, 0x498b0dc, 0x23059ea3f68689f6),
     // What each caller of the thread's submit passes: a GIF, Enter, the button, a sticker.
-    (0x20a4c78, 0x20a4db8, 0x659e36d63c5df634), (0x20a5f0c, 0x20a5f64, 0x40e3ca63cffcda08),
-    (0x215c1f4, 0x215c228, 0x4b994eb46c6e3afe), (0x20c3514, 0x20c3724, 0x2aea6cd3545761d0),
+    (0x20a4c78, 0x20a4db8, 0xd2b28378db07e7ec), (0x20a5f0c, 0x20a5f64, 0x40e3ca63cffcda08),
+    (0x215c1f4, 0x215c228, 0x4b994eb46c6e3afe), (0x20c3514, 0x20c3724, 0x6149fcc61220c220),
     // The files' way in, and how a pasted one is built.
-    (0x2083690, 0x2083894, 0x15c0e9fe86800765), (0x20832f0, 0x2083690, 0x2d07be05948d7000),
-    (0x20ab25c, 0x20ab394, 0x698c08b883a82599), (0x60ba49c, 0x60ba52c, 0xcef742a04f14db6b),
-    (0x3c88b8c, 0x3c88d3c, 0xdcff219e799c97d4),
+    (0x2083690, 0x2083894, 0x22a645116e79e9bb), (0x20832f0, 0x2083690, 0xc54f33fbcdc30985),
+    (0x20ab25c, 0x20ab394, 0x1d52009dee297e57), (0x60ba49c, 0x60ba52c, 0x25b2507f95180f00),
+    (0x3c88b8c, 0x3c88d3c, 0xca3a0424f7ddfcac),
     // The post's task (it takes the body copied by the submit), its end, and the form's reset.
-    (0x60e6f20, 0x60e88cc, 0x3e68540c129af344), (0x60f6e38, 0x60f72a0, 0xf3b0a00f72337d26),
+    (0x60e6f20, 0x60e88cc, 0x0e5f5ff64b962976), (0x60f6e38, 0x60f72a0, 0x5c942c5b3a54a53d),
     (0x60f62e0, 0x60f6378, 0x3aba7bca16878d0e),
 ];
 
@@ -952,7 +952,7 @@ mod tests {
     #[ignore = "reads the frozen Discord"]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for r in CALLED.into_iter().chain(MEANING) {
             assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0);

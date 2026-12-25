@@ -2,7 +2,7 @@
 //!
 //! Research: `vault/Research/Easy Ports - App.md`.
 //!
-//! Stable 2.0.101989 [V]: Discord binds `mod+shift+h` and `f1` to one action (`nav::Help`) in
+//! Stable 2.0.102170 [V]: Discord binds `mod+shift+h` and `f1` to one action (`nav::Help`) in
 //! gpui's keymap. For every key pressed gpui asks `+0xaa4e018` which bindings fit the keys so
 //! far; it only reads them. A plain F1 is shown to it as a key nothing is bound to, so F1 goes on
 //! to whatever would get an unbound key, and the other shortcut still opens the page.
@@ -14,9 +14,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 type Range = (u64, u64, u64);
 
 /// (result in x8; keymap, keys, how many, contexts, how many) `Keymap::bindings_for_input`. Replaced.
-const BINDINGS: Range = (0xaa4e018, 0xaa4e100, 0x267eaae579e76f24);
+const BINDINGS: Range = (0xaa4e018, 0xaa4e100, 0x806c92a90df9ccff);
 /// Relied on: what it asks, the reader of the keys.
-const MATCH: Range = (0xaa4e100, 0xaa4ec00, 0xdac3838e875f25ee);
+const MATCH: Range = (0xaa4e100, 0xaa4ec00, 0x6d47e0c706be2220);
 const GUARDS: [Range; 2] = [BINDINGS, MATCH];
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -119,12 +119,12 @@ mod tests {
         assert_eq!((std::mem::size_of::<Key>(), std::mem::offset_of!(Key, typed), std::mem::offset_of!(Key, modifiers)), (0x38, 0x18, 0x30));
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         vinny_hook::points::hookable(&m, m.text_base + BINDINGS.0).unwrap();

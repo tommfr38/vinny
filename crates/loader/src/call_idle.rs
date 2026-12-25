@@ -3,11 +3,11 @@
 //!
 //! Research: `vault/Research/Easy Ports - Quotes and Calls.md`.
 //!
-//! Stable 2.0.101989 [V]:
-//! - `+0xbbff7c8` answers "are you alone in this private call?" (a DM or group, one person at
-//!   most) with the call's channel, or none. On a voice change (`+0xbbffa94`) and on joining a
-//!   call (`+0xbd8b78c`) a channel starts the 180 s timer, none stops it. When the timer ends
-//!   (`+0xba5daec`) it is asked again, and only a channel ends the call and leaves the
+//! Stable 2.0.102170 [V]:
+//! - `+0xbbff648` answers "are you alone in this private call?" (a DM or group, one person at
+//!   most) with the call's channel, or none. On a voice change (`+0xbbff914`) and on joining a
+//!   call (`+0xbd8b58c`) a channel starts the 180 s timer, none stops it. When the timer ends
+//!   (`+0xba5d82c`) it is asked again, and only a channel ends the call and leaves the
 //!   "bandwidth patrol" message. Those are its only callers.
 //! - `+0xae8eef4` (`ops-voice/src/guild_afk_timeout.rs`) runs when you go idle, or change
 //!   channel: it cancels its timers and, if you are idle in a server's voice channel, starts new
@@ -24,15 +24,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 type Range = (u64, u64, u64);
 
 /// (client, whether a channel follows, the channel) -> the same, if you are alone there. Replaced.
-const ALONE: Range = (0xbbff7c8, 0xbbff8b8, 0x047eccf1ced07cbd);
+const ALONE: Range = (0xbbff648, 0xbbff738, 0xa24e6d5c37e14afc);
 /// (task, the async context it waits with) -> 0 when done, 1 when not yet. Both replaced.
-const MOVE: Range = (0xae63ad8, 0xae63dc4, 0x926c87b62c2c3d44);
-const LEAVE: Range = (0xae63dc4, 0xae64070, 0x42b05c6a3093957b);
+const MOVE: Range = (0xae63ad8, 0xae63dc4, 0xdfe3fcae4ccbca25);
+const LEAVE: Range = (0xae63dc4, 0xae64070, 0xb7b1842569029499);
 /// Relied on: the callers of the first, and what starts and cancels the two tasks.
-const CHANGED: Range = (0xbbffa94, 0xbbffaec, 0x0d6952d77d0379ab);
-const JOIN: Range = (0xbd8b78c, 0xbd8bbf8, 0x17791f8b50e2ad37);
-const ENDED: Range = (0xba5daec, 0xba5e13c, 0x3ac686d0b19ac3b4);
-const AFK: Range = (0xae8eef4, 0xae8f344, 0x792c87d5a3e8a081);
+const CHANGED: Range = (0xbbff914, 0xbbff96c, 0x0d6952d77d0379ab);
+const JOIN: Range = (0xbd8b58c, 0xbd8b9f8, 0x7a4ddfd7209f5d29);
+const ENDED: Range = (0xba5d82c, 0xba5de7c, 0x40b3b619e21335d9);
+const AFK: Range = (0xae8eef4, 0xae8f344, 0xae629faad9a090e0);
 const GUARDS: [Range; 7] = [ALONE, MOVE, LEAVE, CHANGED, JOIN, ENDED, AFK];
 
 const NOT_YET: u64 = 1;
@@ -112,12 +112,12 @@ mod tests {
         }
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in [ALONE, MOVE, LEAVE] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

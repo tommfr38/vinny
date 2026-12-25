@@ -1,7 +1,7 @@
 //! ViewRaw's window and where it is opened from: the hover toolbar's button (left and right
 //! click), the right-click menus, and the menus of roles.
 //!
-//! Stable 2.0.101989; research, evidence, guesses and every difference from Vencord:
+//! Stable 2.0.102170; research, evidence, guesses and every difference from Vencord:
 //! `vault/Research/Menu Plugins - Raw.md`.
 //!
 //! - **Read** on a thread of its own (`raw_data.rs`), so no lock of Discord's can be held twice.
@@ -699,21 +699,21 @@ fn parts(text: &str, row: &Row, json: bool) -> Vec<(Span<usize>, Token)> {
 
 /// A role on a profile. (role) -> its only item, "Copy Role ID", through x8; its only caller, which
 /// puts that in a menu; and the opener it calls with it, `(.., &id, &Vec<MenuItem>, ..)`.
-const PILL_ITEM: Range = (0xe07014, 0xe07138, 0xf2f4590c7a85be12);
-const PILL_MENU: Range = (0xe572c0, 0xe57470, 0x6f4036ffbc86675e);
-const PILL_OPENS: Range = (0xe24670, 0xe247a4, 0x902d333f424bc6a6);
+const PILL_ITEM: Range = (0xe07014, 0xe07138, 0xc0eb3c99ddc14d43);
+const PILL_MENU: Range = (0xe572c0, 0xe57470, 0xba007ef6a5bb79b3);
+const PILL_OPENS: Range = (0xe24670, 0xe247a4, 0x4bcacdfe38c4c187);
 /// A role that is mentioned: `(has server, server, role, ..)` -> its menu's items through x8 (-1: none).
-const MENTION: Range = (0x51d1ecc, 0x51d2374, 0xd585b7b10f829323);
+const MENTION: Range = (0x51d1ecc, 0x51d2374, 0x1f733f36d6756756);
 /// Relied on, not called: its "Copy Role ID", which gets that role.
-const MENTION_ITEM: Range = (0x4faf838, 0x4faf978, 0x0cd7f247e97d2864);
+const MENTION_ITEM: Range = (0x4faf838, 0x4faf978, 0x39fe8d693aeff9d0);
 /// A server's settings, Roles: `(page, &event, cx)`; what it opens a menu with, `(&Vec<item>)`;
 /// an item's maker `(id, its length, &label) -> item`; the Vec's growth by one; and, relied on
 /// only, the two through which a chosen item's id comes back as an event.
-const ROLES_PAGE: Range = (0x59b5b80, 0x59b87a0, 0xab31105f418940a3);
-const ROLES_MENU: Range = (0x5bf7818, 0x5bf78a4, 0x44b16355e5d9d63e);
-const NEW_CHOICE: Range = (0x945c2cc, 0x945c41c, 0x90ff36ba5c5d9bba);
-const GROW: Range = (0x5940b68, 0x5940b98, 0x39ce1563e6dc78d3);
-const CHOSEN: [Range; 2] = [(0x58e31b4, 0x58e33a4, 0x6d840030e0ef263f), (0x58c5170, 0x58c52f0, 0xe243c85499cdc713)];
+const ROLES_PAGE: Range = (0x59b5b80, 0x59b87a0, 0x130936b729956f31);
+const ROLES_MENU: Range = (0x5bf7818, 0x5bf78a4, 0x8b63795779392685);
+const NEW_CHOICE: Range = (0x945c2cc, 0x945c41c, 0xea785018eb2ad826);
+const GROW: Range = (0x5940b68, 0x5940b98, 0x1b780c0a6a31365c);
+const CHOSEN: [Range; 2] = [(0x58e31b4, 0x58e33a4, 0x04ad623ca4a50424), (0x58c5170, 0x58c52f0, 0xed00e43aaaa3fb7b)];
 
 /// The event: its first word, then which it is; a role's id or the chosen item's at 0x10.
 const EVENT: u64 = 8;
@@ -974,12 +974,12 @@ mod tests {
         assert_eq!(copy_id_in(items.as_ptr() as u64, 3), Some(2));
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn this_is_the_code_it_relies_on() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for r in [PILL_ITEM, PILL_MENU, PILL_OPENS, MENTION, MENTION_ITEM, ROLES_PAGE, ROLES_MENU, NEW_CHOICE, GROW, CHOSEN[0], CHOSEN[1]] {
             assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0);

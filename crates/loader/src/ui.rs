@@ -60,7 +60,7 @@ const PLACEHOLDER: usize = 0x1d8 / 8;
 /// An `Img` or an `Svg`. Both start with an `Interactivity`, whose style is in
 /// a box of its own.
 #[repr(C)]
-struct Picture([u64; 0x5a8 / 8]); // the largest of the builds' (2.0.101989's Svg)
+struct Picture([u64; 0x5a8 / 8]); // the largest of the builds' (2.0.102170's Svg)
 /// Where an Img keeps what it shows (in words): gpui's `Resource`, as its kind
 /// (0 address, 1 file, 2 built in) and then, for a file, an `Arc<Path>`.
 fn source() -> usize { a().source / 8 }
@@ -170,7 +170,7 @@ impl Style {
 
     pub unsafe fn flex_row(&self) -> &Self { self.byte(0x277, 1); self.byte(0x278, 0); self }
     pub unsafe fn flex_column(&self) -> &Self { self.byte(0x277, 1); self.byte(0x278, 1); self }
-    /// A row that goes on in another one when it is full (2.0.101989).
+    /// A row that goes on in another one when it is full (2.0.102170).
     pub unsafe fn flex_wrap(&self) -> &Self { self.byte(0x276, 1); self }
     /// Over the whole of the parent.
     pub unsafe fn cover(&self) -> &Self {
@@ -218,7 +218,7 @@ impl Style {
     /// Struck through in the text's own colour. An `Option<StrikethroughStyle>` (2: none), laid out
     /// as [`Style::underline`]'s: the colour (0: the text's), +0x14 the thickness.
     pub unsafe fn struck(&self, px: f32) -> &Self { self.half(0x40, 0); self.half(0x54, px.to_bits()); self }
-    /// As `+0x7f36470` writes it.
+    /// As `+0x7f36494` writes it.
     pub unsafe fn line_height(&self, px: f32) -> &Self { self.word(0x58, pixels(px)); self }
     pub unsafe fn padding_top(&self, px: f32) -> &Self { self.pixels(&[0x198], px); self }
     pub unsafe fn radius(&self, px: f32) -> &Self { self.pixels(&[0x130, 0x138, 0x140, 0x148], px); self }

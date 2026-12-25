@@ -3,11 +3,11 @@
 //! and `find: '"SENDABLE"'`, `x.available?` → `true?`). With them a sticker from another server
 //! is offered as if you could send it, and FakeNitro's sticker send turns it into a link or a GIF.
 //!
-//! Stable 2.0.101989 (`vault/Research/FakeNitro Stickers Picker.md`). Discord asks one function
-//! whether a sticker can be sent, "sendability" `+0xde7a018(&ctx, &sticker) -> u8`, a
+//! Stable 2.0.102170 (`vault/Research/FakeNitro Stickers Picker.md`). Discord asks one function
+//! whether a sticker can be sent, "sendability" `+0xde7aa58(&ctx, &sticker) -> u8`, a
 //! line-by-line port of the web client's `getStickerSendability`: 0 sendable, 1 with Nitro,
 //! 2 not sendable, 3 needs the server's boosts back. Its `ctx` carries "stickers everywhere"
-//! (+0x30), which comes from the premium feature check `+0xe130f40(cache, feature)` asked
+//! (+0x30), which comes from the premium feature check `+0xe131980(cache, feature)` asked
 //! for feature 2 (STICKERS_EVERYWHERE) while Discord builds your perks. Every user of
 //! `canUseCustomStickersEverywhere` in the web client reads that byte in Phoenix.
 //!
@@ -33,24 +33,24 @@ type Range = (u64, u64, u64);
 
 /// The premium feature check `(cache, feature) -> 0/1`, hooked. Nothing PC-relative in its
 /// first 16 bytes, and no branch inside lands in them.
-const FEATURE: Range = (0xe130f40, 0xe1310b4, 0x9ca9e864adcad1e8);
+const FEATURE: Range = (0xe131980, 0xe131af4, 0x9ca9e864adcad1e8);
 /// Sendability `(&ctx, &sticker) -> answer`, hooked. Same.
-const SENDABILITY: Range = (0xde7a018, 0xde7a2ac, 0x57fd7a862b757bad);
+const SENDABILITY: Range = (0xde7aa58, 0xde7acec, 0xe2e8e3ebf0590b42);
 /// `(cache, channel) -> ctx` (through x8): sendability's ctx for a channel. Called by
 /// [`real_sendability`].
-const CTX: Range = (0xe079c80, 0xe079eac, 0xb53cf251c40c3adf);
+const CTX: Range = (0xe07a6c0, 0xe07a8ec, 0x2bbd23aacf0ef384);
 /// Relied on for what the bytes mean, not called: Discord's send check (asks for the ctx, then sendability);
 /// the perks chain that turns feature 2 into perks +0x44 (builder, its callee, the loop); the
 /// lazy "Use External Stickers" fill of ctx +0x31; the picker's item maker; the feature
 /// check's tail.
 const MEANING: [Range; 7] = [
-    (0xe079c0c, 0xe079c4c, 0x1d0f6231d3ce79cf),
-    (0xe134140, 0xe1344ac, 0x575dc875dc7f49e5),
-    (0xdcfa580, 0xdcfaa10, 0x532b61084b6b94a7),
-    (0xdee57c8, 0xdee5970, 0xfc5c199bc87301e4),
-    (0xee458d8, 0xee4595c, 0xe4babe66bf90daac),
-    (0xc6b73b0, 0xc6b74d0, 0xc40b584a1232b5c5),
-    (0xe807f64, 0xe8080f0, 0x052829c5f8fbbec0),
+    (0xe07a64c, 0xe07a68c, 0x1d0f6231d3ce79cf),
+    (0xe134b80, 0xe134eec, 0x2ccc5c84fb23b860),
+    (0xdcfafc0, 0xdcfb450, 0x926f203b9cd81a8c),
+    (0xdee6208, 0xdee63b0, 0xb65e6d239afd6c43),
+    (0xee46398, 0xee4641c, 0xb8d62efa8283174c),
+    (0xc6b7df0, 0xc6b7f10, 0x12c6ae0acccee17c),
+    (0xe8089a4, 0xe808b30, 0x6c7858332ec479d4),
 ];
 
 /// Discord's premium feature STICKERS_EVERYWHERE.
@@ -286,12 +286,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of
-    /// stable 2.0.101989.
+    /// stable 2.0.102170.
     #[test]
     #[ignore]
     fn these_are_the_functions_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let all = |m: &vinny_hook::macho::MachO| [check(m, [FEATURE, SENDABILITY, CTX]), check(m, MEANING)];
         assert_eq!(all(&m), [Ok(()), Ok(())]);

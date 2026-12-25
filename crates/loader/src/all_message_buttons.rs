@@ -3,7 +3,7 @@
 //!
 //! Research: `vault/Research/Easy Ports - Chat.md`.
 //!
-//! Stable 2.0.101989 [V]: when the pane draws a row whose bar is showing, it calls
+//! Stable 2.0.102170 [V]: when the pane draws a row whose bar is showing, it calls
 //! `+0x9112f50`, which packs what the bar may show into one word. Its lowest byte is
 //! "expanded": Shift is down over this row and no popover (emoji picker, menu) of
 //! this message is open. From it the row's bar gets its extra buttons, loses the
@@ -20,15 +20,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 type Range = (u64, u64, u64);
 
 /// What the bar of a row may show. Replaced.
-const ALLOWED: Range = (0x9112f50, 0x9113004, 0x00597d4da2e9eb70);
+const ALLOWED: Range = (0x9112f50, 0x9113004, 0xe854a500d989becf);
 /// Relied on: the extra buttons made from it, the bar's properties and their update,
 /// "a popover of this message is open", and the click's own look at Shift.
-const EXTRAS: Range = (0xa8fb17c, 0xa8fb2dc, 0x1e5949947f777d5d);
-const PROPS: Range = (0x66f7a34, 0x66f7c80, 0x261ec269f7c779f1);
-const UPDATE: Range = (0x66f7c80, 0x66f7d40, 0x53a51372eee4e630);
-const POPOVER: Range = (0x393a18c, 0x393a334, 0xb4b477bb3ed71b86);
-const CLICK_SHIFT: Range = (0x39ccc2c, 0x39ccca8, 0x99dbe9d3c7e64363);
-const ROW: Range = (0x674fd74, 0x6753124, 0x8b7c3ddf4a822b7c);
+const EXTRAS: Range = (0xa8fb17c, 0xa8fb2dc, 0x190af3f39e44f06d);
+const PROPS: Range = (0x66f7a34, 0x66f7c80, 0x09ec3327105faa09);
+const UPDATE: Range = (0x66f7c80, 0x66f7d40, 0xe4c7633a86b36680);
+const POPOVER: Range = (0x393a18c, 0x393a334, 0x9a037a2c2fc61e55);
+const CLICK_SHIFT: Range = (0x39ccc2c, 0x39ccca8, 0x97036b2678b32e4e);
+const ROW: Range = (0x674fd74, 0x6753124, 0xc6e2322df17b85e4);
 const GUARDS: [Range; 7] = [ALLOWED, EXTRAS, PROPS, UPDATE, POPOVER, CLICK_SHIFT, ROW];
 
 /// In the row's state: a popover of this message is open.
@@ -81,10 +81,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs the frozen 2.0.101989 build"]
+    #[ignore = "needs the frozen 2.0.102170 build"]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         vinny_hook::points::hookable(&m, m.text_base + ALLOWED.0).unwrap();

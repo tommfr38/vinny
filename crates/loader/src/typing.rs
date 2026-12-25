@@ -59,17 +59,17 @@ struct Cancel {
     /// The task's code after its first 16 bytes (Vinny's hook sits there), and
     /// "typing stopped", (&store, channel): start, end and FNV-1a of each.
     code: [(u64, u64, u64); 2],
-    /// The inner future's vtable, and the `poll` in it. (2.0.101989 has three
+    /// The inner future's vtable, and the `poll` in it. (2.0.102170 has three
     /// equal vtables with this `poll`; this is the one "start typing" gets.)
     inner: (u64, u64),
 }
 
-/// Stable 2.0.101989. In the task, the channel is at +0x10 and the inner future
+/// Stable 2.0.102170. In the task, the channel is at +0x10 and the inner future
 /// is moved to +0x28 before it is polled.
 static CANCEL: Cancel = Cancel {
-    task: 0xbac5150,
-    code: [(0xbac5160, 0xbac5a40, 0x2d5913a339d32733), (0xbd62b28, 0xbd62c28, 0x6c1d3bc464e9e378)],
-    inner: (0x1a5a2bd8, 0xc3f8cec),
+    task: 0xbac4e90,
+    code: [(0xbac4ea0, 0xbac5780, 0x459beca5166c4d26), (0xbd629a8, 0xbd62aa8, 0x8339f1cec264e08d)],
+    inner: (0x1a5bc9e0, 0xc51806c),
 };
 
 impl Cancel {
@@ -192,12 +192,12 @@ mod tests {
     }
 
     /// `cargo test -- --ignored the_frozen_build`, on a Mac with Vinny's kept
-    /// copy of stable 2.0.101989.
+    /// copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn the_frozen_build_can_cancel() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let text = m.section("__TEXT", "__text").unwrap();
         let read = |at: u64, len: usize| {

@@ -1,7 +1,7 @@
 //! A message that waits for the web and is then sent: a plugin's [`Verdict::Wait`] (Translate's
 //! Auto Translate), as Vencord's awaited pre-send listener.
 //!
-//! Research and the decisions: `vault/Research/Translate Send.md`. Stable 2.0.101989.
+//! Research and the decisions: `vault/Research/Translate Send.md`. Stable 2.0.102170.
 //!
 //! 1. **Enter.** `send_hook.rs` asks the plugins; one waits. Nothing is sent: Discord's message is
 //!    freed, and the box keeps its text, reply, files and sticker (all of them are taken further
@@ -54,7 +54,7 @@ type Range = (u64, u64, u64);
 
 /// The chat pane's submit, what Enter does: `(pane, flag, window, cx)`. Flag 0: the files were
 /// confirmed already (how the confirm of that dialog calls it, `+0x38e361c` and `+0x3922554`).
-const SUBMIT: Range = (0x3c6ff0c, 0x3c70734, 0xd847f99daca55978);
+const SUBMIT: Range = (0x3c6ff0c, 0x3c70734, 0x96658ed45f81edaf);
 /// Whether the text pings enough people to ask first: `(&client, channel, ptr, len; x8 = answer)`,
 /// the answer's first byte 2 for "no" (nothing else of it is read then). `SUBMIT` is its only
 /// caller. Wrapped.
@@ -62,7 +62,7 @@ const PINGS: Range = (0xb74a8e4, 0xb74a918, 0xbac9e11d9ddcb77e);
 /// The reply a pane's next message goes with: `(pane, cx; x8 = Reply)`. Discord's own send asks it,
 /// through the chat's table of functions (`+0x19f4fc30`, entry `+0x58`). It is kept per channel;
 /// picking, closing and the ping switch all write what this reads.
-const REPLY: Range = (0x3c7c0a4, 0x3c7c268, 0x117dc789da9f67df);
+const REPLY: Range = (0x3c7c0a4, 0x3c7c268, 0xb30c53b350b4f843);
 /// When the pane's next message is to be sent, if later: `(pane, cx) -> (is it, when)`. The
 /// submit and the send both ask it.
 const LATER: Range = (0x3be9b74, 0x3be9bb4, 0x1f9b95688015f2f2);
@@ -1127,7 +1127,7 @@ mod tests {
     #[ignore]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         vinny_hook::points::hookable(&m, m.text_base + PINGS.0).unwrap();

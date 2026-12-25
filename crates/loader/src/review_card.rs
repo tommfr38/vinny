@@ -2,7 +2,7 @@
 //!
 //! Research: `vault/Research/ReviewDB - Card.md`.
 //!
-//! Stable 2.0.101989 [V]. Discord draws the user popout, the bot popout and the profile beside a
+//! Stable 2.0.102170 [V]. Discord draws the user popout, the bot popout and the profile beside a
 //! DM with one function, [`BODY`]. Between a profile's bio and its roles it draws a list of blocks,
 //! which [`BLOCKS`] makes: the widgets, then what the user is doing, a bot's commands, the
 //! wishlist. Vinny puts the card in right after the widgets.
@@ -29,19 +29,19 @@ use crate::ui::{self, Color, Div};
 use crate::who_reacted::USER;
 
 /// `(view, &profile, window, cx) -> Option<element>`: a profile's part under the names. Replaced.
-const BODY: Range = (0xcc59e8, 0xccca0c, 0x3650bc1df72bcb42);
+const BODY: Range = (0xcc59e8, 0xccca0c, 0xcfa46d11f48bc09c);
 /// `(parts) -> Vec<element>`: the blocks after the bio; the parts are moved in. Only [`BODY`]
 /// calls it. Replaced.
-const BLOCKS: Range = (0xf53958, 0xf53a70, 0xd666059e603040ea);
+const BLOCKS: Range = (0xf53958, 0xf53a70, 0xcfaa9b10729b2065);
 /// What [`BLOCKS`] stands on: the order of the parts, and how many there are at least.
-const ORDER: Range = (0xdaca28, 0xdacbe4, 0xcdbab06f4d82ecaf);
+const ORDER: Range = (0xdaca28, 0xdacbe4, 0x57aac2b99683eb12);
 const AT_LEAST: Range = (0xf7a1a0, 0xf7a32c, 0x55f809d2627077ca);
 /// `(&Vec<element>, how many more)`: makes room.
-const GROW: Range = (0x203ca3c, 0x203ca64, 0x2cfd05f607df82c8);
+const GROW: Range = (0x203ca3c, 0x203ca64, 0xc47b9dadf4b19a49);
 /// `(colours, name, its length) -> &colour`.
-const LOOKUP: Range = (0xa733698, 0xa73d55c, 0xc239851f3b9d7e25);
+const LOOKUP: Range = (0xa733698, 0xa73d55c, 0x88409c551c4789b0);
 /// `(app) -> &theme`: the one in use.
-const ACTIVE: Range = (0xa182034, 0xa1822f4, 0x7b6d873d4e799da6);
+const ACTIVE: Range = (0xa182034, 0xa1822f4, 0x4ebf64fd7eacc1a6);
 
 const HOOKS: [Range; 2] = [BODY, BLOCKS];
 const CALLED: [Range; 9] = [ORDER, AT_LEAST, GROW, LOOKUP, ACTIVE, LOCK, UNLOCK, USER, STRING];
@@ -329,7 +329,7 @@ unsafe fn card(p: &Profile) -> Option<Element> { unsafe {
     Some(ui::finish(card))
 } }
 
-/// The corners of the pictures in Discord's own card of this kind (`+0x8261c7c`).
+/// The corners of the pictures in Discord's own card of this kind (`+0x8261ca0`).
 const CORNER: f32 = 4.0;
 
 unsafe fn face(face: &Face, zoom: f32, app: u64) -> Div { unsafe {
@@ -479,12 +479,12 @@ mod tests {
         assert!(NOW.get().is_none());
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn review_card_guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in HOOKS.into_iter().chain(CALLED) { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in HOOKS { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

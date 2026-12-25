@@ -4,7 +4,7 @@
 //! links and attach files there. For FakeNitro's sticker bypass, which decides
 //! with it as Vencord's does ([`StickerFacts`]).
 //!
-//! Stable 2.0.101989 (`vault/Research/FakeNitro Stickers Send.md`, Q5). Read
+//! Stable 2.0.102170 (`vault/Research/FakeNitro Stickers Send.md`, Q5). Read
 //! under Discord's cache lock, as `emoji_facts.rs` reads emoji, with Discord's
 //! own sticker lookup. Nothing is kept. Anything that isn't as expected means no
 //! facts, and no facts means FakeNitro leaves the sticker alone. Nothing is
@@ -24,16 +24,16 @@ type Range = (u64, u64, u64);
 
 /// `(stickers, id) -> &record`, or 0: Discord's own lookup (packs, servers,
 /// the rest). Reads only; the caller holds the cache's lock.
-const STICKER: Range = (0xe42f8cc, 0xe42faf0, 0x71ee9a3a9992c606);
+const STICKER: Range = (0xe43030c, 0xe430530, 0x71ee9a3a9992c606);
 
 /// Not called. Each one reads a sticker's record the way Vinny does below: the
 /// check before a sticker is sent (its lookup, name and format); Discord's
 /// "can you send this sticker" (its pack, server, available and kind bytes);
 /// a helper that looks a sticker up from the locked cache as Vinny does.
 const READ_ALIKE: [Range; 3] = [
-    (0xb7da34c, 0xb7da6ac, 0x43a379106554469a),
-    (0xde7a018, 0xde7a2ac, 0x57fd7a862b757bad),
-    (0xe079ae4, 0xe079b08, 0x23df0f970711e608),
+    (0xb7da24c, 0xb7da5ac, 0xd71cc84ec257eb25),
+    (0xde7aa58, 0xde7acec, 0xe2e8e3ebf0590b42),
+    (0xe07a524, 0xe07a548, 0x23df0f970711e608),
 ];
 
 /// The stickers, in the locked cache ([`Locked::cache`]; the check above adds
@@ -309,12 +309,12 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen
-    /// copy of stable 2.0.101989.
+    /// copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn these_are_the_functions_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         assert_eq!(check(&m), Ok(()));
         let text = m.section("__TEXT", "__text").unwrap();

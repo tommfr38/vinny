@@ -10,7 +10,7 @@ All Rust. The repo is the root of `vinny-vencord/` (this vault is its `vault/` f
 
 ## How it's built
 All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D14).
-- `vinny` (launcher) makes a signed copy of Phoenix (`Vinny.app`) whose Info.plist inserts `libvinny_loader.dylib`. Since 2026-12-13 Vinny runs on vanilla stable Phoenix with no Sunbird (2.0.101989 since 2026-12-22). The launcher keeps the newest three Discord builds, so a port can be compared with the build before it; `VINNY_PHOENIX` starts a given copy.
+- `vinny` (launcher) makes a signed copy of Phoenix (`Vinny.app`) whose Info.plist inserts `libvinny_loader.dylib`. Since 2026-12-13 Vinny runs on vanilla stable Phoenix with no Sunbird (2.0.102170 since 2026-12-25). The launcher keeps the newest three Discord builds, so a port can be compared with the build before it; `VINNY_PHOENIX` starts a given copy.
 - `libvinny_loader.dylib` runs before Discord's `main()`: finds Vinny's hook points in this Phoenix build, hooks them, and starts Vinny's core + plugins natively on a "vinny" thread.
 
 ## Layout
@@ -66,7 +66,7 @@ Offsets above are from the Development build; stable's come from the same string
 
 ## Tests
 - `cargo test --workspace`: 967 pass on 2026-12-25 (vinny 376, loader 574, hook 8, launcher 9), no warnings. Frozen-build checks: 76 pass. **Never run the loader's whole `--ignored` set**: `drive::tests::live_upload_to_a_real_drive` uses the real Google Drive connected to Vinny. Add `--skip live`.
-- `cargo test --release -p vinny-loader -- --ignored --skip drive::tests`: 64 frozen-build checks, every guard against the kept copy of stable 2.0.101989.
+- `cargo test --release -p vinny-loader -- --ignored --skip drive::tests`: 76 frozen-build checks, every guard against the kept copy of stable 2.0.102170.
 - The latest numbers are in the newest `Log/` note; the macOS permission setup is in [[Claude Handoff 2026-12-13]].
 
 ## Running it

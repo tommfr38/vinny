@@ -1,7 +1,7 @@
 //! Plugins change a message just before Discord sends it: Vencord's
 //! `addMessagePreSendListener`, for the chat box.
 //!
-//! Stable 2.0.101989 (`vault/Research/Message Send.md`, `Port 989 Send.md`): Enter runs the chat
+//! Stable 2.0.102170 (`vault/Research/Message Send.md`, `Port 989 Send.md`): Enter runs the chat
 //! pane's submit (pane_submit.rs, `+0x3c6ff0c`). It reads the box, does
 //! Discord's own checks (slash command, `s/old/new`, reaction, slowmode, too
 //! long, "this pings everyone?") and, when the message may go, hands it to
@@ -39,32 +39,32 @@ type Range = (u64, u64, u64);
 
 /// `(pane, channel id, typed ptr, typed len, *message, window, cx)`: sends the
 /// message, and owns it from here. The one function replaced.
-const SEND: Range = (0x3c6f410, 0x3c6f8bc, 0x91c32b70330c9ece);
+const SEND: Range = (0x3c6f410, 0x3c6f8bc, 0xfedb3a4018b6a728);
 
 // What follows is checked, not patched: each one holds a fact used below.
 
 /// Writes the message (`TEXT`, `TEXT_WITH_FILES` and where their string is).
-const CLASSIFY: Range = (0xc6b86c8, 0xc6b8d8c, 0x72ed2f3d8a86e199);
+const CLASSIFY: Range = (0xc6b9108, 0xc6b97cc, 0x134a8842e885f2d8);
 /// `SEND`'s only caller: copies the message and leaves it to `SEND`.
-const SEND_STEP: Range = (0x3c70734, 0x3c7083c, 0x6803f5230c97c544);
+const SEND_STEP: Range = (0x3c70734, 0x3c7083c, 0x69ac0f0de6d46ea2);
 /// Where the string goes from `SEND`: plain text, text with files, scheduled.
-const SEND_TEXT: Range = (0x3c6e89c, 0x3c6ed94, 0xbccc1ca01d897d2b);
-const SEND_FILES: Range = (0x3bef6b0, 0x3bef7dc, 0x576f1f0f098e0cc9);
-const SEND_FILES_TEXT: Range = (0x3c719ec, 0x3c71e08, 0xccf810b737c774ed);
-const SEND_LATER: Range = (0x3c8df94, 0x3c8e4b0, 0x8b4f38f9edb22de7);
+const SEND_TEXT: Range = (0x3c6e89c, 0x3c6ed94, 0xd959702674201bfd);
+const SEND_FILES: Range = (0x3bef6b0, 0x3bef7dc, 0x2c757214a6422e63);
+const SEND_FILES_TEXT: Range = (0x3c719ec, 0x3c71e08, 0xb7b84d437c489fc3);
+const SEND_LATER: Range = (0x3c8df94, 0x3c8e4b0, 0xf31a6b4347693e1f);
 
 /// Frees what a message owns: `(*message)`. Called when nothing is sent.
-const DROP_MESSAGE: Range = (0x3aa07d8, 0x3aa08d4, 0xf0436c898273f673);
+const DROP_MESSAGE: Range = (0x3aa07d8, 0x3aa08d4, 0x24955536094bd28d);
 /// `(pane, ptr, len, cx) -> 1` if the text is over this account's limit, after
 /// showing Discord's own "too long" notice. Text with files runs it anyway.
 const TOO_LONG: Range = (0x3c90824, 0x3c908cc, 0x79f2f109e8079a73);
 /// The limit itself, under the cache's read lock, and the count.
-const TOO_LONG_CHECK: Range = (0xbdb5b54, 0xbdb5cfc, 0x2495bb542e63313f);
-const TOO_LONG_COUNT: Range = (0xc6b9d60, 0xc6b9dc0, 0xd03f536b7ae757d4);
+const TOO_LONG_CHECK: Range = (0xbdb5954, 0xbdb5afc, 0xa5c2cf76848a570e);
+const TOO_LONG_COUNT: Range = (0xc6ba7a0, 0xc6ba800, 0xd03f536b7ae757d4);
 /// Discord's allocator: `(size, align) -> ptr` and `(ptr, size, align)`. The
 /// system malloc and free, with Discord's own byte counts kept right.
-const ALLOC: Range = (0x5063058, 0x50630c8, 0xd33211794d888c6c);
-const FREE: Range = (0x50630c8, 0x5063114, 0xecded33f6dbd295c);
+const ALLOC: Range = (0x5063058, 0x50630c8, 0x4b093a0992eee73d);
+const FREE: Range = (0x50630c8, 0x5063114, 0x7679fd45eb4f62b3);
 
 const CHECKED: [Range; 13] = [
     SEND, CLASSIFY, SEND_STEP, SEND_TEXT, SEND_FILES, SEND_FILES_TEXT, SEND_LATER,
@@ -72,17 +72,17 @@ const CHECKED: [Range; 13] = [
 ];
 
 /// The pane's client from `cx`, as `TOO_LONG` gets it: `(cx) -> &store`.
-const STORE: Range = (0x3d06ea0, 0x3d06f2c, 0xf218e637aa17a800);
+const STORE: Range = (0x3d06ea0, 0x3d06f2c, 0xb58bd51cf4b4fd59);
 /// `(cache, channel id) -> (1, server id)` or `(0, _)`. Takes and gives back
 /// the cache's read lock itself.
-const SERVER_OF: Range = (0xbc8db80, 0xbc8dd44, 0xd6553fd2e1bba632);
+const SERVER_OF: Range = (0xbc8da00, 0xbc8dbc4, 0x4c392a7eb212c32d);
 /// The client in the store, and the cache in the client.
 const STORE_CLIENT: u64 = 0x20;
 const CLIENT_CACHE: u64 = 0x7d8;
 
 /// `(&Vec<String>)`: frees the list a plain-text message keeps after its string
 /// (the emoji it uses), when the message becomes one with files.
-const DROP_STRINGS: Range = (0x3a78b20, 0x3a78b5c, 0x5a0214506882e9e8);
+const DROP_STRINGS: Range = (0x3a78b20, 0x3a78b5c, 0xc76ecd27b4ac746c);
 /// In a plain-text message: the list, and a flag byte. In one with files: the
 /// flag byte (its words `+0x8..+0x28` are never read nor freed by Discord).
 const TEXT_LIST: usize = 0x20;
@@ -1216,13 +1216,13 @@ mod tests {
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: every guard the send hook uses
-    /// against the frozen copy of stable 2.0.101989, the optional ones too (a
+    /// against the frozen copy of stable 2.0.102170, the optional ones too (a
     /// wrong `DROP_STRINGS` would quietly make a GIF take two Enters).
     #[test]
     #[ignore]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         let known = |m: &vinny_hook::macho::MachO, range: Range| crate::settings_menu::section_hash(m, range) == Some(range.2);
         for range in CHECKED.into_iter().chain([STORE, SERVER_OF, DROP_STRINGS]) {

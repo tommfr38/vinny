@@ -2,7 +2,7 @@
 //! and hands back the location its answer carries (with `?code=`), as Vencord's
 //! ReviewDB does with `OAuth2AuthorizeModal` and its `callback`.
 //!
-//! Stable 2.0.101989, research in `vault/Research/ReviewDB - Login.md`. Calls
+//! Stable 2.0.102170, research in `vault/Research/ReviewDB - Login.md`. Calls
 //! only, no hooks: `+0x5222de0` is Discord's "in-app consent" service (its own
 //! bug reporter signs in through a sibling of it). It opens the dialog over the
 //! window's Workspace, signed in as that window's account, and gives the
@@ -27,40 +27,40 @@ const REDIRECT: &str = "https://manti.vendicated.dev/api/reviewdb/auth";
 
 /// Opens the consent dialog: (a weak handle, borrowed; the request, borrowed; the callback's
 /// box, taken; the App).
-const OPEN_DIALOG: Range = (0x5222de0, 0x5222ea0, 0xd2d09c57abba5327);
+const OPEN_DIALOG: Range = (0x5222de0, 0x5222ea0, 0x8d58cb7aca8b5ead);
 /// What the call relies on, from the handle's check to the answer.
 const RELIED: [Range; 26] = [
     // The handle: is it a Workspace that is still there.
     (0x7238d4c, 0x7238d50, 0xe2bf95ff946cab65),
-    (0x6fc3b24, 0x6fc3c10, 0xad18e8a5adba554e),
-    (0xab54cc8, 0xab54e98, 0x2d480068bc8b8d04),
+    (0x6fc3b24, 0x6fc3c10, 0x44c91daa3c713055),
+    (0xab54cc8, 0xab54e98, 0x148a6c7b258e0f97),
     // Copies the request, makes the dialog, and answers when its view is released.
-    (0x5110328, 0x511053c, 0x568737ff14c3f022),
-    (0xcfd2fe0, 0xcfd358c, 0x97154146e20fc62f),
-    (0x5130148, 0x51304d8, 0x3b12e0ecef5e5db4),
-    (0x5110718, 0x51108b8, 0x1572d8a50ca7e076),
-    (0x4fcb318, 0x4fcb58c, 0x2173db130f6dfea9),
-    (0x4f61978, 0x4f61a20, 0xcb417cc69744b71d),
-    (0x5051594, 0x50516e0, 0x526b8c0767ce7dab),
-    (0x5ea3b90, 0x5ea3c14, 0x1a7ce8130f622949),
+    (0x5110328, 0x511053c, 0x87e3ea9e532e6f56),
+    (0xcfd3a20, 0xcfd3fcc, 0x8548719731e306b1),
+    (0x5130148, 0x51304d8, 0x98f678c3f3ac355c),
+    (0x5110718, 0x51108b8, 0x553c8a5fcc9a4a81),
+    (0x4fcb318, 0x4fcb58c, 0xb282b4ca9dcddd06),
+    (0x4f61978, 0x4f61a20, 0x76cc05c18d3a3070),
+    (0x5051594, 0x50516e0, 0xec0534727d4d1cb6),
+    (0x5ea3b90, 0x5ea3c14, 0xb29cfc22feb8867c),
     // The answer when the window is gone.
-    (0x4f65ba0, 0x4f65c28, 0xc127d1f6456000bd),
-    (0x4f65828, 0x4f658b0, 0x2ea78bb375615b01),
+    (0x4f65ba0, 0x4f65c28, 0x53fcf2e486ed175d),
+    (0x4f65828, 0x4f658b0, 0xf156c77195ec386c),
     (0x505afec, 0x505b024, 0xff42217965e4e8be),
     // The dialog's "done", and the page that calls it instead of opening a browser.
-    (0x4836484, 0x4836574, 0x20c554c10f572b21),
-    (0x312db9c, 0x312dc38, 0xf2f6827ae2e4ba2b),
-    (0x31d90e4, 0x31d9228, 0x492c66e7deefb322),
-    (0x326efc8, 0x326f414, 0x401091e69a639d1a),
-    (0x3267640, 0x3267738, 0x01d3938d3b8f2296),
-    (0x3029088, 0x3029a50, 0xab6d7dec798784f0),
-    (0x3028054, 0x30286c4, 0x19ccd98ba874b39f),
+    (0x4836484, 0x4836574, 0x8feff0b8f7318428),
+    (0x312db9c, 0x312dc38, 0xe741b46b4e5d9e78),
+    (0x31d90e4, 0x31d9228, 0x1473923bcf2e3885),
+    (0x326efc8, 0x326f414, 0xabbe6d7a5ddb5541),
+    (0x3267640, 0x3267738, 0x8a7fa31edb9b04fc),
+    (0x3029088, 0x3029a50, 0x8d245dba59121f77),
+    (0x3028054, 0x30286c4, 0x60170893500969e7),
     // Authorizing: only from the button, or for `prompt=none`.
-    (0x3028c1c, 0x3029088, 0x6e7c9658e1d8c35b),
-    (0xe613958, 0xe613a84, 0x2c6569057682d186),
-    (0x326e330, 0x326e3b4, 0x6a60544cd16afe48),
-    (0x3271a38, 0x3271ee8, 0x542a03e305cda5a1),
-    (0x326e408, 0x326e958, 0x653bb6e07202ee59),
+    (0x3028c1c, 0x3029088, 0xf79bf9c78e91b7c6),
+    (0xe614398, 0xe6144c4, 0x28157ff6c0ca514d),
+    (0x326e330, 0x326e3b4, 0x2e170d43c4a7d6f8),
+    (0x3271a38, 0x3271ee8, 0x0537e6a215e41b35),
+    (0x326e408, 0x326e958, 0xa6e0a08a3a22dfef),
 ];
 
 /// The TypeId of Discord's Workspace, a window's root view.
@@ -275,12 +275,12 @@ mod tests {
         assert!([r.integration, r.state, r.challenge, r.challenge_method].iter().chain(&r.others).all(|o| o[0] == NONE));
     }
 
-    /// Needs the frozen copy of stable 2.0.101989.
+    /// Needs the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn the_dialogs_code_is_the_frozen_builds() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).expect("the frozen build");
         for r in RELIED.iter().chain([&OPEN_DIALOG]) {
             assert_eq!(crate::settings_menu::section_hash(&m, *r), Some(r.2), "+{:#x}", r.0);

@@ -1,7 +1,7 @@
 //! PinDMs' "New Category" and "Edit Category" popup (Vencord's `CreateCategoryModal.tsx`): a name,
 //! a colour from twenty swatches or a picker, and one button.
 //!
-//! Stable 2.0.101989; research, evidence and what is a guess: `vault/Research/Pin DMs - Popup.md`.
+//! Stable 2.0.102170; research, evidence and what is a guess: `vault/Research/Pin DMs - Popup.md`.
 //!
 //! - **Drawn** over the window like Vinny's other dialogs, by the root's draw (`question.rs`).
 //! - **The name and the hex code** are typed in Discord's own text boxes, so selecting, pasting,
@@ -27,16 +27,16 @@ use crate::ui;
 type Range = (u64, u64, u64);
 
 /// gpui's `Window::focus`, `(window, &id, app)`: of the handle it takes, it reads the id only.
-const FOCUS: Range = (0xaa1305c, 0xaa13210, 0xf9e41c8ad3cc39e4);
+const FOCUS: Range = (0xaa1305c, 0xaa13210, 0x1fd214849ae38bda);
 /// Relied on, not called: how Discord gives a text box the keyboard. It hands `FOCUS` the handle
 /// [`HANDLE`] bytes into the box's text state.
 const BOX_FOCUS: Range = (0xa12e194, 0xa12e1a4, 0x73956cfbb1df3c03);
 /// Relied on, not called: how a background prints itself, which is where its gradient's fields
 /// are ([`ui::Style::gradient`]).
-const BACKGROUND: Range = (0xab7ed28, 0xab7ee40, 0x31cbd00e9fe41fbc);
+const BACKGROUND: Range = (0xab7ed28, 0xab7ee40, 0xbd046df2a0f9d8b9);
 /// Relied on, not called: gpui's hit test, and how it cuts a box by its mask. They read a hitbox's
 /// place and size at +8 and its mask at +0x18 ([`place_in`]).
-const HIT_TEST: Range = (0xa9eea78, 0xa9ef070, 0xbe57b0911496c958);
+const HIT_TEST: Range = (0xa9eea78, 0xa9ef070, 0x977b897f6ec2f9c3);
 const CUT: Range = (0xa9d1998, 0xa9d1b18, 0x77f0474d74468d55);
 const ALL: [Range; 5] = [FOCUS, BOX_FOCUS, BACKGROUND, HIT_TEST, CUT];
 const HANDLE: u64 = 0x120;
@@ -971,7 +971,7 @@ mod tests {
     #[ignore = "reads the frozen Discord"]
     fn this_is_the_discord_it_is_for() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         check(&m).unwrap();
         let text = m.section("__TEXT", "__text").unwrap();

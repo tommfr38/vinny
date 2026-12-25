@@ -3,19 +3,19 @@
 //!
 //! Research: `vault/Research/Easy Ports - App.md`.
 //!
-//! Vencord makes the web client's three counts 0. Stable 2.0.101989 has no such single functions:
+//! Vencord makes the web client's three counts 0. Stable 2.0.102170 has no such single functions:
 //! the same code that counts also decides whether a row is there. So each place that shows a
 //! count is hooked [V]:
 //! - `+0x6fc7218`: the count on the Friends row;
 //! - `+0x55afad0`: the Friends page's tabs, with the Pending tab's count at +0x18 (which tabs
 //!   there are comes from the real counts);
-//! - `+0x823257c`: the count on the Message Requests row, its only caller;
-//! - `+0xe164d2c`: friend and message requests together, which the home button adds to the unread
+//! - `+0x82325a0`: the count on the Message Requests row, its only caller;
+//! - `+0xe16576c`: friend and message requests together, which the home button adds to the unread
 //!   DMs, and which a click on it asks before going to the first unread DM;
-//! - `+0xe160998`: the Dock icon's badge (and the window title's): friend requests and mentions,
+//! - `+0xe1613d8`: the Dock icon's badge (and the window title's): friend requests and mentions,
 //!   or a dot for unread servers when there are none;
 //! - `+0x6fc498c`: what the title bar shows, with "any friend requests?" at +0xbd;
-//! - `+0xe34ad8c`: whether the badge of an offer (Nitro row, Nitro in the settings) is shown.
+//! - `+0xe34b7cc`: whether the badge of an offer (Nitro row, Nitro in the settings) is shown.
 //!
 //! Discord keeps the home button's and the Dock's numbers until one of their counts changes, so
 //! a switch shows there only then; the rest changes at once. Off, every function runs as called.
@@ -26,25 +26,25 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 type Range = (u64, u64, u64);
 
 const FRIENDS_ROW: Range = (0x6fc7218, 0x6fc7268, 0x459db454649e2664);
-const TABS: Range = (0x55afad0, 0x55afc88, 0xd4d6b4fc4e35b921);
-const REQUESTS_BADGE: Range = (0x823257c, 0x8232634, 0xc9084fe9ca122270);
-const HOME: Range = (0xe164d2c, 0xe164e90, 0x9a8086725ceb336c);
-const DOCK: Range = (0xe160998, 0xe160bec, 0x92b737ea0ab7cc08);
-const TITLE_BAR: Range = (0x6fc498c, 0x6fc4f6c, 0x29ac2fb5effa1bef);
-const OFFER_SHOWN: Range = (0xe34ad8c, 0xe34add0, 0x038c11eab5b197bc);
+const TABS: Range = (0x55afad0, 0x55afc88, 0xcb8f0e3ed7c883c3);
+const REQUESTS_BADGE: Range = (0x82325a0, 0x8232658, 0x5ce312d486f23c90);
+const HOME: Range = (0xe16576c, 0xe1658d0, 0xcc5a311ff5273166);
+const DOCK: Range = (0xe1613d8, 0xe16162c, 0x87962f29e841941a);
+const TITLE_BAR: Range = (0x6fc498c, 0x6fc4f6c, 0x99f9db260232c633);
+const OFFER_SHOWN: Range = (0xe34b7cc, 0xe34b810, 0x038c11eab5b197bc);
 /// Called: the message requests, the mentions and unread DMs, and whether a server is unread.
-const MESSAGE_REQUESTS: Range = (0xe06c3c0, 0xe06c7bc, 0x1df031b283819dd8);
-const MENTIONS: Range = (0xe166570, 0xe167180, 0xf6d5e3bcd9fe3560);
-const SERVER_UNREAD: Range = (0xe1637ac, 0xe163d6c, 0xfe9c527da377b063);
+const MESSAGE_REQUESTS: Range = (0xe06ce00, 0xe06d1fc, 0xf5921bde847de8a0);
+const MENTIONS: Range = (0xe166fb0, 0xe167bc0, 0x875b686eb7a3b461);
+const SERVER_UNREAD: Range = (0xe1641ec, 0xe1647ac, 0x46d550203e36c5ee);
 /// Relied on: what draws the Friends row, the tabs, the DM rows and the two offer badges, and
 /// what an offer's badge says.
-const DRAW_FRIENDS: Range = (0x1e8ff48, 0x1e90880, 0xdc2d88e565c4acca);
-const DRAW_TABS: Range = (0x55b3868, 0x55b3ad0, 0x852a5417b2b2fa9f);
-const DRAW_ROWS: Range = (0xfaa97c, 0xfac1d8, 0xd3f000206180384e);
-const DRAW_OFFER: Range = (0x10c7e2c, 0x10c80ac, 0x4fa34518b7000d8d);
-const DRAW_OFFER_MORE: Range = (0x10c80ac, 0x10c88d0, 0x9376c15c1b013e37);
-const DRAW_OFFER_SETTINGS: Range = (0x5dbf2ec, 0x5dbfb08, 0xe0922743cb2ce6ef);
-const OFFER_TEXT: Range = (0x8231054, 0x82316d8, 0x8f311c0fdc4cd262);
+const DRAW_FRIENDS: Range = (0x1e8ff48, 0x1e90880, 0x692e0d5a92a079a2);
+const DRAW_TABS: Range = (0x55b3868, 0x55b3ad0, 0x35f34729dd293313);
+const DRAW_ROWS: Range = (0xfaa97c, 0xfac1d8, 0xabc0c93cc2d3757d);
+const DRAW_OFFER: Range = (0x10c7e2c, 0x10c80ac, 0xc54783991dcdbe74);
+const DRAW_OFFER_MORE: Range = (0x10c80ac, 0x10c88d0, 0xd12c6d58f6e68e6d);
+const DRAW_OFFER_SETTINGS: Range = (0x5dbf2ec, 0x5dbfb08, 0x882395fdb1f10726);
+const OFFER_TEXT: Range = (0x8231078, 0x82316fc, 0xfc7f3dd50894fa3e);
 const GUARDS: [Range; 17] = [
     FRIENDS_ROW, TABS, REQUESTS_BADGE, HOME, DOCK, TITLE_BAR, OFFER_SHOWN, MESSAGE_REQUESTS, MENTIONS, SERVER_UNREAD,
     DRAW_FRIENDS, DRAW_TABS, DRAW_ROWS, DRAW_OFFER, DRAW_OFFER_MORE, DRAW_OFFER_SETTINGS, OFFER_TEXT,
@@ -311,12 +311,12 @@ mod tests {
         assert_eq!([std::mem::align_of::<Tabs>(), std::mem::align_of::<TitleBar>()], [8, 8]);
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in [FRIENDS_ROW, TABS, REQUESTS_BADGE, HOME, DOCK, TITLE_BAR, OFFER_SHOWN] {

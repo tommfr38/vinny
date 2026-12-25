@@ -7,7 +7,7 @@ Read this first in every session, and give it to every agent. It gathers everyth
 
 ## 1. What Vinny is and why it matters
 - Vinny is **Vencord for Discord Phoenix**, Discord's new native client (Rust + gpui). The job is to port Vencord's plugins to Rust ("translate this mod to rust") and make them look and behave **1:1 like Vencord**.
-- It is 100% native Rust, with Vinny's own launcher, loader and hook engine, on vanilla Phoenix (stable 2.0.101989 since 2026-12-22; offsets in older notes are for 2.0.101652 or 687742). There's no Sunbird, no JavaScript and no WebAssembly ([[Decisions]] D6, D12–D14, D18).
+- It is 100% native Rust, with Vinny's own launcher, loader and hook engine, on vanilla Phoenix (stable 2.0.102170 since 2026-12-25; offsets in older notes are for 2.0.101652 or 687742). There's no Sunbird, no JavaScript and no WebAssembly ([[Decisions]] D6, D12–D14, D18).
 - Why: when Discord replaces the Electron app, people who rely on Vencord's plugins shouldn't lose them. The owner pays for this work so other people can use it. Treat it like a product people will depend on.
 
 ## 2. The rules
@@ -91,8 +91,8 @@ Agents start cold, so give each one everything:
 Goal: <one feature or one question>
 Why: <what the owner wants and how the result will be used>
 Read first: vault/Master Prompt.md, vault/Handoff Plugins.md, vault/Research/<topic>.md
-Binary: ~/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord (a frozen copy of stable 2.0.101989; offsets from vmaddr 0x100000000; the build before it is in stable-2.0.101652). Porting to a new build: vault/Research/Port 2.0.101989.md
-Tools: target/release/vinny-locate (--fn, --refs, --hash), xcrun llvm-objdump, Vencord on GitHub
+Binary: ~/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord (a frozen copy of stable 2.0.102170; offsets from vmaddr 0x100000000; the build before it is in stable-2.0.101989). Porting to a new build: vault/Research/Port 2.0.102170.md
+Tools: target/release/vinny-locate (--port, --fn, --refs, --hash), xcrun llvm-objdump, Vencord on GitHub
 Rules: DONT CUT CORNERS. Never log personal data (D15). Hash-guard every address. Don't launch Discord, don't use computer use, don't commit. Only edit: <files>.
 Deliver: findings tagged [V]/[L]/[G] with offsets and hashes, written to vault/Research/<note>.md, plus a short summary back.
 ```

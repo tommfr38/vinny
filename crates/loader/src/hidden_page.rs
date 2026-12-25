@@ -2,7 +2,7 @@
 //!
 //! Research: `vault/Research/Show Hidden Channels - Page.md`.
 //!
-//! Stable 2.0.101989 [V]. Discord checks nothing when a channel is clicked: it opens it, asks for
+//! Stable 2.0.102170 [V]. Discord checks nothing when a channel is clicked: it opens it, asks for
 //! its messages, joins it if it is a voice channel, and leaves it at the server's next event.
 //! - [`TAKEN`]: before Discord opens any channel it asks whether something else takes it (its own
 //!   use is a warning page). Vinny takes a closed channel: it becomes the place on screen as
@@ -33,40 +33,40 @@ use crate::ui::{self, Color};
 use crate::who_reacted::{open_profile, picture, NAME_END, PICTURE, PROFILE, SESSION_ACCOUNT, SESSION_CLIENT, USER};
 
 /// `(workspace, channel, cx) -> bool`. Replaced.
-const TAKEN: Range = (0x35d9164, 0x35d9200, 0x542b6d05a03ff837);
+const TAKEN: Range = (0x35d9164, 0x35d9200, 0xe9521688133b3f0b);
 /// `(workspace, server, cx) -> bool`. Replaced.
-const LOST: Range = (0x6fb265c, 0x6fb2880, 0x9081604b72d56cf1);
+const LOST: Range = (0x6fb265c, 0x6fb2880, 0x78de70f9111ca7f0);
 /// `(workspace, cx) -> Option<server>`. Replaced.
 const UNAVAILABLE: Range = (0x7252530, 0x7252578, 0x09db23c50bd179ee);
 /// `(workspace, part, data, window, cx) -> Option<element>`; the data is moved in. Replaced.
-const REGION: Range = (0x7227c7c, 0x7228744, 0x997409b116cf09c4);
+const REGION: Range = (0x7227c7c, 0x7228744, 0xfb9280561c396be0);
 
 /// `(workspace, app) -> Option<id>`: the channel and the server of the place on screen.
-const ROUTE_CHANNEL: Range = (0x6f96b48, 0x6f96bec, 0x53fa581cf474bb43);
-const ROUTE_SERVER: Range = (0x6f96aa4, 0x6f96b48, 0xc609f23bacab4265);
+const ROUTE_CHANNEL: Range = (0x6f96b48, 0x6f96bec, 0xa93c261e5d484825);
+const ROUTE_SERVER: Range = (0x6f96aa4, 0x6f96b48, 0x2f53baca41c4a223);
 /// `(workspace, app) -> bool`: no other page covers the channel.
 const UNCOVERED: Range = (0x7252480, 0x72524c8, 0xf4d4a34a36c7092f);
 /// `(workspace, channel, cx)`: makes the channel's server the one on screen; then the channel,
 /// without selecting it in the client.
-const TO_SERVER: Range = (0x6ffc7a4, 0x6ffc934, 0x9388679c56c3f12e);
+const TO_SERVER: Range = (0x6ffc7a4, 0x6ffc934, 0xecdf177fd1ed4d94);
 const TO_CHANNEL: Range = (0x6ffc508, 0x6ffc5a0, 0x508a9cb9707d4894);
 /// `(workspace, channel, no message, _, cx)`: selects the channel on screen in the client.
-const SELECT: Range = (0x6fb2ea0, 0x6fb3054, 0x46463ee7e2abd6ef);
+const SELECT: Range = (0x6fb2ea0, 0x6fb3054, 0x86ce25b47ab8f498);
 /// `(cx) -> session`, `(session) -> &client`.
-const SESSION: Range = (0x7069110, 0x706919c, 0x190129e65c7dae80);
+const SESSION: Range = (0x7069110, 0x706919c, 0xfdfbb45cb9c32cd7);
 const CLIENT_REF: Range = (0x9567018, 0x9567020, 0x71e0d9b63650a972);
 /// `(&client, channel) -> bool`: the user is in this voice channel; the channel is behind a paid
 /// role (Discord has a page of its own for it).
-const CONNECTED: Range = (0xbd9ed74, 0xbd9ef04, 0x930a912d95a13d1e);
+const CONNECTED: Range = (0xbd9eb74, 0xbd9ed04, 0x882a73b3b38968b4);
 const GATED: Range = (0xa7a1074, 0xa7a10a0, 0xac6e051349c86c5d);
 
 /// `(cache, server, user) -> &member or 0`.
-const MEMBER: Range = (0xca4c920, 0xca4ca14, 0xe9dc8f60e868d2ec);
+const MEMBER: Range = (0xca4d360, 0xca4d454, 0x93d8ffd42b3660a7);
 
 /// `(workspace, entry, bool, ask first?, window, cx) -> bool`. Around.
-const WALK: Range = (0x6fa7110, 0x6fa7f08, 0xa3a58b77b9897f05);
+const WALK: Range = (0x6fa7110, 0x6fa7f08, 0xfb76e0fd2ae03d35);
 /// `(workspace, app, &channel, &0u8)`: a channel into the history.
-const REMEMBER: Range = (0x6e6acc8, 0x6e6ad5c, 0x685e933c49da174b);
+const REMEMBER: Range = (0x6e6acc8, 0x6e6ad5c, 0xe49b1045599b3c06);
 
 const HOOKS: [Range; 4] = [TAKEN, LOST, UNAVAILABLE, REGION];
 const CALLED: [Range; 22] = [WALK, REMEMBER, ROUTE_CHANNEL, ROUTE_SERVER, UNCOVERED, TO_SERVER, TO_CHANNEL, SELECT, SESSION, CLIENT_REF, CONNECTED, GATED, LOCK, UNLOCK, CHANNEL, PERMISSIONS,
@@ -501,12 +501,12 @@ mod tests {
         assert!(std::ptr::eq(dates(1_420_070_400_000 + 43_200_000)[0], long), "written once");
     }
 
-    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.
+    /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.102170.
     #[test]
     #[ignore]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
-        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.101989/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in HOOKS.into_iter().chain(CALLED) { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in HOOKS.into_iter().chain([WALK]) { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
