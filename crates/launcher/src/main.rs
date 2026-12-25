@@ -104,7 +104,7 @@ fn executable(app: &Path) -> String {
 /// size) and the launch settings baked into it. Any change rebuilds the clone.
 fn stamp(app: &Path) -> String {
     let exe = app.join("Contents/MacOS").join(executable(app));
-    let build = fs::metadata(&exe).map(|m| format!("{BUNDLE_ID}|{:?} {}", m.modified().ok(), m.len())).unwrap_or_default();
+    let build = fs::metadata(&exe).map(|m| format!("{BUNDLE_ID}|media link|{:?} {}", m.modified().ok(), m.len())).unwrap_or_default();
     format!("{build}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", signing_identity(), sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok(), env::var("VINNY_PROBE_DUMP").ok(), env::var("VINNY_MENU_DUMP").ok(), env::var("VINNY_MENU_PAGE").ok(), env::var("VINNY_TEST_ID").ok(), env::var("VINNY_PROBE_LR").ok(), env::var("VINNY_PAGE_LOG").ok(), env::var("MallocStackLogging").ok(), env::var("VINNY_GATEWAY_LOG").ok(), env::var("VINNY_SCAN_ADDR").ok(), env::var("VINNY_ROW_MAP").ok(), env::var("VINNY_ROW_FAKE_EDITS").ok(), env::var("VINNY_PREMIUM").ok())
 }
 
@@ -169,6 +169,17 @@ mod kept_builds {
     }
 }
 
+/// Discord runs voice as a program of its own for some accounts. In an app with
+/// another bundle id it looks for that program as `MacOS/discord_media`, but ships it
+/// only as a helper app: without this link voice is off there and Discord says the
+/// installation is corrupt.
+fn link_media_helper(app: &Path) -> Result<(), String> {
+    const HELPER: &str = "Helpers/Discord Helper (Media Engine).app/Contents/MacOS/Discord Helper (Media Engine)";
+    let link = app.join("Contents/MacOS/discord_media");
+    if link.exists() || !app.join("Contents").join(HELPER).exists() { return Ok(()); }
+    std::os::unix::fs::symlink(Path::new("..").join(HELPER), &link).map_err(|e| format!("linking the voice helper: {e}"))
+}
+
 fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
     if let Err(e) = keep(phoenix) { eprintln!("vinny: couldn't keep a copy of this Discord build: {e}"); }
     let dir = support();
@@ -219,6 +230,8 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
         let _ = plist(&info, &["-remove", "CFBundleIconName"]);
         plist(&info, &["-replace", "CFBundleIconFile", "-string", "Vinny"])?;
     }
+
+    link_media_helper(&tmp)?;
 
     // Ad hoc, without --options runtime: no hardened runtime, so dyld honors the insert.
     // A stable identity (Developer ID) keeps keychain access across rebuilds;
@@ -384,6 +397,24 @@ fn signing_identity() -> Option<String> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn the_voice_helper_is_found_under_the_name_discord_asks_for() {
+        let app = env::temp_dir().join(format!("vinny-media-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&app);
+        let link = app.join("Contents/MacOS/discord_media");
+        fs::create_dir_all(link.parent().unwrap()).unwrap();
+        link_media_helper(&app).unwrap();
+        assert!(fs::symlink_metadata(&link).is_err(), "no helper, no dead link");
+
+        let helper = app.join("Contents/Helpers/Discord Helper (Media Engine).app/Contents/MacOS");
+        fs::create_dir_all(&helper).unwrap();
+        fs::write(helper.join("Discord Helper (Media Engine)"), "voice").unwrap();
+        link_media_helper(&app).unwrap();
+        link_media_helper(&app).unwrap();
+        assert_eq!(fs::read_to_string(&link).unwrap(), "voice");
+        fs::remove_dir_all(&app).unwrap();
+    }
 
     #[test]
     fn a_blocked_discord_folder_isnt_called_missing() {
