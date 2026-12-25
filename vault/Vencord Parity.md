@@ -177,7 +177,7 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | replyTimestamp | 🔒 Blocked | Shows a timestamp on replied-message previews | needs a hook Vinny doesn't have yet |
 | revealAllSpoilers | 🔒 Blocked | Reveal all spoilers in a message by Ctrl-clicking a spoiler, or in the chat with Ctrl+Shif | needs a hook Vinny doesn't have yet |
 | reverseImageSearch | ✅ Vinny | Adds ImageSearch to image context menus | ported, doesn't run yet: needs hooks |
-| reviewDB | ✅ Vinny | Review other users (Adds a new settings to profiles) | works on Vinny's own hooks since 2026-12-24, seen on screen against a stand-in server; real login not tried. Differences: [[Research/ReviewDB - Popup]] |
+| reviewDB | ✅ Vinny | Review other users (Adds a new settings to profiles) | works on Vinny's own hooks since 2026-12-24, seen on screen against a stand-in server; real login tested by the owner (said 2026-12-25). Differences: [[Research/ReviewDB - Popup]] |
 | roleColorEverywhere | 🔒 Blocked | Show role colors in chat mentions (including in the message box) | needs a hook Vinny doesn't have yet |
 | secretRingTone | 🔒 Blocked | Only play the Snow Halation Theme | needs a hook Vinny doesn't have yet |
 | sendTimestamps | ✅ Vinny | Replace timestamps in message contents | works natively: typed times, the message bar's calendar button and the Timestamp Picker |

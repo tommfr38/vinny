@@ -21,13 +21,16 @@
 //!   vinny menu       interactive plugin settings
 //!   vinny plugins    list plugins (on/off, and which run on Vinny's own hooks yet)
 //!   vinny enable <plugin> / vinny disable <plugin>
+//!   vinny switcher on / off   when Discord starts, close it and ask which build to open
 //!   vinny --probe    count calls at Vinny's own hook points, in loader.log
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::{env, fs};
 
 const LOADER_NAME: &str = "libvinny_loader.dylib";
+const NOT_INSTALLED: &str = "Discord Phoenix isn't installed: turn it on in Discord (Settings → Phoenix), or set VINNY_PHOENIX to its path.";
 // Keep this stable across rebuilds. Discord's signature and ours differ, so
 // sharing its identifier makes macOS check our app against the wrong grant.
 const BUNDLE_ID: &str = "com.tommfr38.vinny";
@@ -42,25 +45,32 @@ fn with_sunbird() -> bool { env::var_os("VINNY_SUNBIRD").is_some() }
 
 /// Discord's own Phoenix: the newest `phoenix-<version>/Discord.app` that Discord's
 /// updater keeps (the one "Switch to Phoenix" starts).
-fn discord_phoenix() -> Option<PathBuf> {
-    let dir = home().join("Library/Application Support/discord");
+fn discord_phoenix(dir: &Path) -> Result<PathBuf, String> {
     let version = |name: &str| -> Option<Vec<u64>> { name.strip_prefix("phoenix-")?.split('.').map(|n| n.parse().ok()).collect() };
-    fs::read_dir(dir).ok()?
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Err(NOT_INSTALLED.into()),
+        Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(format!("macOS won't let Vinny read Discord's folder, {} ({e}). Allow the app you ran this from (such as Terminal) in System Settings → Privacy & Security → Full Disk Access, then open that app again.", dir.display())),
+        Err(e) => return Err(format!("can't read Discord's folder, {}: {e}", dir.display())),
+    };
+    entries
         .filter_map(|e| e.ok())
         .filter_map(|e| Some((version(e.file_name().to_str()?)?, e.path().join("Discord.app"))))
         .filter(|(_, app)| app.join("Contents/Info.plist").exists())
         .max_by(|a, b| a.0.cmp(&b.0))
         .map(|(_, app)| app)
+        .ok_or_else(|| NOT_INSTALLED.into())
 }
 
 /// Finds Discord Phoenix: VINNY_PHOENIX, else Discord's own (or, with
 /// VINNY_SUNBIRD, the "Discord Development" build or the copy Sunbird keeps).
-fn find_phoenix() -> Option<PathBuf> {
-    if let Some(p) = env::var_os("VINNY_PHOENIX") { return Some(PathBuf::from(p)); }
-    if !with_sunbird() { return discord_phoenix(); }
+fn find_phoenix() -> Result<PathBuf, String> {
+    if let Some(p) = env::var_os("VINNY_PHOENIX") { return Ok(PathBuf::from(p)); }
+    if !with_sunbird() { return discord_phoenix(&home().join("Library/Application Support/discord")); }
     [home().join("Applications").join("Discord Development.app"), PathBuf::from("/Applications/Discord Development.app"), sunbird_dir().join("Sunbird.app")]
         .into_iter()
         .find(|p| p.join("Contents/Info.plist").exists())
+        .ok_or_else(|| NOT_INSTALLED.into())
 }
 
 /// Sunbird's injected library, if asked for (VINNY_SUNBIRD) and installed.
@@ -225,6 +235,7 @@ fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
 }
 
 mod settings;
+mod switcher;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -240,8 +251,11 @@ fn main() -> ExitCode {
     if matches!(args.first().map(String::as_str), Some("plugins" | "enable" | "disable" | "settings" | "set" | "reset" | "menu")) {
         return match settings::run(&support(), &args) { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE } };
     }
+    if args.first().is_some_and(|arg| arg == "switcher") {
+        return match switcher::run(args.get(1).map(String::as_str)) { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE } };
+    }
     let result = (|| -> Result<(), String> {
-        let phoenix = find_phoenix().ok_or("Discord Phoenix isn't installed: turn it on in Discord (Settings → Phoenix), or set VINNY_PHOENIX to its path.")?;
+        let phoenix = find_phoenix()?;
         let loader = find_loader().ok_or(format!("{LOADER_NAME} not found next to the launcher or in {}", support().display()))?;
         if args.iter().any(|a| a == "--where") {
             println!("phoenix: {}\nclone:   {}\nloader:  {}\nlog:     {}", phoenix.display(), clone_path().display(), loader.display(), support().join("loader.log").display());
@@ -364,4 +378,29 @@ fn signing_identity() -> Option<String> {
     String::from_utf8_lossy(&out.stdout).lines()
         .find(|l| l.contains("\"Developer ID Application:"))
         .and_then(|l| l.split_whitespace().nth(1).map(str::to_owned))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn a_blocked_discord_folder_isnt_called_missing() {
+        let dir = env::temp_dir().join(format!("vinny-launcher-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(discord_phoenix(&dir), Err(NOT_INSTALLED.into()));
+
+        for version in ["phoenix-2.0.9", "phoenix-2.0.10"] {
+            fs::create_dir_all(dir.join(version).join("Discord.app/Contents")).unwrap();
+            fs::write(dir.join(version).join("Discord.app/Contents/Info.plist"), "").unwrap();
+        }
+        assert_eq!(discord_phoenix(&dir), Ok(dir.join("phoenix-2.0.10/Discord.app")));
+
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
+        let blocked = discord_phoenix(&dir);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(blocked.unwrap_err().starts_with("macOS won't let Vinny read"));
+    }
 }

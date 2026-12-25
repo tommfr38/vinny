@@ -31,8 +31,10 @@ PinDMs alone:
 
 With the owner's 16 other plugins: create, open, collapse, a server and back, delete.
 
+All DMs pinned, a muted group's menu, Alt+Shift+Up/Down, light theme, two windows: tested by the owner (said 2026-12-25).
+
 ## Not seen
-- All DMs pinned; a muted group's menu; Alt+Shift+Up/Down (it would mark an unread chat read); light theme; two windows; an input method in the popup; a zoomed app. The logic of the first is unit tested.
+- An input method in the popup; a zoomed app.
 - Reset of the settings: unit tested only.
 
 ## Not as in Vencord

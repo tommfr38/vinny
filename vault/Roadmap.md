@@ -84,7 +84,7 @@
   - [~] FakeNitro: stream quality, not ported (owner 2026-12-20; Anthropic's safeguards stopped the work); Nitro client themes dropped too (Vinny's own themes)
   - [~] FakeNitro: "Upload and Send from Drive" for files over the limit (owner's design 2026-12-20): [[Research/FakeNitro Drive Upload]]. **Built and tested on screen 2026-12-20 on a paid account (1 GiB limit, refused at Enter):** Connect/Disconnect, Vinny's popup in place of Discord's alert (Okay changes nothing), upload with the 5 s wait, the chip, the message sent with text + link + small files, empty box → link alone, chat switch → held until Enter in that chat, chip ✕ stops it, FakeNitro off → Discord's alert. Free account (20 MiB, refused when added) tested too: picker, paste and drag, picture and video show in Discord, Close, FakeNitro alone, everything off → the upsell. **Not tested on screen:** Drive disconnected (needs a fresh Google Allow to reconnect). One unreproduced miss after a drag (resend saw "another channel"; kept safe, Enter sent it). Known limits: after the press a stopped or failed upload leaves the big file out of the tray; "Okay" is English.
   - [x] Move Vinny to Discord 2.0.101989 (2026-12-22, [[Log/2026-12-22]])
-  - [ ] 2.0.101989, still to test: compact mode (Drive and "Hold on!" while editing pass, 2026-12-22) ([[Log/2026-12-22]])
+  - [x] 2.0.101989: compact mode tested by the owner (said 2026-12-25) (Drive and "Hold on!" while editing pass, 2026-12-22) ([[Log/2026-12-22]])
   - [ ] Questions: Escape and Enter in the "Hold on!" dialog, and its colours from the theme
   - [x] GameActivityToggle read and wrote the other signed-in account's "Share my activity" (two stores); now only the store read in the window's draw, and matching Discord writes nothing back (2026-12-18; [[Log/2026-12-18]])
   - [x] With two accounts signed in, Ignore Self used the last READY's id (the other account). Each event now gets its own client's account; MessageLogger keeps a log per account and draws for the account on screen (2026-12-18, [[Log/2026-12-18]])
@@ -92,7 +92,7 @@
   - [x] The first click on the sticker button after a launch opened no picker (seen 2026-12-18 on 2.0.101652): doesn't happen on 2.0.101989, 8 launches of 8 opened it (2026-12-22, [[Log/2026-12-22]])
   - [x] SendTimestamps: the message bar's calendar button and Timestamp Picker (2026-12-22)
   - [x] The first message of a new thread goes through the plugins (2026-12-22)
-  - [ ] The same for forum and media posts: built, not seen on screen (no forum channel to test in)
+  - [x] The same for forum and media posts: tested by the owner (said 2026-12-25)
   - [x] Translate with Google (2026-12-22), seen on screen ([[Research/Translate]])
   - [x] PlainFolderIcon (2026-12-22), seen on screen ([[Research/Folder Icon]])
   - [x] ReadAllNotificationsButton and ServerListIndicators (2026-12-22), seen on screen ([[Research/Server List]])
@@ -101,19 +101,21 @@
   - [x] Translate: DeepL and Kagi (2026-12-23), seen on screen with a stand-in server and the real refusals ([[Research/Translate DeepL and Kagi]]). Not tested with a real key, and that stays so: nobody will use them (owner, 2026-12-23)
   - [x] MessageClickActions (2026-12-24), seen on screen; Backspace really held during a click is the owner's check ([[Research/Message Click Actions]])
   - [x] BetterFolders (2026-12-24), seen on screen ([[Research/Better Folders]])
-  - [ ] BetterFolders: right-click menus and drag and drop in the second list, a fullscreen call and a real logout, not seen yet
+  - [x] BetterFolders: right-click menus and drag and drop in the second list, tested by the owner (said 2026-12-25)
+  - [ ] BetterFolders: a fullscreen call and a real logout, not seen yet
   - [x] PinDMs (2026-12-24), seen on screen ([[Research/Pin DMs]])
   - [x] Ten small ones (2026-12-24, [[Research/Easy Ports]]): ShowAllMessageButtons, DontRoundMyTimestamps, ColorSighted, NoTypingAnimation, AlwaysExpandRoles, LoadingQuotes, DisableCallIdle, NoF1, NoPendingCount, NoOnboardingDelay. FixCodeblockGap isn't needed
   - [x] Their onboarding cover, message request and offer counts and AFK move seen too; a crash when idle in a server's voice channel fixed (2026-12-24)
   - [ ] Of these not seen: DisableCallIdle's 5 hour limit and a real 10 minute idle on the final build, ColorSighted while streaming and in the status picker, NoTypingAnimation on forum cards, in a call's chat button and the member list, Cmd+Shift+H with NoF1
-  - [ ] PinDMs: all DMs pinned, a muted group's menu, Alt+Shift+Up/Down, light theme, two windows, not seen yet
+  - [x] PinDMs: all DMs pinned, a muted group's menu, Alt+Shift+Up/Down, light theme, two windows: tested by the owner (said 2026-12-25)
   - [x] ReviewDB (2026-12-24), seen on screen against a stand-in server ([[Research/ReviewDB]])
-  - [ ] ReviewDB: the real login (the owner presses Authorise), its right-click menu items, Shift+Enter in the box, light theme, two accounts, not seen yet
+  - [x] ReviewDB: the real login and its right-click menu items, tested by the owner (said 2026-12-25)
+  - [ ] ReviewDB: Shift+Enter in the box, light theme, two accounts, not seen yet
   - [x] WhoReacted: Hide Blocked People asked with a session number instead of the account, so it hid nobody. Fixed 2026-12-24, seen on screen in chat, on a forum's gallery cards and in a forum's list, in a test build that took people as blocked for the real account ([[Research/Who Reacted]])
   - [x] ShowHiddenChannels, without names (2026-12-24), seen on screen ([[Research/Show Hidden Channels]])
-  - [ ] ShowHiddenChannels: Active Now, a voice channel you can see but not join, being moved into a hidden one, not seen yet
+  - [x] ShowHiddenChannels: Active Now, a voice channel you can see but not join, being moved into a hidden one: tested by the owner (said 2026-12-25)
   - [x] MessageLogger: kept deletes are red on an account with a custom Nitro theme too (2026-12-24, [[Log/2026-12-24]])
-  - [ ] The launcher says "Discord Phoenix isn't installed" when macOS refuses it Discord's folder: say what it is ([[Log/2026-12-23]])
+  - [x] The launcher said "Discord Phoenix isn't installed" when macOS refused it Discord's folder ([[Log/2026-12-23]]); it now says that macOS blocked the folder and where to allow it (2026-12-25)
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
 
 ## Plugins on own hooks (2026-12-13, see [[Handoff Plugins]])
@@ -143,6 +145,10 @@
 - [x] Message row hook (draw-time colours, redraw a row from any thread)
 - [x] Context menus: plugin items and taking Discord's out (`menus.rs`, 2026-12-16)
 - [ ] Next hooks: request layer (Discord's API), slash commands, decorations next to names, profile sections
+
+## Build switcher (temporary)
+- [x] Starting Discord closes it and asks "Which build do you want to open?": Discord Electron, Discord Phoenix, Vinny. It asks at every start (2026-12-25, `crates/launcher/src/switcher.rs`, [[Code]])
+- [ ] Take it out again once Vinny is a menu that injects into Phoenix instead of an app of its own (owner, 2026-12-25)
 
 ## Vinny notifications
 - [x] Stack plugin and updater cards in the bottom-right corner of Discord. Use **Updater → Test Notification** for a timed card or **Preview Update** for an available-release card.

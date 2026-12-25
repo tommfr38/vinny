@@ -1,6 +1,6 @@
 # ReviewDB
 
-Port of Vencord's ReviewDB, built 2026-12-24 for Discord stable 2.0.101989. **Works, seen on screen by Claude against a stand-in server.** Not tried with the real ReviewDB login: that grants an app access to an account, so it needs the owner's own click on Authorise.
+Port of Vencord's ReviewDB, built 2026-12-24 for Discord stable 2.0.101989. **Works, seen on screen by Claude against a stand-in server.** The real ReviewDB login was tested by the owner (said 2026-12-25).
 Vencord's source: `src/plugins/reviewDB` (GPL-3.0-or-later), read at commit 39263b0.
 
 ## Goal
@@ -60,7 +60,7 @@ With the plugin on, every profile you open asks `manti.vendicated.dev` for that 
 - **Settings:** the four switches and the buttons; Blocked Users over the settings; Discord's authorize dialog shows above the settings and closes with Escape.
 - The notice at the start, and all of it with the owner's 17 other plugins on.
 
+The real login and the right-click menu items: tested by the owner (said 2026-12-25).
+
 ## Not seen
-- The real login and the real server's answers.
-- The right-click menus (user, server icon) and "profile actions": they need full-screen control, which was declined. The log says that they are hooked, and tests cover them.
 - Support development, website, appeal and support server buttons weren't pressed (they open a browser). Unblocking from the list, a report being sent, Shift+Enter growing the box, light theme, zoom, two windows or accounts, the full profile and account panel without a card.

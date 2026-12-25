@@ -36,9 +36,9 @@ Seen with only ShowHiddenChannels on, unless it says otherwise:
 - switching the plugin off with the page open;
 - with the owner's 15 other plugins on: the list, the page, Back, the `#` list in the message bar, and Discord's search (`in:`), which suggests no hidden channels.
 
+Active Now with a friend in a hidden voice channel, a voice channel that can be seen but not joined, being moved into a hidden one: tested by the owner (said 2026-12-25).
+
 ### Not seen
-- Active Now with a friend in a hidden voice channel.
-- A voice channel that can be seen but not joined ("Locked"), and being moved into a hidden one.
 - The previous and next **unread** keys. They go through the same function as the plain ones.
 - Whether new messages in the channel you came from are marked read while the page is open.
 

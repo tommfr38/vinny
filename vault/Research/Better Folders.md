@@ -41,8 +41,9 @@ Agents only read and write their note. The main session checks claims live, buil
 ## Seen on screen (main account, test account)
 Every setting on and off; switching the plugin off and on, and "Sidebar" off, while Discord runs; several open folders; closing a folder from either list; scrolling and the "NEW" bar in the second list; opening a server there, with marker and tooltip; the menu under a server's name; dragging the channel list's edge; the slide both ways; going back to a server with the back button (Force Open); an account switch there and back with the second list open; hiding and showing the window; alone, with the three other server list plugins, and with the owner's 15.
 
+Right-click menus and drag and drop in the second list: tested by the owner (said 2026-12-25).
+
 ## Not seen
-- Right-click menus and drag and drop in the second list (computer use needs the whole screen for them, and dragging would reorder the owner's servers).
 - A fullscreen video, calls, stages, and other zoom and density settings.
 - A real logout (it would sign an account out). Whether the hook's argument is the client there is only read in the code; if not, nothing closes.
 - Keyboard focus: the second list's hidden rows may still take it. An unread DM may show in its "NEW" bar.
