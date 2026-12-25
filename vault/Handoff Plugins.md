@@ -10,7 +10,7 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170**
 
 > [!warning] Offsets below are from stable 687742 unless a line says otherwise
 > Discord updated itself on 2026-12-17 and that build is gone. The current offsets are in the code (2.0.102170: [[Research/Port 2.0.102170]]; notes older than 2026-12-25 give the 2.0.101989 ones, and `vinny-locate` translates them). What each one is: [[Research/Port 2.0.101989]] with [[Research/Port 989 UI]], [[Research/Port 989 Gateway]], [[Research/Port 989 Rows]], [[Research/Port 989 Media]], [[Research/Port 989 Send]], [[Research/Port 989 Emoji]], [[Research/Port 989 Drive]]. The build before it: [[Research/Port 2.0.101652]] with [[Research/Port Gateway]], [[Research/Port Rows]], [[Research/Port Menus]], [[Research/Port UI]]. What the hooks do, and why, still holds.
-**Available: 45 of 70** (`vinny plugins` lists them). All were seen on screen by Claude, except that NoBlockedMessages was never seen hiding a message ([[Research/Message Plugins]]); the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
+**Available: 53 of 70** (`vinny plugins` lists them). All were seen on screen by Claude, except that NoBlockedMessages was never seen hiding a message ([[Research/Message Plugins]]), ForceOwnerCrown never adding a crown and TypingIndicator only in a test build ([[Research/Name Plugins]]); the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
 
 | Since | Plugins |
 |---|---|
@@ -20,8 +20,10 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170**
 | 2026-12-24 | MessageClickActions ([[Research/Message Click Actions]]), BetterFolders ([[Research/Better Folders]]), ShowHiddenChannels ([[Research/Show Hidden Channels]]), PinDMs ([[Research/Pin DMs]]), ReviewDB ([[Research/ReviewDB]]) |
 | 2026-12-24, ten small ones ([[Research/Easy Ports]]) | ShowAllMessageButtons, DontRoundMyTimestamps, ColorSighted, NoTypingAnimation, AlwaysExpandRoles, LoadingQuotes, DisableCallIdle, NoF1, NoOnboardingDelay, NoPendingCount |
 | 2026-12-25, right-click menus ([[Research/Menu Plugins]]) | CopyEmojiMarkdown, CopyUserURLs, ReplaceGoogleSearch, ReverseImageSearch, ViewIcons, ViewRaw |
+| 2026-12-25, messages ([[Research/Message Plugins]]) | AnonymiseFileNames, GifPaste, MoreQuickReactions, NoBlockedMessages, NoReplyMention, QuickMention, SilentMessageToggle, UnsuppressEmbeds |
+| 2026-12-25, names ([[Research/Name Plugins]]) | AccountAge, ForceOwnerCrown, MessageLatency, PlatformIndicators, ShowMeYourName, ShowTimeoutDuration, TypingIndicator, UserMessagesPronouns |
 
-**On for the owner (18):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, Translate, the ten small ones and the six menu plugins. The other 33 plugins wait on hooks or Discord's API ([[Vencord Parity]]).
+**On for the owner (18):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, Translate, the ten small ones, the six menu plugins, the eight message plugins and the eight name plugins. The other 17 plugins wait on hooks or Discord's API ([[Vencord Parity]]).
 
 ## Loop
 ```sh

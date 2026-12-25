@@ -46,20 +46,20 @@ const MAY_KEEP: Range = (0xe18bbd4, 0xe18bce8, 0x0b35a28d3868578f);
 /// `(&row, window, app) -> element`. Around.
 const ROW: Range = (0x2c28868, 0x2c297f0, 0x69ed4258be4a207f);
 /// `(&row, 6 more) -> node`: draws a text row; [`ROW`] is for voice and stage. Replaced.
-const TEXT_ROW: Range = (0x2c80cc4, 0x2c827c8, 0x33e746a54f2ddce8);
+pub(crate) const TEXT_ROW: Range = (0x2c80cc4, 0x2c827c8, 0x33e746a54f2ddce8);
 /// A node is Discord's own kind of box, not gpui's element. `(&node) -> &mut what is in it`;
 /// `(&mut that, &child)`: adds a child, moved in.
-const IN_NODE: Range = (0x9d01204, 0x9d012d0, 0x0a90b958e92e56d6);
-const ADD_CHILD: Range = (0x9c45dd4, 0x9c45ee0, 0x04a8f1a6f4eb1dd3);
+pub(crate) const IN_NODE: Range = (0x9d01204, 0x9d012d0, 0x0a90b958e92e56d6);
+pub(crate) const ADD_CHILD: Range = (0x9c45dd4, 0x9c45ee0, 0x04a8f1a6f4eb1dd3);
 /// Draws a node's child that draws itself ([`DRAWS_ITSELF`]). Relied on: how it asks one.
-const ASK_CHILD: Range = (0x9974e30, 0x9975b80, 0xa26c2e5ae95bf8ab);
+pub(crate) const ASK_CHILD: Range = (0x9974e30, 0x9975b80, 0xa26c2e5ae95bf8ab);
 /// `(&style)`: lets go of the style such a child is asked to be drawn with.
-const DROP_STYLE: Range = (0x967a3d0, 0x967a458, 0xcc12a422e42211eb);
+pub(crate) const DROP_STYLE: Range = (0x967a3d0, 0x967a458, 0xcc12a422e42211eb);
 /// What a child that never changes answers in Discord: no style of its own; nothing to watch (it
 /// lets go of what would have been told); nothing to tell.
-const NO_STYLE: Range = (0x9a0bb10, 0x9a0bb1c, 0x409960b7b99a8c27);
-const NO_WATCH: Range = (0x9a0bb1c, 0x9a0bb94, 0xff9af03e226042e0);
-const NO_TELL: Range = (0x9a47a10, 0x9a47a24, 0x91ccc2b10b774485);
+pub(crate) const NO_STYLE: Range = (0x9a0bb10, 0x9a0bb1c, 0x409960b7b99a8c27);
+pub(crate) const NO_WATCH: Range = (0x9a0bb1c, 0x9a0bb94, 0xff9af03e226042e0);
+pub(crate) const NO_TELL: Range = (0x9a47a10, 0x9a47a24, 0x91ccc2b10b774485);
 /// `(&channel in the list) -> 14 bytes of facts for its icon`. Around.
 const FACTS: Range = (0xc73c6d8, 0xc73c73c, 0xb14f28af0efd3643);
 /// `(type, muted, selected) -> bool`: whether a row looks muted. Replaced.
@@ -402,19 +402,24 @@ unsafe extern "C-unwind" fn text_row(at: u64, a: u64, b: u64, c: u64, d: u64, e:
 /// The kind of a node's child that is a counted object and draws itself.
 const DRAWS_ITSELF: u64 = 4;
 
-/// The eye as a node's child. There is one, and it is never let go of: Discord only counts it.
+/// Draws such a child: `(&its word, the style it is asked to be drawn with, app)`.
+pub(crate) type Drawn = unsafe extern "C-unwind" fn(*const u64, u64, u64) -> Element;
+
+/// A node's child that `drawn` draws, with a word of its own. It is never let go of: Discord only counts it.
+pub(crate) fn own_child(word: u64, drawn: Drawn) -> [u64; 4] {
+    let theirs = |of: Range| unsafe { row::f::<u64>(of) };
+    // Its count, its count of weak references, and its word.
+    let object: &'static [u64; 3] = Box::leak(Box::new([1 << 40, 1, word]));
+    // How to drop it, its size and alignment, and its methods.
+    let methods: &'static [u64; 10] = Box::leak(Box::new([0, 8, 8, eye_id as *const () as u64, theirs(NO_STYLE), theirs(NO_WATCH), theirs(NO_TELL),
+        drawn as *const () as u64, eye_kept as *const () as u64, eye_styled as *const () as u64]));
+    [DRAWS_ITSELF, object.as_ptr() as u64, methods.as_ptr() as u64, 0]
+}
+
+/// The eye as a node's child. There is one.
 fn eye_child() -> [u64; 4] {
-    static CHILD: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new();
-    let (object, methods) = *CHILD.get_or_init(|| {
-        let theirs = |of: Range| unsafe { row::f::<u64>(of) };
-        // Its count, its count of weak references, and nothing.
-        let object: &'static [u64; 3] = Box::leak(Box::new([1 << 40, 1, 0]));
-        // How to drop it, its size and alignment, and its methods.
-        let methods: &'static [u64; 10] = Box::leak(Box::new([0, 8, 8, eye_id as *const () as u64, theirs(NO_STYLE), theirs(NO_WATCH), theirs(NO_TELL),
-            eye_drawn as *const () as u64, eye_kept as *const () as u64, eye_styled as *const () as u64]));
-        (object.as_ptr() as u64, methods.as_ptr() as u64)
-    });
-    [DRAWS_ITSELF, object, methods, 0]
+    static CHILD: std::sync::OnceLock<[u64; 4]> = std::sync::OnceLock::new();
+    *CHILD.get_or_init(|| own_child(0, eye_drawn))
 }
 
 #[repr(C)]
@@ -427,7 +432,7 @@ struct Key([u64; 5]);
 extern "C" fn eye_kept(_: u64) -> Key { Key([0; 5]) }
 /// It takes no style.
 extern "C" fn eye_styled(_: u64) -> u64 { 0 }
-unsafe extern "C-unwind" fn eye_drawn(_: u64, style: u64, _app: u64) -> Element { unsafe {
+unsafe extern "C-unwind" fn eye_drawn(_: *const u64, style: u64, _app: u64) -> Element { unsafe {
     row::f::<unsafe extern "C-unwind" fn(u64)>(DROP_STYLE)(style);
     if !ui::enabled() { return Element([0; 4]); }
     std::panic::catch_unwind(|| ui::finish(eye(15.0))).unwrap_or(Element([0; 4]))

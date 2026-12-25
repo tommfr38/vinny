@@ -55,6 +55,8 @@ struct Asked { status: u64, phone: u64 }
 /// 1 to 4 idle, do not disturb, offline and streaming. Only somebody online has
 /// a phone; without its status changed Discord wouldn't have drawn one.
 extern "C" fn asked(status: u64, phone: u64) -> Asked {
+    // PlatformIndicators: whoever is on a phone has one (`mobile_status.rs`).
+    if phone & 1 != 0 && matches!(status as u8, 1 | 2 | 4) && crate::mobile_status::on() { return Asked { status: 0, phone }; }
     if ON.load(Ordering::Relaxed) && matches!(status as u8, 1..=4) { Asked { status: 0, phone: 0 } } else { Asked { status, phone } }
 }
 
@@ -156,6 +158,9 @@ unsafe extern "C-unwind" fn paint_svg() {
         original = sym PAINT_ORIGINAL,
     )
 }
+
+/// Whether the shapes are hooked.
+pub fn hooked() -> bool { SHAPE_ORIGINAL.load(Ordering::Relaxed) != 0 && MORPH_ORIGINAL.load(Ordering::Relaxed) != 0 }
 
 /// Hooks the three places, if this is the build Vinny knows.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {

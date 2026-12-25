@@ -92,7 +92,7 @@ const READY: Keep = Obj(&[
     // The members of each server, in the order of `guilds`; only yours stay.
     ("merged_members", List(&List(&Obj(&[("user_id", Id), ("user", Obj(&[("id", Id)])), ("roles", List(&Id))])))),
     ("read_state", Obj(&[("entries", READ_STATE)])),
-    ("sessions", List(&Obj(&[("activities", List(&ACTIVITY))]))),
+    ("sessions", List(&Obj(&[("activities", List(&ACTIVITY)), ("status", Text), ("client_info", Obj(&[("client", Text)]))]))),
 ]);
 const PRESENCES: Keep = List(&Obj(&[
     ("user_id", Id),
@@ -304,7 +304,7 @@ mod tests {
             ],
             "private_channels": [{"id": "90", "type": 3, "name": "group", "recipient_ids": ["42", "43"], "last_message_id": "5", "icon": "S3CRET", "safety_warnings": ["S3CRET"]}],
             "read_state": {"version": 7, "partial": false, "entries": [{"id": "201", "last_message_id": "300", "mention_count": 2}]},
-            "sessions": [{"session_id": "S3CRET", "client_info": {"os": "S3CRET"}, "activities": [
+            "sessions": [{"session_id": "S3CRET", "status": "idle", "client_info": {"os": "S3CRET", "client": "desktop"}, "activities": [
                 {"name": "Spotify", "type": 2, "session_id": "S3CRET", "sync_id": "track", "party": {"id": "spotify:1", "secret": "S3CRET"}, "metadata": {"album_id": "al", "artist_ids": ["ar"], "context_uri": "S3CRET"}, "secrets": {"join": "S3CRET"}}
             ]}],
             "merged_members": [[{"user_id": "42", "roles": ["8"], "nick": "S3CRET"}, {"user_id": "1", "roles": ["7"], "nick": "S3CRET"}], [], [], [{"user": {"id": "1", "email": "S3CRET"}, "roles": []}]],
@@ -337,7 +337,7 @@ mod tests {
             "private_channels": [{"id": "90", "type": 3, "name": "group", "recipient_ids": ["42", "43"],
                                   "recipients": [{"id": "42", "username": "amy", "global_name": "Amy"}, {"id": "43", "username": "bo"}]}],
             "read_state": {"entries": [{"id": "201", "last_message_id": "300"}]},
-            "sessions": [{"activities": [{"name": "Spotify", "type": 2, "sync_id": "track", "party": {"id": "spotify:1"}, "metadata": {"album_id": "al", "artist_ids": ["ar"]}}]}],
+            "sessions": [{"status": "idle", "client_info": {"client": "desktop"}, "activities": [{"name": "Spotify", "type": 2, "sync_id": "track", "party": {"id": "spotify:1"}, "metadata": {"album_id": "al", "artist_ids": ["ar"]}}]}],
             "guilds": [
                 {"id": "100", "data_mode": "full", "owner_id": "42", "properties": {"name": "Home", "owner_id": "42"},
                  "channels": [{"id": "201", "nsfw": true, "last_message_id": "301", "permission_overwrites": [{"id": "100", "type": 0, "allow": "0", "deny": "16384"}]}],

@@ -30,12 +30,16 @@ mod file_names;
 mod gif_paste;
 mod all_message_buttons;
 mod quick_mention;
+mod name_facts;
+mod show_name;
+mod timeout_left;
 mod quick_reactions;
 mod relative_time;
 mod status_shapes;
 mod suppress_embeds;
 mod no_blocked;
 mod typing_dots;
+mod typing_list;
 mod expand_roles;
 mod no_f1;
 mod onboarding_delay;
@@ -78,6 +82,13 @@ mod menu_plugins;
 mod menus;
 mod picture_menu;
 mod translation_row;
+mod name_extras;
+mod name_line;
+mod account_age;
+mod member_rows;
+mod mobile_status;
+mod platform_status;
+mod profile_badges;
 mod typing;
 mod composer;
 mod reply_ping;
@@ -677,6 +688,23 @@ fn install_hooks() {
         Ok(()) => log("hooked status shapes: ColorSighted can make them discs"),
         Err(e) => log(&format!("ColorSighted: statuses keep their shapes: {e}")),
     }
+    match member_rows::install(&m, slide) {
+        Ok(()) => log("hooked the names in the member list and the DM list: PlatformIndicators and AccountAge can add to them, ForceOwnerCrown can show the crown"),
+        Err(e) => log(&format!("PlatformIndicators, AccountAge and ForceOwnerCrown: the member list and the DM list stay as they are: {e}")),
+    }
+    match platform_status::install(&m, slide) {
+        Ok(()) => log("found Discord's statuses by device: PlatformIndicators can show them"),
+        Err(e) => log(&format!("PlatformIndicators: shows nothing: {e}")),
+    }
+    match profile_badges::install(&m, slide) {
+        Ok(()) => log("hooked the badges of profiles: PlatformIndicators can add to them"),
+        Err(e) => log(&format!("PlatformIndicators: profiles stay as they are: {e}")),
+    }
+    // After the shapes of a status, which it needs.
+    match mobile_status::install(&m, slide) {
+        Ok(()) => log("hooked who is on a phone: PlatformIndicators can show it for every status"),
+        Err(e) => log(&format!("PlatformIndicators: the phone stays for people who are online: {e}")),
+    }
     match no_blocked::install(&m, slide) {
         Ok(()) => log("hooked the chat's groups of blocked messages: NoBlockedMessages can hide them"),
         Err(e) => log(&format!("NoBlockedMessages: blocked messages stay as they are: {e}")),
@@ -684,6 +712,10 @@ fn install_hooks() {
     match typing_dots::install(&m, slide) {
         Ok(()) => log("hooked the typing dots: NoTypingAnimation can hold them still"),
         Err(e) => log(&format!("NoTypingAnimation: the dots keep moving: {e}")),
+    }
+    match typing_list::install(&m, slide) {
+        Ok(()) => log("hooked the ends of the channel list's rows: TypingIndicator can show who types"),
+        Err(e) => log(&format!("TypingIndicator: the channel list stays as it is: {e}")),
     }
     match expand_roles::install(&m, slide) {
         Ok(()) => log("hooked role lists: AlwaysExpandRoles can expand them"),
@@ -723,6 +755,15 @@ fn install_hooks() {
         Ok(()) => log("QuickMention: found what its button needs"),
         Err(e) => log(&format!("QuickMention: no button in the hover bar: {e}")),
     }
+    // After the cached messages and the rows, which both use.
+    match show_name::install(&m, slide) {
+        Ok(()) => log("hooked the names on messages: ShowMeYourName can change them"),
+        Err(e) => log(&format!("ShowMeYourName: names stay as Discord has them: {e}")),
+    }
+    match timeout_left::install(&m, slide) {
+        Ok(()) => log("hooked the timeout icon: ShowTimeoutDuration can add the time left"),
+        Err(e) => log(&format!("ShowTimeoutDuration: timeout icons stay as Discord has them: {e}")),
+    }
     // PinDMs' "New Category": calls Discord's functions, hooks none.
     match category_dialog::install(&m, slide) {
         Ok(()) => log("category dialog: found Discord's text boxes and its keyboard focus"),
@@ -740,6 +781,11 @@ fn install_hooks() {
     match raw_dialog::install(&m, slide) {
         Ok(()) => log("raw data: found how Discord writes messages, channels, servers, users, roles and profiles"),
         Err(e) => log(&format!("ViewRaw: no window and no menu items: {e}")),
+    }
+    // After what it reads messages and profiles with.
+    match name_line::install(&m, slide) {
+        Ok(()) => log("hooked the name line of messages: UserMessagesPronouns, MessageLatency and others can add to it"),
+        Err(e) => log(&format!("name line: UserMessagesPronouns, MessageLatency and others add nothing to names: {e}")),
     }
     match review_auth::install(&m, slide) {
         Ok(()) => log("found Discord's authorize dialog: ReviewDB can ask you to log in"),

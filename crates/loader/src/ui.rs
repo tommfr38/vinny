@@ -193,9 +193,13 @@ impl Style {
     pub unsafe fn keep_size(&self) -> &Self { self.word(0xf0, 1); self.word(0xf8, 1); self.half(0x238, u32::MAX); self }
     /// Children in the middle along the row.
     pub unsafe fn justify_center(&self) -> &Self { self.byte(0x27c, 4); self }
+    /// Children at the right end of a row.
+    pub unsafe fn justify_end(&self) -> &Self { self.byte(0x27c, 1); self }
     pub unsafe fn width(&self, px: f32) -> &Self { self.word(0x1e8, pixels(px)); self }
     /// This wide, and never squeezed by what stands beside it (min_size.width too).
     pub unsafe fn width_kept(&self, px: f32) -> &Self { for at in [0x1e8, 0x1f8] { self.word(at, pixels(px)); } self }
+    /// Its content may be cut off to make it fit: its least width is 0.
+    pub unsafe fn can_shrink(&self) -> &Self { self.word(0x1f8, pixels(0.0)); self }
     pub unsafe fn text_color(&self, color: Color) -> &Self { self.half(0x88, 1); self.color_at(0x8c, color); self }
     /// Underlined in the text's own colour. An `Option<UnderlineStyle>` (2: none): the
     /// colour (0: the text's), +0x14 the thickness, +0x18 whether it is wavy, as the
@@ -860,6 +864,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::timestamp_picker::owns(*data) { return crate::timestamp_picker::clicked(*data, window, app); }
         if crate::server_list::owns(*data) { return crate::server_list::clicked(*data, window, app); }
         if crate::who_reacted::owns(*data) { return crate::who_reacted::clicked(*data, app); }
+        if crate::typing_list::owns(*data) { return crate::typing_list::clicked(*data, window, app); }
         if crate::pin_dms::owns(*data) { return crate::pin_dms::pressed(*data, event, window, app); }
         if crate::hidden_page::owns(*data) { return crate::hidden_page::clicked(*data, app); }
         if crate::translate_dialog::owns(*data) { return crate::translate_dialog::clicked(*data, window, app); }

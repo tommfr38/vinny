@@ -518,11 +518,11 @@ mod tests {
     #[test]
     fn number_options_reject_non_numbers() {
         let (mut m, mut rt, mut h, mut t) = setup();
-        m.handle(Action::OptDraft("AccountAge", "newDays"), Event::Input("ten".into()), &mut rt, &mut h, &mut t);
-        m.handle(Action::OptSave("AccountAge", "newDays"), Event::Press, &mut rt, &mut h, &mut t);
-        assert_eq!(rt.plugins().find(|p| p.name == "AccountAge").unwrap().config.num("newDays"), 30.0);
-        m.handle(Action::OptDraft("AccountAge", "newDays"), Event::Submit("7".into()), &mut rt, &mut h, &mut t);
-        assert_eq!(rt.plugins().find(|p| p.name == "AccountAge").unwrap().config.num("newDays"), 7.0);
+        m.handle(Action::OptDraft("NotificationVolume", "value"), Event::Input("ten".into()), &mut rt, &mut h, &mut t);
+        m.handle(Action::OptSave("NotificationVolume", "value"), Event::Press, &mut rt, &mut h, &mut t);
+        assert_eq!(rt.plugins().find(|p| p.name == "NotificationVolume").unwrap().config.num("value"), 50.0);
+        m.handle(Action::OptDraft("NotificationVolume", "value"), Event::Submit("7".into()), &mut rt, &mut h, &mut t);
+        assert_eq!(rt.plugins().find(|p| p.name == "NotificationVolume").unwrap().config.num("value"), 7.0);
     }
 
     #[test]

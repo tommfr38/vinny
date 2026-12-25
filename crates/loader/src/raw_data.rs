@@ -15,6 +15,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::cmp::Ordering as Order;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
@@ -61,7 +62,7 @@ const USERS: u64 = 0x3a90;
 /// A user's id, in its record.
 const USER_ID: u64 = 0x28;
 /// The profiles: a list of keys (pointer, count) and one of records, the same place in both.
-const PROFILES: u64 = 0xb040;
+pub(crate) const PROFILES: u64 = 0xb040;
 const PROFILE_KEYS: u64 = 0x78;
 const PROFILE_RECORDS: u64 = 0xd0;
 /// A key: the user, then whether it is a server's profile ([`EMPTY`]: no profile here), and the server.
@@ -181,18 +182,26 @@ unsafe fn take(mut out: [u64; 3]) -> Option<String> {
 
 unsafe fn free_error(error: u64) { if error != 0 { f::<unsafe extern "C-unwind" fn(u64)>(FREE_ERROR)(error) } }
 
+/// Where the loaded profiles' records are, by user and server (none: the user's own profile).
+pub(crate) fn profiles(store: u64) -> Option<HashMap<(u64, Option<u64>), u64>> {
+    let [keys, count, records, places] = [PROFILE_KEYS, PROFILE_KEYS + 8, PROFILE_RECORDS, PROFILE_RECORDS + 8].map(|at| word(store + at));
+    let count = count.filter(|n| *n <= MOST_PROFILES)?.min(places?);
+    if count == 0 { return Some(HashMap::new()); }
+    let (keys, records) = (safe_read(keys?, (count * PROFILE_KEY) as usize)?, records?);
+    let words = |key: &[u8]| [0, 8, 16].map(|at| u64::from_le_bytes(key[at..at + 8].try_into().unwrap()));
+    Some(keys.chunks_exact(PROFILE_KEY as usize).zip(0..).filter_map(|(key, i)| {
+        let [user, kind, server] = words(key);
+        (kind < EMPTY).then_some(((user, (kind == 1).then_some(server)), records + i * PROFILE_RECORD))
+    }).collect())
+}
+
+/// Whether there is a profile in a record of [`profiles`].
+pub(crate) fn is_profile(record: &u64) -> bool { word(*record).is_some_and(|w| w != EMPTY) }
+
 /// The record of the user's profile in `server`, else of the user's own.
 fn profile(store: u64, user: u64, server: Option<u64>) -> Option<u64> {
-    let [keys, count, records, places] = [PROFILE_KEYS, PROFILE_KEYS + 8, PROFILE_RECORDS, PROFILE_RECORDS + 8].map(|at| word(store + at));
-    let (count, places) = (count.filter(|n| *n <= MOST_PROFILES)?, places?);
-    if count == 0 { return None; }
-    let keys = safe_read(keys?, (count * PROFILE_KEY) as usize)?;
-    let at = |i: usize, w: usize| u64::from_le_bytes(keys[i * PROFILE_KEY as usize + w * 8..][..8].try_into().unwrap());
-    let find = |server: Option<u64>| {
-        let i = (0..count as usize).find(|&i| at(i, 0) == user && at(i, 1) == server.is_some() as u64 && server.is_none_or(|s| at(i, 2) == s))? as u64;
-        let record = records? + i * PROFILE_RECORD;
-        (i < places && word(record).is_some_and(|w| w != EMPTY)).then_some(record)
-    };
+    let all = profiles(store)?;
+    let find = |server| all.get(&(user, server)).copied().filter(is_profile);
     server.and_then(|s| find(Some(s))).or_else(|| find(None))
 }
 

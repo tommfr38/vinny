@@ -119,6 +119,10 @@
   - [ ] Of these not seen: ViewIcons' large icon at a DM's start, default and animated avatars, a group without an icon, another person's large banner and Save in the viewer; the reaction picker's menu; a custom emoji that doesn't move; embeds and videos; menus with Developer Mode off
   - [x] Eight message plugins ([[Research/Message Plugins]]): built and seen on screen 2026-12-25
   - [ ] NoBlockedMessages: see it hide a blocked person's messages (needs someone blocked, the owner's to do)
+  - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
+  - [ ] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing
+  - [x] The red bar "installation is corrupt": Discord couldn't find its voice program in Vinny.app; the launcher links it now (2026-12-25, [[Code]])
+  - [ ] Speak in a voice channel on an account whose voice runs as a program of its own (`media_mode` "oop" in `libdiscord.log`)
   - [x] Port to 2.0.102170 ([[Research/Port 2.0.102170]]): 2026-12-25, checked on screen; what wasn't seen is listed there
   - [x] The launcher said "Discord Phoenix isn't installed" when macOS refused it Discord's folder ([[Log/2026-12-23]]); it now says that macOS blocked the folder and where to allow it (2026-12-25)
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
@@ -149,7 +153,7 @@
 - [x] MessageLogger: messages from before Vinny started (2026-12-22, Discord's loaded copy)
 - [x] Message row hook (draw-time colours, redraw a row from any thread)
 - [x] Context menus: plugin items and taking Discord's out (`menus.rs`, 2026-12-16)
-- [ ] Next hooks: request layer (Discord's API), slash commands, decorations next to names, profile sections
+- [ ] Next hooks: request layer (Discord's API), slash commands, profile sections
 
 ## Build switcher (temporary)
 - [x] Starting Discord closes it and asks "Which build do you want to open?": Discord Electron, Discord Phoenix, Vinny. It asks at every start (2026-12-25, `crates/launcher/src/switcher.rs`, [[Code]])

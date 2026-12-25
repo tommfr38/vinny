@@ -29,6 +29,7 @@ pub fn all() -> Vec<Tweak> {
         Tweak { name: "DisableCallIdle", description: "Disables automatically getting kicked from a DM voice call after 3 minutes and being moved to an AFK voice channel.", category: Category::Utility, vencord: "disableCallIdle", id: "stay-in-idle-calls" },
         Tweak { name: "NoOnboardingDelay", description: "Skips the slow and annoying onboarding delay", category: Category::Utility, vencord: "noOnboardingDelay", id: "no-onboarding-delay" },
         Tweak { name: "GifPaste", description: "Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly sending it", category: Category::Chat, vencord: "gifPaste", id: "gif-paste" },
+        Tweak { name: "ForceOwnerCrown", description: "Force the owner crown next to usernames even if the server is large.", category: Category::Appearance, vencord: "forceOwnerCrown", id: "owner-crown" },
     ]
 }
 
@@ -106,6 +107,16 @@ pub fn sets() -> Vec<TweakSet> {
                 ("hideFriendRequestsCount", "Hide incoming friend requests count", "hide-friend-request-count"),
                 ("hideMessageRequestsCount", "Hide message requests count", "hide-message-request-count"),
                 ("hidePremiumOffersCount", "Hide nitro offers count", "hide-offer-count"),
+            ],
+        },
+        TweakSet {
+            name: "PlatformIndicators", description: "Adds platform indicators (Desktop, Mobile, Web...) to users",
+            category: Category::Appearance, vencord: "platformIndicators",
+            switches: &[
+                ("list", "Show indicators in the member list", "platform-indicators-list"),
+                ("badges", "Show indicators in user profiles, as badges", "platform-indicators-badges"),
+                ("messages", "Show indicators inside messages", "platform-indicators-messages"),
+                ("colorMobileIndicator", "Whether to make the mobile indicator match the color of the user status.", "platform-indicators-phone"),
             ],
         },
     ]

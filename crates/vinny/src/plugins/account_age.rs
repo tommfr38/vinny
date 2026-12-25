@@ -1,12 +1,10 @@
 //! AccountAge (Vinny original): how old each account is, next to names.
 //! A Discord id encodes its creation time, so this needs no network or cache lookups.
 
-use crate::core::{Category, Config, Ctx, Decoration, Opt, OptKind, Plugin, Slot};
+use crate::core::{Category, Ctx, Opt, OptKind, Plugin};
 
 const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 const DAY_MS: u64 = 86_400_000;
-const MUTED: u32 = 0xff8e_9297;
-const WARN: u32 = 0xfff0_b232;
 
 /// Creation time (ms since the Unix epoch) of a Discord id. `None` for ids that can't be real.
 pub fn created_at(id: u64) -> Option<u64> {
@@ -24,6 +22,12 @@ pub fn short_age(age_ms: u64) -> String {
     }
 }
 
+/// The age of `user`'s account, and whether it is younger than `new_days`.
+pub fn age(user: u64, now_ms: u64, new_days: u64) -> Option<(String, bool)> {
+    let age = now_ms.saturating_sub(created_at(user)?); // clock skew → "new"
+    Some((short_age(age), age < new_days.saturating_mul(DAY_MS)))
+}
+
 pub struct AccountAge;
 
 impl Plugin for AccountAge {
@@ -34,18 +38,17 @@ impl Plugin for AccountAge {
         vec![
             Opt { key: "memberList", title: "Member list", description: "Next to names in the member list and DMs", kind: OptKind::Bool(true) },
             Opt { key: "messages", title: "Messages", description: "Next to message authors", kind: OptKind::Bool(false) },
-            Opt { key: "newDays", title: "New account threshold (days)", description: "Younger accounts show in yellow", kind: OptKind::Number(30.0) },
+            // Text: the settings page can't edit an `OptKind::Number`.
+            Opt { key: "newDays", title: "New account threshold (days)", description: "Younger accounts show in yellow", kind: OptKind::Text("30") },
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
-        if ctx.config.bool("memberList") { ctx.decorate(0, Slot::MemberName, 0)?; }
-        if ctx.config.bool("messages") { ctx.decorate(0, Slot::AuthorName, 0)?; }
+        // Saved as text; as a number by an earlier version.
+        let days = ctx.config.get("newDays").and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())).filter(|d| d.is_finite()).unwrap_or(30.0);
+        ctx.tweak(&format!("account-age-new-{}", days.max(0.0) as u64))?;
+        if ctx.config.bool("memberList") { ctx.tweak("account-age-list")?; }
+        if ctx.config.bool("messages") { ctx.tweak("account-age-messages")?; }
         Ok(())
-    }
-    fn render(&self, _tag: u16, user: u64, now_ms: u64, cfg: &Config) -> Option<Decoration> {
-        let age = now_ms.saturating_sub(created_at(user)?); // clock skew → "new"
-        let new_ms = (cfg.num("newDays").max(0.0) as u64) * DAY_MS;
-        Some(Decoration { text: short_age(age), color: Some(if age < new_ms { WARN } else { MUTED }) })
     }
 }
 
@@ -72,15 +75,12 @@ mod tests {
     }
 
     #[test]
-    fn colors_new_accounts() {
-        let mut cfg = Config::default();
-        cfg.set("newDays", serde_json::json!(30));
+    fn new_accounts_are_marked() {
         let created = 1_700_000_000_000u64;
         let id = (created - DISCORD_EPOCH_MS) << 22;
-        let fresh = AccountAge.render(0, id, created + 2 * DAY_MS, &cfg).unwrap();
-        assert_eq!((fresh.text.as_str(), fresh.color), ("2d", Some(WARN)));
-        let old = AccountAge.render(0, id, created + 400 * DAY_MS, &cfg).unwrap();
-        assert_eq!((old.text.as_str(), old.color), ("1y", Some(MUTED)));
-        assert_eq!(AccountAge.render(0, id, created - DAY_MS, &cfg).unwrap().text, "new");
+        assert_eq!(age(id, created + 2 * DAY_MS, 30), Some(("2d".into(), true)));
+        assert_eq!(age(id, created + 400 * DAY_MS, 30), Some(("1y".into(), false)));
+        assert_eq!(age(id, created - DAY_MS, 30), Some(("new".into(), true)), "a clock that is behind");
+        assert_eq!(age(12345, created, 30), None);
     }
 }

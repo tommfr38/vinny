@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-25:** 69 ported, 45 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's and doesn't run yet.)
+> **As of 2026-12-25:** 69 ported, 52 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's; it runs too.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -51,7 +51,7 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
-| ✅ Vinny | 69 | ported, in Vinny. 45 run; the other 24 say "doesn't run yet" |
+| ✅ Vinny | 69 | ported, in Vinny. 52 run; the other 17 say "doesn't run yet" |
 | 🔒 Blocked | 82 | needs a hook Vinny doesn't have yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
@@ -65,7 +65,7 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | alwaysAnimate | 🔒 Blocked | Animates anything that can be animated | needs a hook Vinny doesn't have yet |
 | alwaysExpandRoles | ✅ Vinny | Always expands the role list in profile popouts | works natively since 2026-12-24, seen on screen; as in Vencord the button to collapse stays ([[Research/Easy Ports]]) |
 | alwaysTrust | 🔒 Blocked | Remove the untrusted domain popup when opening links | needs a hook Vinny doesn't have yet |
-| anonymiseFileNames | ✅ Vinny | Whether to anonymise file names by default | ported, doesn't run yet: needs hooks |
+| anonymiseFileNames | ✅ Vinny | Whether to anonymise file names by default | ported, runs ([[Research/Message Plugins]]) |
 | arRPC | 🔒 Blocked | Client plugin for arRPC to enable RPC on Discord Web (experimental) | needs a local WebSocket server on port 6463; WASM plugins can't listen on sockets. Unknown whether Phoenix ships its own RPC server |
 | autoDndWhilePlaying | 🔒 Blocked | Status to set while playing a game | needs a hook Vinny doesn't have yet |
 | betterFolders | ✅ Vinny | Display servers from folder on dedicated sidebar | works on Vinny's own hooks since 2026-12-24, all nine settings ([[Research/Better Folders]]) |
@@ -110,11 +110,11 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | fixCodeblockGap | ⛔ N/A | Removes the gap between codeblocks and text below it | Phoenix has no such gap: it drops the line break after a code block itself (code and screen, 2026-12-24, [[Research/Easy Ports - Chat]]) |
 | fixImagesQuality | 🔒 Blocked | Also load the original image in Chat. WARNING: Read the caveats above | needs a hook Vinny doesn't have yet |
 | fixSpotifyEmbeds | 🔒 Blocked | The volume % to set for spotify embeds. Anything above 10% is veeeery loud | needs a hook Vinny doesn't have yet |
-| forceOwnerCrown | ✅ Vinny | Force the owner crown next to usernames even if the server is large. | ported, doesn't run yet: needs hooks |
+| forceOwnerCrown | ✅ Vinny | Force the owner crown next to usernames even if the server is large. | ported, runs ([[Research/Name Plugins]]) |
 | friendInvites | ✅ Vinny | Create and manage friend invite links via slash commands (/create friend invite, /view fri | ported, doesn't run yet: needs hooks; slash commands + discord-write.send to /users/@me/invites |
 | fullSearchContext | 🔒 Blocked | Makes the message context menu in message search results have all options you'd expect | needs a hook Vinny doesn't have yet |
 | gameActivityToggle | ✅ Vinny | Button next to mute that turns activity sharing on and off | ported |
-| gifPaste | ✅ Vinny | Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly  | ported, doesn't run yet: needs hooks |
+| gifPaste | ✅ Vinny | Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly  | ported, runs ([[Research/Message Plugins]]) |
 | gifProviderSwitcher | ✅ Vinny | The provider to use. You can also change this directly in the GIF picker | ported, doesn't run yet: needs hooks |
 | greetStickerPicker | 🔒 Blocked | Choose the greet mode | needs a hook Vinny doesn't have yet |
 | hideAttachments | 🔒 Blocked | Hide attachments and embeds for individual messages via hover button | needs a hook Vinny doesn't have yet |
@@ -131,15 +131,15 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | memberCount | ✅ Vinny | Show member count on the server tooltip | ported, doesn't run yet: needs hooks |
 | mentionAvatars | 🔒 Blocked | Whether the the @ symbol should be displayed on user mentions | needs a hook Vinny doesn't have yet |
 | messageClickActions | ✅ Vinny | Double click to edit or reply, Backspace + click to delete | works on Vinny's own hooks since 2026-12-24 ([[Research/Message Click Actions]]) |
-| messageLatency | ✅ Vinny | Displays an indicator for messages that took ≥n seconds to send | ported, doesn't run yet: needs hooks |
+| messageLatency | ✅ Vinny | Displays an indicator for messages that took ≥n seconds to send | ported, runs ([[Research/Name Plugins]]) |
 | messageLinkEmbeds | 🔒 Blocked | Background color for messages in rich embeds | needs a hook Vinny doesn't have yet |
 | messageLogger | ✅ Vinny | The style of deleted messages | works natively (`gateway.parse` and `gateway.apply` rewrite deletes into updates; for a message deleted in Vinny, Discord's own local drop is skipped; message row hook draws deleted messages red; earlier versions drawn between name and text, 2026-12-15). Clear Message History / Clear Message Log menus (message, DM, group DM, channel, plus server) and Vencord's deleted-message menu (items removed, Toggle Deleted Highlight) since 2026-12-16. Message menus in threads owner-tested (2026-12-16). Hover toolbar: a kept delete shows only "Clear history", edited messages get it next to Discord's buttons (Discord's clock icon, Phoenix has no HistoryIcon); Up arrow and `s/old/new` skip kept deletes (2026-12-16 night). Deleted media gray (see the Deleted media line above, 2026-12-19/20). Not yet: Red overlay, Collapse Deleted, Clear Message Log on a thread's own menu (unconfirmed). Bulk deletes are kept, and so are messages from before Vinny started, if Discord had them loaded (2026-12-22) |
-| moreQuickReactions | ✅ Vinny | Number of reactions (0-42) | ported, doesn't run yet: needs hooks |
+| moreQuickReactions | ✅ Vinny | Number of reactions (0-42) | ported, runs ([[Research/Message Plugins]]) |
 | musicRichPresence | 🔒 Blocked | The scrobbler backend to use. | needs a hook Vinny doesn't have yet |
 | mutedServersActivityBadge | 🔒 Blocked | Keeps the servers activity badge visible even when server is muted. | needs a hook Vinny doesn't have yet |
 | mutualGroupDMs | ✅ Vinny | Shows mutual group dms in profiles | ported, doesn't run yet: needs hooks |
 | newGuildSettings | ✅ Vinny | Mute Guild automatically | ported, doesn't run yet: needs Discord's API |
-| noBlockedMessages | ✅ Vinny | Completely ignores incoming messages from blocked and ignored (if enabled) users | ported, doesn't run yet: needs hooks |
+| noBlockedMessages | ✅ Vinny | Completely ignores incoming messages from blocked and ignored (if enabled) users | ported, runs ([[Research/Message Plugins]]) |
 | noDeepLinks | 🔒 Blocked | Disables Discord's stupid deep linking feature which tries to force you to use their Deskt | no hook on `discord://` links opened from outside |
 | noDevtoolsWarning | ⛔ N/A | Disables the 'HOLD UP' banner in the console. As a side effect, also prevents Discord from | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | noF1 | ✅ Vinny | Disables F1 help bind. | works natively since 2026-12-24 ([[Research/Easy Ports]]) |
@@ -149,7 +149,7 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | noOnboardingDelay | ✅ Vinny | Skips the slow and annoying onboarding delay | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
 | noPendingCount | ✅ Vinny | Hide incoming friend requests count | works natively since 2026-12-24; seen on screen, message requests and offers with made-up ones ([[Research/Easy Ports]]) |
 | noProfileThemes | ✅ Vinny | Completely removes Nitro profile themes from everyone but yourself | ported, doesn't run yet: needs hooks |
-| noReplyMention | ✅ Vinny | Behaviour | ported, doesn't run yet: needs hooks |
+| noReplyMention | ✅ Vinny | Behaviour | ported, runs ([[Research/Message Plugins]]) |
 | noServerEmojis | 🔒 Blocked | The types of emojis to show in the autocomplete menu. | needs a hook Vinny doesn't have yet |
 | noSystemBadge | ⛔ N/A | Disables the taskbar and system tray unread count badge. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | notificationVolume | ✅ Vinny | Notification volume | ported, doesn't run yet: needs hooks |
@@ -166,9 +166,9 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | pictureInPicture | 🔒 Blocked | Whether to make the PiP video loop or not | needs a hook Vinny doesn't have yet |
 | pinDms | ✅ Vinny | Allows you to pin private channels to the top of your DM list | works natively since 2026-12-24, seen on screen; differences in [[Research/Pin DMs]] |
 | plainFolderIcon | ✅ Vinny | Dont show the small guild icons in folders | works natively, no restart needed; a folder without a colour keeps Discord's neutral tile ([[Research/Folder Icon]]) |
-| platformIndicators | ✅ Vinny | In the member list | ported, doesn't run yet: needs hooks |
+| platformIndicators | ✅ Vinny | In the member list | ported, runs ([[Research/Name Plugins]]) |
 | previewMessage | 🔒 Blocked | Lets you preview your message before sending it. | needs a hook Vinny doesn't have yet |
-| quickMention | ✅ Vinny | Adds a quick mention button to the message actions bar | ported, doesn't run yet: needs hooks |
+| quickMention | ✅ Vinny | Adds a quick mention button to the message actions bar | ported, runs ([[Research/Message Plugins]]) |
 | quickReply | 🔒 Blocked | Ping reply by default | needs a hook Vinny doesn't have yet |
 | reactErrorDecoder | ⛔ N/A |  | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | readAllNotificationsButton | ✅ Vinny | Read all server notifications with a single button click! | works natively (2026-12-22), differences in [[Research/Server List]] |
@@ -188,9 +188,9 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | showConnections | ✅ Vinny | Icon size (px) | ported, doesn't run yet: needs hooks |
 | showHiddenChannels | ✅ Vinny | List channels you can't view, without names (Discord doesn't send them) | works on Vinny's own hooks since 2026-12-24 ([[Research/Show Hidden Channels]]) |
 | showHiddenThings | 🔒 Blocked | Displays various hidden & moderator-only things regardless of permissions. | needs a hook Vinny doesn't have yet |
-| showMeYourName | ✅ Vinny | How to display usernames and nicks | ported, doesn't run yet: needs hooks |
-| showTimeoutDuration | ✅ Vinny | How to display the timeout duration | ported, doesn't run yet: needs hooks |
-| silentMessageToggle | ✅ Vinny | Whether to persist the state of the silent message toggle when changing channels | ported, doesn't run yet: needs hooks |
+| showMeYourName | ✅ Vinny | How to display usernames and nicks | ported, runs ([[Research/Name Plugins]]) |
+| showTimeoutDuration | ✅ Vinny | How to display the timeout duration | ported, runs ([[Research/Name Plugins]]) |
+| silentMessageToggle | ✅ Vinny | Whether to persist the state of the silent message toggle when changing channels | ported, runs ([[Research/Message Plugins]]) |
 | silentTyping | ✅ Vinny | Hide that you are typing | works natively (`ops.typing`); message bar keyboard button switches "Is enabled" |
 | sortFriendRequests | 🔒 Blocked | Show dates on friend requests | needs a hook Vinny doesn't have yet |
 | spotifyControls | 🔒 Blocked | Show controls on hover | needs a hook Vinny doesn't have yet |
@@ -203,12 +203,12 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | textReplace | ✅ Vinny | Rules for replacing text using string matching. | works natively, with Vencord's rule editor and Rule Tester. Difference: a regex with look-around, a back-reference or `\p{…}` shows an error (Vinny's regex engine has none, and in return no pattern can hang Discord) |
 | themeAttributes | ⛔ N/A | Adds data attributes to various elements for theming purposes | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | translate | ✅ Vinny | Translate messages with Google Translate, DeepL or Kagi. | works natively with Google (2026-12-22), DeepL and Kagi (2026-12-23; not yet with a real key, [[Research/Translate DeepL and Kagi]]). A failed translation sends nothing (Vencord sends the text as it was) |
-| typingIndicator | ✅ Vinny | Whether to show the typing indicator for the currently selected channel | ported, doesn't run yet: needs hooks |
+| typingIndicator | ✅ Vinny | Whether to show the typing indicator for the currently selected channel | ported, runs ([[Research/Name Plugins]]) |
 | typingTweaks | 🔒 Blocked | Show avatars in the typing indicator | needs a hook Vinny doesn't have yet |
 | unindent | ✅ Vinny | Trims leading indentation from codeblocks | works natively (sends and edits). Missing: Vencord also unindents code blocks it shows |
 | unlockedAvatarZoom | 🔒 Blocked | Zoom multiplier | needs a hook Vinny doesn't have yet |
-| unsuppressEmbeds | ✅ Vinny | Allows you to unsuppress embeds in messages | ported, doesn't run yet: needs hooks |
-| userMessagesPronouns | ✅ Vinny | Adds pronouns to chat user messages | ported, doesn't run yet: needs hooks |
+| unsuppressEmbeds | ✅ Vinny | Allows you to unsuppress embeds in messages | ported, runs ([[Research/Message Plugins]]) |
+| userMessagesPronouns | ✅ Vinny | Adds pronouns to chat user messages | ported, runs ([[Research/Name Plugins]]) |
 | userVoiceShow | 🔒 Blocked | Show a user's Voice Channel indicator in their profile next to the name | needs a hook Vinny doesn't have yet |
 | usrbg | 🔒 Blocked | Banner to use if both Nitro and USRBG banners are present | needs a hook Vinny doesn't have yet |
 | validReply | 🔒 Blocked |  | needs a hook Vinny doesn't have yet |

@@ -15,7 +15,6 @@ pub mod dearrow;
 pub mod fake_nitro;
 pub mod link_transform;
 pub mod loading_quotes;
-pub mod force_owner_crown;
 pub mod friend_invites;
 pub mod game_activity_toggle;
 pub mod gif_provider_switcher;
@@ -31,7 +30,6 @@ pub mod no_reply_mention;
 pub mod permissions_viewer;
 pub mod pin_dms;
 pub mod plain_folder_icon;
-pub mod platform_indicators;
 pub mod profiles;
 pub mod quick_mention;
 pub mod read_all_notifications;
@@ -82,15 +80,14 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(server_list_indicators::ServerListIndicators),
         Box::new(permissions_viewer::PermissionsViewer::default()),
         Box::new(member_count::MemberCount::default()),
-        Box::new(message_latency::MessageLatency::default()),
-        Box::new(show_timeout_duration::ShowTimeoutDuration::default()),
-        Box::new(typing_indicator::TypingIndicator::default()),
+        Box::new(message_latency::MessageLatency),
+        Box::new(show_timeout_duration::ShowTimeoutDuration),
+        Box::new(typing_indicator::TypingIndicator),
         Box::new(mutual_group_dms::MutualGroupDms::default()),
         Box::new(read_all_notifications::ReadAllNotifications),
-        Box::new(force_owner_crown::ForceOwnerCrown::default()),
         Box::new(replace_google_search::ReplaceGoogleSearch),
         Box::new(show_connections::ShowConnections::default()),
-        Box::new(user_messages_pronouns::UserMessagesPronouns::default()),
+        Box::new(user_messages_pronouns::UserMessagesPronouns),
         Box::new(fake_nitro::FakeNitro),
         Box::new(valid_user::ValidUser::default()),
         Box::new(dearrow::Dearrow::default()),
@@ -105,7 +102,6 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(show_hidden_channels::ShowHiddenChannels),
         Box::new(pin_dms::PinDms),
         Box::new(loading_quotes::LoadingQuotes),
-        Box::new(platform_indicators::PlatformIndicators::default()),
         Box::new(silent_message_toggle::SilentMessageToggle),
         Box::new(show_me_your_name::ShowMeYourName),
         Box::new(send_timestamps::SendTimestamps),
