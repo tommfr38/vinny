@@ -51,8 +51,8 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
-| ✅ Vinny | 68 | ported, in Vinny. 30 run; the other 38 say "doesn't run yet" |
-| 🔒 Blocked | 83 | needs a hook Vinny doesn't have yet |
+| ✅ Vinny | 69 | ported, in Vinny. 37 run; the other 32 say "doesn't run yet" |
+| 🔒 Blocked | 82 | needs a hook Vinny doesn't have yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 

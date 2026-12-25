@@ -50,7 +50,7 @@
 - [x] First live hooks in Phoenix: counting probes, alongside Sunbird (gateway.apply 30 calls / 30 s)
 - [x] Read gateway.apply's arguments (event batch layout) to deliver events to Vinny's plugins
 - [x] More points: composer, message row, server sidebar
-- [ ] Message rendering, server sidebar: unblock the 🔒 plugins (hooks are there, see "Plugins on own hooks"; 83 plugins still blocked)
+- [ ] Message rendering, server sidebar: unblock the 🔒 plugins (hooks are there, see "Plugins on own hooks"; 82 plugins still blocked)
 
 ## Independent of Sunbird (D13)
 - [x] Step 1: not a Sunbird plugin; install goes to Vinny's own folder
@@ -115,7 +115,9 @@
   - [x] ShowHiddenChannels, without names (2026-12-24), seen on screen ([[Research/Show Hidden Channels]])
   - [x] ShowHiddenChannels: Active Now, a voice channel you can see but not join, being moved into a hidden one: tested by the owner (said 2026-12-25)
   - [x] MessageLogger: kept deletes are red on an account with a custom Nitro theme too (2026-12-24, [[Log/2026-12-24]])
-  - [x] Six right-click menu plugins (2026-12-25, [[Research/Menu Plugins]]): CopyEmojiMarkdown, CopyUserURLs, ReplaceGoogleSearch, ReverseImageSearch, ViewIcons and ViewRaw
+  - [x] Six right-click menu plugins (2026-12-25, [[Research/Menu Plugins]]): CopyEmojiMarkdown, CopyUserURLs, ReplaceGoogleSearch, ReverseImageSearch, ViewIcons and ViewRaw, seen on screen
+  - [ ] Of these not seen: ViewIcons' large icon at a DM's start, default and animated avatars, a group without an icon, another person's large banner and Save in the viewer; the reaction picker's menu; a custom emoji that doesn't move; embeds and videos; menus with Developer Mode off
+  - [ ] Port to the next Discord build: 2.0.101989 said on 2026-12-25 that it expires in 7 days
   - [x] The launcher said "Discord Phoenix isn't installed" when macOS refused it Discord's folder ([[Log/2026-12-23]]); it now says that macOS blocked the folder and where to allow it (2026-12-25)
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
 

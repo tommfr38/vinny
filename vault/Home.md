@@ -31,7 +31,7 @@ A client mod for **Discord Phoenix**, Discord's new native Rust client. It plays
 - [[Research/Sunbird API]]: the plugin API we build on
 - [[Architecture]]: how Vinny works
 - [[Code]]: what's in the repo
-- [[Vencord Parity]]: all 168 Vencord plugins and where each one stands (68 ported, 30 of them run, 83 blocked, 17 can't exist)
+- [[Vencord Parity]]: all 168 Vencord plugins and where each one stands (69 ported, 37 of them run, 82 blocked, 17 can't exist)
 - [[Roadmap]]: build order
 - [[Decisions]]: open questions and choices made
 - [[Risks]]: ToS, security, and breakage
