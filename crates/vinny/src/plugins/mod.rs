@@ -61,6 +61,7 @@ pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
 pub mod valid_user;
 pub mod view_raw;
+pub mod view_icons;
 pub mod who_reacted;
 
 use crate::core::Plugin;
@@ -123,6 +124,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(text_replace::TextReplace::default()),
         Box::new(unindent::Unindent),
         Box::new(view_raw::ViewRaw),
+        Box::new(view_icons::ViewIcons),
         Box::new(who_reacted::WhoReacted),
     ];
     plugins.extend(tweaks::all().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));

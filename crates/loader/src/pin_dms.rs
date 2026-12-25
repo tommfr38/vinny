@@ -580,7 +580,7 @@ mod tests {
         p
     }
     fn labels(lines: &[Line]) -> Vec<(String, Colour)> {
-        lines.iter().map(|l| match l { Line::Separator => ("|".into(), Colour::Normal), Line::Item(label, colour, _) => (label.clone(), *colour) }).collect()
+        lines.iter().map(|l| match l { Line::Separator => ("|".into(), Colour::Normal), Line::Item(label, colour, _) => (label.clone(), *colour), _ => unreachable!("PinDMs has no such line") }).collect()
     }
     fn names(lines: &[Line]) -> Vec<String> { labels(lines).into_iter().map(|l| l.0).collect() }
 

@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-24:** 69 ported, 31 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's and doesn't run yet.)
+> **As of 2026-12-25:** 69 ported, 37 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's and doesn't run yet.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -87,9 +87,9 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | colorSighted | ✅ Vinny | Removes the colorblind-friendly icons from statuses, just like 2015-2017 Discord | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
 | consoleJanitor | ⛔ N/A | Disables Discords loggers | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | consoleShortcuts | ⛔ N/A | Adds shorter Aliases for many things on the window. Run `shortcutList` for a list. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| copyEmojiMarkdown | ✅ Vinny | Copy the raw unicode character instead of :name: for default emojis (👽) | ported, doesn't run yet: needs hooks |
+| copyEmojiMarkdown | ✅ Vinny | Copy the raw unicode character instead of :name: for default emojis (👽) | works on Vinny's own hooks since 2026-12-25, seen on screen; default emoji get the item too; [[Research/Menu Plugins - Pictures and Emoji]] |
 | copyFileContents | 🔒 Blocked | Adds a button to text file attachments to copy their contents | needs a hook Vinny doesn't have yet |
-| copyUserURLs | ✅ Vinny | Adds a 'Copy User URL' option to the user context menu. | ported, doesn't run yet: needs hooks |
+| copyUserURLs | ✅ Vinny | Adds a 'Copy User URL' option to the user context menu. | works on Vinny's own hooks since 2026-12-25, seen on screen; [[Research/Menu Plugins]] |
 | crashHandler | ⛔ N/A | Whether to attempt to prevent Discord crashes. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | customCommands | 🔒 Blocked | Whether the response should only be visible to you | needs a hook Vinny doesn't have yet |
 | customIdle | 🔒 Blocked | Minutes before Discord goes idle (0 to disable auto-idle) | needs a hook Vinny doesn't have yet. Lead (2026-12-24): Discord's 10 minutes are the constant 600000 ms at `+0xbc12a30`, `+0xbc136d4`, `+0xbc13d80` and `+0xbb436d0` ([[Research/Easy Ports - Quotes and Calls]]) |
@@ -173,10 +173,10 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | reactErrorDecoder | ⛔ N/A |  | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | readAllNotificationsButton | ✅ Vinny | Read all server notifications with a single button click! | works natively (2026-12-22), differences in [[Research/Server List]] |
 | relationshipNotifier | ✅ Vinny | Notifies you when a friend, group chat, or server removes you. | works natively with every Vencord setting, offline removals and per-account state; your own removals stay quiet; `notices` and click-to-profile are missing (see the audit above) |
-| replaceGoogleSearch | ✅ Vinny | Name of the custom search engine | ported, doesn't run yet: needs hooks |
+| replaceGoogleSearch | ✅ Vinny | Name of the custom search engine | works on Vinny's own hooks since 2026-12-25, seen on screen; no site icons in the list; [[Research/Menu Plugins]] |
 | replyTimestamp | 🔒 Blocked | Shows a timestamp on replied-message previews | needs a hook Vinny doesn't have yet |
 | revealAllSpoilers | 🔒 Blocked | Reveal all spoilers in a message by Ctrl-clicking a spoiler, or in the chat with Ctrl+Shif | needs a hook Vinny doesn't have yet |
-| reverseImageSearch | ✅ Vinny | Adds ImageSearch to image context menus | ported, doesn't run yet: needs hooks |
+| reverseImageSearch | ✅ Vinny | Adds ImageSearch to image context menus | works on Vinny's own hooks since 2026-12-25, seen on screen; no site icons in the list; [[Research/Menu Plugins - Pictures and Emoji]] |
 | reviewDB | ✅ Vinny | Review other users (Adds a new settings to profiles) | works on Vinny's own hooks since 2026-12-24, seen on screen against a stand-in server; real login tested by the owner (said 2026-12-25). Differences: [[Research/ReviewDB - Popup]] |
 | roleColorEverywhere | 🔒 Blocked | Show role colors in chat mentions (including in the message box) | needs a hook Vinny doesn't have yet |
 | secretRingTone | 🔒 Blocked | Only play the Snow Halation Theme | needs a hook Vinny doesn't have yet |
@@ -216,8 +216,8 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | vcDoubleClick | 🔒 Blocked | Join voice chats via double click instead of single click | needs a hook Vinny doesn't have yet |
 | vcNarrator | 🔒 Blocked | Announces when users join, leave, or move voice channels via narrator | needs a hook Vinny doesn't have yet |
 | vencordToolbox | ⛔ N/A | Show the plugins menu in the toolbox | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| viewIcons | ✅ Vinny | Choose the image format to use for non-animated images. Animated images will always use .w | ported, doesn't run yet: needs hooks |
-| viewRaw | ✅ Vinny | Change the button to view the raw content/data of any message. | ported, doesn't run yet: needs hooks |
+| viewIcons | ✅ Vinny | Choose the image format to use for non-animated images. Animated images will always use .w | works on Vinny's own hooks since 2026-12-25, seen on screen; differences: [[Research/Menu Plugins - Icons]] |
+| viewRaw | ✅ Vinny | Change the button to view the raw content/data of any message. | works on Vinny's own hooks since 2026-12-25, seen on screen; Discord's own key names, only what is loaded; [[Research/Menu Plugins - Raw]] |
 | voiceDownload | 🔒 Blocked | Adds a download to voice messages. (Opens a new browser tab) | needs a hook Vinny doesn't have yet |
 | voiceMessages | 🔒 Blocked | Allows you to send voice messages like on mobile. To do so, right click the upload button  | needs a hook Vinny doesn't have yet |
 | volumeBooster | 🔒 Blocked | Volume Multiplier | needs a hook Vinny doesn't have yet |

@@ -111,12 +111,23 @@ pub fn key_window_number() -> isize {
 }
 
 /// How tall what is in [`key_window`] is, in points (gpui's pixels). Main thread.
-pub fn key_window_height() -> Option<f32> {
-    let window = key_window();
+pub fn key_window_height() -> Option<f32> { unsafe { content_size(key_window()) }.map(|s| s.1) }
+
+/// How wide and tall what is in the window of that number ([`key_window_number`]) is. Main thread.
+pub fn window_size(number: isize) -> Option<(f32, f32)> {
+    if number == 0 { return None; }
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        if app.is_null() { return None; }
+        content_size(msg_send![app, windowWithWindowNumber: number])
+    }
+}
+
+unsafe fn content_size(window: *mut AnyObject) -> Option<(f32, f32)> {
     if window.is_null() { return None; }
-    let view: Option<Retained<AnyObject>> = unsafe { msg_send![window, contentView] };
-    let frame: NSRect = unsafe { msg_send![&*view?, frame] };
-    (frame.size.height > 0.0).then_some(frame.size.height as f32)
+    let view: Option<Retained<AnyObject>> = msg_send![window, contentView];
+    let frame: NSRect = msg_send![&*view?, frame];
+    (frame.size.width > 0.0 && frame.size.height > 0.0).then_some((frame.size.width as f32, frame.size.height as f32))
 }
 
 /// When the event AppKit is handling happened, in seconds since the Mac started. Main thread.
@@ -165,12 +176,14 @@ pub enum Input {
     Drag(f32, f32),
     /// The left button was let go.
     Drop,
+    /// A right click (or Control-click) begins: where in the window's content, from the top left.
+    RightPress(f32, f32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key { Escape, Tab { back: bool }, Enter, Space, Left, Right, Up, Down, OpenCalendar, PageUp, PageDown, Erase,
-    /// Command with a key that edits text: select all, copy, cut, paste, undo, to the start or end.
-    Edit, Char(char), Other }
+    /// Command with a key that edits text: select all, copy, cut, paste, undo, to the start or end. With its letter, if it is one.
+    Edit(Option<char>), Char(char), Other }
 
 /// Which dialog a monitor is for.
 type Owner = &'static str;
@@ -187,7 +200,15 @@ pub fn take_input(owner: Owner, wheel: bool, take: fn(isize, Input) -> bool) { w
 /// [`take_input`] without the wheel, and with the mouse dragged and let go.
 pub fn take_input_and_drags(owner: Owner, take: fn(isize, Input) -> bool) { watch(owner, KEY_DOWN | LEFT_DRAGGED | LEFT_UP, take) }
 
+/// [`take_input`] with the wheel, and with the mouse dragged and let go.
+pub fn take_all_input(owner: Owner, take: fn(isize, Input) -> bool) { watch(owner, KEY_DOWN | SCROLL_WHEEL | LEFT_DRAGGED | LEFT_UP, take) }
+
+/// Hands right clicks to `take` as they begin, and keys and the wheel, until [`stop_input`]. Main thread.
+pub fn take_right_presses(owner: Owner, take: fn(isize, Input) -> bool) { watch(owner, LEFT_DOWN | RIGHT_DOWN | KEY_DOWN | SCROLL_WHEEL, take) }
+
+const LEFT_DOWN: u64 = 1 << 1;
 const LEFT_UP: u64 = 1 << 2;
+const RIGHT_DOWN: u64 = 1 << 3;
 const LEFT_DRAGGED: u64 = 1 << 6;
 const KEY_DOWN: u64 = 1 << 10;
 const SCROLL_WHEEL: u64 = 1 << 22;
@@ -217,6 +238,11 @@ unsafe fn read(event: *mut AnyObject) -> Option<(isize, Input)> {
     if event.is_null() { return None; }
     let (kind, window): (usize, isize) = (msg_send![event, type], msg_send![event, windowNumber]);
     let input = match kind {
+        1 | 3 => {
+            if button_of(kind, msg_send![event, modifierFlags]) != Button::Right { return None; }
+            let (x, y) = place(event);
+            Input::RightPress(x, content_size(msg_send![event, window])?.1 - y)
+        }
         2 => Input::Drop,
         6 => { let (x, y) = place(event); Input::Drag(x, y) }
         10 => {
@@ -276,8 +302,8 @@ fn key_of(code: u16, flags: usize, c: Option<char>) -> Option<Key> {
     if flags & COMMAND != 0 {
         return match c.map(|c| c.to_ascii_lowercase()) {
             Some('q' | 'w' | 'h' | 'm' | '`') => None,
-            Some('a' | 'c' | 'v' | 'x' | 'z') => Some(Key::Edit),
-            _ if matches!(code, 51 | 117 | 123 | 124) => Some(Key::Edit),
+            Some(c @ ('a' | 'c' | 'v' | 'x' | 'z')) => Some(Key::Edit(Some(c))),
+            _ if matches!(code, 51 | 117 | 123 | 124) => Some(Key::Edit(None)),
             _ => Some(Key::Other),
         };
     }
@@ -326,6 +352,22 @@ pub unsafe fn pressable(action: u64) -> ui::Div {
 mod tests {
     use super::*;
 
+    /// A method macOS doesn't have throws, and that ends Discord.
+    #[test]
+    fn macos_has_the_methods_called_on_it() {
+        use objc2::sel;
+        #[link(name = "AppKit", kind = "framework")]
+        unsafe extern "C" {}
+        for (class, methods) in [
+            (class!(NSApplication), &[sel!(keyWindow), sel!(windowWithWindowNumber:), sel!(currentEvent)][..]),
+            (class!(NSWindow), &[sel!(contentView), sel!(firstResponder), sel!(windowNumber)]),
+            (class!(NSEvent), &[sel!(type), sel!(window), sel!(windowNumber), sel!(modifierFlags), sel!(timestamp), sel!(locationInWindow), sel!(keyCode), sel!(isARepeat),
+                sel!(charactersIgnoringModifiers), sel!(scrollingDeltaY), sel!(hasPreciseScrollingDeltas)]),
+        ] {
+            for m in methods { assert!(class.instance_method(*m).is_some(), "{class} has no {m}"); }
+        }
+    }
+
     #[test]
     fn keys_as_macos_names_them() {
         assert_eq!(key_of(53, 0, Some('\u{1b}')), Some(Key::Escape));
@@ -333,8 +375,8 @@ mod tests {
         assert_eq!(key_of(125, 1 << 19, None), Some(Key::OpenCalendar));
         assert_eq!(key_of(18, 0, Some('1')), Some(Key::Char('1')));
         assert_eq!(key_of(12, 1 << 20, Some('q')), None, "Command-Q still quits");
-        assert_eq!(key_of(9, 1 << 20, Some('v')), Some(Key::Edit), "for a text box; the other dialogs do nothing with it");
-        assert_eq!(key_of(123, 1 << 20, Some('\u{f702}')), Some(Key::Edit));
+        assert_eq!(key_of(9, 1 << 20, Some('v')), Some(Key::Edit(Some('v'))), "for a text box; the other dialogs do nothing with it");
+        assert_eq!(key_of(123, 1 << 20, Some('\u{f702}')), Some(Key::Edit(None)));
         assert_eq!(key_of(40, 1 << 20, Some('k')), Some(Key::Other));
         assert_eq!(key_of(0, 1 << 18, Some('a')), Some(Key::Other));
     }

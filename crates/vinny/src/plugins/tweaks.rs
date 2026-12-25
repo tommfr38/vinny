@@ -29,7 +29,6 @@ pub fn all() -> Vec<Tweak> {
         Tweak { name: "DisableCallIdle", description: "Disables automatically getting kicked from a DM voice call after 3 minutes and being moved to an AFK voice channel.", category: Category::Utility, vencord: "disableCallIdle", id: "stay-in-idle-calls" },
         Tweak { name: "NoOnboardingDelay", description: "Skips the slow and annoying onboarding delay", category: Category::Utility, vencord: "noOnboardingDelay", id: "no-onboarding-delay" },
         Tweak { name: "GifPaste", description: "Picking a GIF inserts its link into the chat box instead of sending it", category: Category::Chat, vencord: "gifPaste", id: "gif-paste" },
-        Tweak { name: "ViewIcons", description: "Save avatars and icons from their menus", category: Category::Utility, vencord: "viewIcons", id: "save-avatars" },
     ]
 }
 

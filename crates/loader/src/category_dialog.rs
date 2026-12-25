@@ -216,7 +216,7 @@ impl Form {
                 Outcome::Focus(match self.stop { Stop::Name => TextBox::Name, Stop::Hex => TextBox::Hex, _ => TextBox::Nowhere })
             }
             Key::Enter if typing => if focused == Some(TextBox::Name) { Outcome::Save } else { Outcome::Nothing },
-            Key::Space | Key::Left | Key::Right | Key::Erase | Key::Edit | Key::Char(_) if typing => return None,
+            Key::Space | Key::Left | Key::Right | Key::Erase | Key::Edit(_) | Key::Char(_) if typing => return None,
             Key::Enter | Key::Space => {
                 self.ring = true;
                 match self.stop {
@@ -531,7 +531,7 @@ fn taken(window: isize, input: Input) -> bool {
             false
         }
         Input::Drop => { d.drag = None; false }
-        Input::Wheel(_) => false,
+        Input::Wheel(_) | Input::RightPress(..) => false,
     }
 }
 
@@ -908,11 +908,11 @@ mod tests {
     #[test]
     fn the_text_boxes_get_their_keys_and_nothing_gets_past() {
         let mut f = form();
-        let theirs = [Key::Char('a'), Key::Space, Key::Left, Key::Right, Key::Erase, Key::Edit];
+        let theirs = [Key::Char('a'), Key::Space, Key::Left, Key::Right, Key::Erase, Key::Edit(None)];
         for k in theirs { assert_eq!(f.key(k, ON_NAME), None, "{k:?}"); }
         for k in [Key::Up, Key::Down, Key::PageUp, Key::PageDown, Key::OpenCalendar, Key::Other] { assert_eq!(f.key(k, ON_NAME), Some(Outcome::Nothing), "{k:?}"); }
         // Nothing of the popup's has the keyboard: nothing is typed in the chat behind.
-        for k in [Key::Char('a'), Key::Left, Key::Erase, Key::Edit] { for b in [None, Some(TextBox::Nowhere)] { assert_eq!(f.key(k, b), Some(Outcome::Nothing), "{k:?}"); } }
+        for k in [Key::Char('a'), Key::Left, Key::Erase, Key::Edit(None)] { for b in [None, Some(TextBox::Nowhere)] { assert_eq!(f.key(k, b), Some(Outcome::Nothing), "{k:?}"); } }
         assert_eq!(f.key(Key::Char('a'), ON_HEX), Some(Outcome::Nothing), "the picker is closed");
         assert_eq!(f.key(Key::Enter, None), Some(Outcome::Focus(TextBox::Name)), "and Enter takes it back");
     }

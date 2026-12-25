@@ -169,6 +169,8 @@ mod message {
     pub const BAR: u64 = 171;
     pub const CLICK: u64 = 0x8000_0000_0000_003e;
     pub const BOUNDS: u64 = 0x8000_0000_0000_0047;
+    /// The mouse on the bar or off it: a bool where a click has its kind.
+    pub const HOVER: u64 = 0x8000_0000_0000_0048;
     pub const KIND_IN_CLICK: usize = 0x18;
     pub const KIND_IN_BOUNDS: usize = 0x28;
 }
@@ -221,8 +223,14 @@ fn icon(icon: HoverIcon) -> u16 {
         HoverIcon::History => 0x88,
         // The "文A" of Discord's own Translate menu item.
         HoverIcon::Translate => crate::menus::TRANSLATE,
+        HoverIcon::Raw => crate::menus::icons::BRACKETS,
     }
 }
+
+/// ViewRaw's kinds, as bits from [`FIRST`]: its clicks and places go to `raw_dialog.rs`, which knows right clicks too.
+static RAW: AtomicU64 = AtomicU64::new(0);
+const _: () = assert!(SLOTS <= 64);
+fn is_raw(kind: u8) -> bool { kind >= FIRST && kind < FIRST + SLOTS as u8 && RAW.load(Ordering::Relaxed) >> (kind - FIRST) & 1 != 0 }
 
 /// One plugin button, ready to build.
 struct Planned { kind: u8, id: &'static str, label: &'static str, icon: u16 }
@@ -239,12 +247,14 @@ fn subject(message: u64) -> MenuSubject {
 }
 
 fn plan(message: u64, buttons: &[HoverButton]) -> Plan {
-    let buttons = buttons.iter().filter_map(|b| {
+    // Without its data ViewRaw's button could only fail.
+    let buttons = buttons.iter().filter(|b| b.icon != HoverIcon::Raw || crate::raw_data::ready()).filter_map(|b| {
         let Some((kind, id)) = slot(b.tag) else {
             static FULL: std::sync::Once = std::sync::Once::new();
             FULL.call_once(|| crate::log("hover toolbar: too many plugin buttons; the rest aren't shown"));
             return None;
         };
+        if b.icon == HoverIcon::Raw { RAW.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
         Some(Planned { kind, id, label: b.label, icon: icon(b.icon) })
     }).collect();
     Plan { message, buttons }
@@ -362,6 +372,9 @@ enum Ours {
     Dismiss(u64),
     /// A picture in a reaction, by what `who_reacted.rs` calls the person.
     Face(u64),
+    /// ViewRaw's button under this message: its place, or a click on it.
+    RawAt(u64, [f32; 4]),
+    Raw(u64),
     /// A plugin button's click: (message id, tag).
     Click(u64, u32),
 }
@@ -377,6 +390,10 @@ unsafe fn ours(message: *const u64) -> Ours {
         match data.add(1).read() {
             message::CLICK => (message::KIND_IN_CLICK, true),
             message::BOUNDS => (message::KIND_IN_BOUNDS, false),
+            message::HOVER => {
+                crate::raw_dialog::hovered(data.add(2).read(), (data as *const u8).add(message::KIND_IN_CLICK).read() != 0);
+                return Ours::No;
+            }
             _ => return Ours::No,
         }
     };
@@ -384,6 +401,7 @@ unsafe fn ours(message: *const u64) -> Ours {
     // Discord's kinds are under 0x10 and 0xff is none: anything from FIRST up
     // is Vinny's, and Discord must never see it.
     if kind < FIRST || kind == 0xff { return Ours::No; }
+    if is_raw(kind) { return unsafe { let id = data.add(2).read(); if click { Ours::Raw(id) } else { Ours::RawAt(id, (data.add(3) as *const [f32; 4]).read()) } }; }
     if !click { return Ours::Bounds; }
     if kind == crate::translation_row::DISMISS_KIND { return Ours::Dismiss(unsafe { data.add(2).read() }); }
     if kind == FACE_KIND { return Ours::Face(unsafe { data.add(2).read() }); }
@@ -398,7 +416,7 @@ unsafe fn ours(message: *const u64) -> Ours {
 ///
 /// A panic in Vinny's part stops the message too: it may carry a kind Discord
 /// must never see, and losing one click is harmless.
-unsafe fn caught(message: *const u64, app: u64) -> bool {
+unsafe fn caught(message: *const u64, window: u64, app: u64) -> bool {
     let caught = std::panic::catch_unwind(|| match unsafe { ours(message) } {
         Ours::Click(id, tag) => {
             crate::log("hover toolbar: a plugin button was clicked");
@@ -407,6 +425,8 @@ unsafe fn caught(message: *const u64, app: u64) -> bool {
         }
         Ours::Face(token) => { crate::who_reacted::clicked(token, app); true }
         Ours::Dismiss(id) => { crate::translation_row::dismissed(id); true }
+        Ours::Raw(id) => { crate::raw_dialog::pressed(id, false, window, app); true }
+        Ours::RawAt(id, at) => { crate::raw_dialog::placed(id, at, window, app); true }
         Ours::Bounds => true,
         Ours::No => false,
     });
@@ -421,21 +441,21 @@ type Deliver = unsafe extern "C-unwind" fn(u64, u64, u64, *const u64);
 /// The chat's deliver, replaced: a plugin button's messages stop here, before
 /// Discord's handler; everything else goes on.
 unsafe extern "C-unwind" fn deliver(window: u64, app: u64, handler: u64, message: *const u64) {
-    if unsafe { caught(message, app) } { return; }
+    if unsafe { caught(message, window, app) } { return; }
     let original: Deliver = unsafe { std::mem::transmute(DELIVER.load(Ordering::Relaxed) as usize) };
     unsafe { original(window, app, handler, message) }
 }
 
 /// The quests crate's copy of the same.
 unsafe extern "C-unwind" fn deliver_quests(window: u64, app: u64, handler: u64, message: *const u64) {
-    if unsafe { caught(message, app) } { return; }
+    if unsafe { caught(message, window, app) } { return; }
     let original: Deliver = unsafe { std::mem::transmute(DELIVER_QUESTS.load(Ordering::Relaxed) as usize) };
     unsafe { original(window, app, handler, message) }
 }
 
 /// The flagged message view's: the message comes second.
 unsafe extern "C-unwind" fn deliver_flagged(closure: u64, message: *const u64, window: u64, app: u64) {
-    if unsafe { caught(message, app) } { return; }
+    if unsafe { caught(message, window, app) } { return; }
     let original: unsafe extern "C-unwind" fn(u64, *const u64, u64, u64) = unsafe { std::mem::transmute(DELIVER_FLAGGED.load(Ordering::Relaxed) as usize) };
     unsafe { original(closure, message, window, app) }
 }

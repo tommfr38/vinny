@@ -38,6 +38,10 @@
 //!
 //! PinDMs has lines of its own: a "Pin DMs" submenu in the DM menus, and a menu Vinny opens on
 //! a category's header (`Research/Pin DMs - Menus.md`).
+//!
+//! Other plugins whose items need words made as the menu opens, submenus or Discord's window
+//! (`menu_plugins.rs`) hand their [`Line`]s to [`add`], which puts them in Vencord's [`Place`].
+//! `Research/Menu Plugins.md`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -156,10 +160,23 @@ struct Own { string: u64, leave_group: u64, open: u64, position: u64, update: u6
 static FNS: OnceLock<Fns> = OnceLock::new();
 
 thread_local! {
-    /// Builder calls under way on this thread: (which, out Vec, target,
-    /// whether its text is a selection), innermost last.
-    static CALLS: RefCell<Vec<(u64, u64, Option<MenuSubject>, bool)>> = const { RefCell::new(Vec::new()) };
+    /// Builder calls under way on this thread, innermost last.
+    static CALLS: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
 }
+
+/// A builder call: which, its out Vec, its target, whether the target's text is a selection,
+/// and what the message menu's props say that `menu_plugins.rs` wants.
+#[derive(Default)]
+struct Call { which: u64, out: u64, subject: Option<MenuSubject>, selected: bool, props: crate::menu_plugins::Props }
+
+fn begin(call: Call) {
+    CALLS.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() > 32 { c.remove(0); }
+        c.push(call);
+    });
+}
+fn end() -> Option<Call> { CALLS.with(|c| c.borrow_mut().pop()) }
 
 fn word(b: &[u8], i: usize) -> u64 { u64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()) }
 
@@ -177,6 +194,8 @@ fn subject(kind: MenuKind, r: &[u64; 9]) -> Option<MenuSubject> {
             // x3 = the menu's context: an Option<channel id> first, the DM it was opened from.
             let ctx = safe_read(r[3], 16)?;
             if word(&ctx, 0) & 1 == 1 { s.channel_id = id(word(&ctx, 1)); }
+            // x1 = whether it was opened in a server, x2 = that server.
+            if r[1] & 1 == 1 { s.guild_id = id(r[2]); }
         }
         MenuKind::Message => {
             // x0 = the menu's props (the builder drops them before returning): channel at +0x90, message at +0x98.
@@ -189,7 +208,8 @@ fn subject(kind: MenuKind, r: &[u64; 9]) -> Option<MenuSubject> {
 }
 
 /// The text selected in the message a menu opens on, from the menu's props.
-fn selected(props: u64) -> Option<String> {
+pub(crate) fn selected(props: u64) -> Option<String> {
+    if !TEXT.load(std::sync::atomic::Ordering::Relaxed) { return None; }
     let s = safe_read(props.checked_add(MESSAGE_PROPS_SELECTED)?, 24)?;
     let (cap, ptr, len) = (word(&s, 0), word(&s, 1), word(&s, 2));
     if cap == u64::MAX || len == 0 || len > cap || len > LONGEST_SELECTED { return None; }
@@ -211,38 +231,32 @@ extern "C" fn before(which: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
         let regs = unsafe { &*regs };
         let kind = BUILDERS.get(which as usize).map_or(MenuKind::User, |b| b.kind);
-        let mut s = if which < ROW { subject(kind, regs) } else { person(regs) };
+        let mut s = if which < ROW { subject(kind, regs) } else { person(which, regs) };
         // A failure here must not lose the call below: the menu would go without its items.
         let selected = s.as_mut().is_some_and(|s| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with_text(s, regs[0]))).unwrap_or(false));
-        CALLS.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.len() > 32 { c.remove(0); }
-            c.push((which, regs[8], s, selected));
-        });
+        let props = if s.is_some() && kind == MenuKind::Message { std::panic::catch_unwind(|| crate::menu_plugins::props(regs[0])).unwrap_or_default() } else { Default::default() };
+        begin(Call { which, out: regs[8], subject: s, selected, props });
     });
 }
 
 /// Whom a menu of [`PEOPLE`] is about.
-fn person(r: &[u64; 9]) -> Option<MenuSubject> {
-    Some(MenuSubject { kind: MenuKind::User, user_id: Some(id(r[0])?), me: crate::gateway::screen_account(), ..MenuSubject::default() })
+fn person(which: u64, r: &[u64; 9]) -> Option<MenuSubject> {
+    let guild_id = (which == THREE_DOTS && r[1] as u32 & 1 == 1).then_some(r[2]);
+    Some(MenuSubject { kind: MenuKind::User, user_id: Some(id(r[0])?), guild_id, me: crate::gateway::screen_account(), ..MenuSubject::default() })
 }
 
 extern "C" fn row_before(_: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
         let regs = unsafe { &*regs };
         let s = subject(MenuKind::Message, regs);
-        CALLS.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.len() > 32 { c.remove(0); }
-            c.push((ROW, regs[8], s, false));
-        });
+        begin(Call { which: ROW, out: regs[8], subject: s, ..Call::default() });
     });
 }
 
 /// The quick-reaction row is built: empty it if a plugin hides it.
 extern "C" fn row_after(_: u64, _: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
-        let Some((ROW, out, Some(s), _)) = CALLS.with(|c| c.borrow_mut().pop()) else { return };
+        let Some(Call { which: ROW, out, subject: Some(s), .. }) = end() else { return };
         let Some(drop) = FNS.get().and_then(|f| f.drop_item) else { return };
         if !vec_at(out).is_some_and(|(_, len)| len > 0) { return; }
         if !crate::native::menu_plan(s).hide.contains(&QUICK_REACTIONS) { return; }
@@ -253,7 +267,7 @@ extern "C" fn row_after(_: u64, _: *const [u64; 9]) {
 
 extern "C" fn after(_: u64, _: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
-        let Some((which, out, s, selected)) = CALLS.with(|c| c.borrow_mut().pop()) else { return };
+        let Some(Call { which, out, subject: s, selected, props }) = end() else { return };
         let Some(f) = FNS.get() else { return };
         let first = first_open(which as usize);
         let built = if first { shape(out, &f.mark_read) } else { String::new() };
@@ -268,7 +282,13 @@ extern "C" fn after(_: u64, _: *const [u64; 9]) {
         };
         let mut added = match &s { Some(s) => unsafe { add_items(f, out, s, selected, &plan.items) }, None => 0 };
         if let Some(s) = &s { added += unsafe { add_pins(f, out, s) }; }
+        // In the order of the plugins' names, as Vencord asks them.
+        let more = if which < ROW { s.as_ref().map(|s| crate::menu_plugins::lines(s, props)).unwrap_or_default() }
+            else if let (THREE_DOTS, Some(user)) = (which, s.as_ref().and_then(|s| s.user_id)) { crate::menu_plugins::on_profile(user, s.as_ref().and_then(|s| s.guild_id)) }
+            else { Default::default() };
+        for (place, lines) in more.early { added += unsafe { add_with(f, out, place, &lines) }; }
         if let Some((id, server)) = s.as_ref().and_then(about) { added += unsafe { add_openers(f, out, id, server) }; }
+        for (place, lines) in more.late { added += unsafe { add_with(f, out, place, &lines) }; }
         let first_hidden = hidden > 0 && first_hide();
         if first { log_first(which as usize, &s, &built, added, hidden); }
         else if first_hidden { crate::log(&format!("menu: took {hidden} of Discord's items out of a menu for the first time")); }
@@ -328,7 +348,7 @@ fn vec_at(out: u64) -> Option<(u64, usize)> {
 
 /// A `SharedString`'s text: first byte a length up to 23 (text inline), 24
 /// (static: address, length) or 25 (`Arc<str>`: address of the counts, length).
-fn shared_string(at: u64) -> Option<String> {
+pub(crate) fn shared_string(at: u64) -> Option<String> {
     let w = safe_read(at, 24)?;
     let bytes = match w[0] {
         n @ 0..=23 => w[1..1 + n as usize].to_vec(),
@@ -348,6 +368,18 @@ fn item_id(item: u64) -> Option<String> {
     let at = item + entry + ENTRY_ID as u64;
     if safe_read(at, 1)?[0] == 0xff { return None; }
     shared_string(at)
+}
+
+/// The icon on every "Copy ... ID" (`Id`).
+const COPY_ID: u16 = 0x162;
+fn item_icon(item: u64) -> Option<u16> {
+    let entry = match kind_of(item)? { ACTION => 0x20, 0 | 1 | 3 => 0x30, _ => return None };
+    safe_read(item + entry + ENTRY_ICON as u64, 2).map(|b| u16::from_le_bytes([b[0], b[1]]))
+}
+
+/// Whether the menu in `out` has a "Copy ... ID": Discord shows those in Developer Mode only.
+pub(crate) fn has_copy_id(out: u64) -> bool {
+    vec_at(out).is_some_and(|(ptr, len)| (0..len).any(|i| item_icon(ptr + (i * ITEM) as u64) == Some(COPY_ID)))
 }
 
 /// Whether an element id is "Mark As Read"'s (`mark-channel-read` on DMs,
@@ -558,6 +590,8 @@ const OWN_WITNESSES: [(u64, u64, u64); 4] = [
 const SUBMENU: u64 = 1;
 const SUBMENU_ENTRY: usize = 0x30;
 const NO_CLICK: u64 = 2;
+/// Which click handler an item has (its second word): 0 asks for the menu's view, this one doesn't.
+const VIEWLESS: u64 = 1;
 /// Set to 0 in the App, an event goes no further.
 const PROPAGATE: u64 = 0x5f0;
 
@@ -569,7 +603,44 @@ pub(crate) enum Colour { Normal = 0, Brand = 1, Danger = DANGER }
 /// A line of a menu that Vinny fills itself, on Discord's UI thread. The label is the user's
 /// words: never logged.
 #[derive(Clone)]
-pub(crate) enum Line { Separator, Item(String, Colour, Act) }
+pub(crate) enum Line {
+    Separator,
+    Item(String, Colour, Act),
+    Rich(Rich),
+    /// The same for a menu that has no view behind it, such as the media viewer's: it leaves out
+    /// a click handler that asks for one.
+    Viewless(Rich),
+    /// An item that opens `lines` beside it.
+    Sub { id: &'static str, label: String, icon: Option<u16>, lines: Vec<Line> },
+}
+/// An item with an element id, and one of Discord's icons (by number).
+#[derive(Clone)]
+pub(crate) struct Rich { pub id: &'static str, pub label: String, pub icon: Option<u16>, pub act: Act }
+
+/// Where lines go in a menu, as Vencord's plugins say it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// `children.push(item)`: after everything, with a separator, but none between two of these.
+    End,
+    /// `children.splice(-1, 0, group)`: a group of their own before the last one.
+    BeforeLast,
+    /// `findGroupChildrenByChildId(id).push(item)`: last in the group that has this item. Nowhere without it.
+    GroupOf(&'static str),
+    /// In the place of this item. Nowhere without it.
+    InsteadOf(&'static str),
+    /// `group.splice(-1, 0, item)` with Copy ID's group: before that group's last item; without one, [`Place::BeforeLast`].
+    BeforeLastItem,
+}
+
+/// Discord's icons these items use: `Link`, `Image`, `Copy`, `MagnifyingGlass`, `AngleBrackets`, and the box with an arrow.
+pub(crate) mod icons {
+    pub const LINK: u16 = 0x17e;
+    pub const IMAGE: u16 = 0x164;
+    pub const COPY: u16 = 0x99;
+    pub const SEARCH: u16 = 0x18b;
+    pub const BRACKETS: u16 = 0x7;
+    pub const OPEN_EXTERNAL: u16 = super::OPEN_EXTERNAL;
+}
 
 /// The two closures behind the `Rc`s Discord holds: a line's click, a submenu's content.
 #[repr(C)] struct RcAct { strong: u64, weak: u64, act: Act }
@@ -584,6 +655,11 @@ unsafe extern "C-unwind" fn acted(act: *const Act, _: u64, window: u64, cx: *con
     let (act, app) = unsafe { ((*act).clone(), *cx) };
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act(window, app))).is_ok()
 }
+/// The same for an item without a view: (closure, window, app).
+unsafe extern "C-unwind" fn acted_viewless(act: *const Act, window: u64, app: u64) {
+    let act = unsafe { (*act).clone() };
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act(window, app)));
+}
 /// A submenu's content: new items at each call, in a Vec through x8.
 unsafe extern "C-unwind" fn content(lines: *const Vec<Line>, _workspace: u64, _cx: u64) -> Words {
     Words(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { FNS.get().map(|f| items(f, &*lines)) })).ok().flatten().unwrap_or(NO_ITEMS))
@@ -594,6 +670,10 @@ const NO_ITEMS: [u64; 3] = [0, 8, 0];
 static ACT: VTable = VTable([
     drop_act as *const (), std::mem::size_of::<Act>() as *const (), std::mem::align_of::<Act>() as *const (),
     acted as *const (), acted as *const (), acted as *const (),
+]);
+static ACT_VIEWLESS: VTable = VTable([
+    drop_act as *const (), std::mem::size_of::<Act>() as *const (), std::mem::align_of::<Act>() as *const (),
+    acted_viewless as *const (), acted_viewless as *const (), acted_viewless as *const (),
 ]);
 static LINES: VTable = VTable([
     drop_lines as *const (), std::mem::size_of::<Vec<Line>>() as *const (), std::mem::align_of::<Vec<Line>>() as *const (),
@@ -615,15 +695,92 @@ unsafe fn act_item(f: &Fns, label: impl FnOnce() -> [u64; 3], act: Act) -> Optio
 }}
 
 unsafe fn line(f: &Fns, l: &Line) -> Option<Item> { unsafe {
-    let Line::Item(label, colour, act) = l else {
-        let mut item = Item([0; ITEM / 8]);
-        item.0[0] = SEPARATOR;
-        return Some(item);
-    };
     let string: unsafe extern "C-unwind" fn(*const u8, usize) -> [u64; 3] = std::mem::transmute(f.own.as_ref()?.string as usize);
-    let mut item = act_item(f, || string(label.as_ptr(), label.len()), act.clone())?;
-    (item.0.as_mut_ptr() as *mut u8).add(0x20 + ENTRY_COLOUR).write(*colour as u8);
-    Some(item)
+    match l {
+        Line::Separator => Some(separator()),
+        Line::Item(label, colour, act) => {
+            let mut item = act_item(f, || string(label.as_ptr(), label.len()), act.clone())?;
+            (item.0.as_mut_ptr() as *mut u8).add(0x20 + ENTRY_COLOUR).write(*colour as u8);
+            Some(item)
+        }
+        Line::Rich(r) | Line::Viewless(r) => {
+            let mut item = act_item(f, || string(r.label.as_ptr(), r.label.len()), r.act.clone())?;
+            if matches!(l, Line::Viewless(_)) { (item.0[1], item.0[3]) = (VIEWLESS, &ACT_VIEWLESS as *const VTable as u64); }
+            name_entry(&mut item, 0x20, r.id, r.icon);
+            Some(item)
+        }
+        Line::Sub { id, label, icon, lines } => {
+            let mut item = submenu(f, id, string(label.as_ptr(), label.len()), lines.clone())?;
+            name_entry(&mut item, SUBMENU_ENTRY, id, *icon);
+            Some(item)
+        }
+    }
+}}
+
+fn separator() -> Item {
+    let mut item = Item([0; ITEM / 8]);
+    item.0[0] = SEPARATOR;
+    item
+}
+
+/// Gives the entry at `at` in an item its id and icon.
+fn name_entry(item: &mut Item, at: usize, id: &'static str, icon: Option<u16>) {
+    let entry: &mut [u64; ENTRY / 8] = (&mut item.0[at / 8..(at + ENTRY) / 8]).try_into().expect("an entry's size");
+    style_entry(entry, id, MenuStyle::default());
+    if let Some(icon) = icon { entry[ENTRY_ICON / 8] = entry[ENTRY_ICON / 8] & !0xffff | icon as u64; }
+}
+
+/// Whether an item was pushed after the menu's groups by a plugin ([`Place::End`]): such items
+/// are each a child of the menu, not a group.
+fn pushed(item: u64) -> bool { item_id(item).is_some_and(|id| id.starts_with("vc-") || MenuOpener::ALL.iter().any(|o| o.id() == id)) }
+
+/// Puts `lines` into the `Vec<MenuItem>` a builder returned at `out`; how many items went in.
+///
+/// # Safety
+/// On Discord's UI thread, right after the builder.
+#[allow(dead_code)] // for menus hooked elsewhere
+pub(crate) unsafe fn add(out: u64, place: Place, lines: &[Line]) -> usize { unsafe { FNS.get().map_or(0, |f| add_with(f, out, place, lines)) } }
+
+unsafe fn add_with(f: &Fns, out: u64, place: Place, lines: &[Line]) -> usize { unsafe {
+    let Some((ptr, len)) = vec_at(out) else { return 0 };
+    if len == 0 || lines.is_empty() { return 0; }
+    let at = |i: usize| ptr + (i * ITEM) as u64;
+    let is_sep = |i: usize| kind_of(at(i)) == Some(SEPARATOR);
+    let find = |id: &str| (0..len).find(|&i| item_id(at(i)).as_deref() == Some(id));
+    let group_end = |i: usize| (i..len).find(|&n| is_sep(n)).unwrap_or(len);
+    // Only a message's has an id: the others are known by their icon.
+    let copy_id = || find("copy-id").or_else(|| (0..len).rev().find(|&i| item_icon(at(i)) == Some(COPY_ID)));
+    // Where the last child of the menu starts.
+    let last = || if pushed(at(len - 1)) { len - 1 } else { (0..len).rev().find(|&i| is_sep(i) || pushed(at(i))).map_or(0, |i| i + 1) };
+    // The index, and whether separators go before and after.
+    let (to, before, after) = match place {
+        Place::End => (len, !pushed(at(len - 1)), false),
+        Place::BeforeLastItem if copy_id().is_some() => (group_end(copy_id().unwrap_or(0)) - 1, false, false),
+        Place::BeforeLast | Place::BeforeLastItem => { let i = last(); (i, i > 0 && !is_sep(i - 1), true) }
+        Place::GroupOf(id) => { let Some(i) = find(id) else { return 0 }; (group_end(i), false, false) }
+        Place::InsteadOf(id) => { let (Some(i), Some(_)) = (find(id), f.drop_item) else { return 0 }; (i, false, false) }
+    };
+    let mut new: Vec<Item> = lines.iter().filter_map(|l| line(f, l)).collect();
+    if new.is_empty() { return 0; }
+    if before { new.insert(0, separator()); }
+    if after { new.push(separator()); }
+    let push: Push = std::mem::transmute(f.push as usize);
+    let n = new.len();
+    for item in &new { push(out as *mut [u64; 3], item); } // moved into the Vec: an Item here has no drop
+    last_to(out, to, n, len + n);
+    if let (Place::InsteadOf(_), Some(drop)) = (place, f.drop_item) { take_one(std::mem::transmute::<usize, DropItem>(drop as usize), out, to + n); }
+    n
+}}
+
+/// Takes the item `i` out of the menu in `out`, and only that.
+unsafe fn take_one(drop: DropItem, out: u64, i: usize) { unsafe {
+    let Some((ptr, len)) = vec_at(out) else { return };
+    if i >= len { return; }
+    let at = |i: usize| (ptr + (i * ITEM) as u64) as *mut Item;
+    let mut gone = at(i).read();
+    std::ptr::copy(at(i + 1), at(i), len - i - 1);
+    (out as *mut u64).add(2).write(len as u64 - 1);
+    drop(&mut gone);
 }}
 
 /// Discord's Vec of the items for `lines`.
@@ -637,21 +794,22 @@ unsafe fn items(f: &Fns, lines: &[Line]) -> [u64; 3] { unsafe {
 }}
 
 /// An item that opens `lines` beside it.
-unsafe fn submenu(f: &Fns, id: &'static str, label: &'static str, lines: Vec<Line>) -> Option<Item> { unsafe {
+unsafe fn submenu(f: &Fns, id: &'static str, label: [u64; 3], lines: Vec<Line>) -> Option<Item> { unsafe {
     let entry_new: EntryNew = std::mem::transmute(f.entry_new as usize);
     let alloc: Alloc = std::mem::transmute(f.alloc as usize);
     let rc = alloc(std::mem::size_of::<RcLines>(), std::mem::align_of::<RcLines>()) as *mut RcLines;
     if rc.is_null() { return None; }
     rc.write(RcLines { strong: 1, weak: 1, lines });
-    let label = crate::settings_page::static_string(label);
-    let mut entry = entry_new(&label as *const _ as *const [u64; 3], 0, 0);
-    std::mem::forget(label);
+    let mut entry = entry_new(&label, 0, 0); // takes the label over
     style_entry(&mut entry.0, id, MenuStyle::default());
     let mut item = Item([0; ITEM / 8]);
     item.0[..4].copy_from_slice(&[SUBMENU, rc as u64, &LINES as *const VTable as u64, NO_CLICK]);
     item.0[SUBMENU_ENTRY / 8..(SUBMENU_ENTRY + ENTRY) / 8].copy_from_slice(&entry.0);
     Some(item)
 }}
+
+/// A `SharedString` of text that is never freed.
+fn static_label(text: &'static str) -> [u64; 3] { [0x18, text.as_ptr() as u64, text.len() as u64] }
 
 /// Where Vencord puts "Pin DMs": right before "Close DM", or first in the group that has
 /// "Leave Group".
@@ -674,7 +832,7 @@ unsafe fn add_pins(f: &Fns, out: u64, s: &MenuSubject) -> usize { unsafe {
     let Some((ptr, len)) = vec_at(out) else { return 0 };
     let Some(place) = pins_place(s.kind, ptr, len, own.leave_group) else { return 0 };
     let Some(lines) = crate::pin_dms::channel_menu(me, channel) else { return 0 };
-    let Some(item) = submenu(f, "vinny-pin-dm", "Pin DMs", lines) else { return 0 };
+    let Some(item) = submenu(f, "vinny-pin-dm", static_label("Pin DMs"), lines) else { return 0 };
     let push: Push = std::mem::transmute(f.push as usize);
     push(out as *mut [u64; 3], &item); // moved into the Vec
     last_to(out, place, 1, len + 1);
@@ -696,6 +854,7 @@ const PEOPLE: [(&str, (u64, u64, u64)); 5] = [
 ];
 /// `CALLS` entries for [`PEOPLE`] and the server header (past the row).
 const FIRST_PERSON: u64 = ROW + 1;
+const THREE_DOTS: u64 = FIRST_PERSON + 1;
 const HEADER: u64 = FIRST_PERSON + PEOPLE.len() as u64;
 /// Relied on: the builder behind the three dots and what calls it; what makes these menus'
 /// handlers ones that are called as [`acted`] is; and the handler of Discord's own items there,
@@ -752,13 +911,11 @@ unsafe fn add_openers(f: &Fns, out: u64, id: u64, server: bool) -> usize { unsaf
             let name = if server { open_name.clone() } else { name_of(id, false) };
             open_it(o, MenuAbout { id, name, server }, window, app)
         });
-        let Some(mut item) = act_item(f, || [0x18, o.label().as_ptr() as u64, o.label().len() as u64], act) else { continue };
+        let Some(mut item) = act_item(f, || static_label(o.label()), act) else { continue };
         let entry: &mut [u64; ENTRY / 8] = (&mut item.0[4..4 + ENTRY / 8]).try_into().expect("an entry's size");
         style_entry(entry, o.id(), MenuStyle { icon: Some(o.icon()), ..MenuStyle::default() });
-        if added == 0 {
-            let mut sep = Item([0; ITEM / 8]);
-            sep.0[0] = SEPARATOR;
-            push(out as *mut [u64; 3], &sep);
+        if !pushed(ptr + ((len - 1) * ITEM) as u64) {
+            push(out as *mut [u64; 3], &separator());
             added += 1;
         }
         push(out as *mut [u64; 3], &item); // moved into the Vec
@@ -887,16 +1044,12 @@ unsafe fn add_rows(alloc: Alloc, grow: unsafe extern "C-unwind" fn(*mut [u64; 3]
 extern "C" fn rows_before(_: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
         let out = unsafe { (*regs)[8] };
-        CALLS.with(|c| {
-            let mut c = c.borrow_mut();
-            if c.len() > 32 { c.remove(0); }
-            c.push((HEADER, out, None, false));
-        });
+        begin(Call { which: HEADER, out, ..Call::default() });
     });
 }
 extern "C" fn rows_after(_: u64, _: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
-        let Some((HEADER, out, ..)) = CALLS.with(|c| c.borrow_mut().pop()) else { return };
+        let Some(Call { which: HEADER, out, .. }) = end() else { return };
         let (Some(f), Some(h)) = (FNS.get(), HEADER_FNS.get()) else { return };
         let added = unsafe { add_rows(std::mem::transmute::<usize, Alloc>(f.alloc as usize), std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut [u64; 3])>(h.grow as usize), out as *mut [u64; 3], &openers()) };
         if added > 0 && first_open(HEADER as usize) { crate::log(&format!("menu: first server header dropdown: {added} rows added")); }
@@ -1147,7 +1300,8 @@ mod tests {
         let without = [0u64, 0];
         let user = |ctx: &[u64; 2]| subject(MenuKind::User, &[CH, 0, 0, ctx.as_ptr() as u64, 0, 0, 0, 0, 0]).unwrap();
         assert_eq!((user(&with_dm).user_id, user(&with_dm).channel_id), (Some(CH), Some(CH + 1)));
-        assert_eq!(user(&without).channel_id, None);
+        assert_eq!((user(&without).channel_id, user(&without).guild_id), (None, None));
+        assert_eq!(subject(MenuKind::User, &[CH, 1, CH + 2, without.as_ptr() as u64, 0, 0, 0, 0, 0]).unwrap().guild_id, Some(CH + 2));
         // The message menu: the props hold the channel at +0x90, the message at +0x98.
         let mut props = [0u64; 0xa8 / 8];
         props[0x90 / 8] = CH;
@@ -1215,7 +1369,8 @@ mod tests {
             items[w] = if *s == "|" { SEPARATOR } else { ACTION };
             items[w + 1] = i as u64;
             items[w + (0x20 + ENTRY_ID) / 8] = 0xff;
-            if *s != "|" && *s != "-" {
+            if *s == "#" { items[w + (0x20 + ENTRY_ICON) / 8] = COPY_ID as u64; } // known by its icon only
+            if !matches!(*s, "|" | "-" | "#") {
                 items[w + (0x20 + ENTRY_ID) / 8] = 24;
                 items[w + (0x20 + ENTRY_ID) / 8 + 1] = s.as_ptr() as u64;
                 items[w + (0x20 + ENTRY_ID) / 8 + 2] = s.len() as u64;
@@ -1304,6 +1459,7 @@ mod tests {
 
     #[test]
     fn the_selected_text_is_read_from_the_menus_props() {
+        TEXT.store(true, std::sync::atomic::Ordering::Relaxed);
         let text = "part of a message";
         let mut props = [0u64; 0xd0 / 8];
         let at = props.as_ptr() as u64;
@@ -1406,7 +1562,7 @@ mod tests {
             assert_eq!(clicks.get(), (7, 9));
             assert_eq!(line(&f, &Line::Separator).unwrap().0[0], SEPARATOR);
 
-            let sub = submenu(&f, "vinny-pin-dm", "Pin DMs", vec![l, Line::Separator]).unwrap();
+            let sub = submenu(&f, "vinny-pin-dm", static_label("Pin DMs"), vec![l, Line::Separator]).unwrap();
             assert_eq!((sub.0[0], sub.0[3]), (SUBMENU, NO_CLICK));
             assert_eq!(item_id(sub.0.as_ptr() as u64).as_deref(), Some("vinny-pin-dm"));
             assert_eq!(std::rc::Rc::strong_count(&clicks), 2);
@@ -1415,6 +1571,61 @@ mod tests {
             assert_eq!(std::rc::Rc::strong_count(&clicks), 1, "both freed");
         }
         assert_eq!((std::mem::offset_of!(RcAct, act), std::mem::offset_of!(RcLines, lines)), (16, 16));
+    }
+
+    #[test]
+    fn lines_go_where_vencord_puts_them() {
+        unsafe extern "C-unwind" fn string(at: *const u8, len: usize) -> Words { Words([24, at as u64, len as u64]) }
+        let f = Fns { drop_item: Some(record_drop as *const () as u64), own: Some(Own { string: string as *const () as u64, leave_group: 0, open: 0, position: 0, update: 0 }), ..test_fns() };
+        let rich = |id| Line::Rich(Rich { id, label: "x".into(), icon: Some(icons::LINK), act: std::rc::Rc::new(|_, _| ()) });
+        let put = |spec: &[&'static str], steps: &[(Place, &[&'static str])]| -> (String, usize) {
+            DROPPED.with(|d| d.borrow_mut().clear());
+            let (mut menu, mut vec) = build(spec);
+            menu.resize((spec.len() + 12) * ITEM / 8, 0);
+            (vec[0], vec[1]) = (spec.len() as u64 + 12, menu.as_ptr() as u64);
+            let mut added = 0;
+            for (place, ids) in steps {
+                let lines: Vec<Line> = ids.iter().map(|id| rich(id)).collect();
+                added += unsafe { add_with(&f, vec.as_mut_ptr() as u64, *place, &lines) };
+            }
+            let at = |i: usize| vec[1] + (i * ITEM) as u64;
+            ((0..vec[2] as usize).map(|i| if kind_of(at(i)) == Some(SEPARATOR) { "|".into() } else { item_id(at(i)).unwrap_or("-".into()) }).collect::<Vec<_>>().join(" "), added)
+        };
+        let user = ["profile", "|", "block", "|", "copy-id"];
+        assert_eq!(put(&user, &[(Place::End, &["vc-a"])]), ("profile | block | copy-id | vc-a".into(), 2));
+        assert_eq!(put(&user, &[(Place::End, &["vc-a"]), (Place::End, &["vc-b"])]).0, "profile | block | copy-id | vc-a vc-b", "no separator between two pushed ones");
+        assert_eq!(put(&user, &[(Place::BeforeLast, &["i", "j"])]), ("profile | block | i j | copy-id".into(), 3));
+        assert_eq!(put(&user, &[(Place::End, &["vc-a"]), (Place::BeforeLast, &["i"])]).0, "profile | block | copy-id | i | vc-a", "a pushed one is the last child");
+        assert_eq!(put(&user, &[(Place::End, &["vc-a"]), (Place::End, &["vc-b"]), (Place::BeforeLast, &["i"])]).0, "profile | block | copy-id | vc-a | i | vc-b");
+        assert_eq!(put(&["a", "b"], &[(Place::BeforeLast, &["i"])]).0, "i | a b", "one group only");
+        assert_eq!(put(&user, &[(Place::BeforeLastItem, &["raw"])]).0, "profile | block | raw copy-id");
+        assert_eq!(put(&user, &[(Place::End, &["vc-a"]), (Place::BeforeLastItem, &["raw"])]).0, "profile | block | raw copy-id | vc-a");
+        assert_eq!(put(&["a", "|", "b"], &[(Place::BeforeLastItem, &["raw"])]).0, "a | raw | b", "no Copy ID");
+        assert_eq!(put(&["a", "|", "b", "#", "|", "c"], &[(Place::BeforeLastItem, &["raw"])]).0, "a | b raw - | c", "Copy ID by its icon");
+        let message = ["reply", "|", "copy-link", "tts", "|", "search-google", "|", "copy-id"];
+        assert_eq!(put(&message, &[(Place::GroupOf("copy-link"), &["s"])]).0, "reply | copy-link tts s | search-google | copy-id");
+        assert_eq!(put(&message, &[(Place::GroupOf("nothing"), &["s"])]), (message.join(" "), 0));
+        assert!(DROPPED.with(|d| d.borrow().is_empty()));
+        assert_eq!(put(&message, &[(Place::InsteadOf("search-google"), &["s"])]).0, "reply | copy-link tts | s | copy-id");
+        assert_eq!(DROPPED.with(|d| d.borrow().clone()), [5], "Discord's own is dropped, once");
+        assert_eq!(put(&message, &[(Place::InsteadOf("nothing"), &["s"])]), (message.join(" "), 0));
+        assert_eq!(put(&[], &[(Place::End, &["vc-a"])]).1, 0, "an empty menu stays empty");
+
+        let sub = Line::Sub { id: "vc-sub", label: "Search Text".into(), icon: Some(icons::SEARCH), lines: vec![rich("a"), rich("b")] };
+        let item = unsafe { line(&f, &sub) }.unwrap();
+        let bytes = unsafe { std::slice::from_raw_parts(item.0.as_ptr() as *const u8, ITEM) };
+        assert_eq!((item.0[0], item_id(item.0.as_ptr() as u64).as_deref()), (SUBMENU, Some("vc-sub")));
+        assert_eq!(u16::from_le_bytes([bytes[SUBMENU_ENTRY + ENTRY_ICON], bytes[SUBMENU_ENTRY + ENTRY_ICON + 1]]), icons::SEARCH);
+        unsafe { drop_lines((item.0[1] + 16) as *mut Vec<Line>) };
+        // The media viewer calls an item's click with (closure, window, app), and only if it asks for no view.
+        let seen = std::rc::Rc::new(std::cell::Cell::new((0, 0)));
+        let to = seen.clone();
+        let item = unsafe { line(&f, &Line::Viewless(Rich { id: "a", label: "x".into(), icon: None, act: std::rc::Rc::new(move |w, a| to.set((w, a))) })) }.unwrap();
+        assert_eq!(item.0[..2], [ACTION, VIEWLESS]);
+        let click: unsafe extern "C-unwind" fn(u64, u64, u64) = unsafe { std::mem::transmute(safe_read(item.0[3] + 0x28, 8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).unwrap()) };
+        unsafe { click(item.0[2] + 16, 5, 6) };
+        assert_eq!(seen.get(), (5, 6));
+        unsafe { drop_act((item.0[2] + 16) as *mut Act) };
     }
 
     #[test]
@@ -1442,8 +1653,9 @@ mod tests {
         assert_eq!([MenuKind::User, MenuKind::Guild, MenuKind::Channel, MenuKind::GroupDm, MenuKind::Message].map(|k| about(&s(k))),
             [Some((CH, false)), Some((CH + 1, true)), None, None, None]);
         assert_eq!(about(&MenuSubject { user_id: None, ..s(MenuKind::User) }), None);
-        assert_eq!(person(&[CH, 0, 0, 0, 0, 0, 0, 0, 0]).map(|s| (s.kind, s.user_id, s.channel_id)), Some((MenuKind::User, Some(CH), None)));
-        assert!(person(&[7, 0, 0, 0, 0, 0, 0, 0, 0]).is_none());
+        assert_eq!(person(FIRST_PERSON, &[CH, 0, 0, 0, 0, 0, 0, 0, 0]).map(|s| (s.kind, s.user_id, s.channel_id)), Some((MenuKind::User, Some(CH), None)));
+        assert_eq!([(FIRST_PERSON, 1), (THREE_DOTS, 1), (THREE_DOTS, 0)].map(|(which, has)| person(which, &[CH, has, CH + 1, 0, 0, 0, 0, 0, 0]).and_then(|s| s.guild_id)), [None, Some(CH + 1), None], "only the three dots say in which server");
+        assert!(person(FIRST_PERSON, &[7, 0, 0, 0, 0, 0, 0, 0, 0]).is_none());
 
         let f = test_fns();
         let ids = |vec: &[u64; 3]| -> Vec<String> { (0..vec[2] as usize).map(|i| vec[1] + (i * ITEM) as u64).map(|at| if kind_of(at) == Some(SEPARATOR) { "|".into() } else { item_id(at).unwrap_or("-".into()) }).collect() };
@@ -1547,13 +1759,16 @@ mod tests {
         assert!(words(GROW).contains(&(0x5280_0004 | (std::mem::size_of::<Row>() as u32) << 5)), "a row's size");
         // Discord's list of icons, 0x50 bytes a piece from the first: name, then length.
         let icon_name = |n: u16| {
-            let at = 0x1a43_a870 + (n as usize - icon(MenuIcon::Clock) as usize) * 0x50;
+            let at = 0x1a43_a870 + n as usize * 0x50 - icon(MenuIcon::Clock) as usize * 0x50;
             let word = |at: usize| u64::from_le_bytes(file[at..at + 8].try_into().unwrap());
             let (name, len) = ((word(at) & 0xf_ffff_ffff) as usize, word(at + 8) as usize);
             std::str::from_utf8(&file[name..name + len]).unwrap()
         };
         assert_eq!([MenuIcon::Clock, MenuIcon::Trash, MenuIcon::Eye, MenuIcon::Translate, MenuIcon::OpenExternal].map(|i| icon_name(icon(i))),
             ["Clock", "Trash", "Eye", "Language", "LinkExternalMedium"]);
+        assert_eq!([icons::LINK, icons::IMAGE, icons::COPY, icons::SEARCH, icons::BRACKETS].map(icon_name), ["Link", "Image", "Copy", "MagnifyingGlass", "AngleBrackets"]);
+        // The id ReplaceGoogleSearch looks for.
+        assert_eq!(&file[0x10cc_9cc6..][..13], b"search-google");
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable 2.0.101989.

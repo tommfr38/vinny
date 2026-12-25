@@ -289,7 +289,7 @@ unsafe fn notify(app: u64, root: u64) {
 ///
 /// # Safety
 /// Only from inside a view's draw (gpui panics otherwise), on Discord's UI thread.
-unsafe fn next_frame(window: u64, app: u64) {
+pub(crate) unsafe fn next_frame(window: u64, app: u64) {
     let f = at(4);
     if f == 0 { return; }
     let f: NextFrame = unsafe { std::mem::transmute(f as usize) };
@@ -368,7 +368,9 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let category = ids.filter(|_| crate::category_dialog::draws_in(window)).map(|(app, _)| app);
     // ReviewDB's reviews and blocked users (`review_dialog.rs`).
     let reviews = ids.filter(|_| crate::review_dialog::draws_in(window)).map(|(app, _)| app);
-    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && reviews.is_none() { return element; }
+    // ViewRaw's window (`raw_dialog.rs`).
+    let raw = ids.filter(|_| crate::raw_dialog::draws_in(window)).map(|(app, _)| app);
+    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && reviews.is_none() && raw.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();
         ui::style(&mut screen).cover().flex_column();
@@ -379,12 +381,13 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
         if let Some(app) = translate { frames |= crate::translate_dialog::draw(&mut screen, window, app); }
         if let Some(app) = category { frames |= crate::category_dialog::draw(&mut screen, window, app); }
         if let Some(app) = reviews { frames |= crate::review_dialog::draw(&mut screen, window, app); }
+        if let Some(app) = raw { frames |= crate::raw_dialog::draw(&mut screen, window, app); }
         if let Some((question, own, shown, still, _)) = question {
             ui::add_div(&mut screen, dialog(&question, own, shown));
             frames |= !still;
         }
         // The root is the view being drawn here.
-        if frames && let Some(app) = question.map(|q| q.4).or(drive).or(picker).or(translate).or(category).or(reviews) { next_frame(window, app); }
+        if frames && let Some(app) = question.map(|q| q.4).or(drive).or(picker).or(translate).or(category).or(reviews).or(raw) { next_frame(window, app); }
         ui::finish(screen)
     }
 }

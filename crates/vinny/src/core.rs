@@ -146,7 +146,7 @@ pub struct MenuPlan { pub items: Vec<MenuItem>, pub hide: Vec<&'static str> }
 
 /// An icon for a message hover-toolbar button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HoverIcon { History, Translate }
+pub enum HoverIcon { History, Translate, Raw }
 
 /// A message hover-toolbar button a running plugin shows (Vencord's
 /// `messagePopoverButton`): `label` is its tooltip.

@@ -50,9 +50,14 @@ pub enum Work {
     /// Text about to be sent, or saved as an edit, with what Discord knows about
     /// its emoji and the sticker sent with it: what plugins make of it goes back on `reply`.
     Outgoing(Outgoing, String, Place, Option<EmojiFacts>, Option<StickerFacts>, Again, std::sync::mpsc::SyncSender<Verdict>),
+    /// What a click on a menu line of Vinny's own does.
+    Clicked(Vec<Simple>),
     /// The web's (status, body) for the [`Effect::Fetch`] of this number.
     Fetched(u64, u16, String),
 }
+
+/// The effects that can go from one thread to another ([`effects`]).
+pub enum Simple { Copy(String), Toast(String), OpenUrl(String) }
 
 /// A setting's new value. `live`: it applies at once, else it waits for a restart.
 #[derive(Clone, PartialEq)]
@@ -278,6 +283,17 @@ pub fn hover_changed(id: Option<u64>) {
 
 /// A plugin's hover-toolbar button was clicked (from Discord's UI thread; runs on the vinny thread).
 pub fn hover_click(tag: u32, subject: MenuSubject) { send(Work::HoverClick(tag, subject)); }
+
+/// Carries out what a click on a menu line does, on the vinny thread: copies, toasts and
+/// addresses to open. From any thread.
+pub(crate) fn effects(fx: Vec<Effect>) {
+    send(Work::Clicked(fx.into_iter().filter_map(|e| match e {
+        Effect::Copy(t) => Some(Simple::Copy(t)),
+        Effect::Toast(t) => Some(Simple::Toast(t)),
+        Effect::OpenUrl(u) => Some(Simple::OpenUrl(u)),
+        other => { crate::log(&format!("menu: {} can't be done by a menu line", effect_name(&other))); None }
+    }).collect()));
+}
 
 /// An opener in a menu was clicked. On Discord's UI thread, with gpui's window and app.
 pub fn menu_opened(opener: vinny::core::MenuOpener, window: u64, app: u64, about: crate::menus::MenuAbout) {
@@ -561,7 +577,8 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
 const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB",
-    "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount"];
+    "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
+    "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ViewIcons"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1571,6 +1588,11 @@ impl Vinny {
                 Ok(Work::MenuPlan(subject, reply)) => {
                     let _ = reply.try_send(self.rt.menu_plan(&subject));
                 }
+                Ok(Work::Clicked(fx)) => self.apply(fx.into_iter().map(|e| match e {
+                    Simple::Copy(t) => Effect::Copy(t),
+                    Simple::Toast(t) => Effect::Toast(t),
+                    Simple::OpenUrl(u) => Effect::OpenUrl(u),
+                }).collect()),
                 Ok(Work::MenuClick(tag, subject)) => {
                     let fx = self.rt.on_menu_item(tag, &subject);
                     self.apply(fx);
@@ -1654,6 +1676,12 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("hide-friend-request-count", crate::pending_counts::set_friends),
     ("hide-message-request-count", crate::pending_counts::set_messages),
     ("hide-offer-count", crate::pending_counts::set_offers),
+    ("copy-user-urls", crate::menu_plugins::set_user_urls),
+    ("replace-google-search", crate::menu_plugins::set_search),
+    ("reverse-image-search", crate::picture_menu::set),
+    ("copy-emoji-markdown", crate::emoji_menu::set),
+    ("view-raw", crate::raw_dialog::set),
+    ("view-icons", crate::view_icons::set),
 ];
 
 fn set_tweak(id: &str, on: bool) {
@@ -1693,7 +1721,8 @@ fn effect_name(e: &Effect) -> &'static str {
 
 fn copy(text: &str) {
     use std::io::Write;
-    if let Ok(mut c) = std::process::Command::new("/usr/bin/pbcopy").stdin(std::process::Stdio::piped()).spawn() {
+    // Without a locale, as in an app opened from the Dock, pbcopy reads the text as Mac Roman.
+    if let Ok(mut c) = std::process::Command::new("/usr/bin/pbcopy").env("LC_CTYPE", "UTF-8").stdin(std::process::Stdio::piped()).spawn() {
         if let Some(mut i) = c.stdin.take() { let _ = i.write_all(text.as_bytes()); }
         let _ = c.wait();
     }
@@ -2324,10 +2353,10 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["AlwaysExpandRoles", "BetterFolders", "BetterSessions", "ClearURLs", "ColorSighted", "CustomRPC", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro",
+        assert_eq!(works, ["AlwaysExpandRoles", "BetterFolders", "BetterSessions", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs", "CustomRPC", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro",
             "GameActivityToggle", "LoadingQuotes", "MessageClickActions", "MessageLogger", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoTypingAnimation", "PinDMs",
-            "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "ReviewDB", "SendTimestamps", "ServerListIndicators", "ShowAllMessageButtons", "ShowHiddenChannels",
-            "SilentTyping", "TextReplace", "Translate", "Unindent", "WhoReacted"]);
+            "PlainFolderIcon", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB", "SendTimestamps", "ServerListIndicators", "ShowAllMessageButtons", "ShowHiddenChannels",
+            "SilentTyping", "TextReplace", "Translate", "Unindent", "ViewIcons", "ViewRaw", "WhoReacted"]);
     }
 
     #[test]

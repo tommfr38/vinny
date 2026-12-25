@@ -2180,8 +2180,24 @@ fn dialogs_gone(window: u64) {
     crate::review_dialog::settings_gone(window);
 }
 
-/// The settings screen, with Vinny's popup over it while one is open.
+/// The settings screen (also a server's and a channel's), with ViewRaw's window over it.
 unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
+    if !crate::raw_dialog::follows_layers() { return own_layer(state, window, cx); }
+    // Whether settings are on screen: see `LAYER_DREW`.
+    let drew = (state + LAYER_DREW) as *mut u8;
+    let before = drew.read();
+    drew.write(UNTOUCHED);
+    let settings = own_layer(state, window, cx);
+    let up = drew.read() != UNTOUCHED;
+    if !up { drew.write(before); }
+    crate::raw_dialog::over_layer(settings, up, window, cx)
+}
+
+/// No value Discord writes at [`LAYER_DREW`].
+const UNTOUCHED: u8 = 0xee;
+
+/// The settings screen, with Vinny's popup over it while one is open.
+unsafe fn own_layer(state: u64, window: u64, cx: u64) -> Element {
     let original: Layer = std::mem::transmute(LAYER.load(Ordering::Relaxed) as usize);
     SETTINGS_WINDOW.store(window, Ordering::Relaxed);
     let open = POPUP.load(Ordering::Relaxed);
@@ -2190,7 +2206,6 @@ unsafe extern "C-unwind" fn layer(state: u64, window: u64, cx: u64) -> Element {
     if open == 0 { dialogs_gone(window); }
     if open == 0 && !ticking { return original(state, window, cx); }
     // Whether settings are on screen: see `LAYER_DREW`.
-    const UNTOUCHED: u8 = 0xee;
     let drew = (state + LAYER_DREW) as *mut u8;
     let before = drew.read();
     drew.write(UNTOUCHED);

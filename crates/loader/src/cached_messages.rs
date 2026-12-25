@@ -42,9 +42,9 @@ const FIND: Range = (0xe1945a4, 0xe194788, 0xbad81740383b884d);
 /// `(&mut out, &Message)`: a `String` with its JSON, or -1 and a boxed error.
 const JSON: Range = (0xb9e119c, 0xb9e126c, 0x0f016cbee39bd54e);
 /// `(&mut String)`: frees one.
-const FREE: Range = (0x498b0d0, 0x498b0dc, 0x23059ea3f68689f6);
+pub(crate) const FREE: Range = (0x498b0d0, 0x498b0dc, 0x23059ea3f68689f6);
 /// `(box)`: frees `JSON`'s error.
-const FREE_ERROR: Range = (0xb98017c, 0xb980230, 0x32135906ea777adf);
+pub(crate) const FREE_ERROR: Range = (0xb98017c, 0xb980230, 0x32135906ea777adf);
 
 const CALLED: [Range; 7] = [LOCK, UNLOCK, CHANNEL, FIND, JSON, FREE, FREE_ERROR];
 
@@ -77,7 +77,7 @@ const CLIENT_CACHE: u64 = 0x7d8;
 /// The channels in the cache. In a channel's record: whether it has a server,
 /// the server; whether it has a parent, the parent (a thread's channel, a
 /// channel's category).
-const CHANNELS: u64 = 0x3af0;
+pub(crate) const CHANNELS: u64 = 0x3af0;
 const CHANNEL_SERVER: usize = 0x0;
 const CHANNEL_PARENT: usize = 0x10;
 /// The messages in the cache, by channel: a hash table (control bytes, mask, room
@@ -93,7 +93,7 @@ const FAILED: u64 = u64::MAX;
 /// A bulk delete has up to 100 messages.
 const MOST: usize = 200;
 /// All the JSON of one event's messages.
-const LONGEST: usize = 8 << 20;
+pub(crate) const LONGEST: usize = 8 << 20;
 
 static HERE: Location = Location::of(b"vinny/cached_messages.rs\0");
 
@@ -136,7 +136,7 @@ fn about(name: &str, json: &str) -> Option<About> {
 struct Known { guild: Option<u64>, parent: Option<u64>, messages: Vec<String> }
 
 /// The cache's allocation, from the client in the slot at `client`.
-fn cache_of(client: u64) -> Option<u64> {
+pub(crate) fn cache_of(client: u64) -> Option<u64> {
     let at = |p: u64| safe_read(p, 8).and_then(|b| word(&b, 0)).filter(|p| *p != 0);
     at(at(client)?.checked_add(CLIENT_CACHE)?)
 }

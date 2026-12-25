@@ -67,11 +67,16 @@ mod inject;
 mod message_actions;
 mod message_click;
 mod window_refresh;
+mod emoji_menu;
+mod menu_plugins;
 mod menus;
+mod picture_menu;
 mod translation_row;
 mod typing;
 mod composer;
 mod panel;
+mod raw_data;
+mod raw_dialog;
 mod review_api;
 mod review_auth;
 mod review_card;
@@ -96,6 +101,10 @@ mod pin_dms;
 mod backup;
 pub mod drive;
 mod patch_helper;
+mod avatar_edit_menu;
+mod icon_clicks;
+mod image_viewer;
+mod view_icons;
 
 pub fn data_dir() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")?;
@@ -554,6 +563,22 @@ fn install_hooks() {
         Ok(hooked) => log(&format!("hooked context menus for plugin items: {}", if hooked.is_empty() { "none".into() } else { hooked.join(", ") })),
         Err(e) => log(&format!("context menu items off: {e}")),
     }
+    match picture_menu::install(&m, slide) {
+        Ok(()) => log("hooked the media viewer's image menu: ReverseImageSearch can search images"),
+        Err(e) => log(&format!("ReverseImageSearch: images have no \"Search Image\": {e}")),
+    }
+    match image_viewer::install(&m, slide).and_then(|()| view_icons::install(&m, slide)) {
+        Ok(()) => {
+            log("Discord's media viewer can be opened: ViewIcons can show pictures");
+            icon_clicks::install(&m, slide);
+            if let Err(e) = avatar_edit_menu::install(&m, slide) { log(&format!("ViewIcons: the profile editor's avatar menu stays as it is: {e}")); }
+        }
+        Err(e) => log(&format!("ViewIcons does nothing: {e}")),
+    }
+    match emoji_menu::install(&m, slide) {
+        Ok(()) => log("hooked the emoji pickers' menus: CopyEmojiMarkdown can add its item"),
+        Err(e) => log(&format!("CopyEmojiMarkdown: emoji menus stay as they are: {e}")),
+    }
     match builds::choose(&m) {
         Some(b) => log(&format!("Discord build: {} (Vinny's table for it)", b.name)),
         None => log("Discord build: none of Vinny's tables match; the settings pages and themes stay off"),
@@ -671,6 +696,10 @@ fn install_hooks() {
     match review_dialog::install(&m, slide) {
         Ok(()) => log("review dialog: found what it needs"),
         Err(e) => log(&format!("ReviewDB: no reviews popup: {e}")),
+    }
+    match raw_dialog::install(&m, slide) {
+        Ok(()) => log("raw data: found how Discord writes messages, channels, servers, users, roles and profiles"),
+        Err(e) => log(&format!("ViewRaw: no window and no menu items: {e}")),
     }
     match review_auth::install(&m, slide) {
         Ok(()) => log("found Discord's authorize dialog: ReviewDB can ask you to log in"),

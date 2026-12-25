@@ -6,11 +6,11 @@
 > **Working solo:** when the owner says "work solo/alone", ask for full system control (full-screen computer use) right away, since they will be away and can't accept or decline prompts, then do the full testing yourself on screen.
 > **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
 
-Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.101989** since 2026-12-22) without Sunbird. Read [[Master Prompt]] first. Latest session: [[Log/2026-12-24]].
+Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.101989** since 2026-12-22) without Sunbird. Read [[Master Prompt]] first. Latest session: [[Log/2026-12-25]].
 
 > [!warning] Offsets below are from stable 687742 unless a line says otherwise
 > Discord updated itself on 2026-12-17 and that build is gone. The current offsets and guards (2.0.101989): [[Research/Port 2.0.101989]] with [[Research/Port 989 UI]], [[Research/Port 989 Gateway]], [[Research/Port 989 Rows]], [[Research/Port 989 Media]], [[Research/Port 989 Send]], [[Research/Port 989 Emoji]], [[Research/Port 989 Drive]]. The build before it: [[Research/Port 2.0.101652]] with [[Research/Port Gateway]], [[Research/Port Rows]], [[Research/Port Menus]], [[Research/Port UI]]. What the hooks do, and why, still holds.
-**Available: 31 of 70** (`vinny plugins` lists them). All were seen on screen by Claude; the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
+**Available: 37 of 70** (`vinny plugins` lists them). All were seen on screen by Claude; the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
 
 | Since | Plugins |
 |---|---|
@@ -19,8 +19,9 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.101989**
 | 2026-12-22 | Translate ([[Research/Translate]]), PlainFolderIcon ([[Research/Folder Icon]]), ReadAllNotificationsButton and ServerListIndicators ([[Research/Server List]]), WhoReacted ([[Research/Who Reacted]]) |
 | 2026-12-24 | MessageClickActions ([[Research/Message Click Actions]]), BetterFolders ([[Research/Better Folders]]), ShowHiddenChannels ([[Research/Show Hidden Channels]]), PinDMs ([[Research/Pin DMs]]), ReviewDB ([[Research/ReviewDB]]) |
 | 2026-12-24, ten small ones ([[Research/Easy Ports]]) | ShowAllMessageButtons, DontRoundMyTimestamps, ColorSighted, NoTypingAnimation, AlwaysExpandRoles, LoadingQuotes, DisableCallIdle, NoF1, NoOnboardingDelay, NoPendingCount |
+| 2026-12-25, right-click menus ([[Research/Menu Plugins]]) | CopyEmojiMarkdown, CopyUserURLs, ReplaceGoogleSearch, ReverseImageSearch, ViewIcons, ViewRaw |
 
-**On for the owner (17):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, ReviewDB, Translate and the ten small ones. The other 39 plugins wait on hooks or Discord's API ([[Vencord Parity]]).
+**On for the owner (18):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, Translate, the ten small ones and the six menu plugins. The other 33 plugins wait on hooks or Discord's API ([[Vencord Parity]]).
 
 ## Loop
 ```sh
@@ -160,4 +161,4 @@ The text-box and style offsets live in the build table (`UiBuild`: `text_replace
 - The updater reserves the bottom slot. Only the installed card can restart Discord. Use **Vinny Settings → Updater → Test Notification** for a five-second preview without changing settings.
 
 ## Ideas for the next plugins
-Message rows, context menus and gateway rewriting are there now. What would unblock the most: the request layer (Discord's API and its answers), slash commands, decorations next to names, and profile sections; most of the 38 ported plugins that don't run yet ask for one of these. CustomIdle has a lead in [[Vencord Parity]].
+Message rows, context menus and gateway rewriting are there now. What would unblock the most: the request layer (Discord's API and its answers), slash commands, decorations next to names, and profile sections; most of the 32 ported plugins that don't run yet ask for one of these. CustomIdle has a lead in [[Vencord Parity]].

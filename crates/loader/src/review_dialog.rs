@@ -1820,7 +1820,7 @@ mod tests {
     #[test]
     fn keys_go_to_the_text_box_while_it_is_used() {
         let mut d = dialog(THEM, vec![]);
-        assert!(d.key(Key::Char('a'), false, true).is_none() && d.key(Key::Edit, false, true).is_none());
+        assert!(d.key(Key::Char('a'), false, true).is_none() && d.key(Key::Edit(None), false, true).is_none());
         is(d.key(Key::Char('a'), false, false).unwrap(), Outcome::Nothing);
         is(d.key(Key::Enter, false, false).unwrap(), Outcome::Nothing);
         is(d.key(Key::Enter, false, true).unwrap(), Outcome::Send);

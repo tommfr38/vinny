@@ -26,6 +26,7 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
   - `server_folders.rs` (opens and closes server folders by BetterFolders' rules, when a server, the home button or a logout asks for it) and `folder_sidebar.rs` (a second copy of Discord's server list for open folders, its place, slide and width), on top of `server_list.rs`'s row hook ([[Research/Better Folders]]).
   - `pin_dms.rs` (the DM list's order, the category headers and their menu) and `category_dialog.rs` (the New Category popup with its colour picker), for PinDMs ([[Research/Pin DMs]]). `menus.rs` can now add a submenu of Vinny's own and open a menu of its own.
   - ReviewDB ([[Research/ReviewDB]]): `review_api.rs` (requests, the token in the Keychain), `review_card.rs` (the card on profiles), `review_dialog.rs` (the popup, Blocked Users, the notice), `review_auth.rs` (Discord's own authorize dialog; only the user's click grants). Its menu items are in `menus.rs` (`MenuOpener`).
+  - The menu plugins ([[Research/Menu Plugins]]): `menu_plugins.rs` (which lines go in which menu), `picture_menu.rs` and `emoji_menu.rs`, `raw_data.rs` and `raw_dialog.rs` (ViewRaw), `view_icons.rs`, `icon_clicks.rs`, `avatar_edit_menu.rs` and `image_viewer.rs` (ViewIcons, and Discord's own media viewer for any address).
   - Small ones, one plugin each, switched through `Host::tweak` and `TWEAKS` in `native.rs` ([[Research/Easy Ports]]): `all_message_buttons.rs`, `relative_time.rs`, `status_shapes.rs`, `typing_dots.rs`, `expand_roles.rs`, `call_idle.rs`, `no_f1.rs`, `onboarding_delay.rs`, `pending_counts.rs`. `loading_quotes.rs` has a host call of its own; the loader waits up to 1 s for the plugins to start, so that its first quote counts.
   - `hidden_channels.rs` (which channels a server's list shows, their icon, look and buttons, and where else hidden ones count as visible: `#` list, server tooltip, Active Now, back and forward) and `hidden_page.rs` (the locked page and its header in place of a closed channel), for ShowHiddenChannels ([[Research/Show Hidden Channels]]).
   - `send_hook.rs`: your message just before Discord sends it; plugins can change or hold back its text ([[Research/Message Send]]). `edit_hook.rs`: the same for saving an edit ([[Research/Message Edit Save]]). `question.rs`: a plugin's question before a message goes (FakeNitro's "Hold on!"), drawn over the window root; its confirm button runs Discord's own submit or save again inside the pane's update ([[Research/FakeNitro Hold On]]). Research switch, never on a plain launch: `VINNY_RESEARCH_DENY=embed,attach`.
@@ -64,13 +65,13 @@ Today's are guarded constants at the top of each module in `crates/loader/src`.
 Offsets above are from the Development build; stable's come from the same string finders or from `builds.rs`.
 
 ## Tests
-- `cargo test --release --workspace`: 926 pass on 2026-12-25, no warnings.
+- `cargo test --workspace`: 967 pass on 2026-12-25 (vinny 376, loader 574, hook 8, launcher 9), no warnings. Frozen-build checks: 76 pass. **Never run the loader's whole `--ignored` set**: `drive::tests::live_upload_to_a_real_drive` uses the real Google Drive connected to Vinny. Add `--skip live`.
 - `cargo test --release -p vinny-loader -- --ignored --skip drive::tests`: 64 frozen-build checks, every guard against the kept copy of stable 2.0.101989.
 - The latest numbers are in the newest `Log/` note; the macOS permission setup is in [[Claude Handoff 2026-12-13]].
 
 ## Running it
 `cargo xtask install`, then `~/Library/Application Support/Vinny/vinny`. Log: `~/Library/Application Support/Vinny/loader.log`. Settings: `storage.json` next to it.
-31 of 70 plugins are available (`vinny plugins` lists them). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
+37 of 70 plugins are available (`vinny plugins` lists them). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
 
 Settings are changed in Discord (Plugins page popups) or with the `vinny` command. The loader polls for changes every two seconds and preserves unrelated plugins’ state.
 

@@ -816,6 +816,7 @@ unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::server_list::owns(*this) { return crate::server_list::clicked(*this, a2, a3); }
     if crate::translate_dialog::owns(*this) { return crate::translate_dialog::clicked(*this, a2, a3); }
     if crate::category_dialog::owns(*this) { return crate::category_dialog::clicked(*this, a2, a3); }
+    if crate::raw_dialog::owns(*this) { return crate::raw_dialog::clicked(*this, a2, a3); }
     if crate::review_dialog::owns(*this) { return crate::review_dialog::clicked(*this, a2, a3); }
     if crate::review_card::owns(*this) { return crate::review_card::clicked(*this, a2, a3); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
@@ -863,6 +864,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::hidden_page::owns(*data) { return crate::hidden_page::clicked(*data, app); }
         if crate::translate_dialog::owns(*data) { return crate::translate_dialog::clicked(*data, window, app); }
         if crate::category_dialog::owns(*data) { return crate::category_dialog::pressed(*data, event, hitbox, window, app); }
+        if crate::raw_dialog::owns(*data) { return crate::raw_dialog::clicked(*data, window, app); }
         if crate::review_dialog::owns(*data) { return crate::review_dialog::clicked(*data, window, app); }
         if crate::review_card::owns(*data) { return crate::review_card::clicked(*data, window, app); }
         crate::settings_page::clicked(*data, [event, window, app]);
@@ -991,6 +993,10 @@ impl Style {
     /// What doesn't fit below or above is cut off (overflow.y; 2 is gpui's Hidden, 3 its Scroll),
     /// and so are presses on it. For a list that Vinny scrolls itself.
     pub unsafe fn cut_off(&self) -> &Self { self.byte(0x271, 2); self }
+    /// In Discord's font for code (`font_family`, where `TextStyleRefinement`'s `Debug` reads it). For a new style.
+    pub unsafe fn mono(&self) -> &Self { (self.0.add(0x60) as *mut Name).write_unaligned(static_string("gg sans mono")); self }
+    /// Text on one line, however long.
+    pub unsafe fn unbroken(&self) -> &Self { self.byte(0xcd, 1); self }
     /// The same for what sticks out at the sides.
     pub unsafe fn cut_off_sides(&self) -> &Self { self.byte(0x270, 2); self }
     /// Text on one line, with an ellipsis where it doesn't fit: `white_space` (1: Nowrap) and

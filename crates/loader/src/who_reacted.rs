@@ -528,7 +528,7 @@ fn click(token: u64) -> [u64; 17] {
     m
 }
 
-unsafe fn styled(mut node: Node, set: impl FnOnce(crate::ui::Style)) -> Node {
+pub(crate) unsafe fn styled(mut node: Node, set: impl FnOnce(crate::ui::Style)) -> Node {
     let style = f::<unsafe extern "C-unwind" fn(*mut u64) -> *mut u8>(STYLE)(&mut node.0);
     set(crate::ui::Style::at(style));
     node

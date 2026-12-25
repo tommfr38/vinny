@@ -35,7 +35,7 @@ The owner's art has a black background. `cargo xtask icons` removes it (alpha fr
 
 ## D9: "All of Vencord": port what the API allows, track the rest
 Vencord has 168 plugins. Each is tracked in [[Vencord Parity]]: ported, in Sunbird's catalog, queued, blocked (needs a hook Phoenix doesn't expose), or N/A (web/browser/DevTools/Electron). Vinny doesn't re-port what Sunbird's catalog already ships unless there's a reason to.
-- Where Vencord uses a modal Phoenix can't draw, Vinny adapts: ViewRaw copies, ServerInfo is `/serverinfo`, FriendInvites commands are hyphenated (`/create-friend-invite`).
+- Where Vencord uses a modal Phoenix can't draw, Vinny adapts: ServerInfo is `/serverinfo`, FriendInvites commands are hyphenated (`/create-friend-invite`).
 
 ## D10: Test the real component, not just the logic
 `crates/harness` runs `vinny.wasm` in wasmtime behind a fake Sunbird. It caught two real integration issues during development. It can't prove what Sunbird's real host does (which routes are named what, whether SVG images draw); only Discord can.
