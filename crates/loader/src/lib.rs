@@ -13,6 +13,7 @@ pub mod builds;
 pub mod gateway;
 pub mod message_row;
 mod message_text;
+mod blur_nsfw;
 mod deleted_media;
 mod deleted_remove;
 mod account;
@@ -26,6 +27,7 @@ mod link_stickers;
 mod link_transform;
 mod loading_quotes;
 mod call_idle;
+mod call_timer;
 mod file_names;
 mod gif_paste;
 mod all_message_buttons;
@@ -34,6 +36,8 @@ mod name_facts;
 mod show_name;
 mod timeout_left;
 mod quick_reactions;
+mod sound_volume;
+mod stream_preview;
 mod relative_time;
 mod status_shapes;
 mod suppress_embeds;
@@ -105,6 +109,7 @@ mod server_info_dialog;
 mod review_api;
 mod review_auth;
 mod connections;
+mod dearrow;
 mod profile_themes;
 mod review_card;
 mod review_dialog;
@@ -471,6 +476,10 @@ fn install_hooks() {
         Ok(()) => log("hooked box ids: MessageLogger draws deleted attachments gray, in colour while hovered"),
         Err(e) => log(&format!("MessageLogger: deleted attachments stay in colour: {e}")),
     }
+    match blur_nsfw::install(&m, slide) {
+        Ok(()) => log("hooked how messages and their pictures are drawn: BlurNSFW can blur them"),
+        Err(e) => log(&format!("BlurNSFW: no picture is blurred: {e}")),
+    }
     match deleted_remove::install(&m, slide) {
         Ok(()) => log("hooked media hover buttons: no Remove on a deleted attachment"),
         Err(e) => log(&format!("MessageLogger: Remove stays on deleted attachments: {e}")),
@@ -680,6 +689,10 @@ fn install_hooks() {
         Ok(()) => log("hooked the idle timers of calls: DisableCallIdle can hold them"),
         Err(e) => log(&format!("DisableCallIdle: Discord still ends idle calls: {e}")),
     }
+    match call_timer::install(&m, slide) {
+        Ok(()) => log("hooked the voice panel and the cards of people in voice: CallTimer can show its times"),
+        Err(e) => log(&format!("CallTimer: no times are shown: {e}")),
+    }
     match all_message_buttons::install(&m, slide) {
         Ok(()) => log("hooked what the hover bar may show: ShowAllMessageButtons can show all of it"),
         Err(e) => log(&format!("ShowAllMessageButtons: Shift still decides: {e}")),
@@ -687,6 +700,14 @@ fn install_hooks() {
     match quick_reactions::install(&m, slide) {
         Ok(()) => log("hooked the hover bar's quick reactions: MoreQuickReactions can show more"),
         Err(e) => log(&format!("MoreQuickReactions: the hover bar keeps Discord's three: {e}")),
+    }
+    match sound_volume::install(&m, slide) {
+        Ok(()) => log("hooked Discord's own sounds: NotificationVolume can make them quieter"),
+        Err(e) => log(&format!("NotificationVolume: Discord's sounds stay as loud as they are: {e}")),
+    }
+    match stream_preview::install(&m, slide) {
+        Ok(()) => log("Discord's stream previews can be asked for: BiggerStreamPreview can show them"),
+        Err(e) => log(&format!("BiggerStreamPreview does nothing: {e}")),
     }
     match relative_time::install(&m, slide) {
         Ok(()) => log("hooked relative times: DontRoundMyTimestamps can round them down"),
@@ -791,7 +812,11 @@ fn install_hooks() {
         Ok(()) => {
             log("hooked profiles: ReviewDB can add its card");
             // Its row goes in with the same hooks.
-            match connections::install(&m, slide) {
+            match dearrow::install(&m, slide) {
+        Ok(()) => log("hooked embeds: Dearrow can draw other titles and thumbnails"),
+        Err(e) => log(&format!("Dearrow does nothing: {e}")),
+    }
+    match connections::install(&m, slide) {
                 Ok(()) => log("connections: found Discord's icons and addresses for ShowConnections"),
                 Err(e) => log(&format!("ShowConnections: no icons on profiles: {e}")),
             }

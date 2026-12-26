@@ -31,6 +31,7 @@ pub fn all() -> Vec<Tweak> {
         Tweak { name: "GifPaste", description: "Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly sending it", category: Category::Chat, vencord: "gifPaste", id: "gif-paste" },
         Tweak { name: "ForceOwnerCrown", description: "Force the owner crown next to usernames even if the server is large.", category: Category::Appearance, vencord: "forceOwnerCrown", id: "owner-crown" },
         Tweak { name: "MutualGroupDMs", description: "Shows mutual group dms in profiles", category: Category::Utility, vencord: "mutualGroupDMs", id: "mutual-group-dms" },
+        Tweak { name: "BiggerStreamPreview", description: "This plugin allows you to enlarge stream previews", category: Category::Utility, vencord: "biggerStreamPreview", id: "bigger-stream-preview" },
     ]
 }
 
@@ -131,8 +132,8 @@ pub fn numbers() -> Vec<TweakNumber> {
             key: "reactionCount", title: "Reaction Count", help: "Number of reactions (0-42)", kind: OptKind::Text("5"), prefix: "quick-reactions-", range: (0, 42), default: 5,
         },
         TweakNumber {
-            name: "NotificationVolume", description: "Plays notification, call and other app sounds quieter", category: Category::Utility, vencord: "notificationVolume",
-            key: "value", title: "Volume", help: "How loud app sounds play, from 0 to 100 percent", kind: OptKind::Number(50.0), prefix: "sound-volume-", range: (0, 100), default: 50,
+            name: "NotificationVolume", description: "Save your ears and set a separate volume for notifications and in-app sounds", category: Category::Utility, vencord: "notificationVolume",
+            key: "notificationVolume", title: "Notification Volume", help: "Notification volume (0-100)", kind: OptKind::Text("100"), prefix: "sound-volume-", range: (0, 100), default: 100,
         },
     ]
 }
@@ -147,7 +148,7 @@ mod tests {
         assert_eq!(v.id(35.4), "sound-volume-35");
         assert_eq!(v.id(400.0), "sound-volume-100");
         assert_eq!(v.id(-3.0), "sound-volume-0");
-        assert_eq!(v.id(f64::NAN), "sound-volume-50");
+        assert_eq!(v.id(f64::NAN), "sound-volume-100");
         let q = &numbers()[0];
         assert_eq!([0.0, 5.0, 99.0, f64::NAN].map(|n| q.id(n)), ["quick-reactions-0", "quick-reactions-5", "quick-reactions-42", "quick-reactions-5"]);
     }

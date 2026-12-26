@@ -173,7 +173,7 @@ unsafe fn text(d: &Discord, text: &str) -> Option<Text> { unsafe {
 
 /// A picture's file name and type, from its address.
 fn file(url: &str) -> (&str, &'static str) {
-    let name = if url.starts_with("data:") { "icon.png" } else { url.split('?').next().and_then(|u| u.rsplit('/').next()).filter(|n| !n.is_empty()).unwrap_or("image.png") };
+    let name = if url.starts_with("data:image/jpeg") { "image.jpg" } else if url.starts_with("data:") { "icon.png" } else { url.split('?').next().and_then(|u| u.rsplit('/').next()).filter(|n| !n.is_empty()).unwrap_or("image.png") };
     (name, match name.rsplit('.').next() { Some("webp") => "image/webp", Some("jpg" | "jpeg") => "image/jpeg", Some("gif") => "image/gif", _ => "image/png" })
 }
 
@@ -221,6 +221,7 @@ mod tests {
         assert_eq!(file("https://cdn.discordapp.com/icons/1/abc.webp?size=1024&animated=true"), ("abc.webp", "image/webp"));
         assert_eq!(file("https://cdn.discordapp.com/icons/1/abc.jpg?size=1024"), ("abc.jpg", "image/jpeg"));
         assert_eq!(file("data:image/png;base64,iVBO/w"), ("icon.png", "image/png"));
+        assert_eq!(file("data:image/jpeg;base64,/9j/"), ("image.jpg", "image/jpeg"));
     }
 
     #[test]

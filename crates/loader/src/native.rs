@@ -580,7 +580,7 @@ const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "Clea
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "NoProfileThemes", "MemberCount", "MutualGroupDMs"];
+    "ShowConnections", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1168,7 +1168,7 @@ impl Host for NativeHost {
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         // The hooks go in after the plugins start; where one is refused the log says so.
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || crate::show_name::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || new_accounts(id).is_some()) { return Err(NOT_YET.into()); }
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || new_accounts(id).is_some()) { return Err(NOT_YET.into()); }
         let h = self.grant();
         self.tweaks.insert(h.0, id.to_string());
         if !self.quiet { set_tweak(id, true); }
@@ -1728,18 +1728,27 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("member-count-list", |on| crate::member_count::set(crate::member_count::IN_LIST, on)),
     ("member-count-voice", |on| crate::member_count::set(crate::member_count::IN_VOICE, on)),
     ("mutual-group-dms", crate::mutual_groups::set),
+    ("call-timer", |on| crate::call_timer::set(&crate::call_timer::ON, on)),
+    ("call-timer-human", |on| crate::call_timer::set(&crate::call_timer::HUMAN, on)),
+    ("call-timer-card", |on| crate::call_timer::set(&crate::call_timer::CARD_ON, on)),
+    ("bigger-stream-preview", crate::stream_preview::set),
 ];
 
 /// The number in MoreQuickReactions' tweak.
 fn quick_reactions(id: &str) -> Option<u8> { id.strip_prefix("quick-reactions-")?.parse().ok() }
+/// The percentage in NotificationVolume's.
+fn sound_volume(id: &str) -> Option<u8> { id.strip_prefix("sound-volume-")?.parse().ok() }
 /// The days in AccountAge's.
 fn new_accounts(id: &str) -> Option<u64> { id.strip_prefix("account-age-new-")?.parse().ok() }
 
 fn set_tweak(id: &str, on: bool) {
     if let Some(n) = quick_reactions(id) { return crate::quick_reactions::set(on.then_some(n)); }
+    if let Some(p) = sound_volume(id) { return crate::sound_volume::set(on.then_some(p)); }
     if let Some(s) = crate::show_name::settings(id) { return crate::show_name::set(on.then_some(s)); }
     if crate::name_line::set(id, on) { return; }
     if let Some(s) = crate::connections::settings(id) { return crate::connections::set(on.then_some(s)); }
+    if let Some(s) = crate::blur_nsfw::settings(id) { return crate::blur_nsfw::set(on.then_some(s)); }
+    if let Some(s) = crate::dearrow::settings(id) { return crate::dearrow::set(on.then_some(s)); }
     if let Some(days) = new_accounts(id) { return crate::account_age::set_new_days(if on { days } else { 0 }); }
     if let Some((_, set)) = TWEAKS.iter().find(|(t, _)| *t == id) { set(on); }
 }
@@ -2425,9 +2434,9 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
-            "CustomRPC", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "GameActivityToggle", "GifPaste", "LoadingQuotes", "MemberCount", "MessageClickActions",
-            "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoTypingAnimation",
+        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
+            "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "GameActivityToggle", "GifPaste", "LoadingQuotes", "MemberCount", "MessageClickActions",
+            "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoTypingAnimation", "NotificationVolume",
             "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "QuickMention", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB",
             "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "TextReplace",
             "Translate", "TypingIndicator", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ViewIcons", "ViewRaw", "WhoReacted"]);

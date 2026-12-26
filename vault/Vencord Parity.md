@@ -78,9 +78,9 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | betterSettings | 🔒 Blocked | Disable the crossfade animation | needs a hook Vinny doesn't have yet |
 | betterUploadButton | 🔒 Blocked | Upload with a single click, open menu with right click | needs a hook Vinny doesn't have yet |
 | betterYoutubeEmbeds | 🔒 Blocked | Restore videos blocked from displaying in Discord, for example by UMG | needs a hook Vinny doesn't have yet |
-| biggerStreamPreview | ✅ Vinny | This plugin allows you to enlarge stream previews | ported, doesn't run yet: needs hooks |
-| blurNsfw | ✅ Vinny | Blur Amount (in pixels) | ported, doesn't run yet: needs hooks |
-| callTimer | ✅ Vinny | The timer format. This can be any valid moment.js format | ported, doesn't run yet: needs hooks |
+| biggerStreamPreview | ✅ Vinny | This plugin allows you to enlarge stream previews | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
+| blurNsfw | ✅ Vinny | Blur Amount (in pixels) | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
+| callTimer | ✅ Vinny | The timer format. This can be any valid moment.js format | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
 | characterCounter | 🔒 Blocked | Enable yellow/red colouring as you get closer to the character limit | needs a hook Vinny doesn't have yet |
 | clearURLs | ✅ Vinny | Automatically removes tracking elements from URLs you send | works natively (sends and edits), with the ClearURLs project's full rule list shipped in Vinny (2026-12-18); 30 reference links give the same result as Vencord's code |
 | clientTheme | 🔒 Blocked | Recreation of the old client theme experiment. Add a color to your Discord client theme | needs a hook Vinny doesn't have yet |
@@ -94,7 +94,7 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | customCommands | 🔒 Blocked | Whether the response should only be visible to you | needs a hook Vinny doesn't have yet |
 | customIdle | 🔒 Blocked | Minutes before Discord goes idle (0 to disable auto-idle) | needs a hook Vinny doesn't have yet. Lead (2026-12-24): Discord's 10 minutes are the constant 600000 ms at `+0xbc12a30`, `+0xbc136d4`, `+0xbc13d80` and `+0xbb436d0` ([[Research/Easy Ports - Quotes and Calls]]) |
 | customRPC | ✅ Vinny | Add a fully customisable Rich Presence (Game status) to your Discord profile | works natively: Discord's own `discord-ipc` socket; all settings incl. Streaming, Reset all. No profiles (owner's choice) |
-| dearrow | ✅ Vinny | Hides the Dearrow button from YouTube embeds | ported, doesn't run yet: needs hooks. Handing Discord an updated message (`Effect::Enqueue`) works since 2026-12-19 |
+| dearrow | ✅ Vinny | Hides the Dearrow button from YouTube embeds | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
 | decor | 🔒 Blocked | Create and use your own custom avatar decorations, or pick your favorite from the presets. | needs a hook Vinny doesn't have yet |
 | devCompanion | ⛔ N/A | Whether to notify when Dev Companion has automatically connected. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | directFileDownload | 🔒 Blocked | Directly download files from Discord instead of opening them in the browser | plugins can't write files outside their own storage; OpenUrl would open the browser, which is what this avoids |
@@ -152,7 +152,7 @@ The plugins that came after this audit (2026-12-22 to 2026-12-24) have their dif
 | noReplyMention | ✅ Vinny | Behaviour | ported, runs ([[Research/Message Plugins]]) |
 | noServerEmojis | 🔒 Blocked | The types of emojis to show in the autocomplete menu. | needs a hook Vinny doesn't have yet |
 | noSystemBadge | ⛔ N/A | Disables the taskbar and system tray unread count badge. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| notificationVolume | ✅ Vinny | Notification volume | ported, doesn't run yet: needs hooks |
+| notificationVolume | ✅ Vinny | Notification volume | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
 | noTypingAnimation | ✅ Vinny | Disables the CPU-intensive typing dots animation | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
 | noUnblockToJump | 🔒 Blocked | Allows you to jump to messages of blocked or ignored users and likely spammers without unb | needs a hook Vinny doesn't have yet |
 | oneko | 🔒 Blocked | cat follow mouse (real) | needs a hook Vinny doesn't have yet |

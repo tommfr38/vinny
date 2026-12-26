@@ -36,6 +36,7 @@ fn item(id: &'static str, label: impl Into<String>, icon: Option<u16>, fx: Vec<E
 
 pub fn lines(s: &MenuSubject, props: Props) -> Lines {
     let mut out = Lines::default();
+    out.early.extend(crate::stream_preview::lines(s));
     if USER_URLS.load(Ordering::Relaxed) && s.kind == MenuKind::User && let Some(id) = s.user_id {
         out.early.push((Place::End, vec![item("vc-copy-user-url", "Copy User URL", Some(icons::LINK), vec![Effect::Copy(copy_user_urls::user_url(id))])]));
     }

@@ -1,100 +1,88 @@
-//! Dearrow (port of Vencord's): replaces clickbait YouTube titles and thumbnails
-//! in embeds with community ones from DeArrow (dearrow.ajay.app).
-//! Applies to messages that arrive while Discord is open.
-
-use std::cell::RefCell;
-use std::collections::HashSet;
+//! Dearrow (port of Vencord's): YouTube embeds get the title and thumbnail people chose on
+//! DeArrow (dearrow.ajay.app). What DeArrow's answer means is decided here; asking for it and
+//! drawing it is the loader's (`dearrow.rs`). The message itself is never changed.
 
 use serde_json::Value;
 
-use crate::core::{Category, Config, Ctx, Effect, Opt, OptKind, Plugin, Rewrite, ThenFx};
+use crate::core::{Category, Config, Ctx, Opt, OptKind, Plugin};
 
-/// The video id in a YouTube link.
-pub fn video_id(url: &str) -> Option<String> {
-    let rest = url.split("://").nth(1).unwrap_or(url);
-    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
-    let host = host.trim_start_matches("www.").trim_start_matches("m.");
-    let id = match host {
-        "youtu.be" => path.split(['?', '&', '/', '#']).next(),
-        "youtube.com" | "music.youtube.com" => {
-            if let Some(q) = path.strip_prefix("watch?").or_else(|| path.split_once("watch?").map(|x| x.1)) {
-                q.split('&').find_map(|kv| kv.strip_prefix("v="))
-            } else {
-                path.strip_prefix("shorts/").or_else(|| path.strip_prefix("embed/")).or_else(|| path.strip_prefix("live/")).and_then(|p| p.split(['?', '/', '#']).next())
-            }
-        }
-        _ => None,
-    }?;
-    let id = id.split('#').next()?;
-    (id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')).then(|| id.to_string())
+/// The options as one tweak: `dearrow:<button>:<titles>:<thumbnails>:<by default>`, each 0 or 1.
+fn tweak(cfg: &Config) -> String {
+    let what = cfg.str("replaceElements");
+    let bits = [!cfg.bool("hideButton"), what != "thumbnails", what != "titles", cfg.bool("dearrowByDefault")];
+    format!("dearrow:{}", bits.map(|b| if b { "1" } else { "0" }).join(":"))
 }
 
-fn trusted(v: &Value) -> bool {
-    v.get("original").and_then(Value::as_bool) != Some(true)
-        && (v.get("votes").and_then(Value::as_i64).unwrap_or(-1) >= 0 || v.get("locked").and_then(Value::as_bool) == Some(true))
+/// The video in the address of an embed's player, as Vencord finds it:
+/// `/https:\/\/www\.youtube\.com\/embed\/([a-zA-Z0-9_-]{11})/`.
+pub fn video_id(player: &str) -> Option<&str> {
+    const PLAYER: &str = "https://www.youtube.com/embed/";
+    player.match_indices(PLAYER).find_map(|(at, _)| {
+        let id = player.get(at + PLAYER.len()..at + PLAYER.len() + 11)?;
+        id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_').then_some(id)
+    })
 }
 
-/// DeArrow's answer → (new title, new thumbnail url).
-pub fn branding(id: &str, body: &str) -> (Option<String>, Option<String>) {
-    let Ok(v) = serde_json::from_str::<Value>(body) else { return (None, None) };
-    let title = v.get("titles").and_then(|t| t.get(0)).filter(|t| trusted(t)).and_then(|t| t.get("title")?.as_str())
-        // DeArrow marks "don't auto-format this word" with a leading '>'.
-        .map(|t| t.split(' ').map(|w| w.strip_prefix('>').filter(|r| !r.is_empty()).unwrap_or(w)).collect::<Vec<_>>().join(" "));
-    let thumb = v.get("thumbnails").and_then(|t| t.get(0)).filter(|t| trusted(t)).and_then(|t| t.get("timestamp")?.as_f64())
-        .map(|ts| format!("https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID={id}&time={ts}"));
-    (title, thumb)
+/// Where DeArrow is asked about a video. Only its id is told.
+pub fn question(video: &str) -> String { format!("https://sponsor.ajay.app/api/branding?videoID={video}") }
+
+/// What DeArrow has for a video: at least one of the two.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Branding {
+    pub title: Option<String>,
+    /// The picture's address.
+    pub thumbnail: Option<String>,
 }
 
-/// The embeds with DeArrow's title/thumbnail applied to embed `index`.
-pub fn apply(embeds: &[Value], index: usize, title: Option<String>, thumb: Option<String>) -> Option<Vec<Value>> {
-    if title.is_none() && thumb.is_none() { return None; }
-    let mut out = embeds.to_vec();
-    let e = out.get_mut(index)?;
-    if let Some(t) = title { e["title"] = Value::String(t); }
-    if let Some(u) = thumb {
-        let mut t = serde_json::Map::new();
-        t.insert("url".into(), Value::String(u));
-        e["thumbnail"] = Value::Object(t);
+/// DeArrow's answer, by Vencord's rules: the first title if it isn't voted down, the first
+/// thumbnail if it isn't voted down and isn't YouTube's own. A title may be the original one:
+/// Vencord takes that too.
+pub fn branding(video: &str, status: u16, body: &str) -> Option<Branding> {
+    if !(200..300).contains(&status) { return None; }
+    let answer: Value = serde_json::from_str(body).ok()?;
+    let first = |list: &str| answer.get(list)?.get(0).filter(|f| f["votes"].as_f64().is_some_and(|v| v >= 0.0));
+    let title = first("titles").and_then(|t| t["title"].as_str()).map(shown_title);
+    let thumbnail = first("thumbnails").filter(|t| t["original"].as_bool() != Some(true))
+        .map(|t| format!("https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID={video}&time={}", t["timestamp"]));
+    (title.is_some() || thumbnail.is_some()).then_some(Branding { title, thumbnail })
+}
+
+/// DeArrow marks a word that must keep its capitals with a `>`: `/(^|\s)>(\S)/g` becomes `$1$2`.
+fn shown_title(title: &str) -> String {
+    let mut out = String::with_capacity(title.len());
+    let mut chars = title.chars().peekable();
+    let mut fresh = true;
+    while let Some(c) = chars.next() {
+        let kept = match chars.peek() {
+            // The one after it is taken with it, even another `>`.
+            Some(next) if fresh && c == '>' && !next.is_whitespace() => chars.next().unwrap_or(c),
+            _ => c,
+        };
+        out.push(kept);
+        fresh = kept.is_whitespace();
     }
-    Some(out)
+    out
 }
 
-#[derive(Default)]
-pub struct Dearrow { done: RefCell<HashSet<String>> }
+pub struct Dearrow;
 
 impl Plugin for Dearrow {
     fn name(&self) -> &'static str { "Dearrow" }
-    fn description(&self) -> &'static str { "Replaces clickbait YouTube titles and thumbnails with DeArrow's" }
-    fn category(&self) -> Category { Category::Appearance }
+    fn description(&self) -> &'static str { "Makes YouTube embed titles and thumbnails less sensationalist, powered by Dearrow" }
+    fn category(&self) -> Category { Category::Utility }
     fn vencord(&self) -> Option<&'static str> { Some("dearrow") }
     fn options(&self) -> Vec<Opt> {
         vec![
-            Opt { key: "titles", title: "Replace titles", description: "", kind: OptKind::Bool(true) },
-            Opt { key: "thumbnails", title: "Replace thumbnails", description: "", kind: OptKind::Bool(true) },
+            Opt { key: "hideButton", title: "Hide Button", description: "Hides the Dearrow button from YouTube embeds", kind: OptKind::Bool(false) },
+            Opt { key: "replaceElements", title: "Replace Elements", description: "Choose which elements of the embed will be replaced", kind: OptKind::Select {
+                options: &[("everything", "Everything (Titles & Thumbnails)"), ("titles", "Titles"), ("thumbnails", "Thumbnails")], default: "everything",
+            } },
+            Opt { key: "dearrowByDefault", title: "Dearrow By Default", description: "Dearrow videos automatically", kind: OptKind::Bool(true) },
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
-        ctx.require_events()?;
-        ctx.rewrite(0, "MESSAGE_CREATE")?;
-        ctx.rewrite(1, "MESSAGE_UPDATE")
-    }
-    fn stop(&mut self) { self.done.borrow_mut().clear(); }
-    fn on_rewrite(&self, _: u16, _: &str, d: &Value, me: Option<u64>, cfg: &Config) -> Rewrite {
-        let (Some(id), Some(channel)) = (d.get("id").and_then(Value::as_str), d.get("channel_id").and_then(Value::as_str)) else { return Rewrite::keep() };
-        let Some(embeds) = d.get("embeds").and_then(Value::as_array) else { return Rewrite::keep() };
-        let Some((index, video)) = embeds.iter().enumerate().find_map(|(i, e)| Some((i, video_id(e.get("url")?.as_str()?)?))) else { return Rewrite::keep() };
-        // One lookup per message; our own update comes back through here too.
-        if !self.done.borrow_mut().insert(id.to_string()) { return Rewrite::keep() }
-        let url = format!("https://sponsor.ajay.app/api/branding?videoID={video}");
-        let (titles, thumbs) = (cfg.bool("titles"), cfg.bool("thumbnails"));
-        let (id, channel, embeds) = (id.to_string(), channel.to_string(), embeds.clone());
-        let then = ThenFx::new(move |status, body| {
-            if status != 200 { return vec![]; }
-            let (title, thumb) = branding(&video, body);
-            let Some(new) = apply(&embeds, index, title.filter(|_| titles), thumb.filter(|_| thumbs)) else { return vec![] };
-            vec![Effect::Enqueue { account: me, event: "MESSAGE_UPDATE".into(), data: serde_json::json!({ "id": id, "channel_id": channel, "embeds": new }) }]
-        });
-        Rewrite { later: vec![Effect::Fetch { url, then }], ..Rewrite::default() }
+        let id = tweak(ctx.config);
+        ctx.tweak(&id)
     }
 }
 
@@ -103,38 +91,51 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    const ID: &str = "dQw4w9WgXcQ";
+
     #[test]
-    fn video_ids() {
-        for u in ["https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1", "https://youtu.be/dQw4w9WgXcQ?si=x", "https://youtube.com/shorts/dQw4w9WgXcQ", "https://m.youtube.com/watch?feature=x&v=dQw4w9WgXcQ"] {
-            assert_eq!(video_id(u).as_deref(), Some("dQw4w9WgXcQ"), "{u}");
+    fn only_the_players_address_names_a_video() {
+        assert_eq!(video_id("https://www.youtube.com/embed/dQw4w9WgXcQ"), Some(ID));
+        assert_eq!(video_id("https://www.youtube.com/embed/dQw4w9WgXcQ?start=5"), Some(ID));
+        for no in ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/embed/short",
+            "https://www.youtube.com/embed/dQw4w9WgXc!", "https://www.youtube.com/embed/dQw4w9WgX\u{e9}", "http://www.youtube.com/embed/dQw4w9WgXcQ", ""] {
+            assert_eq!(video_id(no), None, "{no}");
         }
-        assert_eq!(video_id("https://example.com/watch?v=dQw4w9WgXcQ"), None);
-        assert_eq!(video_id("https://youtu.be/short"), None);
     }
 
     #[test]
-    fn branding_and_apply() {
-        let body = r#"{"titles":[{"title":"A >NASA talk","original":false,"votes":2,"locked":false}],"thumbnails":[{"timestamp":12.5,"original":false,"votes":0}]}"#;
-        let (t, th) = branding("dQw4w9WgXcQ", body);
-        assert_eq!(t.as_deref(), Some("A NASA talk"));
-        assert_eq!(th.as_deref(), Some("https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=dQw4w9WgXcQ&time=12.5"));
-        assert_eq!(branding("x", r#"{"titles":[{"title":"bad","original":false,"votes":-1}]}"#), (None, None), "downvoted");
-        let embeds = vec![json!({"url": "u", "title": "YOU WON'T BELIEVE"})];
-        assert_eq!(apply(&embeds, 0, t, None).unwrap()[0]["title"], "A NASA talk");
+    fn trusts_what_vencord_trusts() {
+        let of = |title: Value, thumbnail: Value| branding(ID, 200, &json!({"titles": [title], "thumbnails": [thumbnail]}).to_string());
+        let title = |votes: i64, original: bool| json!({"title": "A >NASA talk", "votes": votes, "original": original, "locked": false});
+        let thumb = |votes: i64, original: bool| json!({"timestamp": 12.5, "votes": votes, "original": original});
+        let picture = Some("https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=dQw4w9WgXcQ&time=12.5".to_string());
+        assert_eq!(of(title(0, false), thumb(0, false)), Some(Branding { title: Some("A NASA talk".into()), thumbnail: picture.clone() }));
+        assert_eq!(of(title(-1, false), thumb(3, false)), Some(Branding { title: None, thumbnail: picture }));
+        assert_eq!(of(title(2, true), thumb(2, true)), Some(Branding { title: Some("A NASA talk".into()), thumbnail: None }), "an original title counts");
+        assert_eq!(of(title(-1, false), thumb(-1, false)), None);
+        assert_eq!(of(json!({"title": "x", "votes": -1, "locked": true}), json!(null)), None, "locked says nothing");
     }
 
     #[test]
-    fn schedules_one_lookup_per_message() {
-        let owned = Dearrow::default();
-        let p: &dyn Plugin = &owned;
-        let cfg = Config::new(&p.options(), None);
-        let msg = json!({"id": "1", "channel_id": "2", "embeds": [{"url": "https://youtu.be/dQw4w9WgXcQ", "title": "CLICKBAIT"}]});
-        let r = p.on_rewrite(0, "MESSAGE_UPDATE", &msg, None, &cfg);
-        let [Effect::Fetch { url, then }] = &r.later[..] else { panic!("{r:?}") };
-        assert_eq!(url, "https://sponsor.ajay.app/api/branding?videoID=dQw4w9WgXcQ");
-        let fx = (then.0)(200, r#"{"titles":[{"title":"Honest title","original":false,"votes":0}],"thumbnails":[]}"#);
-        assert_eq!(fx, vec![Effect::Enqueue { account: None, event: "MESSAGE_UPDATE".into(), data: json!({"id": "1", "channel_id": "2", "embeds": [{"url": "https://youtu.be/dQw4w9WgXcQ", "title": "Honest title"}]}) }]);
-        assert!(p.on_rewrite(0, "MESSAGE_UPDATE", &msg, None, &cfg).later.is_empty(), "not again");
-        assert!(p.on_rewrite(0, "MESSAGE_CREATE", &json!({"id": "3", "channel_id": "2", "embeds": [{"url": "https://e.com"}]}), None, &cfg).later.is_empty());
+    fn no_answer_changes_nothing() {
+        let good = r#"{"titles":[{"title":"x","votes":0}],"thumbnails":[]}"#;
+        assert!(branding(ID, 200, good).is_some() && branding(ID, 404, good).is_none() && branding(ID, 0, good).is_none());
+        assert_eq!(branding(ID, 200, r#"{"titles":[],"thumbnails":[]}"#), None);
+        assert_eq!(branding(ID, 200, "<html>"), None);
+    }
+
+    #[test]
+    fn the_mark_goes_as_vencords_pattern_takes_it() {
+        for (from, to) in [(">NASA talks", "NASA talks"), ("a >b\t>c", "a b\tc"), ("5 > 3", "5 > 3"), ("a>b", "a>b"), (">>x", ">x"), ("end >", "end >"), ("> x", "> x"), ("", "")] {
+            assert_eq!(shown_title(from), to, "{from}");
+        }
+    }
+
+    #[test]
+    fn options_go_into_the_tweak() {
+        let of = |saved: Value| tweak(&Config::new(&Dearrow.options(), Some(&saved)));
+        assert_eq!(of(json!({})), "dearrow:1:1:1:1", "Vencord's defaults");
+        assert_eq!(of(json!({"hideButton": true, "replaceElements": "titles", "dearrowByDefault": false})), "dearrow:0:1:0:0");
+        assert_eq!(of(json!({"replaceElements": "thumbnails"})), "dearrow:1:0:1:1");
     }
 }

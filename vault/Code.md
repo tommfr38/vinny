@@ -72,7 +72,7 @@ Offsets above are from the Development build; stable's come from the same string
 ## Running it
 `cargo xtask install`, then `~/Library/Application Support/Vinny/vinny`. Log: `~/Library/Application Support/Vinny/loader.log`. Settings: `storage.json` next to it.
 Voice: some accounts run it as a program of its own. The launcher links `Vinny.app/Contents/MacOS/discord_media` to Discord's `Discord Helper (Media Engine)`; without it voice is off there and Discord shows "installation is corrupt" ([[Log/2026-12-25]]).
-59 of 70 plugins are available (`vinny plugins` lists them). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
+64 of 70 plugins are available (`vinny plugins` lists them). NewGuildSettings needs Discord API support. `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
 
 Settings are changed in Discord (Plugins page popups) or with the `vinny` command. The loader polls for changes every two seconds and preserves unrelated plugins’ state.
 

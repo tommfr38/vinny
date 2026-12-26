@@ -646,7 +646,7 @@ pub(crate) struct Rich { pub id: &'static str, pub label: String, pub icon: Opti
 /// Where lines go in a menu, as Vencord's plugins say it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Place {
-    /// `children.push(item)`: after everything, with a separator, but none between two of these.
+    /// `children.push(item)`: after everything, with a separator, but none between two of these. One that brings its own separator always has it.
     End,
     /// `children.splice(-1, 0, group)`: a group of their own before the last one.
     BeforeLast,
@@ -664,7 +664,7 @@ pub(crate) enum Place {
     OneBefore(&'static str),
 }
 
-/// Discord's icons these items use: `Link`, `Image`, `Copy`, `MagnifyingGlass`, `AngleBrackets`, the box with an arrow, `PrivacyAndSafety` and `CircleInformation`.
+/// Discord's icons these items use: `Link`, `Image`, `Copy`, `MagnifyingGlass`, `AngleBrackets`, the box with an arrow, `PrivacyAndSafety`, `CircleInformation` and `ScreenArrow`.
 pub(crate) mod icons {
     pub const LINK: u16 = 0x17e;
     pub const IMAGE: u16 = 0x164;
@@ -674,6 +674,7 @@ pub(crate) mod icons {
     pub const OPEN_EXTERNAL: u16 = super::OPEN_EXTERNAL;
     pub const SAFETY: u16 = 0x200;
     pub const INFO: u16 = 0x7b;
+    pub const SCREEN: u16 = 0x221;
 }
 
 /// The two closures behind the `Rc`s Discord holds: a line's click, a submenu's content.
@@ -767,7 +768,7 @@ fn name_entry(item: &mut Item, at: usize, id: &'static str, icon: Option<u16>) {
 
 /// Whether an item was pushed after the menu's groups by a plugin ([`Place::End`]): such items
 /// are each a child of the menu, not a group.
-fn pushed(item: u64) -> bool { item_id(item).is_some_and(|id| id.starts_with("vc-") || MenuOpener::ALL.iter().any(|o| o.id() == id)) }
+fn pushed(item: u64) -> bool { item_id(item).is_some_and(|id| id.starts_with("vc-") || id == crate::stream_preview::ID || MenuOpener::ALL.iter().any(|o| o.id() == id)) }
 
 /// Puts `lines` into the `Vec<MenuItem>` a builder returned at `out`; how many items went in.
 ///
@@ -789,7 +790,7 @@ unsafe fn add_with(f: &Fns, out: u64, place: Place, lines: &[Line]) -> usize { u
     let last = || if pushed(at(len - 1)) { len - 1 } else { (0..len).rev().find(|&i| is_sep(i) || pushed(at(i))).map_or(0, |i| i + 1) };
     // The index, and whether separators go before and after.
     let (to, before, after) = match place {
-        Place::End => (len, !pushed(at(len - 1)), false),
+        Place::End => (len, !pushed(at(len - 1)) && !matches!(lines[0], Line::Separator), false),
         Place::BeforeLastItem if copy_id().is_some() => (group_end(copy_id().unwrap_or(0)) - 1, false, false),
         Place::GroupOrBeforeLast(id) if let Some(i) = find(id) => (group_end(i), false, false),
         Place::BeforeLast | Place::BeforeLastItem | Place::GroupOrBeforeLast(_) => { let i = last(); (i, i > 0 && !is_sep(i - 1), true) }

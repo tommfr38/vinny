@@ -4,7 +4,6 @@ pub mod account_age;
 pub mod anonymise_file_names;
 pub mod better_folders;
 pub mod better_sessions;
-pub mod bigger_stream_preview;
 pub mod blur_nsfw;
 pub mod call_timer;
 pub mod clear_urls;
@@ -71,8 +70,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(shiki_codeblocks::ShikiCodeblocks),
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown),
         Box::new(spotify_share_commands::SpotifyShareCommands::default()),
-        Box::new(bigger_stream_preview::BiggerStreamPreview::default()),
-        Box::new(call_timer::CallTimer::default()),
+        Box::new(call_timer::CallTimer),
         Box::new(game_activity_toggle::GameActivityToggle),
         Box::new(gif_provider_switcher::GifProviderSwitcher),
         Box::new(server_list_indicators::ServerListIndicators),
@@ -87,8 +85,8 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(user_messages_pronouns::UserMessagesPronouns),
         Box::new(fake_nitro::FakeNitro),
         Box::new(valid_user::ValidUser::default()),
-        Box::new(dearrow::Dearrow::default()),
-        Box::new(blur_nsfw::BlurNsfw::default()),
+        Box::new(dearrow::Dearrow),
+        Box::new(blur_nsfw::BlurNsfw),
         Box::new(no_profile_themes::NoProfileThemes),
         Box::new(new_guild_settings::NewGuildSettings::default()),
         Box::new(message_logger::MessageLogger::default()),

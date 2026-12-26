@@ -285,7 +285,7 @@ unsafe fn counted<'a>(start: u64, len: u64, how: Counted, skip: &'a [u64]) -> im
 ///
 /// # Safety
 /// `table` is one of Discord's tables with entries of `size`, and nobody writes to it meanwhile.
-unsafe fn entries(table: u64, size: u64) -> impl Iterator<Item = u64> { unsafe {
+pub(crate) unsafe fn entries(table: u64, size: u64) -> impl Iterator<Item = u64> { unsafe {
     let (control, mask, count) = (at::<u64>(table), at::<u64>(table + 8), at::<u64>(table + 0x18));
     // An empty one has no memory of its own.
     let slots = if count == 0 || control == 0 || !mask.wrapping_add(1).is_power_of_two() || mask >= 1 << 24 { 0 } else { mask + 1 };

@@ -36,7 +36,7 @@ const OLD_TWITTER: Range = (0x9976870, 0x99769e0, 0xb0f1daba9a49bc58);
 const TABLES: [Range; 2] = [(0x923577c, 0x9235e40, 0xfdc584f74dba76ec), (0x9235e40, 0x9236520, 0x858cd060ca6b8489)];
 /// Not called: a style's fields by name (the cursor is one byte at `+0x27d`), and the cursor's
 /// number made into macOS' (5: the pointing hand).
-const CURSOR: [Range; 2] = [(0xaa3e2fc, 0xaa3ed1c, 0xf579aacef6e596c8), (0x9f4789c, 0x9f47ee4, 0x759623184739ad7e)];
+pub(crate) const CURSOR: [Range; 2] = [(0xaa3e2fc, 0xaa3ed1c, 0xf579aacef6e596c8), (0x9f4789c, 0x9f47ee4, 0x759623184739ad7e)];
 const CALLED: [Range; 5] = [ADDRESS, ICON, LEGACY, OLD_TWITTER, STRING];
 
 /// In a profile's view: 2 until it is loaded, then the accounts' list (pointer, count).

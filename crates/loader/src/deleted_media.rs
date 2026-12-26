@@ -201,7 +201,7 @@ const NO_SATURATION: u8 = 1;
 /// The effect's saturation.
 const SATURATION: u64 = 0x78;
 /// Window fields.
-const ENTITY_STACK: u64 = 0x2e38;
+pub(crate) const ENTITY_STACK: u64 = 0x2e38;
 const MOUSE: u64 = 0x42e0;
 /// Saturation while hovered: full colour to the eye, still the effect path
 /// (the wrapper's prepaint read the wrapper's own saturation, 0, and chose
@@ -224,7 +224,7 @@ const LATE: Duration = Duration::from_millis(100);
 
 /// CSS `cubic-bezier(x1, y1, x2, y2)` at time `x` (0..=1): the curve's `t` with
 /// x(t) = x (x(t) only grows, as CSS requires x1, x2 in 0..=1), then y(t).
-fn cubic_bezier(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
+pub(crate) fn cubic_bezier(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
     if x.is_nan() || x <= 0.0 { return 0.0; }
     if x >= 1.0 { return 1.0; }
     // 3a·t(1-t)² + 3b·t²(1-t) + t³ with a, b the control points' coordinates.
@@ -553,13 +553,13 @@ unsafe extern "C-unwind" fn set_id(handle: u64, id: *mut u64) -> u64 {
     set_gray(handle)
 }
 
-fn word(at: u64) -> Option<u64> {
+pub(crate) fn word(at: u64) -> Option<u64> {
     Some(u64::from_le_bytes(safe_read(at, 8)?.try_into().ok()?))
 }
 
 /// The innermost row on the window's entity stack: (App, row entity,
 /// innermost entity).
-fn painting_row(window: u64) -> Option<(u64, u64, u64)> {
+pub(crate) fn painting_row(window: u64) -> Option<(u64, u64, u64)> {
     let (ptr, len) = (word(window + ENTITY_STACK)?, word(window + ENTITY_STACK + 8)?);
     if ptr == 0 || len == 0 || len > 256 { return None; }
     let b = safe_read(ptr, (len * 8) as usize)?;
@@ -587,11 +587,11 @@ struct Spot { rect: [f32; 4], app: u64, row: u64, view: u64, at: Instant }
 static SPOTS: Mutex<Vec<Spot>> = Mutex::new(Vec::new());
 static WINDOW: AtomicU64 = AtomicU64::new(0);
 
-fn inside(r: [f32; 4], p: (f32, f32)) -> bool {
+pub(crate) fn inside(r: [f32; 4], p: (f32, f32)) -> bool {
     p.0 >= r[0] && p.0 < r[0] + r[2] && p.1 >= r[1] && p.1 < r[1] + r[3]
 }
 
-fn mouse(window: u64) -> Option<(f32, f32)> {
+pub(crate) fn mouse(window: u64) -> Option<(f32, f32)> {
     let b = safe_read(window + MOUSE, 8)?;
     let x = f32::from_le_bytes(b[0..4].try_into().ok()?);
     let y = f32::from_le_bytes(b[4..8].try_into().ok()?);
@@ -629,7 +629,7 @@ extern "C" fn effect(_: u64, regs: *const [u64; 9]) {
 }
 
 /// A box (x, y, width, height; logical window pixels) that has a size.
-fn read_rect(at: u64) -> Option<[f32; 4]> {
+pub(crate) fn read_rect(at: u64) -> Option<[f32; 4]> {
     let b = safe_read(at, 16)?;
     let f = |i: usize| f32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap());
     let rect = [f(0), f(1), f(2), f(3)];
