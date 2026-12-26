@@ -65,7 +65,7 @@ const DENSITY_KEY: u64 = 0x19d4a388;
 const STATE: u64 = 0x4f8;
 const TOLD: u64 = 0x148;
 /// `Workspace`'s type id, in its Context.
-const WORKSPACE: [u64; 2] = [0x4ae0e8f979a64bb4, 0xeaf9cb88df5d46f9];
+pub(crate) const WORKSPACE: [u64; 2] = [0x4ae0e8f979a64bb4, 0xeaf9cb88df5d46f9];
 /// In the Workspace: its place model; in that: the client of the account it shows.
 const MODEL: u64 = 0xaf8;
 const CLIENT: u64 = 0xe0;

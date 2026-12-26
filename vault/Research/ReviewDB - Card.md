@@ -1,5 +1,6 @@
 # ReviewDB - Card
 
+Since 2026-12-26 ShowConnections' row goes in with the same two hooks, right before the card: [[Profile Plugins - Popout]].
 The "User Reviews" card on profiles, for [[ReviewDB]]. Discord stable 2.0.101989, offsets from the image base. Code: `crates/loader/src/review_card.rs`. Read from the frozen build only; **nothing here has been seen running yet**.
 [V] = read in the code, [G] = a guess.
 

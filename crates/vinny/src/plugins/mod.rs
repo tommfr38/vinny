@@ -22,7 +22,6 @@ pub mod member_count;
 pub mod message_click_actions;
 pub mod message_latency;
 pub mod message_logger;
-pub mod mutual_group_dms;
 pub mod new_guild_settings;
 pub mod no_blocked_messages;
 pub mod no_profile_themes;
@@ -30,7 +29,6 @@ pub mod no_reply_mention;
 pub mod permissions_viewer;
 pub mod pin_dms;
 pub mod plain_folder_icon;
-pub mod profiles;
 pub mod quick_mention;
 pub mod read_all_notifications;
 pub mod relationship_notifier;
@@ -78,15 +76,14 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(game_activity_toggle::GameActivityToggle),
         Box::new(gif_provider_switcher::GifProviderSwitcher),
         Box::new(server_list_indicators::ServerListIndicators),
-        Box::new(permissions_viewer::PermissionsViewer::default()),
-        Box::new(member_count::MemberCount::default()),
+        Box::new(permissions_viewer::PermissionsViewer),
+        Box::new(member_count::MemberCount),
         Box::new(message_latency::MessageLatency),
         Box::new(show_timeout_duration::ShowTimeoutDuration),
         Box::new(typing_indicator::TypingIndicator),
-        Box::new(mutual_group_dms::MutualGroupDms::default()),
         Box::new(read_all_notifications::ReadAllNotifications),
         Box::new(replace_google_search::ReplaceGoogleSearch),
-        Box::new(show_connections::ShowConnections::default()),
+        Box::new(show_connections::ShowConnections),
         Box::new(user_messages_pronouns::UserMessagesPronouns),
         Box::new(fake_nitro::FakeNitro),
         Box::new(valid_user::ValidUser::default()),

@@ -3,12 +3,16 @@
 use crate::arm64;
 
 pub const PATCH: usize = 16;
+pub const LDR_X16_8: u32 = 0x5800_0050; // ldr x16, #8
 pub const BR_X16: u32 = 0xd61f_0200;
 pub const BLR_X16: u32 = 0xd63f_0200;
 pub const B_12: u32 = 0x1400_0003; // b #12 (over an 8-byte literal)
 
 /// The trampoline code for the first 4 instructions of `target` (at address `pc`).
 pub fn relocate(code: &[u32; 4], pc: u64) -> Result<Vec<u32>, String> {
+    // Already hooked by Vinny: go on to that hook. A copy of its patch would load
+    // whatever stands behind the function's start by then, which is the new hook itself.
+    if code[..2] == [LDR_X16_8, BR_X16] { return Ok(code.to_vec()); }
     let mut out = Vec::new();
     let lit = |out: &mut Vec<u32>, ldr_reg: u32, value: u64| {
         out.extend([0x5800_0040 | ldr_reg, B_12, value as u32, (value >> 32) as u32]); // ldr xR, #8; b #12; .quad value

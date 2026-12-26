@@ -39,7 +39,7 @@ const FOCUS: Range = (0xaa1305c, 0xaa13210, 0x1fd214849ae38bda);
 /// Relied on, not called: how Discord gives a text box the keyboard, [`HANDLE`] bytes into its state.
 const BOX_FOCUS: Range = (0xa12e194, 0xa12e1a4, 0x73956cfbb1df3c03);
 /// (window, app) -> the window's session, or 0.
-const IN_WINDOW: Range = (0x95a0d48, 0x95a0e18, 0xccb03148d529fef4);
+pub(crate) const IN_WINDOW: Range = (0x95a0d48, 0x95a0e18, 0xccb03148d529fef4);
 /// (app, window) -> a text box's state that holds several lines. The same code as
 /// [`ui::new_input`]'s but for the call that says so.
 const NEW_LINES: Range = (0x47c27cc, 0x47c2a2c, 0x3695cefe5a400b6d);
@@ -60,7 +60,7 @@ const ALL: [Range; 16] = [FOCUS, BOX_FOCUS, IN_WINDOW, NAME_END, PROFILE, crate:
 /// In a text box's state: the focus handle's id.
 const HANDLE: u64 = 0x120;
 /// In gpui's Window: the id of what has the keyboard (its low half is 0 for nothing).
-const FOCUSED: u64 = 0x4348;
+pub(crate) const FOCUSED: u64 = 0x4348;
 /// In a text area: the placeholder (an `Option<SharedString>`), and how many lines tall it is (an
 /// `Option<u8>`: the tag, then the number).
 const AREA_WORDS: usize = 0x110;
@@ -575,7 +575,7 @@ unsafe fn focus(id: u64, window: u64, app: u64) {
 ///
 /// # Safety
 /// On Discord's UI thread, with a live window.
-unsafe fn session_of(window: u64, app: u64) -> Option<(Option<u64>, [u64; 2])> {
+pub(crate) unsafe fn session_of(window: u64, app: u64) -> Option<(Option<u64>, [u64; 2])> {
     let session = f::<unsafe extern "C-unwind" fn(u64, u64) -> u64>(IN_WINDOW)(window, app);
     // The name's first half is a number of Discord's own, not the account.
     let first = word((session != 0).then_some(session + SESSION_ACCOUNT)?)?;

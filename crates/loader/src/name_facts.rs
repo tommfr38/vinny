@@ -24,9 +24,9 @@ use crate::message_row::{f, Range};
 use crate::who_reacted::USER;
 
 /// (cache, server, user) -> the member, or 0.
-const MEMBER: Range = (0xca4d360, 0xca4d454, 0x93d8ffd42b3660a7);
+pub(crate) const MEMBER: Range = (0xca4d360, 0xca4d454, 0x93d8ffd42b3660a7);
 /// (cache, user) -> the nickname you gave a friend, or 0.
-const FRIEND: Range = (0xe1ea010, 0xe1ea10c, 0xb20195e5aaa014c8);
+pub(crate) const FRIEND: Range = (0xe1ea010, 0xe1ea10c, 0xb20195e5aaa014c8);
 /// (cache, server, user, now in ms) -> (1, until in ms) while the member is timed out.
 const TIMED_OUT: Range = (0xe1a4600, 0xe1a4654, 0xdf7f5ee5d7c02f17);
 /// (cache) -> Discord's language, an `Arc` that is the caller's. Asked with the lock held.
@@ -49,10 +49,10 @@ const RELIED: [Range; 6] = [
     (0x83052f0, 0x830542c, 0x57d72255d9598510),
 ];
 
-const USERS: u64 = 0x3a90;
-const USERNAME: u64 = 0x18;
-const DISPLAY_NAME: u64 = 0x30;
-const SERVER_NICK: u64 = 0x50;
+pub(crate) const USERS: u64 = 0x3a90;
+pub(crate) const USERNAME: u64 = 0x18;
+pub(crate) const DISPLAY_NAME: u64 = 0x30;
+pub(crate) const SERVER_NICK: u64 = 0x50;
 /// The start of a channel's record that is read: whether it has a server, and its id.
 const RECORD: usize = 0x10;
 const LONGEST: u64 = 512;
@@ -200,7 +200,7 @@ fn author(json: &str) -> Option<(u64, String, Option<String>)> {
 }
 
 /// A shared text: its pointer and length are at `at`.
-fn name(at: u64) -> Option<String> {
+pub(crate) fn name(at: u64) -> Option<String> {
     let b = safe_read(at, 0x10)?;
     shared_text(word(&b, 0)?, word(&b, 8)?, LONGEST).filter(|t| !t.is_empty())
 }

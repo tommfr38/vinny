@@ -231,6 +231,12 @@ pub(crate) fn root_of(window: u64, app: u64) -> Option<u64> {
     ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|r| r.0 == window && r.1 == app).map(|r| r.2)
 }
 
+/// Each window's root's Context as last drawn: the App, then the root's weak handle.
+static CONTEXTS: Mutex<Vec<(u64, [u64; 5])>> = Mutex::new(Vec::new());
+pub(crate) fn root_context(window: u64, app: u64) -> Option<[u64; 5]> {
+    CONTEXTS.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|c| c.0 == window && c.1[0] == app).map(|c| c.1)
+}
+
 /// The windows whose root has been drawn, each with its App. One may be gone.
 pub(crate) fn windows() -> Vec<(u64, u64)> { ROOTS.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|r| (r.0, r.1)).collect() }
 
@@ -327,6 +333,11 @@ impl Drop for Drawing {
 unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let drawing = Drawing::enter();
     let original: Root = unsafe { std::mem::transmute(at(ORIGINAL) as usize) };
+    if let Some(b) = vinny_hook::inline::safe_read(cx, 40) {
+        let words: [u64; 5] = std::array::from_fn(|i| u64::from_le_bytes(b[i * 8..i * 8 + 8].try_into().unwrap()));
+        let mut all = CONTEXTS.lock().unwrap_or_else(|e| e.into_inner());
+        match all.iter_mut().find(|c| c.0 == window) { Some(c) => c.1 = words, None => all.push((window, words)) }
+    }
     let ids = vinny_hook::inline::safe_read(cx, 16).map(|b| (u64::from_le_bytes(b[..8].try_into().unwrap()), u64::from_le_bytes(b[8..].try_into().unwrap())));
     if let Some((app, id)) = ids {
         let mut roots = ROOTS.lock().unwrap_or_else(|e| e.into_inner());
@@ -370,7 +381,11 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let reviews = ids.filter(|_| crate::review_dialog::draws_in(window)).map(|(app, _)| app);
     // ViewRaw's window (`raw_dialog.rs`).
     let raw = ids.filter(|_| crate::raw_dialog::draws_in(window)).map(|(app, _)| app);
-    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && reviews.is_none() && raw.is_none() { return element; }
+    // PermissionsViewer's window and popout (`permissions_dialog.rs`).
+    let permissions = ids.filter(|_| crate::permissions_dialog::draws_in(window)).map(|(app, _)| app);
+    // ServerInfo's window (`server_info_dialog.rs`).
+    let server = ids.filter(|_| crate::server_info_dialog::draws_in(window)).map(|(app, _)| app);
+    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && reviews.is_none() && raw.is_none() && permissions.is_none() && server.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();
         ui::style(&mut screen).cover().flex_column();
@@ -382,12 +397,14 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
         if let Some(app) = category { frames |= crate::category_dialog::draw(&mut screen, window, app); }
         if let Some(app) = reviews { frames |= crate::review_dialog::draw(&mut screen, window, app); }
         if let Some(app) = raw { frames |= crate::raw_dialog::draw(&mut screen, window, app); }
+        if let Some(app) = permissions { frames |= crate::permissions_dialog::draw(&mut screen, window, app); }
+        if let Some(app) = server { frames |= crate::server_info_dialog::draw(&mut screen, window, app); }
         if let Some((question, own, shown, still, _)) = question {
             ui::add_div(&mut screen, dialog(&question, own, shown));
             frames |= !still;
         }
         // The root is the view being drawn here.
-        if frames && let Some(app) = question.map(|q| q.4).or(drive).or(picker).or(translate).or(category).or(reviews).or(raw) { next_frame(window, app); }
+        if frames && let Some(app) = question.map(|q| q.4).or(drive).or(picker).or(translate).or(category).or(reviews).or(raw).or(permissions).or(server) { next_frame(window, app); }
         ui::finish(screen)
     }
 }

@@ -1,6 +1,6 @@
 # Vinny architecture
 
-How Vinny works today (2026-12-22, Discord stable 2.0.101989). File by file: [[Code]]. How to work on it: [[Master Prompt]].
+How Vinny works today (2026-12-26, Discord stable 2.0.102170). File by file: [[Code]]. How to work on it: [[Master Prompt]].
 
 Goal: what Vencord gives Electron users (curated plugins, themes, a settings section, safe updates), but for Phoenix. All native Rust, macOS on Apple Silicon, no Sunbird ([[Decisions]] D6, D12–D14, D18). Built in layers so the part that depends on Discord's build stays separate from the plugins.
 

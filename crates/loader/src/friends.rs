@@ -106,6 +106,11 @@ pub fn blocked(account: u64) -> HashSet<u64> {
     ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|a| a.get(&account)).map(|a| a.blocked.clone()).unwrap_or_default()
 }
 
+/// The friends of `account`, the people it has blocked and those it ignores.
+pub fn people(account: u64) -> [HashSet<u64>; 3] {
+    ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|a| a.get(&account)).map(|a| [a.friends.clone(), a.blocked.clone(), a.ignored.clone()]).unwrap_or_default()
+}
+
 /// Whether `account` has blocked `who`, and whether it ignores them.
 pub fn shut_out(account: u64, who: u64) -> (bool, bool) {
     ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|a| a.get(&account)).map_or((false, false), |a| (a.blocked.contains(&who), a.ignored.contains(&who)))

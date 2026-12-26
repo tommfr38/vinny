@@ -576,10 +576,11 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB", "NoBlockedMessages",
+const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB", "PermissionsViewer", "NoBlockedMessages",
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
-    "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
-    "NoReplyMention", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown"];
+    "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
+    "NoReplyMention", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
+    "ShowConnections", "NoProfileThemes", "MemberCount", "MutualGroupDMs"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1167,7 +1168,7 @@ impl Host for NativeHost {
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         // The hooks go in after the plugins start; where one is refused the log says so.
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || crate::show_name::settings(id).is_some() || crate::name_line::is_tweak(id) || new_accounts(id).is_some()) { return Err(NOT_YET.into()); }
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || crate::show_name::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || new_accounts(id).is_some()) { return Err(NOT_YET.into()); }
         let h = self.grant();
         self.tweaks.insert(h.0, id.to_string());
         if !self.quiet { set_tweak(id, true); }
@@ -1299,8 +1300,11 @@ impl Vinny {
         if crate::friends::seen(event, json, me) { crate::server_list::friends_changed(); }
         crate::member_rows::seen(event, json, me);
         crate::platform_status::seen(event, json, me);
+        crate::server_info::seen(event);
+        crate::member_permissions::seen(event);
         if matches!(event, "READY" | "RELATIONSHIP_ADD" | "RELATIONSHIP_REMOVE") { crate::who_reacted::blocked_changed(); }
         crate::typing_list::seen(event, json, me);
+        crate::member_count::seen(event, json, me);
         if crate::ready::is_ready(event) {
             // READY starts that account over; READY_SUPPLEMENTAL adds to it.
             // Each signed-in account keeps its own.
@@ -1695,6 +1699,8 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("reverse-image-search", crate::picture_menu::set),
     ("copy-emoji-markdown", crate::emoji_menu::set),
     ("view-raw", crate::raw_dialog::set),
+    ("permissions-viewer", crate::member_permissions::set),
+    ("server-info", crate::server_info::set),
     ("view-icons", crate::view_icons::set),
     ("unsuppress-embeds", crate::suppress_embeds::set),
     ("silent-messages", crate::silent_message::set),
@@ -1717,6 +1723,11 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("account-age-list", crate::account_age::set_list),
     ("account-age-messages", crate::account_age::set_messages),
     ("owner-crown", crate::member_rows::set_crown),
+    ("no-profile-themes", crate::profile_themes::set),
+    ("member-count-tooltip", |on| crate::member_count::set(crate::member_count::IN_TIP, on)),
+    ("member-count-list", |on| crate::member_count::set(crate::member_count::IN_LIST, on)),
+    ("member-count-voice", |on| crate::member_count::set(crate::member_count::IN_VOICE, on)),
+    ("mutual-group-dms", crate::mutual_groups::set),
 ];
 
 /// The number in MoreQuickReactions' tweak.
@@ -1728,6 +1739,7 @@ fn set_tweak(id: &str, on: bool) {
     if let Some(n) = quick_reactions(id) { return crate::quick_reactions::set(on.then_some(n)); }
     if let Some(s) = crate::show_name::settings(id) { return crate::show_name::set(on.then_some(s)); }
     if crate::name_line::set(id, on) { return; }
+    if let Some(s) = crate::connections::settings(id) { return crate::connections::set(on.then_some(s)); }
     if let Some(days) = new_accounts(id) { return crate::account_age::set_new_days(if on { days } else { 0 }); }
     if let Some((_, set)) = TWEAKS.iter().find(|(t, _)| *t == id) { set(on); }
 }
@@ -2414,10 +2426,10 @@ mod tests {
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
         assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
-            "CustomRPC", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "GameActivityToggle", "GifPaste", "LoadingQuotes", "MessageClickActions",
-            "MessageLatency", "MessageLogger", "MoreQuickReactions", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoReplyMention", "NoTypingAnimation",
-            "PinDMs", "PlainFolderIcon", "PlatformIndicators", "QuickMention", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB",
-            "SendTimestamps", "ServerListIndicators", "ShowAllMessageButtons", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "TextReplace",
+            "CustomRPC", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "GameActivityToggle", "GifPaste", "LoadingQuotes", "MemberCount", "MessageClickActions",
+            "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoTypingAnimation",
+            "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "QuickMention", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB",
+            "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "TextReplace",
             "Translate", "TypingIndicator", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ViewIcons", "ViewRaw", "WhoReacted"]);
     }
 

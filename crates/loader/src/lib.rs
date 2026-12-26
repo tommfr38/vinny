@@ -85,8 +85,10 @@ mod translation_row;
 mod name_extras;
 mod name_line;
 mod account_age;
+mod member_count;
 mod member_rows;
 mod mobile_status;
+mod mutual_groups;
 mod platform_status;
 mod profile_badges;
 mod typing;
@@ -96,8 +98,14 @@ mod silent_message;
 mod panel;
 mod raw_data;
 mod raw_dialog;
+mod member_permissions;
+mod permissions_dialog;
+mod server_info;
+mod server_info_dialog;
 mod review_api;
 mod review_auth;
+mod connections;
+mod profile_themes;
 mod review_card;
 mod review_dialog;
 mod rpc;
@@ -717,6 +725,10 @@ fn install_hooks() {
         Ok(()) => log("hooked the ends of the channel list's rows: TypingIndicator can show who types"),
         Err(e) => log(&format!("TypingIndicator: the channel list stays as it is: {e}")),
     }
+    match member_count::install(&m, slide) {
+        Ok(()) => log("hooked servers' tooltips and the member list: MemberCount can show its counts"),
+        Err(e) => log(&format!("MemberCount: no counts are shown: {e}")),
+    }
     match expand_roles::install(&m, slide) {
         Ok(()) => log("hooked role lists: AlwaysExpandRoles can expand them"),
         Err(e) => log(&format!("AlwaysExpandRoles: role lists stay as they are: {e}")),
@@ -764,6 +776,11 @@ fn install_hooks() {
         Ok(()) => log("hooked the timeout icon: ShowTimeoutDuration can add the time left"),
         Err(e) => log(&format!("ShowTimeoutDuration: timeout icons stay as Discord has them: {e}")),
     }
+    // After the cached messages.
+    match mutual_groups::install(&m, slide) {
+        Ok(()) => log("hooked the tabs of full profiles: MutualGroupDMs can add its own"),
+        Err(e) => log(&format!("MutualGroupDMs: no tab in profiles: {e}")),
+    }
     // PinDMs' "New Category": calls Discord's functions, hooks none.
     match category_dialog::install(&m, slide) {
         Ok(()) => log("category dialog: found Discord's text boxes and its keyboard focus"),
@@ -771,8 +788,19 @@ fn install_hooks() {
     }
     // ReviewDB: the card on profiles, the popup, and Discord's own authorize dialog.
     match review_card::install(&m, slide) {
-        Ok(()) => log("hooked profiles: ReviewDB can add its card"),
-        Err(e) => log(&format!("ReviewDB: no card on profiles: {e}")),
+        Ok(()) => {
+            log("hooked profiles: ReviewDB can add its card");
+            // Its row goes in with the same hooks.
+            match connections::install(&m, slide) {
+                Ok(()) => log("connections: found Discord's icons and addresses for ShowConnections"),
+                Err(e) => log(&format!("ShowConnections: no icons on profiles: {e}")),
+            }
+        }
+        Err(e) => log(&format!("ReviewDB, ShowConnections: nothing is added to profiles: {e}")),
+    }
+    match profile_themes::install(&m, slide) {
+        Ok(()) => log("hooked profile themes: NoProfileThemes can leave them out"),
+        Err(e) => log(&format!("NoProfileThemes: profiles keep their themes: {e}")),
     }
     match review_dialog::install(&m, slide) {
         Ok(()) => log("review dialog: found what it needs"),
@@ -781,6 +809,15 @@ fn install_hooks() {
     match raw_dialog::install(&m, slide) {
         Ok(()) => log("raw data: found how Discord writes messages, channels, servers, users, roles and profiles"),
         Err(e) => log(&format!("ViewRaw: no window and no menu items: {e}")),
+    }
+    // After what it reads servers, channels and users with.
+    match member_permissions::install(&m, slide) {
+        Ok(parts) => log(&format!("PermissionsViewer can use {}", parts.join(", "))),
+        Err(e) => log(&format!("PermissionsViewer: nothing of it works: {e}")),
+    }
+    match server_info::install(&m, slide) {
+        Ok(()) => log("server info: found what it reads"),
+        Err(e) => log(&format!("ServerInfo: no window and no menu items: {e}")),
     }
     // After what it reads messages and profiles with.
     match name_line::install(&m, slide) {

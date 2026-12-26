@@ -187,7 +187,9 @@ impl Style {
     pub unsafe fn bottom(&self, px: f32) -> &Self { self.word(0x1d8, pixels(px)); self }
     /// The bottom edge this share of the parent's height up from the parent's bottom.
     pub unsafe fn bottom_fraction(&self, share: f32) -> &Self { self.word(0x1d8, (share.to_bits() as u64) << 32 | 2); self }
+    pub unsafe fn top_fraction(&self, share: f32) -> &Self { self.word(0x1c8, (share.to_bits() as u64) << 32 | 2); self }
     pub unsafe fn padding_bottom(&self, px: f32) -> &Self { self.pixels(&[0x1a8], px); self }
+    pub unsafe fn padding_left(&self, px: f32) -> &Self { self.pixels(&[0x1b0], px); self }
     pub unsafe fn height_fraction(&self, share: f32) -> &Self { self.word(0x1f0, (share.to_bits() as u64) << 32 | 2); self }
     /// Neither grows nor shrinks in a row (`flex: none`), as `+0xa6e8db4` writes it.
     pub unsafe fn keep_size(&self) -> &Self { self.word(0xf0, 1); self.word(0xf8, 1); self.half(0x238, u32::MAX); self }
@@ -269,6 +271,8 @@ impl Style {
         self
     }
     pub unsafe fn height(&self, px: f32) -> &Self { self.word(0x1f0, pixels(px)); self }
+    /// The hand while the mouse is on it (mouse_cursor, 2.0.102170; guards in `connections.rs`).
+    pub unsafe fn pointing_hand(&self) -> &Self { self.byte(0x27d, 5); self }
     /// Children one under the other, each as tall as what is in it (a flex column
     /// would squeeze them instead).
     pub unsafe fn block(&self) -> &Self { self.byte(0x277, 0); self }
@@ -752,12 +756,24 @@ pub unsafe fn add_image(parent: &mut Div, file: &SharedPath, width: f32, height:
     add_element(parent, into_any(&image));
 }
 
+/// Adds one of Discord's own pictures in its own colours, by its path.
+pub(crate) unsafe fn add_built_in(parent: &mut Div, path: *const u8, len: usize, size: f32, app: u64) {
+    let new: unsafe extern "C-unwind" fn(*const u8, usize, u64) -> Picture = f(a().img_new);
+    let into_any: unsafe extern "C-unwind" fn(*const Picture) -> Element = f(a().img_into_any);
+    let image = new(path, len, app);
+    picture_style(&image).size(size, size);
+    add_element(parent, into_any(&image));
+}
+
 /// Adds a round picture from an address, `size` wide, `left` from its box's left edge.
 /// The address is a `SharedString`, moved in.
 pub(crate) unsafe fn add_round_picture(parent: &mut Div, address: [u64; 3], size: f32, left: f32, app: u64) { add_picture(parent, address, size, left, size / 2.0, app) }
 
 /// [`add_round_picture`] with corners of `radius`.
-pub(crate) unsafe fn add_picture(parent: &mut Div, address: [u64; 3], size: f32, left: f32, radius: f32, app: u64) {
+pub(crate) unsafe fn add_picture(parent: &mut Div, address: [u64; 3], size: f32, left: f32, radius: f32, app: u64) { add_picture_at(parent, address, (size, size), (left, 0.0), radius, app) }
+
+/// The same, `size` wide and high, `at` from its box's left and top.
+pub(crate) unsafe fn add_picture_at(parent: &mut Div, address: [u64; 3], size: (f32, f32), at: (f32, f32), radius: f32, app: u64) {
     let new: unsafe extern "C-unwind" fn(*const u8, usize, u64) -> Picture = f(a().img_new);
     let into_any: unsafe extern "C-unwind" fn(*const Picture) -> Element = f(a().img_into_any);
     const NAME: &str = "vinny";
@@ -766,7 +782,7 @@ pub(crate) unsafe fn add_picture(parent: &mut Div, address: [u64; 3], size: f32,
         image.0[source()] = FROM_ADDRESS;
         image.0[source() + 1..source() + 4].copy_from_slice(&address);
     }
-    picture_style(&image).absolute().top(0.0).left(left).size(size, size).radius(radius);
+    picture_style(&image).absolute().top(at.1).left(at.0).size(size.0, size.1).radius(radius);
     add_element(parent, into_any(&image));
 }
 
@@ -820,9 +836,12 @@ unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::server_list::owns(*this) { return crate::server_list::clicked(*this, a2, a3); }
     if crate::translate_dialog::owns(*this) { return crate::translate_dialog::clicked(*this, a2, a3); }
     if crate::category_dialog::owns(*this) { return crate::category_dialog::clicked(*this, a2, a3); }
+    if crate::permissions_dialog::owns(*this) { return crate::permissions_dialog::clicked(*this, a2, a3); }
     if crate::raw_dialog::owns(*this) { return crate::raw_dialog::clicked(*this, a2, a3); }
+    if crate::server_info_dialog::owns(*this) { return crate::server_info_dialog::clicked(*this, a1, a2, a3); }
     if crate::review_dialog::owns(*this) { return crate::review_dialog::clicked(*this, a2, a3); }
     if crate::review_card::owns(*this) { return crate::review_card::clicked(*this, a2, a3); }
+    if crate::connections::owns(*this) { return crate::connections::clicked(*this); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
 }
 
@@ -869,9 +888,13 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::hidden_page::owns(*data) { return crate::hidden_page::clicked(*data, app); }
         if crate::translate_dialog::owns(*data) { return crate::translate_dialog::clicked(*data, window, app); }
         if crate::category_dialog::owns(*data) { return crate::category_dialog::pressed(*data, event, hitbox, window, app); }
+        if crate::permissions_dialog::owns(*data) { return crate::permissions_dialog::clicked(*data, window, app); }
+        if crate::member_permissions::owns(*data) { return crate::member_permissions::clicked(*data, window, app); }
         if crate::raw_dialog::owns(*data) { return crate::raw_dialog::clicked(*data, window, app); }
+        if crate::server_info_dialog::owns(*data) { return crate::server_info_dialog::clicked(*data, event, window, app); }
         if crate::review_dialog::owns(*data) { return crate::review_dialog::clicked(*data, window, app); }
         if crate::review_card::owns(*data) { return crate::review_card::clicked(*data, window, app); }
+        if crate::connections::owns(*data) { return crate::connections::clicked(*data); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }
 }

@@ -39,11 +39,13 @@ pub fn lines(s: &MenuSubject, props: Props) -> Lines {
     if USER_URLS.load(Ordering::Relaxed) && s.kind == MenuKind::User && let Some(id) = s.user_id {
         out.early.push((Place::End, vec![item("vc-copy-user-url", "Copy User URL", Some(icons::LINK), vec![Effect::Copy(copy_user_urls::user_url(id))])]));
     }
+    out.early.extend(crate::member_permissions::lines(s));
     if let Some(text) = props.selected {
         let set = |key| crate::native::text_setting("ReplaceGoogleSearch", key);
         out.early.push((Place::InsteadOf("search-google"), vec![searching(search::plan(&text, &set("customEngineName"), &set("customEngineURL"), &set("replacementEngine")))]));
     }
     if let Some(src) = props.image { out.early.push((Place::GroupOf("copy-link"), vec![crate::picture_menu::line(&src, Line::Rich)])); }
+    out.late.extend(crate::server_info::lines(s));
     out.late.extend(props.embeds.map(crate::suppress_embeds::line));
     out.late.extend(crate::view_icons::lines(s));
     out.late.extend(crate::raw_dialog::lines(s));

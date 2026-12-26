@@ -151,18 +151,23 @@ pub(crate) unsafe fn make(extra: &Extra, id: u64, zoom: f32, scale: f32, line: O
     if extra.gap_before != 0.0 { node = node.px(KIT.margin_left, extra.gap_before * zoom); }
     if extra.gap_after != 0.0 { node = node.px(MARGIN_RIGHT, extra.gap_after * zoom); }
     if let Some(tip) = &extra.tooltip {
-        let name = format!("vinny-extra-{id}");
-        let keyed = f::<unsafe extern "C-unwind" fn(u64, *const u8, usize) -> u64>(KEY)(node.0, name.as_ptr(), name.len());
-        let tip = crate::translation_row::string(tip);
-        node = Node(f::<unsafe extern "C-unwind" fn(u64, *const [u64; 3], u32, u64, u32) -> u64>(TOOLTIP)(keyed, &tip, 0, TOOLTIP_DELAY.0, TOOLTIP_DELAY.1));
+        node = Node(with_tip(node.0, &format!("vinny-extra-{id}"), tip));
     }
     node.0
+}
+
+/// Gives one of Discord's boxes its own kind of tooltip. `name` must be unique and steady for this
+/// place. Nothing in the box may block the mouse: the box has to count as hovered.
+pub(crate) unsafe fn with_tip(node: u64, name: &str, tip: &str) -> u64 {
+    let keyed = f::<unsafe extern "C-unwind" fn(u64, *const u8, usize) -> u64>(KEY)(node, name.as_ptr(), name.len());
+    let tip = crate::translation_row::string(tip);
+    f::<unsafe extern "C-unwind" fn(u64, *const [u64; 3], u32, u64, u32) -> u64>(TOOLTIP)(keyed, &tip, 0, TOOLTIP_DELAY.0, TOOLTIP_DELAY.1)
 }
 
 /// What Vinny's function draws. Plain data: nothing to drop.
 #[derive(Clone, Copy)]
 #[repr(C)]
-struct Picture { file: u64, width: f32, height: f32 }
+pub(crate) struct Picture { file: u64, pub width: f32, pub height: f32 }
 
 /// `Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>`'s allocation, and that type's vtable: drop
 /// (none), size, alignment, then the function as `FnOnce`, `FnMut` and `Fn` (the one Discord calls).
@@ -170,18 +175,32 @@ struct Picture { file: u64, width: f32, height: f32 }
 struct Boxed { strong: u64, weak: u64, picture: Picture }
 type Draw = unsafe extern "C-unwind" fn(*const Picture, u64, u64) -> Element;
 #[repr(C)]
-struct Table { drop: usize, size: usize, align: usize, draw: [Draw; 3] }
-static TABLE: Table = Table { drop: 0, size: size_of::<Picture>(), align: 8, draw: [draw; 3] };
+pub(crate) struct Table { drop: usize, size: usize, align: usize, draw: [Draw; 3] }
+static TABLE: Table = Table::new(draw);
 const _: () = assert!(size_of::<Picture>() == 16 && std::mem::offset_of!(Boxed, picture) == 16 && std::mem::offset_of!(Table, draw) == 0x18);
 
+impl Picture {
+    /// For [`own`].
+    pub(crate) fn number(&self) -> u64 { self.file }
+}
+impl Table {
+    pub(crate) const fn new(draw: Draw) -> Table { Table { drop: 0, size: size_of::<Picture>(), align: 8, draw: [draw; 3] } }
+}
+/// A box `width` by `height` with what `table`'s function draws for `number` in it. As [`build`].
+pub(crate) unsafe fn own(number: u64, width: f32, height: f32, table: &'static Table) -> u64 {
+    if !READY.load(Ordering::Relaxed) { return 0; }
+    part_of(Node::new().with(KIT.flex_none).px(WIDTH, width).px(HEIGHT, height), Picture { file: number, width, height }, number, table).0
+}
+
 /// Adds `picture` to `node`. Without memory the box stays empty.
-unsafe fn part(node: Node, picture: Picture, id: u64) -> Node {
+unsafe fn part(node: Node, picture: Picture, id: u64) -> Node { part_of(node, picture, id, &TABLE) }
+unsafe fn part_of(node: Node, picture: Picture, id: u64, table: &'static Table) -> Node {
     let at = f::<unsafe extern "C-unwind" fn(usize, usize) -> *mut Boxed>(ALLOC)(size_of::<Boxed>(), 8);
     if at.is_null() { return node; }
     at.write(Boxed { strong: 1, weak: 1, picture });
     let name = format!("vinny-picture-{id}");
     let new: unsafe extern "C-unwind" fn(*const u8, usize, *mut Boxed, *const Table, u64) -> Part = f(PART);
-    let part = new(name.as_ptr(), name.len(), at, &TABLE, Node::new().0);
+    let part = new(name.as_ptr(), name.len(), at, table, Node::new().0);
     Node(f::<unsafe extern "C-unwind" fn(u64, *const Part) -> u64>(ADD_PART)(node.0, &part))
 }
 

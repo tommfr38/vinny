@@ -213,13 +213,29 @@ const LEFT_DRAGGED: u64 = 1 << 6;
 const KEY_DOWN: u64 = 1 << 10;
 const SCROLL_WHEEL: u64 = 1 << 22;
 
+/// Hands presses to `take` before Discord gets them: `(window number, where in its content from the
+/// top left, whether it is a right click)`. True: Discord never hears of it. Main thread.
+pub fn take_presses(owner: Owner, take: fn(isize, (f32, f32), bool) -> bool) {
+    monitor(owner, LEFT_DOWN | RIGHT_DOWN, move |event| unsafe { press_of(event) }.is_some_and(|(window, at, right)| take(window, at, right)));
+}
+
+unsafe fn press_of(event: *mut AnyObject) -> Option<(isize, (f32, f32), bool)> {
+    if event.is_null() { return None; }
+    let button = button_of(msg_send![event, type], msg_send![event, modifierFlags]);
+    let height = content_size(msg_send![event, window])?.1;
+    let (x, y) = place(event);
+    Some((msg_send![event, windowNumber], (x, height - y), button == Button::Right))
+}
+
 fn watch(owner: Owner, mask: u64, take: fn(isize, Input) -> bool) {
+    monitor(owner, mask, move |event| unsafe { read(event) }.is_some_and(|(window, input)| take(window, input)));
+}
+
+/// `take`: true when Discord may not have the event.
+fn monitor(owner: Owner, mask: u64, take: impl Fn(*mut AnyObject) -> bool + 'static) {
     stop_input(owner);
     let handler = RcBlock::new(move |event: *mut AnyObject| -> *mut AnyObject {
-        let taken = catch_unwind(AssertUnwindSafe(|| {
-            let Some((window, input)) = (unsafe { read(event) }) else { return false };
-            take(window, input)
-        }));
+        let taken = catch_unwind(AssertUnwindSafe(|| take(event)));
         if taken.unwrap_or(false) { std::ptr::null_mut() } else { event }
     });
     let monitor: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: mask, handler: &*handler] };
@@ -276,6 +292,14 @@ pub fn pressed_at() -> Option<(f32, f32)> {
         let kind: usize = msg_send![event, type];
         (kind == 1).then(|| place(event))
     }
+}
+
+/// Where the mouse is in the window with the keyboard, from the top left, whatever it does. Main thread.
+pub fn mouse_at() -> Option<(f32, f32)> {
+    let window = key_window();
+    let size = unsafe { content_size(window) }?;
+    let at: NSPoint = unsafe { msg_send![window, mouseLocationOutsideOfEventStream] };
+    Some((at.x as f32, size.1 - at.y as f32))
 }
 
 /// Whether an input method is in the middle of a word in the window that has the keyboard: Enter,
@@ -360,7 +384,7 @@ mod tests {
         unsafe extern "C" {}
         for (class, methods) in [
             (class!(NSApplication), &[sel!(keyWindow), sel!(windowWithWindowNumber:), sel!(currentEvent)][..]),
-            (class!(NSWindow), &[sel!(contentView), sel!(firstResponder), sel!(windowNumber)]),
+            (class!(NSWindow), &[sel!(contentView), sel!(firstResponder), sel!(windowNumber), sel!(mouseLocationOutsideOfEventStream)]),
             (class!(NSEvent), &[sel!(type), sel!(window), sel!(windowNumber), sel!(modifierFlags), sel!(timestamp), sel!(locationInWindow), sel!(keyCode), sel!(isARepeat),
                 sel!(charactersIgnoringModifiers), sel!(scrollingDeltaY), sel!(hasPreciseScrollingDeltas)]),
         ] {

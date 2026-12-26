@@ -1,57 +1,35 @@
-//! ShowConnections (port of Vencord's): a "Connections" section on profiles
-//! listing someone's connected accounts (GitHub, Steam, ...).
+//! ShowConnections (port of Vencord's): the icons of someone's connected accounts on their
+//! popout and beside their DM. The work is the loader's (`connections.rs`).
 
-use serde_json::Value;
+use crate::core::{Category, Config, Ctx, Opt, OptKind, Plugin};
 
-use crate::core::{Category, Config, Ctx, Decoration, Effect, Opt, OptKind, Plugin, Route};
-use crate::plugins::profiles::Seen;
-
-fn platform(kind: &str) -> String {
-    match kind {
-        "github" => "GitHub".into(), "youtube" => "YouTube".into(), "twitter" => "X".into(), "tiktok" => "TikTok".into(),
-        "playstation" => "PlayStation".into(), "battlenet" => "Battle.net".into(), "leagueoflegends" => "League of Legends".into(),
-        "riotgames" => "Riot Games".into(), "paypal" => "PayPal".into(), "ebay" => "eBay".into(), "bluesky" => "Bluesky".into(),
-        other => { let mut c = other.chars(); c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default() }
-    }
+/// The options as one tweak: `show-connections:<icon px>:<gap px>`.
+fn tweak(cfg: &Config) -> String {
+    let size = cfg.get("iconSize").and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())).filter(|s| s.is_finite()).unwrap_or(32.0);
+    let gap = match cfg.str("iconSpacing") { "compact" => 4, "roomy" => 8, _ => 6 };
+    // At least Vencord's 1; the upper end is Vinny's, wider than any profile.
+    format!("show-connections:{}:{gap}", size.round().clamp(1.0, 512.0) as u32)
 }
 
-/// "GitHub: octocat ✓ · Steam: gaben"
-pub fn connections(profile: &Value, verified_only: bool) -> Option<String> {
-    let list = profile.get("connected_accounts")?.as_array()?;
-    let parts: Vec<String> = list.iter().filter_map(|c| {
-        let verified = c.get("verified").and_then(Value::as_bool) == Some(true);
-        if verified_only && !verified { return None; }
-        let name = c.get("name")?.as_str()?;
-        Some(format!("{}: {name}{}", platform(c.get("type")?.as_str()?), if verified { " ✓" } else { "" }))
-    }).collect();
-    (!parts.is_empty()).then(|| parts.join(" · "))
-}
-
-#[derive(Default)]
-pub struct ShowConnections { seen: Seen<Value> }
+pub struct ShowConnections;
 
 impl Plugin for ShowConnections {
     fn name(&self) -> &'static str { "ShowConnections" }
-    fn description(&self) -> &'static str { "Shows connected accounts on user profiles" }
+    fn description(&self) -> &'static str { "Show connected accounts in user popouts and the DM sidebar" }
     fn category(&self) -> Category { Category::Appearance }
     fn vencord(&self) -> Option<&'static str> { Some("showConnections") }
     fn options(&self) -> Vec<Opt> {
-        vec![Opt { key: "verifiedOnly", title: "Only verified connections", description: "", kind: OptKind::Bool(false) }]
+        vec![
+            // Text: the settings page can't edit an `OptKind::Number`.
+            Opt { key: "iconSize", title: "Icon size (px)", description: "", kind: OptKind::Text("32") },
+            Opt { key: "iconSpacing", title: "Icon margin", description: "", kind: OptKind::Select {
+                options: &[("compact", "Compact"), ("cozy", "Cozy"), ("roomy", "Roomy")], default: "cozy",
+            } },
+        ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
-        ctx.intercept_responses(1, Route::UserProfile)?;
-        ctx.profile_section(0, "Connections", 0)
-    }
-    fn stop(&mut self) { self.seen.clear(); }
-    fn on_response(&self, _: u16, route: Route, status: u16, body: &Value, _: &Config) -> Option<Value> {
-        if route == Route::UserProfile && status == 200 { self.seen.learn(body, |p| p.get("connected_accounts").cloned()); }
-        None
-    }
-    fn take_later(&self) -> Vec<Effect> { self.seen.take_redraws() }
-    fn render(&self, _: u16, user: u64, _: u64, cfg: &Config) -> Option<Decoration> {
-        let accounts = self.seen.get(user)?;
-        let text = connections(&serde_json::json!({ "connected_accounts": accounts }), cfg.bool("verifiedOnly"))?;
-        Some(Decoration { text, color: None })
+        let id = tweak(ctx.config);
+        ctx.tweak(&id)
     }
 }
 
@@ -61,19 +39,12 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn lists_accounts() {
-        let p = json!({"connected_accounts": [{"type": "github", "name": "octocat", "verified": true}, {"type": "steam", "name": "gaben", "verified": false}]});
-        assert_eq!(connections(&p, false).as_deref(), Some("GitHub: octocat ✓ · Steam: gaben"));
-        assert_eq!(connections(&p, true).as_deref(), Some("GitHub: octocat ✓"));
-        assert_eq!(connections(&json!({"connected_accounts": []}), false), None);
-    }
-
-    #[test]
-    fn section_follows_loaded_profiles() {
-        let owned = ShowConnections::default();
-        let pl: &dyn Plugin = &owned;
-        let cfg = Config::new(&pl.options(), None);
-        pl.on_response(0, Route::UserProfile, 200, &json!({"user": {"id": "5"}, "connected_accounts": [{"type": "spotify", "name": "me", "verified": true}]}), &cfg);
-        assert_eq!(pl.render(0, 5, 0, &cfg).unwrap().text, "Spotify: me ✓");
+    fn options_go_into_the_tweak() {
+        let of = |saved: serde_json::Value| tweak(&Config::new(&ShowConnections.options(), Some(&saved)));
+        assert_eq!(of(json!({})), "show-connections:32:6", "Vencord's defaults");
+        assert_eq!(of(json!({"iconSize": "20", "iconSpacing": "compact"})), "show-connections:20:4");
+        assert_eq!(of(json!({"iconSize": " 0 ", "iconSpacing": "roomy"})), "show-connections:1:8");
+        assert_eq!(of(json!({"iconSize": "big"})), "show-connections:32:6");
+        assert_eq!(of(json!({"iconSize": "99999"})), "show-connections:512:6");
     }
 }

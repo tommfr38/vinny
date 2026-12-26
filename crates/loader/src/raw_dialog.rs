@@ -164,7 +164,7 @@ const PAD: f32 = 9.0;
 const HEAD: f32 = 20.0;
 
 /// How many cells a letter takes: those of other fonts only roughly.
-fn cells(c: char) -> usize {
+pub(crate) fn cells(c: char) -> usize {
     match c as u32 {
         9 => 4,
         0x300..=0x36f | 0x200b..=0x200f | 0x2060 | 0xfe00..=0xfe0f | 0xfeff => 0,
@@ -462,7 +462,7 @@ unsafe fn close(window: u64, app: u64) {
 }
 
 /// Draws again whatever the window is drawn over.
-unsafe fn redraw(window: u64, app: u64) {
+pub(crate) unsafe fn redraw(window: u64, app: u64) {
     crate::question::redraw(window, app);
     let layer = lock(&LAYERS).iter().find(|l| l.window == window && l.app == app && l.up).map(|l| l.view);
     if let Some(view) = layer { crate::settings_page::notify_entity(app, view); }
@@ -537,11 +537,13 @@ static LAYERS: Mutex<Vec<Layer>> = Mutex::new(Vec::new());
 struct Layer { window: u64, app: u64, view: u64, up: bool }
 
 /// Whether the window's root draws it: not while a settings screen that covers the window does.
-pub fn draws_in(window: u64) -> bool { is_in(window) && !lock(&LAYERS).iter().any(|l| l.window == window && l.up) }
+pub fn draws_in(window: u64) -> bool { is_in(window) && !layer_covers(window) }
+/// Whether a settings screen covers the window: what is over the window is drawn over that then.
+pub(crate) fn layer_covers(window: u64) -> bool { lock(&LAYERS).iter().any(|l| l.window == window && l.up) }
 fn is_in(window: u64) -> bool { lock(&DIALOG).as_ref().is_some_and(|d| d.window == window) }
 
 /// Whether the settings screens are to be followed.
-pub fn follows_layers() -> bool { on() || lock(&DIALOG).is_some() }
+pub fn follows_layers() -> bool { on() || lock(&DIALOG).is_some() || crate::permissions_dialog::follows_layers() }
 
 /// The settings screen was drawn; `up`: it shows something. The window goes over it.
 ///
@@ -556,14 +558,18 @@ pub unsafe fn over_layer(layer: crate::settings_page::Element, up: bool, window:
             None => { all.push(Layer { window, app, view, up }); false }
         }
     };
-    if !is_in(window) { return layer; }
+    let permissions = crate::permissions_dialog::is_in(window);
+    if !is_in(window) && !permissions { return layer; }
     // The root drew this window in the other way.
     if was != up { overlay::redraw_soon(window, app); }
     if !up { return layer; }
     let mut screen = ui::div();
     ui::style(&mut screen).cover().flex_column();
     ui::add_element(&mut screen, layer);
-    if draw(&mut screen, window, app) { crate::question::next_frame(window, app); }
+    let mut frames = draw(&mut screen, window, app);
+    // PermissionsViewer's window (`permissions_dialog.rs`) goes over settings in the same way.
+    if permissions { frames |= crate::permissions_dialog::draw(&mut screen, window, app); }
+    if frames { crate::question::next_frame(window, app); }
     ui::finish(screen)
 }
 

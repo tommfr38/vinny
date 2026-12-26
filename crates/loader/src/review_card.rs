@@ -10,6 +10,9 @@
 //! The card looks as Discord's own for a game its widgets show: a title, and small pictures of
 //! which the last can say how many more there are.
 //!
+//! ShowConnections' row (`connections.rs`) goes in with the same hooks, right before the card, as
+//! with both of Vencord's. Either works without the other.
+//!
 //! No name or id is logged (D15).
 
 use std::cell::{Cell, RefCell};
@@ -43,7 +46,6 @@ const LOOKUP: Range = (0xa733698, 0xa73d55c, 0x88409c551c4789b0);
 /// `(app) -> &theme`: the one in use.
 const ACTIVE: Range = (0xa182034, 0xa1822f4, 0x4ebf64fd7eacc1a6);
 
-const HOOKS: [Range; 2] = [BODY, BLOCKS];
 const CALLED: [Range; 9] = [ORDER, AT_LEAST, GROW, LOOKUP, ACTIVE, LOCK, UNLOCK, USER, STRING];
 
 /// In a profile's view: whose it is, the user it was opened with, the account's own panel it is a
@@ -89,7 +91,7 @@ type BlocksFn = unsafe extern "C-unwind" fn(*const u8) -> Elements;
 
 /// The profile being drawn.
 #[derive(Clone, Copy)]
-struct Profile { view: u64, data: u64, app: u64, sidebar: bool }
+pub(crate) struct Profile { pub view: u64, data: u64, pub app: u64, pub sidebar: bool }
 
 thread_local! {
     static NOW: Cell<Option<Profile>> = const { Cell::new(None) };
@@ -192,8 +194,10 @@ fn original<T: Copy>(of: &AtomicU64) -> T {
 
 /// In place of [`BODY`].
 unsafe extern "C-unwind" fn body(view: u64, data: u64, window: u64, cx: u64) -> Element { unsafe {
-    let theirs: BodyFn = original(&BODY_ORIGINAL);
-    if !RUNNING.load(Ordering::Relaxed) || !ui::enabled() { return theirs(view, data, window, cx); }
+    let before: BodyFn = original(&BODY_ORIGINAL);
+    // PermissionsViewer's button is in the roles this makes.
+    let theirs = |view: u64, data, window, cx| crate::member_permissions::in_view(view, || before(view, data, window, cx));
+    if !(RUNNING.load(Ordering::Relaxed) || crate::connections::on()) || !ui::enabled() { return theirs(view, data, window, cx); }
     struct Done;
     impl Drop for Done { fn drop(&mut self) { NOW.set(None) } }
     let _done = Done;
@@ -209,12 +213,17 @@ unsafe extern "C-unwind" fn blocks(parts: *const u8) -> Elements { unsafe {
     // Discord's function uses the parts up.
     let at = before(&*(parts as *const [u8; PARTS]));
     let mut list = theirs(parts);
-    match catch_unwind(AssertUnwindSafe(|| card(&profile))) {
-        Ok(Some(card)) => put(&mut list, at, card, f(GROW)),
-        Ok(None) => {}
-        Err(_) => {
-            static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| crate::log("ReviewDB: Vinny's part failed on a profile; it has no card"));
+    // Each at the same place, so the last one comes first.
+    let ours: [(bool, unsafe fn(&Profile) -> Option<Element>); 2] =
+        [(RUNNING.load(Ordering::Relaxed), card), (crate::connections::on(), crate::connections::icons)];
+    for (_, draw) in ours.into_iter().filter(|(on, _)| *on) {
+        match catch_unwind(AssertUnwindSafe(|| draw(&profile))) {
+            Ok(Some(drawn)) => put(&mut list, at, drawn, f(GROW)),
+            Ok(None) => {}
+            Err(_) => {
+                static ONCE: std::sync::Once = std::sync::Once::new();
+                ONCE.call_once(|| crate::log("profiles: ReviewDB's or ShowConnections' part failed; it isn't drawn"));
+            }
         }
     }
     list
@@ -253,7 +262,7 @@ unsafe fn name(p: &Profile, user: u64) -> String { unsafe {
 
 // ------------------------------------------------------------------ drawing
 
-const WHITE: Color = Color(0.0, 0.0, 1.0, 1.0);
+pub(crate) const WHITE: Color = Color(0.0, 0.0, 1.0, 1.0);
 const BOX: Color = Color(0.0, 0.0, 1.0, 0.06);
 const BOX_HOVER: Color = Color(0.0, 0.0, 1.0, 0.1);
 const LINE: Color = Color(0.0, 0.0, 1.0, 0.12);
@@ -273,7 +282,7 @@ const LARGER: f32 = 14.0;
 const DIMMED: f32 = 0.4;
 
 /// `name` in the colours the profile is drawn with, which a Nitro profile theme changes.
-unsafe fn colour(p: &Profile, name: &str, fallback: Color) -> Color { unsafe {
+pub(crate) unsafe fn colour(p: &Profile, name: &str, fallback: Color) -> Color { unsafe {
     let own = || {
         let table = table(read(p.data + COLOURS)?, read(p.data + COLOURS + 8)?)?;
         let at = f::<unsafe extern "C-unwind" fn(u64, *const u8, usize) -> u64>(LOOKUP)(table, name.as_ptr(), name.len());
@@ -352,17 +361,24 @@ unsafe fn face(face: &Face, zoom: f32, app: u64) -> Div { unsafe {
     whole
 } }
 
-/// Hooks the profile, if this is the build Vinny knows.
+/// Whether [`BODY`] is hooked, whatever became of the rest: PermissionsViewer needs no more.
+pub(crate) fn body_hooked() -> bool { BODY_ORIGINAL.load(Ordering::Relaxed) != 0 }
+
+/// Hooks the profile, if this is the build Vinny knows. An error: nothing can be added to its
+/// blocks; [`body_hooked`] says whether the profile itself is hooked all the same.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
-    row::prepare(m, slide, &HOOKS)?;
-    row::prepare(m, slide, &CALLED)?;
-    for range in HOOKS { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
-    // The blocks first: without the profile's own hook they stay as they are.
-    for (range, replacement, original) in [(BLOCKS, blocks as *const () as usize, &BLOCKS_ORIGINAL), (BODY, body as *const () as usize, &BODY_ORIGINAL)] {
+    let hook = |range: Range, replacement: usize, original: &AtomicU64| -> Result<(), String> {
+        row::prepare(m, slide, &[range])?;
+        vinny_hook::points::hookable(m, m.text_base + range.0)?;
         let hook = unsafe { vinny_hook::inline::install((m.text_base + slide + range.0) as usize, replacement)? };
         original.store(hook.original as u64, Ordering::Relaxed);
         std::mem::forget(hook);
-    }
+        Ok(())
+    };
+    hook(BODY, body as *const () as usize, &BODY_ORIGINAL)?;
+    // Without the blocks' hook nothing is drawn with these.
+    row::prepare(m, slide, &CALLED)?;
+    hook(BLOCKS, blocks as *const () as usize, &BLOCKS_ORIGINAL)?;
     crate::review_api::on_change(redraw);
     Ok(())
 }
@@ -486,8 +502,8 @@ mod tests {
         let home = std::env::var("HOME").unwrap();
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
-        for range in HOOKS.into_iter().chain(CALLED) { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
-        for range in HOOKS { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
+        for range in [BODY, BLOCKS].into_iter().chain(CALLED) { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
+        for range in [BODY, BLOCKS] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
         let text = m.section("__TEXT", "__text").unwrap();
         let code = |at: u64| u32::from_le_bytes(file[(text.offset as u64 + at + m.text_base - text.addr) as usize..][..4].try_into().unwrap());
         // The only call of BLOCKS.

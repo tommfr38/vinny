@@ -30,6 +30,7 @@ pub fn all() -> Vec<Tweak> {
         Tweak { name: "NoOnboardingDelay", description: "Skips the slow and annoying onboarding delay", category: Category::Utility, vencord: "noOnboardingDelay", id: "no-onboarding-delay" },
         Tweak { name: "GifPaste", description: "Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly sending it", category: Category::Chat, vencord: "gifPaste", id: "gif-paste" },
         Tweak { name: "ForceOwnerCrown", description: "Force the owner crown next to usernames even if the server is large.", category: Category::Appearance, vencord: "forceOwnerCrown", id: "owner-crown" },
+        Tweak { name: "MutualGroupDMs", description: "Shows mutual group dms in profiles", category: Category::Utility, vencord: "mutualGroupDMs", id: "mutual-group-dms" },
     ]
 }
 

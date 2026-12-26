@@ -11,12 +11,11 @@
 use std::ptr;
 
 pub use crate::reloc::relocate;
-use crate::reloc::{BLR_X16, BR_X16};
+use crate::reloc::{BLR_X16, BR_X16, LDR_X16_8};
 #[cfg(test)]
 use crate::reloc::B_12;
 
 const PATCH: usize = 16;
-const LDR_X16_8: u32 = 0x5800_0050; // ldr x16, #8
 
 unsafe extern "C" {
     fn mach_task_self() -> u32;
@@ -405,6 +404,30 @@ mod tests {
         assert_eq!(*ORDER.lock().unwrap(), [(5, 3), (105, 0), (6, 1), (106, 0)]);
         unsafe { hook.remove() }.unwrap();
         unsafe { hook2.remove() }.unwrap();
+    }
+
+    #[inline(never)]
+    extern "C" fn twice(n: u64) -> u64 {
+        let mut acc = 5u64;
+        for i in 0..black_box(n) { acc = acc.wrapping_mul(37).wrapping_add(i); }
+        black_box(acc)
+    }
+    static BOTH: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+    extern "C" fn enter(id: u64, _: *const [u64; 9]) { BOTH.lock().unwrap().push(id); }
+    extern "C" fn leave(id: u64, _: *const [u64; 9]) { BOTH.lock().unwrap().push(id + 100); }
+
+    #[test]
+    fn two_hooks_on_one_function_both_run() {
+        let f: extern "C" fn(u64) -> u64 = black_box(twice);
+        let want = f(6);
+        let at = twice as *const () as usize;
+        let first = unsafe { around(at, 1, enter, leave) }.expect("around");
+        let second = unsafe { around(at, 2, enter, leave) }.expect("around, on a hooked function");
+        let third = unsafe { probe(at, 3, enter) }.expect("probe, on a hooked function");
+        assert_eq!(f(6), want);
+        assert_eq!(*BOTH.lock().unwrap(), [3, 2, 1, 101, 102]);
+        for hook in [third, second, first] { unsafe { hook.remove() }.unwrap(); }
+        assert_eq!(f(6), want);
     }
 
     #[test]

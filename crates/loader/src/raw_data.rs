@@ -279,7 +279,7 @@ const SENSITIVE: [&str; 6] = ["email", "phone", "storeCountry", "personalConnect
 impl Json {
     pub fn get(&self, key: &str) -> Option<&Json> { match self { Json::Map(m) => m.iter().find(|(k, _)| k == key).map(|(_, v)| v), _ => None } }
 
-    fn text(&self, key: &str) -> &str { match self.get(key) { Some(Json::Text(t)) => t, _ => "" } }
+    pub(crate) fn text(&self, key: &str) -> &str { match self.get(key) { Some(Json::Text(t)) => t, _ => "" } }
 
     /// A message's own text, as "Message Content" shows it.
     pub fn content(&self) -> &str { self.text("content") }

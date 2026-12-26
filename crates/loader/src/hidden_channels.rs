@@ -72,7 +72,7 @@ const INVITE: Range = (0xc73e364, 0xc73e3f8, 0x7a22401741eca8f6);
 const HOVER: Range = (0x2c21440, 0x2c215ac, 0xf19eded0687762ce);
 const PRESS: Range = (0x2c215ac, 0x2c21790, 0xd6d2967d9d7a912c);
 /// `(cache, channel) -> bool`: whether the user can view it. Replaced.
-const CAN_VIEW: Range = (0xe174554, 0xe17456c, 0xa40472c9c490a8bc);
+pub(crate) const CAN_VIEW: Range = (0xe174554, 0xe17456c, 0xa40472c9c490a8bc);
 /// `(cache, &channel) -> bool`: whether the user can view it, and connect if it is a voice channel.
 /// The message bar asks this. Replaced.
 const CAN_USE: Range = (0xe1601a0, 0xe1601ec, 0x198136065759060a);

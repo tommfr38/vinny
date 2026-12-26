@@ -119,6 +119,7 @@
   - [ ] Of these not seen: ViewIcons' large icon at a DM's start, default and animated avatars, a group without an icon, another person's large banner and Save in the viewer; the reaction picker's menu; a custom emoji that doesn't move; embeds and videos; menus with Developer Mode off
   - [x] Eight message plugins ([[Research/Message Plugins]]): built and seen on screen 2026-12-25
   - [ ] NoBlockedMessages: see it hide a blocked person's messages (needs someone blocked, the owner's to do)
+  - [x] Six profile and server plugins ([[Research/Profile and Server Plugins]]): built and seen on screen 2026-12-26
   - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
   - [ ] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing
   - [x] The red bar "installation is corrupt": Discord couldn't find its voice program in Vinny.app; the launcher links it now (2026-12-25, [[Code]])
