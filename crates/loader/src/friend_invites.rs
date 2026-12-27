@@ -2,12 +2,15 @@
 //! Discord signs it; Vinny never sees the token, and logs neither the path nor the reply.
 //!
 //! Stable 2.0.102170 (`vault/Research/Command Plugins.md`). [`SEND`] boxes a request struct into
-//! a future whose output is Discord's response; its body is a `bytes::Bytes` at +0x30. The future
-//! is polled on the main queue, where Discord's own tasks poll theirs.
+//! a future whose output is Discord's response; its body is a `bytes::Bytes` at +0x30.
+//!
+//! The future needs Discord's tokio runtime: without one it panics, and that ends Discord. A probe
+//! on [`REQUEST`], which runs inside the runtime, keeps a handle to it; the future is polled and
+//! dropped on the main queue with that handle entered.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Wake, Waker};
 
 use vinny::core::HttpMethod;
@@ -18,19 +21,61 @@ const SEND: Range = (0xce6b910, 0xce6b990, 0x7ede54cdc1a47217);
 const POLL: Range = (0xcf74bd4, 0xcf74fec, 0xcecbae546b506205);
 const DROP_RESPONSE: Range = (0xce9f560, 0xce9f5e0, 0xb74a86d08f365d80);
 const DROP_OPTIONS: Range = (0xce9e908, 0xce9ecfc, 0x68c097dc9a415a42);
-pub(crate) const GUARDS: [Range; 4] = [SEND, POLL, DROP_RESPONSE, DROP_OPTIONS];
+/// The poll every request goes through (`http/src/response_cache.rs`); it spawns, so it runs
+/// inside the runtime. Probed.
+const REQUEST: Range = (0xcf1a32c, 0xcf1bca0, 0x219c3c573863c04a);
+/// tokio 1.54: `(x8 out) -> [flavor, Arc]` of the current runtime (flavor 2: none),
+/// `Handle::enter(x8 guard, &handle)` and the guard's drop.
+const CURRENT: Range = (0xdc8db60, 0xdc8dc48, 0xa5b90a7bd47c2428);
+const ENTER: Range = (0xdc8f144, 0xdc8f190, 0xb64005c48add0321);
+const LEAVE: Range = (0xdc97e90, 0xdc97ea4, 0x10c061fd9a48b6e8);
+/// Relied on by `ENTER` and `LEAVE`: what sets the thread's runtime and what puts it back.
+const SET: Range = (0xdc975e4, 0xdc97688, 0xf02fb7689eea62e7);
+const RESET: Range = (0xdc7ab5c, 0xdc7ac94, 0x539d999cd6f4571e);
+const MULTI_THREAD: u64 = 1;
+pub(crate) const GUARDS: [Range; 10] = [SEND, POLL, DROP_RESPONSE, DROP_OPTIONS, REQUEST, CURRENT, ENTER, LEAVE, SET, RESET];
 /// In the client: the part that makes requests.
 const CLIENT_HTTP: u64 = 0x7d0;
 const PENDING: u64 = -2i64 as u64;
 const DONE: u64 = -1i64 as u64;
 
 static BASE: AtomicU64 = AtomicU64::new(0);
+/// `[flavor, Arc]` of Discord's runtime; the clone is never dropped.
+static RUNTIME: OnceLock<[u64; 2]> = OnceLock::new();
+
+/// A poll of [`REQUEST`] is about to run.
+extern "C" fn requesting(_: u64, _: *const [u64; 9]) {
+    if RUNTIME.get().is_some() { return; }
+    let base = BASE.load(Ordering::Acquire);
+    // SAFETY: `CURRENT` by its hash; it writes the two words through x8.
+    let found = unsafe { std::mem::transmute::<usize, unsafe extern "C-unwind" fn() -> [u64; 3]>((base + CURRENT.0) as usize)() };
+    if found[0] == MULTI_THREAD { let _ = RUNTIME.set([found[0], found[1]]); }
+}
+
+/// Runs `work` with Discord's runtime entered on this thread.
+///
+/// # Safety
+/// `runtime` came from [`RUNTIME`].
+unsafe fn entered<R>(base: u64, runtime: &[u64; 2], work: impl FnOnce() -> R) -> R {
+    // SAFETY: `ENTER` and `LEAVE` by their hashes; the guard is left on the thread that made it.
+    unsafe {
+        let enter: unsafe extern "C-unwind" fn(*const [u64; 2]) -> [u64; 3] = std::mem::transmute((base + ENTER.0) as usize);
+        let leave: unsafe extern "C-unwind" fn(*mut [u64; 3]) = std::mem::transmute((base + LEAVE.0) as usize);
+        let mut guard = enter(runtime);
+        let done = work();
+        leave(&mut guard);
+        done
+    }
+}
 
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     if let Some(r) = GUARDS.into_iter().find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
         return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", r.0));
     }
+    vinny_hook::points::hookable(m, m.text_base + REQUEST.0)?;
     BASE.store(m.text_base + slide, Ordering::Release);
+    // SAFETY: the hash says this is the function probed.
+    std::mem::forget(unsafe { vinny_hook::inline::probe((m.text_base + slide + REQUEST.0) as usize, 0, requesting)? });
     Ok(())
 }
 
@@ -75,28 +120,29 @@ impl Wake for Job {
 
 fn poll(job: Arc<Job>) {
     let Ok(mut slot) = job.0.lock() else { return };
+    let (base, Some(runtime)) = (BASE.load(Ordering::Acquire), RUNTIME.get()) else { return };
     let Some(running) = slot.as_ref() else { return };
     let waker = Waker::from(job.clone());
     // SAFETY: the future is the one `SEND` made, polled as its vtable says, never after it ended.
-    let mut out = unsafe { ((*running.future.vtable).poll)(running.future.data, &mut Context::from_waker(&waker)) };
+    let mut out = unsafe { entered(base, runtime, || ((*running.future.vtable).poll)(running.future.data, &mut Context::from_waker(&waker))) };
     if out[0] == PENDING { return; }
     let Some(mut done) = slot.take() else { return };
     drop(slot);
-    let base = BASE.load(Ordering::Acquire);
     // shortcut: an error value (refused, offline) is left allocated: its drop isn't proven.
     let body = (out[0] == DONE).then(|| {
         let (at, len) = (out[8], out[9] as usize);
-        let body = (len < 1 << 22).then(|| safe_read(at, len)).flatten().and_then(|b| String::from_utf8(b).ok());
-        // SAFETY: `out[1..]` is the response, which Discord drops with this.
-        unsafe { std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut u64)>((base + DROP_RESPONSE.0) as usize)(out[1..].as_mut_ptr()) };
-        body
+        (len < 1 << 22).then(|| safe_read(at, len)).flatten().and_then(|b| String::from_utf8(b).ok())
     }).flatten();
-    // SAFETY: the future has ended; dropped and freed once, and then the options it borrowed.
+    // SAFETY: the future has ended. The response, the future and the options it borrowed are
+    // dropped once each, inside the runtime as the future ran.
     unsafe {
-        let v = &*done.future.vtable;
-        if let Some(drop) = v.drop { drop(done.future.data); }
-        if v.size > 0 { crate::commands::free(done.future.data); }
-        std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut u64)>((base + DROP_OPTIONS.0) as usize)(done.options.as_mut_ptr());
+        entered(base, runtime, || {
+            if out[0] == DONE { std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut u64)>((base + DROP_RESPONSE.0) as usize)(out[1..].as_mut_ptr()); }
+            let v = &*done.future.vtable;
+            if let Some(drop) = v.drop { drop(done.future.data); }
+            if v.size > 0 { crate::commands::free(done.future.data); }
+            std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut u64)>((base + DROP_OPTIONS.0) as usize)(done.options.as_mut_ptr());
+        });
     }
     crate::forget::release(done.client);
     (done.then)(body);
@@ -110,6 +156,7 @@ fn poll(job: Arc<Job>) {
 pub unsafe fn send(inner: u64, m: HttpMethod, path: &'static str, then: Then) -> Result<(), &'static str> {
     let base = BASE.load(Ordering::Acquire);
     if base == 0 { return Err("requests aren't known on this Discord"); }
+    if RUNTIME.get().is_none() { return Err("Discord has made no request yet"); }
     if !crate::forget::upgrade(inner) { return Err("the account's client is gone"); }
     let options = options();
     let asked = request(m, path, inner + CLIENT_HTTP, &options);
