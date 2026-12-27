@@ -98,6 +98,9 @@ fn hidden(kind: u8) -> bool {
     ON.load(Ordering::Relaxed) && (kind == BLOCKED || kind == IGNORED && IGNORED_TOO.load(Ordering::Relaxed))
 }
 
+/// Whether the plugin, as set, hides what such a person writes.
+pub(crate) fn hides(blocked: bool, ignored: bool) -> bool { blocked && hidden(BLOCKED) || ignored && hidden(IGNORED) }
+
 /// What a MESSAGE_CREATE's data becomes with `ignoreMessages`, if account `me` has blocked
 /// (or ignored) its author: the data of a MESSAGE_UPDATE that changes nothing.
 pub fn instead(me: Option<u64>, d: &Value) -> Option<Value> {

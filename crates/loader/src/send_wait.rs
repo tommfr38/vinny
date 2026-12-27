@@ -457,6 +457,16 @@ pub(crate) unsafe fn gone(pane: u64, channel: u64, cx: u64) {
 /// themselves would only miss).
 pub(crate) fn tell(text: &str) { if sending() { toast(text.into()); } }
 
+/// The message the pane's next message replies to.
+///
+/// # Safety
+/// As [`shown`].
+pub(crate) unsafe fn replying_to(pane: u64, cx: &[u64; 5]) -> Option<u64> {
+    let at = REPLY_AT.load(Ordering::Relaxed) as usize;
+    if at == 0 { return None; }
+    unsafe { std::mem::transmute::<usize, ReadReply>(at)(pane, cx).read() }.map(|r| r.message)
+}
+
 // ------------------------------------------------------------------ 1. a message waits
 
 /// What the box shows. `None`: it can't be read here.

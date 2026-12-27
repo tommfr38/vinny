@@ -176,8 +176,18 @@ fn remember_row(message: u64, cx: u64) -> Option<u64> {
         by_entity.remove(&old);
     }
     by_entity.insert(entity, message);
+    let mut last = LAST_DRAWN.lock().unwrap_or_else(|e| e.into_inner());
+    last.retain(|r| r.0 != message);
+    last.insert(0, (message, app, entity));
+    last.truncate(8);
     Some(entity)
 }
+
+/// The rows drawn last, newest first.
+static LAST_DRAWN: Mutex<Vec<(u64, u64, u64)>> = Mutex::new(Vec::new());
+
+/// The message, App and view (entity id) of the rows drawn last, newest first.
+pub(crate) fn last_drawn() -> Vec<(u64, u64, u64)> { LAST_DRAWN.lock().unwrap_or_else(|e| e.into_inner()).clone() }
 
 /// The other way round: each row view's message (the view is reused for
 /// another message as the chat scrolls, so the last draw wins).

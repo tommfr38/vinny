@@ -58,6 +58,15 @@ static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 
 static RUNS: AtomicBool = AtomicBool::new(false);
 
+thread_local! { static AS_ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// Runs `f` with its replies started as they ask (QuickReply's own Enabled / Disabled).
+pub(crate) fn as_asked(f: impl FnOnce()) {
+    AS_ASKED.set(true);
+    f();
+    AS_ASKED.set(false);
+}
+
 /// The plugin starts or stops.
 pub fn set(runs: bool) { RUNS.store(runs, Ordering::Relaxed); }
 
@@ -104,7 +113,7 @@ fn flag_for(rules: &Rules, writer: Option<(u64, Vec<u64>)>, flag: u32) -> u32 {
 }
 
 unsafe extern "C-unwind" fn action(place: *const [u64; 3], what: u8, message: u64, flag: u32) {
-    let ours = (what == REPLY).then(|| catch_unwind(AssertUnwindSafe(|| {
+    let ours = (what == REPLY && !AS_ASKED.get()).then(|| catch_unwind(AssertUnwindSafe(|| {
         let (rules, d) = (rules()?, DISCORD.get()?);
         // SAFETY: Discord's own arguments, borrowed for this call; it reads them the same way.
         let [pane, _, cx] = unsafe { *place };

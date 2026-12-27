@@ -232,7 +232,7 @@ struct Said { mine: bool, my_app: bool, replyable: bool }
 fn id(v: &Value) -> Option<u64> { v.as_u64().or_else(|| v.as_str()?.parse().ok()).filter(|i| *i != 0) }
 
 /// The message types Discord lets you reply to (its "may reply", `+0xe22b734`).
-fn can_be_replied_to(kind: u64) -> bool { matches!(kind, 0 | 7 | 19 | 20 | 23..=25 | 32..=42 | 45 | 46 | 69) }
+pub(crate) fn can_be_replied_to(kind: u64) -> bool { matches!(kind, 0 | 7 | 19 | 20 | 23..=25 | 32..=42 | 45 | 46 | 69) }
 
 fn said(json: &str, message: u64, me: u64) -> Option<Said> {
     let v: Value = serde_json::from_str(json).ok()?;
@@ -283,6 +283,38 @@ pub(crate) fn may_embed(client: u64, channel: u64, message: u64) -> Option<(u64,
     // SAFETY: Discord's functions, checked by `install`; the lock is this thread's to take.
     let (me, at, _) = unsafe { place(d, cache, channel, message) }.ok()?;
     Some((me, at.may(EMBED_LINKS)))
+}
+
+/// What a key needs to start a reply or an edit in a chat pane, with no click.
+pub(crate) struct InPane { pub pane: Waiting, pub client: u64, pub me: u64, pub may_send: bool, pub editing: Option<u64> }
+
+/// The chat of the row `ctx` names, or why not. Where [`facts`] is called from, and on the main
+/// queue.
+///
+/// # Safety
+/// As [`pane_of`].
+pub(crate) unsafe fn in_pane(ctx: &Ctx) -> Result<InPane, &'static str> {
+    let d = DISCORD.get().ok_or("Discord's message actions aren't what Vinny knows")?;
+    let (pane, state) = unsafe { pane_of(ctx) }?;
+    let [e0, e1, e2, e3] = pane.entity;
+    let client = unsafe { (d.client_ref)((d.store)(&[ctx.app, e0, e1, e2, e3])) };
+    let cache = crate::cached_messages::cache_of(client).ok_or("Discord's cache isn't where Vinny expects it")?;
+    let (me, at, _) = unsafe { place(d, cache, pane.channel, ctx.message) }?;
+    let edited = read(state + EDITED).ok_or("the message being edited can't be read")?;
+    let editing = editing(state, edited)?.then_some(edited);
+    // In a private channel you may always send.
+    let may_send = at.server.is_none() || at.may(SEND_MESSAGES);
+    Ok(InPane { pane, client, me, may_send, editing })
+}
+
+/// Discord's reply (`mention`: with the ping) or, with `edit`, its editor, for `message`.
+///
+/// # Safety
+/// Inside an update of the pane `pane` with its `cx` ([`question::with_pane`]).
+pub(crate) unsafe fn start(pane: u64, window: u64, cx: &[u64; 5], edit: bool, message: u64, mention: bool) {
+    let Some(d) = DISCORD.get() else { return };
+    let place = [pane, window, cx.as_ptr() as u64];
+    unsafe { (d.action)(&place, if edit { EDIT } else { REPLY }, message, u32::from(!edit && !mention)) }
 }
 
 /// The facts, put together. In a DM there is nothing to manage.

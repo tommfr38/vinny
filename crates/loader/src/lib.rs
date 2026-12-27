@@ -104,6 +104,7 @@ mod profile_badges;
 mod typing;
 mod composer;
 mod reply_ping;
+mod quick_reply;
 mod silent_message;
 mod panel;
 mod raw_data;
