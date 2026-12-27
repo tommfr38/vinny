@@ -192,10 +192,10 @@ pub fn redraw(args: [u64; 3]) {
     unsafe { crate::overlay::redraw_bars(app) };
 }
 
-const GREY: ui::Color = ui::Color(0.0, 0.0, 0.72, 1.0);
+pub(crate) const GREY: ui::Color = ui::Color(0.0, 0.0, 0.72, 1.0);
 const RED: ui::Color = ui::Color(0.0, 0.75, 0.6, 1.0);
 /// Behind the button while the mouse is on it, when the theme has no colour for it.
-const HOVER: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.1);
+pub(crate) const HOVER: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.1);
 const TIP_BACK: ui::Color = ui::Color(0.0, 0.0, 0.1, 1.0);
 const TIP_BORDER: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.08);
 const TIP_TEXT: ui::Color = ui::Color(0.0, 0.0, 0.95, 1.0);

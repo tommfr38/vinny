@@ -1,7 +1,7 @@
 //! PreviewMessage (Vencord's previewMessage): an eye in the message bar that shows what is in the
 //! box, and the files waiting above it, as a message of yours that only you see.
 //!
-//! Research: `vault/Research/Preview Message.md`.
+//! Research: `vault/Research/Idle Counter Preview Jump.md`.
 //!
 //! The message is applied to this computer's cache as a command's reply is (`inject.rs`), and
 //! never sent. A waiting file has no address Discord can fetch, so a picture is served to it on

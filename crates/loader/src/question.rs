@@ -699,10 +699,22 @@ pub(crate) unsafe fn with_pane(app: u64, w: &Waiting, f: &mut dyn FnMut(u64, &[u
     if data != w.pane { return Err("the chat it was for is gone"); }
     let channel = vinny_hook::inline::safe_read(w.pane + PANE_CHANNEL, 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes);
     if channel != Some(w.channel) { return Err("the chat shows another channel now"); }
-    let mut env = WithPane { pane: w.pane, entity: w.entity, f, ran: false };
+    unsafe { with_entity(app, w.entity, f) }.map_err(|_| "the chat it was for is gone")
+}
+
+/// Runs `f(entity, &cx)` inside an update of any entity, as [`with_pane`] does for a chat pane.
+/// gpui uses the type's name only in a panic's text.
+///
+/// # Safety
+/// As [`with_pane`].
+pub(crate) unsafe fn with_entity(app: u64, id: [u64; 4], f: &mut dyn FnMut(u64, &[u64; 5])) -> Result<(), &'static str> {
+    let update = at(2);
+    if update == 0 { return Err("Vinny can't update Discord's views here"); }
+    let Some((data, _)) = (unsafe { entity(app, id[0]) }) else { return Err("it is gone") };
+    let mut env = WithPane { pane: data, entity: id, f, ran: false };
     let update: Update = unsafe { std::mem::transmute(update as usize) };
-    unsafe { update(app, &w.entity, PANE_TYPE.as_ptr(), PANE_TYPE.len(), (&mut env as *mut WithPane).cast(), &WITH_PANE) };
-    if env.ran { Ok(()) } else { Err("the chat it was for is gone") }
+    unsafe { update(app, &id, PANE_TYPE.as_ptr(), PANE_TYPE.len(), (&mut env as *mut WithPane).cast(), &WITH_PANE) };
+    if env.ran { Ok(()) } else { Err("it is gone") }
 }
 
 /// The channel a chat pane shows now.

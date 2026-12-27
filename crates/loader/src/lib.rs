@@ -29,6 +29,7 @@ mod loading_quotes;
 mod call_idle;
 mod char_counter;
 mod preview_message;
+mod jump_to_top;
 mod custom_idle;
 mod call_timer;
 mod file_names;
@@ -722,6 +723,10 @@ fn install_hooks() {
     match custom_idle::install(&m, slide) {
         Ok(()) => log("hooked your idle state and its timer: CustomIdle can change them"),
         Err(e) => log(&format!("CustomIdle: Discord's own 10 minutes stay: {e}")),
+    }
+    match jump_to_top::install(&m, slide) {
+        Ok(()) => log("hooked the channel header's toolbar: JumpToTop can add its arrow"),
+        Err(e) => log(&format!("JumpToTop: no arrow in the channel header: {e}")),
     }
     match call_timer::install(&m, slide) {
         Ok(()) => log("hooked the voice panel and the cards of people in voice: CallTimer can show its times"),

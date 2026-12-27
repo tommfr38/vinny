@@ -1,7 +1,7 @@
 //! CharacterCounter (Vencord's characterCounter): "count/max" at the message box's bottom right,
 //! in place of Discord's own counter for long messages.
 //!
-//! Research: `vault/Research/Character Counter.md`.
+//! Research: `vault/Research/Idle Counter Preview Jump.md`.
 //!
 //! Stable 2.0.102170 [V]:
 //! - `+0x3c96298` (pane, _, cx; x8 out) is what the composer view calls for Discord's counter. Its

@@ -1,7 +1,7 @@
 //! CustomIdle: how long until Discord calls you idle, and staying idle until you say otherwise
 //! (Vencord's customIdle).
 //!
-//! Research: `vault/Research/Custom Idle.md`.
+//! Research: `vault/Research/Idle Counter Preview Jump.md`.
 //!
 //! Stable 2.0.102170 [V]:
 //! - `+0xbc1402c` (out, app, what, why) is the one place your idle state is set: what 1 sets it,
