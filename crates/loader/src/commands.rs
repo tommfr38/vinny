@@ -8,8 +8,11 @@
 //!   does nothing. It runs more than once per send, so it has no effects.
 //! - [`SUBMIT`] is where an action is carried out. For Vinny's commands that don't send, the hook
 //!   answers instead: a message only you see (Clyde), or a request.
+//! - [`IS_BUILT_IN`] tells a built-in from a bot's command.
 //! - [`LOOKUP`] finds the built-in command a picked row names, by the string "-<id>". Each of
 //!   Vinny's commands has an id Discord's table does not use, and the hook answers for those.
+//! - [`NAMED`] finds the command the box's text names, for the list, the command bar and sending.
+//!   It is asked at every change of the text, and a picked command it doesn't find is dropped.
 //!
 //! D15: no text, name or id is logged.
 
@@ -33,9 +36,18 @@ const CLIENT_REF: Range = (0x9567018, 0x9567020, 0x71e0d9b63650a972);
 const CLEAR: Range = (0x3acef88, 0x3acefbc, 0x7f60cd4492935005);
 /// `(x8: out, a, "-<id>", len, e, f)`: the built-in command of an id, -1 in `out` for none.
 const LOOKUP: Range = (0xe1204d0, 0xe1206e8, 0x21d17959351658b3);
+/// `(out, a, channel, text, len, _, _, e, f)`: the command `text` (without its "/") names, its
+/// section's name and the text after the name (`Found`). -1 first: none.
+const NAMED: Range = (0xe04f034, 0xe04fa08, 0x43520b70c6963270);
+/// `(command) -> (name, len)`: a built-in's name, null for a bot's command (which is sent to the
+/// bot instead of being run here). It compares with the table's names.
+const IS_BUILT_IN: Range = (0xe23138c, 0xe2316d4, 0x75102895aadf644b);
+/// `(x8: out, e, f, key, 8, 0)`: a translated text as a `String`; the key of "Built-In".
+const TEXT: Range = (0xe231f5c, 0xe23205c, 0x2428674505a9203f);
+const BUILT_IN: u64 = 0x1a80bcc8;
 /// `(x8: out, a, record, e, f)`: a table record as a command. [`LOOKUP`] ends in this call.
 const CONVERT: Range = (0xe04d100, 0xe04d720, 0xcd9acd3e6fb5f1a6);
-const GUARDS: [Range; 8] = [LIST, CLASSIFY, SUBMIT, SESSION, CLIENT_REF, CLEAR, LOOKUP, CONVERT];
+const GUARDS: [Range; 11] = [LIST, CLASSIFY, SUBMIT, SESSION, CLIENT_REF, CLEAR, LOOKUP, NAMED, IS_BUILT_IN, TEXT, CONVERT];
 /// The built-in table (17 records of 0x58 bytes).
 const TABLE: u64 = 0x1a8086b8;
 /// The flags word: byte 0 as `/shrug`'s (a plain text command), byte 1 the command's id.
@@ -113,7 +125,59 @@ extern "C" fn ours(id: *const u8, len: usize) -> *const [u64; 11] {
     commands().iter().find(|c| c.1.id == id).map_or(std::ptr::null(), |c| c.1.record)
 }
 
+/// What follows `name` in `text`, by Discord's rule: any case, then a space or the end.
+fn after<'a>(text: &'a str, name: &str) -> Option<&'a str> {
+    let (head, rest) = text.split_at_checked(name.len())?;
+    (head.eq_ignore_ascii_case(name) && (rest.is_empty() || rest.starts_with(char::is_whitespace))).then_some(rest)
+}
+
+/// The command `text` starts with, the longest name first, and what follows the name.
+fn find<'a>(all: &'a [(u32, Command)], text: &'a str) -> Option<(&'a Command, &'a str)> {
+    all.iter().filter_map(|(_, c)| Some((c, after(text, c.name)?))).max_by_key(|(c, _)| c.name.len())
+}
+
+/// [`NAMED`]'s result: the command (0xa0 bytes), its section's name, a flag, the text's rest.
+type Found = [u64; 26];
+type Named = unsafe extern "C-unwind" fn(*mut Found, u64, u64, *const u8, usize, u64, u64, u64, u64);
+
+#[allow(clippy::too_many_arguments)] // Discord's
+unsafe extern "C-unwind" fn named(out: *mut Found, a: u64, channel: u64, text: *const u8, len: usize, t: u64, u: u64, e: u64, f: u64) {
+    let ours = (1..=8000).contains(&len).then(|| {
+        // SAFETY: the composer's text, as Discord hands it to its own search.
+        let text = std::str::from_utf8(unsafe { std::slice::from_raw_parts(text, len) }).ok()?;
+        find(&commands(), text.trim_start()).map(|(c, rest)| (c.record, rest.as_ptr() as u64, rest.len() as u64))
+    }).flatten();
+    // SAFETY: Discord's functions by their hashes, called as its own search (+0xe04ed70) calls them.
+    unsafe {
+        let Some((record, rest, rest_len)) = ours else {
+            let was: Named = std::mem::transmute(NAMED_WAS.load(Ordering::Acquire) as usize);
+            return was(out, a, channel, text, len, t, u, e, f);
+        };
+        let convert: unsafe extern "C-unwind" fn(u64, *const [u64; 11], u64, u64) -> [u64; 20] = std::mem::transmute(CONVERT_AT.load(Ordering::Acquire) as usize);
+        let base = BASE.load(Ordering::Acquire);
+        let translated: unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64) -> [u64; 3] = std::mem::transmute((base + TEXT.0) as usize);
+        let mut found = [0; 26];
+        found[..20].copy_from_slice(&convert(a, record, e, f));
+        found[20..23].copy_from_slice(&translated(e, f, base + BUILT_IN, 8, 0));
+        (found[24], found[25]) = (rest, rest_len);
+        out.write(found);
+    }
+}
+
+/// In place of [`IS_BUILT_IN`]. A command starts with its id's `String`; Vinny's ids are its own.
+unsafe extern "C-unwind" fn is_built_in(command: *const [u64; 3]) -> [u64; 2] {
+    // SAFETY: Discord's own command and its own function.
+    unsafe {
+        let [_, id, len] = *command;
+        if let Some(record) = ours(id as *const u8, len as usize).as_ref() { return [record[2], record[3]]; }
+        let was: unsafe extern "C-unwind" fn(*const [u64; 3]) -> [u64; 2] = std::mem::transmute(IS_BUILT_IN_WAS.load(Ordering::Acquire) as usize);
+        was(command)
+    }
+}
+
+static IS_BUILT_IN_WAS: AtomicU64 = AtomicU64::new(0);
 static LOOKUP_WAS: AtomicU64 = AtomicU64::new(0);
+static NAMED_WAS: AtomicU64 = AtomicU64::new(0);
 static CONVERT_AT: AtomicU64 = AtomicU64::new(0);
 
 /// In place of [`LOOKUP`]. Assembly, because the result is written through x8 and its size is
@@ -159,9 +223,8 @@ unsafe extern "C" fn lookup() {
 /// JSON: what follows goes to the first option.
 fn parse(text: &str) -> Option<(u32, String)> {
     let all = commands();
-    let (command, rest) = all.iter().map(|c| &c.1)
-        .filter_map(|c| text.strip_prefix(c.name).filter(|r| r.is_empty() || r.starts_with(char::is_whitespace)).map(|r| (c, r.trim())))
-        .max_by_key(|(c, _)| c.name.len())?;
+    let (command, rest) = find(&all, text)?;
+    let rest = rest.trim();
     let mut args = json!({});
     if let Some(first) = command.params.first() {
         let rest = rest.strip_prefix(first).and_then(|r| r.strip_prefix(':')).map_or(rest, str::trim);
@@ -179,7 +242,9 @@ fn run(text: *const u8, len: usize) -> Option<Outcome> {
 }
 
 type List = unsafe extern "C-unwind" fn(*const [u64; 10]) -> [u64; 3];
-type Classify = unsafe extern "C-unwind" fn(u64, u64, *const u8, usize, u64, u64) -> [u64; 12];
+/// [`CLASSIFY`]'s result. No word more: Discord keeps a lock guard right behind it.
+type Action = [u64; 10];
+type Classify = unsafe extern "C-unwind" fn(u64, u64, *const u8, usize, u64, u64) -> Action;
 type Submit = unsafe extern "C-unwind" fn(u64, u64, *const u8, usize, u64, u64) -> u32;
 static LIST_WAS: AtomicU64 = AtomicU64::new(0);
 static CLASSIFY_WAS: AtomicU64 = AtomicU64::new(0);
@@ -216,23 +281,23 @@ unsafe extern "C-unwind" fn list(closure: *const [u64; 10]) -> [u64; 3] {
 }
 
 /// Action 0: `text` is sent as the message.
-fn send_text(text: &str) -> Option<[u64; 12]> {
+fn send_text(text: &str) -> Option<Action> {
     let at = unsafe { malloc(text.len().max(1)) } as *mut u8;
     if at.is_null() { return None; }
     unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), at, text.len()) };
-    let mut out = [0u64; 12];
+    let mut out = [0; 10];
     (out[0], out[2], out[3], out[4]) = (-2i64 as u64, text.len() as u64, at as u64, text.len() as u64);
     Some(out)
 }
 
 /// Action 10: nothing is sent and nothing happens. Its `String` is empty.
-fn nothing() -> [u64; 12] {
-    let mut out = [0u64; 12];
+fn nothing() -> Action {
+    let mut out = [0; 10];
     (out[0], out[1], out[3]) = (-2i64 as u64, 10, 1);
     out
 }
 
-unsafe extern "C-unwind" fn classify(a: u64, b: u64, text: *const u8, len: usize, e: u64, f: u64) -> [u64; 12] {
+unsafe extern "C-unwind" fn classify(a: u64, b: u64, text: *const u8, len: usize, e: u64, f: u64) -> Action {
     match std::panic::catch_unwind(|| run(text, len)).ok().flatten() {
         Some(Outcome::Send(s)) => if let Some(out) = send_text(&s) { return out },
         Some(_) => return nothing(),
@@ -318,7 +383,7 @@ fn clyde(me: u64, channel: u64, text: &str) {
     if let Err(why) = crate::inject::enqueue(Some(me), "MESSAGE_CREATE", &message) { crate::log(&format!("commands: no reply shown: {why}")); }
 }
 
-/// Hooks the four functions, if this is the build Vinny knows.
+/// Hooks the six functions, if this is the build Vinny knows.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     if let Some(r) = GUARDS.into_iter().find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
         return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", r.0));
@@ -326,11 +391,13 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     let base = m.text_base + slide;
     BASE.store(base, Ordering::Release);
     CONVERT_AT.store(base + CONVERT.0, Ordering::Release);
-    let hooks: [(Range, usize, &AtomicU64); 4] = [
+    let hooks: [(Range, usize, &AtomicU64); 6] = [
         (LIST, list as *const () as usize, &LIST_WAS),
         (CLASSIFY, classify as *const () as usize, &CLASSIFY_WAS),
         (SUBMIT, submit as *const () as usize, &SUBMIT_WAS),
         (LOOKUP, lookup as *const () as usize, &LOOKUP_WAS),
+        (NAMED, named as *const () as usize, &NAMED_WAS),
+        (IS_BUILT_IN, is_built_in as *const () as usize, &IS_BUILT_IN_WAS),
     ];
     for (r, ..) in hooks { vinny_hook::points::hookable(m, m.text_base + r.0)?; }
     // The list last: a listed command must be findable, and must not be sent as text.
@@ -373,6 +440,14 @@ mod tests {
         assert_eq!(unsafe { (*record)[10] }, FLAGS | u64::from(two) << 8);
         // /shrug's id, an application command's and junk go to Discord's own lookup.
         for other in ["-1", "1", "-", "-999", "123456789012345678", "-x"] { assert!(find(other.into()).is_null(), "{other}"); }
+        {
+            let all = commands();
+            let named = |s| super::find(&all, s).map(|(c, rest)| (c.id, rest));
+            assert_eq!(named("zzid two "), Some((two, " ")));
+            assert_eq!(named("ZZid one hello"), Some((one, " hello")));
+            assert_eq!(named("zzid one"), Some((one, "")));
+            for other in ["zzid ones ", "zzid ", "shrug ", "", "zzid on\u{e9}"] { assert_eq!(named(other), None, "{other}"); }
+        }
         remove(9011);
         remove(9012);
         assert!(find(format!("-{two}")).is_null());
