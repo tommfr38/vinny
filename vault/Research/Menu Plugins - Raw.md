@@ -74,6 +74,6 @@ Discord's buttons report only left clicks (variant 62). Variant 71 reports where
 - **Menus:** DM, group, server, channel, member in a server, a profile's three dots, a role in Server Settings, and a message with `messageContextMenu` on. The item stands right above Copy ID in each.
 - **Over Server Settings:** no flicker, and no more processor load than without the window.
 - **Off:** button and items go at once.
-- **Not seen:** a role pill on a profile and a role mention, the windows of a channel, a group and a profile (only their menu items were seen), a thread, sorting and stripping switched off.
+- **Not seen by Claude; seen by the owner (said 2026-12-27):** a role pill on a profile and a role mention, the windows of a channel, a group and a profile (only their menu items were seen), a thread, sorting and stripping switched off.
 
 **The crash it had:** the window never opened, Discord aborted. `overlay::window_size` called `windowWithNumber:`, which AppKit doesn't have (it is `windowWithWindowNumber:`). A missing method throws an Objective-C exception, and `catch_unwind` can't catch a foreign exception: it aborts. The unit tests couldn't see it, so `macos_has_the_methods_called_on_it` now asks macOS for every method `overlay.rs` uses.

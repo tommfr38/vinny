@@ -60,5 +60,5 @@ Hooks: `+0xb4d9980` (keeps the text to copy), both builders (add the row), `+0x6
 
 - **ReverseImageSearch:** last in the link's group of a picture's message menu and of the viewer's menu, with 7 engines and All. TinEye from the chat and ImgOps from the viewer opened in the browser with the picture's address. No item on plain text.
 - **CopyEmojiMarkdown:** in the chat picker, on a default and an animated custom emoji, with `copyUnicode` on and off, and the toast. No item on stickers, gone when off.
-- **Not seen:** "All" (seven tabs), embeds and videos; the reaction picker, a custom emoji that isn't animated, Developer Mode off.
+- **Not seen by Claude; seen by the owner (said 2026-12-27):** "All" (seven tabs), embeds and videos; the reaction picker, a custom emoji that isn't animated, Developer Mode off.
 - **Found and fixed:** the thumbs-up emoji was copied as `üëç`. `pbcopy` was started without a locale and read UTF-8 as Mac Roman. This was wrong for everything Vinny ever copied with letters outside ASCII. `native.rs` now sets `LC_CTYPE=UTF-8`.

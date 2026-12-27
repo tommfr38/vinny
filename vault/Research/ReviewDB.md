@@ -63,4 +63,6 @@ With the plugin on, every profile you open asks `manti.vendicated.dev` for that 
 The real login and the right-click menu items: tested by the owner (said 2026-12-25).
 
 ## Not seen
+> Not seen by Claude. Seen by the owner (said 2026-12-27).
+
 - Support development, website, appeal and support server buttons weren't pressed (they open a browser). Unblocking from the list, a report being sent, Shift+Enter growing the box, light theme, zoom, two windows or accounts, the full profile and account panel without a card.

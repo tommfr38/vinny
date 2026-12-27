@@ -38,11 +38,10 @@ First pass: 1221 numbers, 529 matched, 153 of those with identical fields, 127 a
 The main session owns everything else (`lib.rs`, `native.rs`, `crates/hook`, `crates/vinny`, this note), merges, builds, installs, runs Vinny and lldb, and tests on screen.
 
 ## Order and checks
-1. Agents port and prove in their own copies, then hand back files plus lldb checks.
-2. Main session reviews each guard against its evidence, merges, runs all tests and the frozen-build tests.
-3. Launch on 2.0.101989: every hook's log line says hooked, no crash; then the lldb checks.
-4. On screen, one plugin at a time with the rest off, then all of the owner's together, then all off.
-5. Vault updated, plain launch, caffeinate stopped, screen released.
+1. Main session reviews each guard against its evidence, merges, runs all tests and the frozen-build tests.
+2. Launch on 2.0.101989: every hook's log line says hooked, no crash; then the lldb checks.
+3. On screen, one plugin at a time with the rest off, then all of the owner's together, then all off.
+4. Vault updated, plain launch, caffeinate stopped, screen released.
 
 ## Result (2026-12-22)
 Landed: every hook on, 583 tests and 35 frozen-build checks pass, each plugin alone and all off seen on screen. Step 3's lldb checks were not run. What wasn't tested: [[Log/2026-12-22]].

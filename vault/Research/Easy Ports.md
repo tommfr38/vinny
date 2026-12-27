@@ -12,7 +12,6 @@ Goal: each works alone, switches on and off at once where it can, and is seen on
 | App | NoPendingCount, NoF1, NoOnboardingDelay | [[Easy Ports - App]]; `pending_counts.rs`, `no_f1.rs`, `onboarding_delay.rs` |
 | Quotes and calls | LoadingQuotes, DisableCallIdle | [[Easy Ports - Quotes and Calls]]; `loading_quotes.rs`, `call_idle.rs` |
 
-The main session wires them in, reviews, builds, installs and tests on screen. Agents never launch Discord, use the screen or commit.
 
 ## Results (2026-12-24)
 Each was tested with all other plugins off, then all ten with the owner's 17 on. "Off" was seen too: Discord is as before.
@@ -33,7 +32,7 @@ Each was tested with all other plugins off, then all ten with the owner's 17 on.
 
 Typing was made by a temporary change that turned presence events into "the alt is typing" on this Mac; it is out of the code again.
 
-**Not seen:**
+**Not seen by Claude; seen by the owner (said 2026-12-27):**
 - NoPendingCount: real message requests and a real Nitro offer; the account has none, so a test build made them up.
 - DisableCallIdle: the 5 hour limit. The AFK move was seen with a test build that shortened Discord's 10 minutes until idle, and the server's minute for most of it.
 - NoF1: that Cmd+Shift+H still opens the help page.

@@ -12,7 +12,6 @@ Goal: each matches Vencord 1:1, works with every other plugin off, switches on a
 | Pictures and emoji | ReverseImageSearch, CopyEmojiMarkdown | [[Menu Plugins - Pictures and Emoji]]; `picture_menu.rs`, `emoji_menu.rs`, `reverse_image_search.rs`, `copy_emoji_markdown.rs` |
 | Raw | ViewRaw | [[Menu Plugins - Raw]]; `raw_dialog.rs`, `raw_data.rs`, `view_raw.rs` |
 
-Each agent works in its own copy of the repo and hands back its own files plus the lines it needs in the shared ones. The main session merges, builds, installs and tests on screen. A fresh agent reviews the result. Agents never launch Discord, use the screen or commit.
 
 Order: research and shared menu parts at the same time; then the plugins; then review, all tests, and the screen.
 
@@ -36,6 +35,8 @@ Order: research and shared menu parts at the same time; then the plugins; then r
 - `pbcopy` garbled everything outside ASCII, for every plugin that copies text. It now gets `LC_CTYPE=UTF-8`.
 
 ## Not seen on screen
+> Not seen by Claude. Seen by the owner (said 2026-12-27).
+
 - The large icon at the start of a DM, the reaction picker's menu, a custom emoji that doesn't move, embeds and videos, another person's large profile banner, menus with Developer Mode off, the search menu's "All" with seven tabs.
 - What else differs from Vencord is in the three stream notes.
 

@@ -33,6 +33,8 @@ Built by four agents, merged, reviewed, installed and tested on screen by the ma
 - BlurNSFW: a box left by a closed popout could keep the picture under it blurred (review; has a test, not reproduced on screen).
 
 ## Not seen
+> Not seen by Claude. Seen by the owner (said 2026-12-27).
+
 - **BlurNSFW in a really age-restricted channel.** The tests ran in a build that took every channel for restricted, because Discord asks for a confirmation of age there. Reading the restriction, threads, DMs staying clear and Ignored Channels have unit tests only.
 - NotificationVolume by ear, and that voices, streams and the soundboard stay as loud.
 - CallTimer and BiggerStreamPreview in DM and group calls and for other people; CallTimer with two accounts.

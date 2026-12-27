@@ -1,6 +1,6 @@
 # Porting Vinny to stable 2.0.101652 (from 687742 = 2.0.101321)
 
-Read [[Master Prompt]] first, then this. It holds for every agent on the port and on the send/edit hooks. Background: [[Log/2026-12-17]].
+Read [[Master Prompt]] first, then this. Background: [[Log/2026-12-17]].
 
 ## What there is to work with
 | what | where |
@@ -26,19 +26,6 @@ Tools (repo root, `target/release/vinny-locate <binary> …`):
 6. Tag every claim **[V]** (read in the new code), **[L]** (seen live; only the integrator can), **[G]** (a guess). Anything the hook depends on that stays [G] must be listed as an lldb check.
 7. Write how to find each address again (one line: "the only function naming X.rs near line N that calls Y") next to it in your note. The next update will come.
 8. Never log message text, names or ids (D15): counts, lengths and offsets only.
-
-## Working side by side
-- Agents never launch Discord, never attach to it, never use the screen, never commit, never run `xtask install`.
-- **Edit only the files in your brief.** Several agents work at once, so never build in the repo. First thing: `cp -cR <repo> <your scratchpad folder>/ws` (`target` included: an APFS clone, free, and it saves recompiling every dependency). Build and test there with `PATH=/opt/homebrew/opt/rustup/bin:$PATH nice cargo test --release --workspace -j 2`. Copy only your own files back, once they compile and pass there.
-- The Mac has 10 cores and 24 GB for everyone: one heavy command at a time per agent, no whole-binary disassembly.
-- Leave other modules' guards alone. Don't change `lib.rs`, `native.rs` or `core.rs`: ask for what you need in your report.
-- Write findings into your note in `vault/Research/` **as you go**, not at the end.
-
-## What to hand back
-- The module(s), compiling, tests passing in your copy, no warnings.
-- Your note: each address with its contract, evidence, guard and re-find line.
-- **lldb checks for the integrator:** exact breakpoints, what to do on screen, and the register or memory words that prove it (pointers, ids, tags, lengths; never text).
-- What is not done or not certain, said plainly.
 
 ## The send and edit API (already in the core; build hooks on it)
 ```rust

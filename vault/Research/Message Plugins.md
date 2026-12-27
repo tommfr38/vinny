@@ -1,6 +1,6 @@
 # Message Plugins
 
-Eight Vencord plugins around chat messages, built 2026-12-25 for Discord stable 2.0.102170. **Status: built, tests pass, installed. Seven of the eight were seen working on screen the same evening;** NoBlockedMessages was only seen doing no harm. They are off for the owner.
+Eight Vencord plugins around chat messages, built 2026-12-25 for Discord stable 2.0.102170. **Status: built, tests pass, installed. Seven of the eight were seen working on screen the same evening;** NoBlockedMessages hiding a message was seen by the owner (said 2026-12-27). They are off for the owner.
 
 Five agents built them, each in its own copy of the repo; the main session merged them.
 
@@ -13,6 +13,8 @@ Five agents built them, each in its own copy of the repo; the main session merge
 | Files and GIFs | AnonymiseFileNames, GifPaste | [[Message Plugins - Files and GIFs]] |
 
 ## Not seen
+> Not seen by Claude. Seen by the owner (said 2026-12-27). The forum bar without a button and the original file name are limits, and stay.
+
 - NoBlockedMessages hiding a message, and its two options: nobody is blocked, and blocking is the owner's to do.
 - QuickMention in a thread: the test server has none left.
 - SilentMessageToggle with two windows open.

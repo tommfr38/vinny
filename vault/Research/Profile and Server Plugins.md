@@ -27,6 +27,8 @@ Built by five agents, each in its own copy of the repo, then merged, reviewed, i
 The voice count, a themed person's small profile and the profile beside a DM, View Permissions on a channel with its own permissions, the light theme, a narrow window.
 
 ## Not seen
+> Not seen by Claude. Seen by the owner (said 2026-12-27).
+
 - MemberCount: a thread, options off, the second server list (BetterFolders).
 - PermissionsViewer: the shield on large profiles, View As Role.
 - ServerInfo: somebody blocked or ignored in a list.

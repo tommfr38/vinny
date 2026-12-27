@@ -50,4 +50,4 @@ Without the last two, picking a command left plain text and an open list, and Re
 - `/track`, `/album`, `/artist`: Clyde's "You're not listening to any music." with nothing playing (`/track` and `/album`). Sending, with and without a message, was seen in a test build with a made-up track.
 - `/shrug` still works. Both off without a restart: "/" is Discord's own list.
 
-Not seen: a song that is really playing (Spotify is closed to Claude), and `/track` as a reply.
+Not seen by Claude, seen by the owner (said 2026-12-27): a song that is really playing (Spotify is closed to Claude), and `/track` as a reply.

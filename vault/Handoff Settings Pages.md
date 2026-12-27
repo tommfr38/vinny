@@ -14,7 +14,7 @@ For plugin work start at [[Handoff Plugins]]. Goal: each Vinny row opens a Vinny
 - Vinny page, laid out like Vencord's (owner's screenshot): a dark red banner with the wordmark (no Donate; the owner's line: "A client mod for Discord Phoenix. In rust, for rust."), Quick Actions as icon tiles, three to a row (Relaunch Discord, Open Settings Folder, Open Log; then Notification Log and Edit QuickCSS greyed; no source link: there was no public repo then, there is since 2026-12-20), then Settings with a greyed Enable Custom CSS. Greyed ones open "Uh Oh! This doesn't work yet...". Vencord's other settings (analytics, background optimisation, title bar) are left out: Vinny has nothing behind them.
 - Pictures: `+0x6065b38 img(ptr, len, app)`, then the source at `+0x4e8` is overwritten with `{1, Arc<Path>, len}` = a file. Icons: `+0x688e258 svg()`, `+0x5ff9154 path(&svg, "icons/<Name>.svg")`, text colour required. Both keep their style box at `+0x410`.
 - **Sidebar jump fixed** (owner: "it stays put finally").
-- **Not confirmed by the owner:** that typing in the search box narrows the tiles; that the popup's switches sit on the right.
+- **Seen by the owner (said 2026-12-27):** that typing in the search box narrows the tiles; that the popup's switches sit on the right.
 - `cargo xtask test` passed and the build is installed. Committed to `master`.
 
 **Next:** the text box and select for other setting kinds (no working plugin has any yet), then Themes, Updater, Backup & Restore and Patch Helper.

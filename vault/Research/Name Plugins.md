@@ -12,6 +12,8 @@ Four agents built them, each in its own copy of the repo; two more reviewed them
 | Channel list | TypingIndicator | [[Name Plugins - Typing]] |
 
 ## Not seen
+> Not seen by Claude. Seen by the owner (said 2026-12-27).
+
 - **ForceOwnerCrown adding a crown.** In the test server and in groups Discord draws the crown itself, with the plugin on or off. It needs a server where Discord hides it.
 - **TypingIndicator with somebody else typing.** A test build that counts one's own typing showed everything; the installed one skips one's own. An account in the background gets no typing events, so two accounts in one client can't show it. Also not seen: more than one person, muted channels, ignored and blocked people, a press on a picture, threads.
 - ShowMeYourName: `friendNicknames`, streamer mode, a long name in a narrow window.

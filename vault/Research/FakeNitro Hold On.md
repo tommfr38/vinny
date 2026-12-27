@@ -64,7 +64,7 @@ If a question can't be shown (wrong build, the UI builders differ, the root hasn
 
 The at-once runs (43402, 43473) were on the build before two last changes. Those changes: a question asked in another window gives way, and the close rule moved into `closing()` with a unit test. Neither changes what a close does in one window.
 
-The real trigger (a channel without Embed Links or Attach Files) was not seen, only through the switch.
+The real trigger (a channel without Embed Links or Attach Files) was seen by Claude only through the switch; seen by the owner (said 2026-12-27).
 
 ## Differences from Vencord
 

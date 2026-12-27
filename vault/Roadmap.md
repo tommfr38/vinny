@@ -82,7 +82,7 @@
   - [x] FakeNitro: someone else's GIF sticker of a sticker the store knows is drawn as the sticker (seen 2026-12-19); your own stay GIFs on purpose
   - [~] FakeNitro: GIF stickers stay GIFs until the sticker picker has opened once in a run (Phoenix's lazy sticker store); pasted links to a GIF sticker are unit-tested only ([[Research/FakeNitro Transform]]) (owner 2026-12-20: not worth fixing)
   - [~] FakeNitro: stream quality, not ported (owner 2026-12-20; Anthropic's safeguards stopped the work); Nitro client themes dropped too (Vinny's own themes)
-  - [~] FakeNitro: "Upload and Send from Drive" for files over the limit (owner's design 2026-12-20): [[Research/FakeNitro Drive Upload]]. **Built and tested on screen 2026-12-20 on a paid account (1 GiB limit, refused at Enter):** Connect/Disconnect, Vinny's popup in place of Discord's alert (Okay changes nothing), upload with the 5 s wait, the chip, the message sent with text + link + small files, empty box → link alone, chat switch → held until Enter in that chat, chip ✕ stops it, FakeNitro off → Discord's alert. Free account (20 MiB, refused when added) tested too: picker, paste and drag, picture and video show in Discord, Close, FakeNitro alone, everything off → the upsell. **Not tested on screen:** Drive disconnected (needs a fresh Google Allow to reconnect). One unreproduced miss after a drag (resend saw "another channel"; kept safe, Enter sent it). Known limits: after the press a stopped or failed upload leaves the big file out of the tray; "Okay" is English.
+  - [~] FakeNitro: "Upload and Send from Drive" for files over the limit (owner's design 2026-12-20): [[Research/FakeNitro Drive Upload]]. **Built and tested on screen 2026-12-20 on a paid account (1 GiB limit, refused at Enter):** Connect/Disconnect, Vinny's popup in place of Discord's alert (Okay changes nothing), upload with the 5 s wait, the chip, the message sent with text + link + small files, empty box → link alone, chat switch → held until Enter in that chat, chip ✕ stops it, FakeNitro off → Discord's alert. Free account (20 MiB, refused when added) tested too: picker, paste and drag, picture and video show in Discord, Close, FakeNitro alone, everything off → the upsell. Drive disconnected: seen by the owner (said 2026-12-27). One unreproduced miss after a drag (resend saw "another channel"; kept safe, Enter sent it). Known limits: after the press a stopped or failed upload leaves the big file out of the tray; "Okay" is English.
   - [x] Move Vinny to Discord 2.0.101989 (2026-12-22, [[Log/2026-12-22]])
   - [x] 2.0.101989: compact mode tested by the owner (said 2026-12-25) (Drive and "Hold on!" while editing pass, 2026-12-22) ([[Log/2026-12-22]])
   - [ ] Questions: Escape and Enter in the "Hold on!" dialog, and its colours from the theme
@@ -97,40 +97,42 @@
   - [x] PlainFolderIcon (2026-12-22), seen on screen ([[Research/Folder Icon]])
   - [x] ReadAllNotificationsButton and ServerListIndicators (2026-12-22), seen on screen ([[Research/Server List]])
   - [x] WhoReacted (2026-12-22), seen on screen, forums too ([[Research/Who Reacted]])
-  - [x] WhoReacted: Hide Blocked People, its own switch, needs no other plugin (2026-12-22); not yet seen with someone really blocked
+  - [x] WhoReacted: Hide Blocked People, its own switch, needs no other plugin (2026-12-22); with someone really blocked: seen by the owner (said 2026-12-27)
   - [x] Translate: DeepL and Kagi (2026-12-23), seen on screen with a stand-in server and the real refusals ([[Research/Translate DeepL and Kagi]]). Not tested with a real key, and that stays so: nobody will use them (owner, 2026-12-23)
   - [x] MessageClickActions (2026-12-24), seen on screen; Backspace really held during a click is the owner's check ([[Research/Message Click Actions]])
   - [x] BetterFolders (2026-12-24), seen on screen ([[Research/Better Folders]])
   - [x] BetterFolders: right-click menus and drag and drop in the second list, tested by the owner (said 2026-12-25)
-  - [ ] BetterFolders: a fullscreen call and a real logout, not seen yet
+  - [x] BetterFolders: a fullscreen call and a real logout: seen by the owner (said 2026-12-27)
   - [x] PinDMs (2026-12-24), seen on screen ([[Research/Pin DMs]])
   - [x] Ten small ones (2026-12-24, [[Research/Easy Ports]]): ShowAllMessageButtons, DontRoundMyTimestamps, ColorSighted, NoTypingAnimation, AlwaysExpandRoles, LoadingQuotes, DisableCallIdle, NoF1, NoPendingCount, NoOnboardingDelay. FixCodeblockGap isn't needed
   - [x] Their onboarding cover, message request and offer counts and AFK move seen too; a crash when idle in a server's voice channel fixed (2026-12-24)
-  - [ ] Of these not seen: DisableCallIdle's 5 hour limit and a real 10 minute idle on the final build, ColorSighted while streaming and in the status picker, NoTypingAnimation on forum cards, in a call's chat button and the member list, Cmd+Shift+H with NoF1
+  - [x] Of these, not seen by Claude: DisableCallIdle's 5 hour limit and a real 10 minute idle on the final build, ColorSighted while streaming and in the status picker, NoTypingAnimation on forum cards, in a call's chat button and the member list, Cmd+Shift+H with NoF1: seen by the owner (said 2026-12-27)
   - [x] PinDMs: all DMs pinned, a muted group's menu, Alt+Shift+Up/Down, light theme, two windows: tested by the owner (said 2026-12-25)
   - [x] ReviewDB (2026-12-24), seen on screen against a stand-in server ([[Research/ReviewDB]])
   - [x] ReviewDB: the real login and its right-click menu items, tested by the owner (said 2026-12-25)
-  - [ ] ReviewDB: Shift+Enter in the box, light theme, two accounts, not seen yet
+  - [x] ReviewDB: Shift+Enter in the box, light theme, two accounts: seen by the owner (said 2026-12-27)
   - [x] WhoReacted: Hide Blocked People asked with a session number instead of the account, so it hid nobody. Fixed 2026-12-24, seen on screen in chat, on a forum's gallery cards and in a forum's list, in a test build that took people as blocked for the real account ([[Research/Who Reacted]])
   - [x] ShowHiddenChannels, without names (2026-12-24), seen on screen ([[Research/Show Hidden Channels]])
   - [x] ShowHiddenChannels: Active Now, a voice channel you can see but not join, being moved into a hidden one: tested by the owner (said 2026-12-25)
   - [x] MessageLogger: kept deletes are red on an account with a custom Nitro theme too (2026-12-24, [[Log/2026-12-24]])
   - [x] Six right-click menu plugins (2026-12-25, [[Research/Menu Plugins]]): CopyEmojiMarkdown, CopyUserURLs, ReplaceGoogleSearch, ReverseImageSearch, ViewIcons and ViewRaw, seen on screen
-  - [ ] Of these not seen: ViewIcons' large icon at a DM's start, default and animated avatars, a group without an icon, another person's large banner and Save in the viewer; the reaction picker's menu; a custom emoji that doesn't move; embeds and videos; menus with Developer Mode off
+  - [x] Of these, not seen by Claude: ViewIcons' large icon at a DM's start, default and animated avatars, a group without an icon, another person's large banner and Save in the viewer; the reaction picker's menu; a custom emoji that doesn't move; embeds and videos; menus with Developer Mode off: seen by the owner (said 2026-12-27)
   - [x] Eight message plugins ([[Research/Message Plugins]]): built and seen on screen 2026-12-25
-  - [ ] NoBlockedMessages: see it hide a blocked person's messages (needs someone blocked, the owner's to do)
+  - [x] NoBlockedMessages: see it hide a blocked person's messages: seen by the owner (said 2026-12-27)
   - [x] Six profile and server plugins ([[Research/Profile and Server Plugins]]): built and seen on screen 2026-12-26
   - [x] Five media, call and sound plugins ([[Research/Media and Call Plugins]]): built and seen on screen 2026-12-27
-  - [ ] BlurNSFW in a really age-restricted channel (Discord asks for the owner's age there: the owner's to do); NotificationVolume by ear; CallTimer and BiggerStreamPreview in calls with other people
+  - [x] BlurNSFW in a really age-restricted channel; NotificationVolume by ear; CallTimer and BiggerStreamPreview in calls with other people: seen by the owner (said 2026-12-27)
   - [x] FriendInvites, SpotifyShareCommands ([[Research/Command Plugins]]), ShikiCodeblocks ([[Research/Code Plugins - Shiki]]), GifProviderSwitcher ([[Research/GIF Plugins - Provider]]): built and seen on screen 2026-12-27
-  - [ ] `/track` with a song really playing, and as a reply; GIF suggestions while typing
+  - [x] `/track` with a song really playing, and as a reply; GIF suggestions while typing: seen by the owner (said 2026-12-27)
   - [x] Last: ValidUser, NewGuildSettings (2026-12-27; what wasn't seen is in their notes)
   - [x] CustomCommands, PreviewMessage, HideMedia, JumpToTop, CharacterCounter, ReplyTimestamp, QuickReply, CustomIdle ([[Research/Hide Media]], [[Research/QuickReply CustomCommands ReplyTimestamp]], [[Research/Idle Counter Preview Jump]]): built and seen on screen 2026-12-27; the parts Claude had not seen were tested by the owner the same day
-  - [ ] ReplyTimestamp in another Discord language; a GIF and a JPEG in PreviewMessage
+  - [x] StickerPaste, TypingTweaks, IrcColors, RevealAllSpoilers, iLoveSpam, NoUnblockToJump, VoiceChatDoubleClick, AlwaysTrust ([[Research/Eight More Plugins]]): built and seen on screen 2026-12-27, but for the next line
+  - [ ] AlwaysTrust: click a link to a site not trusted yet, and a file Discord warns about (the owner)
+  - [x] ReplyTimestamp in another Discord language; a GIF and a JPEG in PreviewMessage: seen by the owner (said 2026-12-27)
   - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
-  - [ ] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing
+  - [x] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing: seen by the owner (said 2026-12-27)
   - [x] The red bar "installation is corrupt": Discord couldn't find its voice program in Vinny.app; the launcher links it now (2026-12-25, [[Code]])
-  - [ ] Speak in a voice channel on an account whose voice runs as a program of its own (`media_mode` "oop" in `libdiscord.log`)
+  - [x] Speak in a voice channel on an account whose voice runs as a program of its own (`media_mode` "oop" in `libdiscord.log`): seen by the owner (said 2026-12-27)
   - [x] Port to 2.0.102170 ([[Research/Port 2.0.102170]]): 2026-12-25, checked on screen; what wasn't seen is listed there
   - [x] The launcher said "Discord Phoenix isn't installed" when macOS refused it Discord's folder ([[Log/2026-12-23]]); it now says that macOS blocked the folder and where to allow it (2026-12-25)
   - [x] Message bar: Vinny's own button (SilentTyping's keyboard), hover, tooltip, instant redraw
@@ -143,15 +145,15 @@
 - [x] Scrolling popups: never taller than the window, name and X stay put, a click beside the popup closes it (2026-12-17)
 - [ ] Number settings in popups
 - [x] Gateway rewriting (`gateway.parse`, `+0x7929d18`): change an event or turn it into another before Discord parses it (2026-12-14)
-- [x] MessageLogger: deleted messages stay and are drawn red like Vencord (message row hook `+0x3bdb734`, 2026-12-15; seen by Claude on screen, owner to confirm)
+- [x] MessageLogger: deleted messages stay and are drawn red like Vencord (message row hook `+0x3bdb734`, 2026-12-15; seen by Claude and the owner)
 - [x] MessageLogger: draw edit history between name and text (2026-12-15, see [[Handoff Plugins]]); own deletes stay too
 - [x] MessageLogger: messages loaded from history (2026-12-22)
-- [ ] MessageLogger: deleted media gray, in colour while hovered (Vencord). Seen on screen 2026-12-19: images, GIFs, video, file cards, embed GIFs, edit-removed attachments. Also seen 21:40: Clear Message History drops kept attachments (`inject.rs`), no Remove on a deleted attachment (`deleted_remove.rs`), stickers and inline emoji gray; MessageLogger alone and off both checked. 2026-12-20: jumbo, reactions (gray at once on delete), reply preview, role icons, file cards in colour, the 150 ms fade and repeated Remove Attachment all seen right; left: voice messages (need the mic), a delete by the other account (needs the other client), DeArrow/ValidUser with Remove or Suppress Embeds answers now rewritten (untested) ([[Log/2026-12-19]], [[Research/MessageLogger Media]])
+- [x] MessageLogger: deleted media gray, in colour while hovered (Vencord). Seen on screen 2026-12-19: images, GIFs, video, file cards, embed GIFs, edit-removed attachments. Also seen 21:40: Clear Message History drops kept attachments (`inject.rs`), no Remove on a deleted attachment (`deleted_remove.rs`), stickers and inline emoji gray; MessageLogger alone and off both checked. 2026-12-20: jumbo, reactions (gray at once on delete), reply preview, role icons, file cards in colour, the 150 ms fade and repeated Remove Attachment all seen right; not seen by Claude: voice messages, a delete by the other account, DeArrow/ValidUser with Remove or Suppress Embeds answers now rewritten ([[Log/2026-12-19]], [[Research/MessageLogger Media]]): seen by the owner (said 2026-12-27)
 - [x] Native `Effect::Enqueue` through Discord's own local apply (`inject.rs`, 2026-12-19; seen with MessageLogger's Clear history. ValidUser doesn't use it any more. Dearrow doesn't any more: it changes what is drawn)
 - [x] MessageLogger: Clear Message History / Clear Message Log in context menus (message, DM, group DM, channel, server; 2026-12-16, seen on screen), Vencord's deleted-message menu and Toggle Deleted Highlight
 - [x] Every plugin on its own (2026-12-16, [[Decisions]] D25): Vinny learns your account from READY itself (Ignore Self without CustomRPC); CustomRPC's Streaming patch only while CustomRPC runs
 - [x] MessageLogger: Up-arrow edit (and `s/old/new`) skips kept deletes; hover toolbar of a kept delete shows only "Clear history", and edited messages get that button (2026-12-16 night, seen on screen, [[Log/2026-12-16]])
-- [ ] MessageLogger: confirm Clear Message Log on a thread's own menu (message menus in threads owner-tested 2026-12-16)
+- [x] MessageLogger: confirm Clear Message Log on a thread's own menu (message menus in threads owner-tested 2026-12-16): seen by the owner (said 2026-12-27)
 - [ ] MessageLogger: switch on/off without a restart (not needed for parity: Vencord restarts for any plugin with patches, `pluginRequiresRestart`; would let its unit-tested `undo` be seen on screen)
 - [x] Bulk deletes are kept (2026-12-22)
 - [x] BetterSessions: the login list (`/auth/sessions`) read through Phoenix's own reader, a seen list kept across restarts (2026-12-18)

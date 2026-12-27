@@ -39,6 +39,8 @@ Seen with only ShowHiddenChannels on, unless it says otherwise:
 Active Now with a friend in a hidden voice channel, a voice channel that can be seen but not joined, being moved into a hidden one: tested by the owner (said 2026-12-25).
 
 ### Not seen
+> Not seen by Claude. Seen by the owner (said 2026-12-27).
+
 - The previous and next **unread** keys. They go through the same function as the plain ones.
 - Whether new messages in the channel you came from are marked read while the page is open.
 

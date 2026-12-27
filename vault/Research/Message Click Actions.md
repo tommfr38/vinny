@@ -39,7 +39,7 @@ Works. Seen on screen on Discord 2.0.101989, first with only this plugin on, the
 
 **How Backspace was tested.** The screen tool can't hold a key while it clicks. The real key was held alone: Vinny saw it down, macOS confirmed it, and it was released at the right moment. The clicks ran with `VINNY_RESEARCH_BACKSPACE=1` (a press counts as held for 3 seconds). Both together, by hand, is the owner's check.
 
-**Not seen on screen:** links and pictures with Backspace, threads, pins, search and inbox, switching apps with Backspace held, another user app's message.
+**Not seen by Claude; seen by the owner (said 2026-12-27):** links and pictures with Backspace, threads, pins, search and inbox, switching apps with Backspace held, another user app's message.
 
 ## Differences from Vencord
 - A double click with Backspace deletes one message; Vencord also deletes the one that moves up under the cursor.

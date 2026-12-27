@@ -37,4 +37,4 @@ Stable 2.0.102170, macOS arm64. [V] read in the code, [G] guess. Seen on screen 
 - JumpToTop: the arrow, its tooltip, and the jump to the first message, in a group.
 - All off again while Discord ran: nothing of them stayed.
 - Tested by the owner afterwards, all work: CustomIdle with the status on Online, CharacterCounter's orange and red, JumpToTop in a server channel and a thread.
-- Not seen: a GIF or JPEG in PreviewMessage.
+- Not seen by Claude, seen by the owner (said 2026-12-27): a GIF or JPEG in PreviewMessage.

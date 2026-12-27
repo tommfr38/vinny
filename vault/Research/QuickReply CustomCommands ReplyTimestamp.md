@@ -29,7 +29,7 @@ Stable 2.0.102170, offsets without the vmaddr. [V] read in code, [G] guess. Seen
 - CustomCommands: `/tags create`, `list` and `delete`; a tag sent with both options, with its default, and with `ephemeral: true`; create, edit and delete in the settings.
 - ReplyTimestamp: a reply on the same day and one from days before, also with ShowMeYourName.
 - Tested by the owner afterwards, works: QuickReply in a server channel and a thread.
-- Not seen: ReplyTimestamp in another Discord language.
+- Not seen by Claude, seen by the owner (said 2026-12-27): ReplyTimestamp in another Discord language.
 
 Two faults only the screen showed:
 - Discord's jump gives the message list the keyboard, so Enter didn't send. `keep_focus` gives it back 100 ms later.

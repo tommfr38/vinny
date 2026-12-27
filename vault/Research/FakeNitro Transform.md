@@ -65,7 +65,7 @@ Seen on screen (2026-12-19) [V]:
 - The same with the author check live: 8 of the alt's GIF messages counted as someone else's and were drawn as stickers ("gif hold" showed the sticker); one of the account's own messages with an attachment counted as its own (no filtering). An own GIF sticker wasn't seen (none in the test chats).
 - The shipped build (only known stickers): the alt's GIF stickers in the DM stay GIFs, because this account's store doesn't have their sticker (a server it isn't in, checked after loading every server in the picker). This matches Vencord. Sticker links are still drawn. FakeNitro off: Discord's own pictures.
 - **Seen with the shipped build (17:40):** the alt sent a GIF named `<a Discord pack sticker's id>.gif` (FakeNitro's shape) from the owner's client. Vinny, after the sticker picker had opened once, drew it as that sticker with no GIF (`1 GIF(s) drawn as their stickers`): with all ten plugins and with FakeNitro alone. FakeNitro off: Discord's own attachment. (The test GIF itself was malformed, so Discord's own drawing shows "Image failed to load".) Opened before the picker in the same run, the row kept the GIF: the lazy store.
-- **Not seen:** a pasted GIF-sticker link, and a GIF sticker beside another attachment (unit-tested only).
+- **Not seen by Claude; seen by the owner (said 2026-12-27):** a pasted GIF-sticker link, and a GIF sticker beside another attachment (unit-tested only).
 
 **Not done:** search results, pins and reply quotes of a sticker link not looked at (the search box takes no background typing).
 
@@ -81,4 +81,4 @@ FakeNitro alone:
 
 All ten plugins on: the emoji links and the quotes are drawn the same. [V]
 
-**Not yet seen:** a forwarded emoji link (the quote check's snapshot branch is unseen); the `<link>` form; a server channel and the alt DM (only the test group); the second sticker-link row on the final build.
+**Not seen by Claude; seen by the owner (said 2026-12-27):** a forwarded emoji link (the quote check's snapshot branch is unseen); the `<link>` form; a server channel and the alt DM (only the test group); the second sticker-link row on the final build.

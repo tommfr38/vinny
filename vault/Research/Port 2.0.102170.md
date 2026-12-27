@@ -38,7 +38,7 @@ Every hook installed, none refused, no crash. Tests: 967 passed; 76 frozen-build
 - Menus: message, picture, reaction picker emoji, DM, server and channel, with the six menu plugins' items; View Raw and the icon viewer open.
 - Profile: ReviewDB's card. Vinny's Plugins and Themes pages.
 
-**Not seen on this build:**
+**Not seen by Claude on this build; seen by the owner (said 2026-12-27):**
 - ShowHiddenChannels, stickers through FakeNitro, SilentTyping's effect, NoTypingAnimation, AlwaysExpandRoles with many roles, picture search opening the browser, CustomRPC.
 - Live reactions from others and reactions that load late; bulk deletes.
 - Vinny's other settings pages, the Drive upload, BetterFolders' drag and drop, calls, Reload Discord.

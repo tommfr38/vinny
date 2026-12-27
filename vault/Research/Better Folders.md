@@ -11,7 +11,6 @@ A second copy of Discord's own server list view beside the first, as Vencord doe
 | Layout | where the window puts the rail, how to add a column, fullscreen, resizing | [[Better Folders - Layout]] |
 | Actions | opening and closing a folder from code, server selection, home button, logout | [[Better Folders - Actions]] |
 
-Agents only read and write their note. The main session checks claims live, builds, installs and tests.
 
 ## What Vencord does [V]
 - `sidebar` (on, restart): the second sidebar, right of the server list, as wide as it, only while a folder with servers is open. Hidden in fullscreen calls. Keeps the server list part only: no home button, DMs, Add Server or Discover.
@@ -44,6 +43,8 @@ Every setting on and off; switching the plugin off and on, and "Sidebar" off, wh
 Right-click menus and drag and drop in the second list: tested by the owner (said 2026-12-25).
 
 ## Not seen
+> Not seen by Claude. Seen by the owner (said 2026-12-27).
+
 - A fullscreen video, calls, stages, and other zoom and density settings.
 - A real logout (it would sign an account out). Whether the hook's argument is the client there is only read in the code; if not, nothing closes.
 - Keyboard focus: the second list's hidden rows may still take it. An unread DM may show in its "NEW" bar.

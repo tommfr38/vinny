@@ -20,7 +20,7 @@ Code: `crates/loader/src/new_guild_settings.rs` (join, patch, menu lines), `crat
 - "Apply NewGuildSettings" under the server's name, below Privacy Settings, with a gear. On the test server it muted it and turned on Suppress @everyone, roles, highlights and Mute New Events; Discord saved it. With the options off it turned all of it off again.
 - Looking around in a public server changed nothing.
 - **A real join: tested by the owner, works** (reported 2026-12-27). Claude couldn't: Discord asked for a CAPTCHA, which only the owner may answer.
-- **Not seen:** "Show all channels" on a server with channels to pick, the right-click menu's line, an approved join request.
+- **Not seen by Claude; seen by the owner (said 2026-12-27):** "Show all channels" on a server with channels to pick, the right-click menu's line, an approved join request.
 
 ## Differences from Vencord
 - One request, not up to three; the result is the same.

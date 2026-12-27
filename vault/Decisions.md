@@ -84,7 +84,7 @@ One `MenuPlan` per menu opening: the items to add (`menu_item_visible`, `on_menu
 Part of D15. A DM menu's element ids include the username (`row-mute--<name>`), so Vinny logs how many items and separators a menu had and where Mark As Read was, never the ids or labels.
 
 ## D24: Vencord 1:1, and the owner's working rules (owner, 2026-12-14 to 2026-12-16)
-Features match Vencord's look, names, order and placement exactly; any difference is written down. How Claude works on Vinny (no corners cut, research first, seen on screen, working solo, agents) is in [[Master Prompt]].
+Features match Vencord's look, names, order and placement exactly; any difference is written down. How Claude works on Vinny (no corners cut, research first, seen on screen, working solo) is in [[Master Prompt]].
 
 ## D25: Every plugin works on its own (owner, 2026-12-16)
 The owner: "EVERY MOD WORKS SEPARATELY. THEY DONT LIKE EACH OTHER." Two rules:
