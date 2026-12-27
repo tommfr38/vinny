@@ -27,6 +27,7 @@ pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod quick_reply;
 pub mod custom_commands;
+pub mod reply_timestamp;
 pub mod permissions_viewer;
 pub mod pin_dms;
 pub mod plain_folder_icon;
@@ -114,6 +115,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(no_reply_mention::NoReplyMention),
         Box::new(quick_reply::QuickReply),
         Box::new(custom_commands::CustomCommands),
+        Box::new(reply_timestamp::ReplyTimestamp),
         Box::new(quick_mention::QuickMention),
         Box::new(silent_typing::SilentTyping),
         Box::new(text_replace::TextReplace::default()),
