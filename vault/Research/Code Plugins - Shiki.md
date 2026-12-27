@@ -1,6 +1,6 @@
 # Code Plugins - Shiki
 
-ShikiCodeblocks on stable 2.0.102170, written 2026-12-27. **Never seen on screen or in lldb**: everything here is [V] (read in the code, or unit tested) or [G] (a guess).
+ShikiCodeblocks on stable 2.0.102170, written 2026-12-27 and seen on screen the same day. [V] read in the code or unit tested, [S] seen on screen.
 
 ## Where (offsets from vmaddr 0x100000000)
 
@@ -8,7 +8,8 @@ ShikiCodeblocks on stable 2.0.102170, written 2026-12-27. **Never seen on screen
 |---|---|---|
 | `+0x7af0244` | highlighter, replaced | `0x492ae9e269379b0b` |
 | `+0x7ae7dd0` | message markup tree; calls it at `+0x7ae8874` | `0xef3cda0d4970eb18` |
-| `+0x654f1d4` | second caller at `+0x654f2d4`, cuts at `\n` | `0x3b7f85772cd1447c` |
+| `+0x654f1d4` | a text file's preview: its text, kept per file; replaced | `0x3b7f85772cd1447c` |
+| `+0x66a1608` | last style step of the preview's card (background, border), replaced | `0x878c87ef7568032f` |
 | `+0x7a97148` | leyline's code block, replaced | `0x4b5b0508a1809c09` |
 | `+0x7a8ae84` | its Copy button, replaced | `0x5785579efde1c8d8` |
 | `+0x7f6a9a0` | a box's style | `0x14f47e3678dac158` |
@@ -23,7 +24,7 @@ ShikiCodeblocks on stable 2.0.102170, written 2026-12-27. **Never seen on screen
 
 [V] The block shows the returned `String`; in `+0x7a97148` the copy button gets the node's own code (`x0,x1`), so the title and numbers aren't copied by it.
 
-[V] A third caller, `+0x619dec0` (cached, returns an Arc), is left to Discord: what surface it is is unknown.
+[V] The third caller, `+0x619dec0`, is the message box (`chat-editor-view/src/markdown.rs`). It keeps Discord's.
 
 [V] Messages call the highlighter for any block with a language tag, known to Discord or not. A block with no tag never calls it.
 
@@ -37,15 +38,11 @@ ShikiCodeblocks on stable 2.0.102170, written 2026-12-27. **Never seen on screen
 
 [V] `+0x7a8ae84(x0, code, len, context) -> box`. Discord's button: absolute, top 8, right 4, shown while the block is hovered, labels "Copy"/"Done". Vinny moves it to bottom 0, right 0 on its own blocks.
 
-Guesses [G]:
-- The drawing context is writable heap memory (it holds owned strings).
-- What draws the second, result-less call at `+0x7a96308` (it gets Vinny's numbers like any untagged block).
-- `+0x654f1d4` is the file preview (Vencord's third patch).
-- `window_refresh::rows_soon` makes Discord build the block's markup again. If the tree is cached per message, a block stays Discord's until something else rebuilds it.
+[S] A message keeps its parsed tree, with the highlighter's result in it, so the highlighter isn't asked again on a redraw. Vinny's highlighter hook therefore only notes the tag by the code's hash (also while the plugin is off), and the builder's hook puts the block in at every draw. Switching on or off and changing the theme show at once.
 
 ## How it works
 
-`crates/vinny/src/textmate.rs` (tokenizer, theme), `plugins/shiki_codeblocks.rs` (options, languages, the text shown), `crates/loader/src/code_blocks.rs` (hook, worker, downloads). The highlighter hook gives a tagged block its title, numbers and colours; the builder hook fills the box, and numbers untagged blocks. First draw is Discord's; a `shiki` thread fetches and tokenizes, then asks for a redraw. Downloads: https only, language list 1 MiB, theme 1 MiB, grammar 4 MiB, cached in `~/Library/Application Support/Vinny/shiki/`. Code over 50,000 bytes or 2,000 lines, or over 5 s of work, stays Discord's.
+`crates/vinny/src/textmate.rs` (tokenizer, theme), `plugins/shiki_codeblocks.rs` (options, languages, the text shown), `crates/loader/src/code_blocks.rs` (hook, worker, downloads). The builder hook gives a message's block its text, colours and fill; the preview hook does it for files, without the padding (the card is narrow) and with the card filled. First draw is Discord's; a `shiki` thread fetches and tokenizes, then asks for a redraw. Downloads: https only, language list 1 MiB, theme 1 MiB, grammar 4 MiB, cached in `~/Library/Application Support/Vinny/shiki/`. Code over 50,000 bytes or 2,000 lines, or over 5 s of work, stays Discord's.
 
 Sources are Vencord's: `grammars.json` of `Vencord/ShikiPluginAssets@75d69df`, grammars and themes of `shikijs/textmate-grammars-themes@bc54365`, Material Candy from its own repo.
 
@@ -60,12 +57,13 @@ Not ported:
 - **Copy button's look**: Discord's button, moved to Vencord's corner. Differs: no theme accent colours, "Done" for "Copied!", Discord's own timing and radius.
 - **Discord-highlighter blocks** (when `tryDiscordHighlighter` picks Discord's): Discord's block as is. Vencord still puts them in its container with title, numbers and theme background.
 - **Settings preview** of a sample block.
-- **File previews**: coloured and numbered, but the fill is per line of text, not the whole block.
+- **The whole-file view** ("View whole file"): Discord's look. It highlights in a background task of its own, which isn't hooked. The card in the chat is themed.
+- Two blocks with the same code but other tags share the look of the one parsed last.
 - **Grammar `injections`**: not read. Which of Vencord's languages look wrong without them wasn't checked.
 
 Different:
 - Title and line numbers are part of the block's text, so selecting text takes them along, and a wrapped line doesn't indent past its number.
-- `bgOpacity` is a number field, not a slider.
+- `bgOpacity` is a text field, not a slider.
 - The title isn't CSS-capitalised (the list's `displayName` as is).
 - `ansi` blocks are always Discord's.
 - `-` exclusions in theme selectors aren't read.
@@ -73,11 +71,12 @@ Different:
 - Patterns are run by fancy-regex, not Oniguruma. VS Code's C++, TypeScript, Python, Rust and Markdown grammars compile fully (ignored test `vscode_grammars_work`); the grammars Vencord downloads weren't tried.
 - Code at most 50,000 bytes (Vencord: no limit).
 
-## To check on screen
+## Found on screen
 
-1. A `rust` or `ts` block in the test channel turns coloured by itself a moment after first drawn (tests the redraw guess).
-2. The whole box in the theme's background with no edge; `bgOpacity` 50; an untagged block is numbered.
-3. A light theme (`github-light`) is readable.
-4. Hover: the copy button is at the bottom right and copies the code only; long collapsible blocks.
-5. A text file's preview; typing a block in the message box (should be unchanged).
-6. Each `tryDiscordHighlighter` value; the plugin off again: Discord's look returns.
+Oniguruma's `$` also matches before a line's newline; fancy-regex's needs `multi_line`. Without it every `…$` rule failed, comments first.
+
+## Checked on screen
+
+Rust and Python blocks in the alt DM (coloured by themselves a moment after sending), an untagged block, Dark Plus and Catppuccin Latte, opacity 50, Copy (code only), a `.rs` file's card, everything back to Discord's when switched off.
+
+Not checked: a custom theme's address, the other values of `tryDiscordHighlighter`, very long blocks, other languages.
