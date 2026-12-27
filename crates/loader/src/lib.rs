@@ -42,6 +42,7 @@ mod quick_mention;
 mod hide_media;
 mod name_facts;
 mod show_name;
+mod irc_colors;
 mod timeout_left;
 mod quick_reactions;
 mod sound_volume;
@@ -54,8 +55,13 @@ mod friend_invites;
 mod no_blocked;
 mod typing_dots;
 mod typing_list;
+mod typing_tweaks;
 mod expand_roles;
 mod no_f1;
+mod no_unblock_to_jump;
+mod reveal_spoilers;
+mod vc_double_click;
+mod always_trust;
 mod onboarding_delay;
 mod pending_counts;
 mod edit_last;
@@ -596,6 +602,8 @@ fn install_hooks() {
         Ok(()) => log("hooked Discord's \"can you send this sticker\": FakeNitro can offer every sticker"),
         Err(e) => log(&format!("FakeNitro: the sticker picker shows what Discord allows, and the sticker bypass is off: {e}")),
     }
+    // After everything that asks whether FakeNitro's stickers are hooked: this hooks the pick for StickerPaste even where they aren't.
+    if let Err(e) = sticker_send::install_paste(&m, slide) { log(&format!("StickerPaste: a picked sticker is still sent: {e}")); }
     match inject::install(&m, slide) {
         Ok(()) => log("found Discord's own local apply: plugins can hand Discord a MESSAGE_UPDATE"),
         Err(e) => log(&format!("plugins can't hand Discord events (MessageLogger's Clear Message History keeps removed attachments; DeArrow changes nothing): {e}")),
@@ -707,6 +715,22 @@ fn install_hooks() {
         Ok(()) => log("hooked the code blocks' highlighter: ShikiCodeblocks can colour them"),
         Err(e) => log(&format!("ShikiCodeblocks: code blocks stay as they are: {e}")),
     }
+    match reveal_spoilers::install(&m, slide) {
+        Ok(()) => log("hooked what opens a spoiler: RevealAllSpoilers can open them all"),
+        Err(e) => log(&format!("RevealAllSpoilers: a click opens one spoiler: {e}")),
+    }
+    match vc_double_click::install(&m, slide) {
+        Ok(()) => log("hooked the channel list's click: VoiceChatDoubleClick can ask for a second one"),
+        Err(e) => log(&format!("VoiceChatDoubleClick: one click still joins: {e}")),
+    }
+    match no_unblock_to_jump::install(&m, slide) {
+        Ok(()) => log("hooked the check before a jump: NoUnblockToJump can leave its notice out"),
+        Err(e) => log(&format!("NoUnblockToJump: the notice stays: {e}")),
+    }
+    match always_trust::install(&m, slide) {
+        Ok(()) => log("hooked what a clicked link does: AlwaysTrust can leave the popups out"),
+        Err(e) => log(&format!("AlwaysTrust: the popups stay: {e}")),
+    }
     match gif_paste::install(&m, slide) {
         Ok(()) => log("hooked the GIF picker's picks: GifPaste can put them in the box"),
         Err(e) => log(&format!("GifPaste: a picked GIF is still sent: {e}")),
@@ -790,6 +814,10 @@ fn install_hooks() {
     match typing_list::install(&m, slide) {
         Ok(()) => log("hooked the ends of the channel list's rows: TypingIndicator can show who types"),
         Err(e) => log(&format!("TypingIndicator: the channel list stays as it is: {e}")),
+    }
+    match typing_tweaks::install(&m, slide) {
+        Ok(()) => log("hooked the line that says who is typing: TypingTweaks can draw its names"),
+        Err(e) => log(&format!("TypingTweaks: the line stays as it is: {e}")),
     }
     match member_count::install(&m, slide) {
         Ok(()) => log("hooked servers' tooltips and the member list: MemberCount can show its counts"),

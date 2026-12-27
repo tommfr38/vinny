@@ -586,11 +586,11 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB", "PermissionsViewer", "NoBlockedMessages",
+const LIVE: &[&str] = &["IrcColors", "SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB", "PermissionsViewer", "NoBlockedMessages",
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "QuickReply", "CustomCommands", "ReplyTimestamp", "HideMedia", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1184,7 +1184,7 @@ impl Host for NativeHost {
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         // The hooks go in after the plugins start; where one is refused the log says so.
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some()) { return Err(NOT_YET.into()); }
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::irc_colors::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some()) { return Err(NOT_YET.into()); }
         let h = self.grant();
         self.tweaks.insert(h.0, id.to_string());
         if !self.quiet { set_tweak(id, true); }
@@ -1734,6 +1734,10 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("reply-timestamp", crate::reply_timestamp::set),
     ("gif-paste", crate::gif_paste::set),
     ("anonymous-file-names", crate::file_names::set),
+    ("typing-tweaks", |on| crate::typing_tweaks::set(crate::typing_tweaks::ON, on)),
+    ("typing-tweaks-avatars", |on| crate::typing_tweaks::set(crate::typing_tweaks::AVATARS, on)),
+    ("typing-tweaks-colours", |on| crate::typing_tweaks::set(crate::typing_tweaks::COLOURS, on)),
+    ("typing-tweaks-several", |on| crate::typing_tweaks::set(crate::typing_tweaks::SEVERAL, on)),
     ("typing-indicator", |on| crate::typing_list::set(crate::typing_list::ON, on)),
     ("typing-indicator-elsewhere", |on| crate::typing_list::set(crate::typing_list::ELSEWHERE, on)),
     ("typing-indicator-muted", |on| crate::typing_list::set(crate::typing_list::MUTED, on)),
@@ -1759,6 +1763,13 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("call-timer-human", |on| crate::call_timer::set(&crate::call_timer::HUMAN, on)),
     ("call-timer-card", |on| crate::call_timer::set(&crate::call_timer::CARD_ON, on)),
     ("bigger-stream-preview", crate::stream_preview::set),
+    ("sticker-paste", crate::sticker_send::set_paste),
+    ("voice-double-click", crate::vc_double_click::set),
+    ("reveal-all-spoilers", crate::reveal_spoilers::set),
+    ("jump-without-unblock", crate::no_unblock_to_jump::set),
+    ("show-spammer-messages", |on| { crate::no_blocked::set_spam(on); crate::no_unblock_to_jump::set_spam(on); }),
+    ("always-trust-domain", crate::always_trust::set_domain),
+    ("always-trust-file", crate::always_trust::set_file),
 ];
 
 /// The number in MoreQuickReactions' tweak.
@@ -1772,6 +1783,7 @@ fn set_tweak(id: &str, on: bool) {
     if let Some(n) = quick_reactions(id) { return crate::quick_reactions::set(on.then_some(n)); }
     if let Some(p) = sound_volume(id) { return crate::sound_volume::set(on.then_some(p)); }
     if let Some(s) = crate::show_name::settings(id) { return crate::show_name::set(on.then_some(s)); }
+    if let Some(s) = crate::irc_colors::settings(id) { return crate::irc_colors::set(on.then_some(s)); }
     if crate::name_line::set(id, on) { return; }
     if let Some(p) = crate::gif_provider::settings(id) { return crate::gif_provider::set(on.then_some(p)); }
     if let Some(s) = crate::connections::settings(id) { return crate::connections::set(on.then_some(s)); }
@@ -2460,18 +2472,18 @@ mod tests {
 
     #[test]
     fn the_plugins_that_say_they_work_are_the_ones_that_do() {
-        // Each was seen working in Discord (FriendInvites, SpotifyShareCommands, CustomIdle, CharacterCounter, PreviewMessage and JumpToTop: not yet). A plugin that starts but whose effects this host
+        // Each was seen working in Discord (FriendInvites, SpotifyShareCommands, CustomIdle, CharacterCounter, PreviewMessage, JumpToTop and AlwaysTrust: not yet). A plugin that starts but whose effects this host
         // skips (`apply`) must fail to start instead, so the page never offers it.
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
-            "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "JumpToTop",
+        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
+            "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "IrcColors", "JumpToTop",
             "LoadingQuotes", "MemberCount", "MessageClickActions", "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes",
-            "NoReplyMention", "NoTypingAnimation", "NotificationVolume", "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch",
-            "ReplyTimestamp", "ReverseImageSearch", "ReviewDB",
-            "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "TextReplace",
-            "Translate", "TypingIndicator", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ValidUser", "ViewIcons", "ViewRaw", "WhoReacted"]);
+            "NoReplyMention", "NoTypingAnimation", "NoUnblockToJump", "NotificationVolume", "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch",
+            "ReplyTimestamp", "RevealAllSpoilers", "ReverseImageSearch", "ReviewDB",
+            "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "StickerPaste", "TextReplace",
+            "Translate", "TypingIndicator", "TypingTweaks", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ValidUser", "ViewIcons", "ViewRaw", "VoiceChatDoubleClick", "WhoReacted", "iLoveSpam"]);
     }
 
     #[test]

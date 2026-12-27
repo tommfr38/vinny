@@ -34,7 +34,7 @@
 //! as it would without Vinny (D25).
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
 use vinny::core::StickerGif;
@@ -100,6 +100,12 @@ struct Discord {
     remove: unsafe extern "C-unwind" fn(u64, u64) -> u8,
     store: unsafe extern "C-unwind" fn(u64) -> u64,
 }
+
+/// StickerPaste: every pick waits above the box.
+static PASTE: AtomicBool = AtomicBool::new(false);
+
+/// The plugin was switched on or off. Any thread.
+pub fn set_paste(on: bool) { PASTE.store(on, Ordering::Relaxed); }
 
 static DISCORD: OnceLock<Discord> = OnceLock::new();
 /// Discord's dispatch, as moved by the hook.
@@ -212,7 +218,8 @@ unsafe fn wont_send(discord: &Discord, pane: u64, item: *const u8, cx: u64) -> O
 /// Called by Discord in place of the dispatch, with its arguments.
 unsafe extern "C-unwind" fn dispatch(pane: u64, item: *const u8, source: u64, stage: u32, has_nonce: u32, nonce: u64, cx: u64) {
     let original = unsafe { std::mem::transmute::<usize, Dispatch>(ORIGINAL.load(Ordering::Relaxed)) };
-    let mut stage = stage;
+    // StickerPaste: staged from the start, so nothing below sends it at once.
+    let mut stage = if PASTE.load(Ordering::Relaxed) { 1 } else { stage };
     if crate::native::sticker_unlock() & STICKER_BYPASS != 0
         && let Some(discord) = DISCORD.get()
         && let Some((id, picked)) = unsafe { wont_send(discord, pane, item, cx) }
@@ -306,11 +313,23 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         }
     };
     DISCORD.set(discord).map_err(|_| "already hooked".to_string())?;
+    hook_dispatch(m, slide)
+}
+
+fn hook_dispatch(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     // No other thread runs yet: nothing calls the hook before its trampoline is stored.
-    let hook = unsafe { vinny_hook::inline::install(at(DISPATCH), dispatch as *const () as usize)? };
+    let hook = unsafe { vinny_hook::inline::install((m.text_base + slide + DISPATCH.0) as usize, dispatch as *const () as usize)? };
     ORIGINAL.store(hook.original, Ordering::Relaxed);
     std::mem::forget(hook);
     Ok(())
+}
+
+/// StickerPaste needs only the dispatch: hooks it where [`install`] couldn't.
+pub fn install_paste(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    if hooked() { return Ok(()); }
+    check(m, [DISPATCH])?;
+    vinny_hook::points::hookable(m, m.text_base + DISPATCH.0)?;
+    hook_dispatch(m, slide)
 }
 
 /// Whether [`install`] hooked the dispatch.
@@ -344,6 +363,19 @@ mod tests {
         assert!(!goes_as_gif(APNG, false, false), "no Attach Files: FakeNitro says why first, no GIF");
         assert!(!goes_as_gif(APNG, true, true), "a pack sticker is Discord's own");
         assert!(!goes_as_gif(1, false, true), "a still one goes as a link");
+    }
+
+    #[test]
+    fn sticker_paste_stages_every_pick_and_only_while_on() {
+        static STAGE: AtomicUsize = AtomicUsize::new(9);
+        unsafe extern "C-unwind" fn discords(_: u64, _: *const u8, _: u64, stage: u32, _: u32, _: u64, _: u64) { STAGE.store(stage as usize, Ordering::Relaxed); }
+        ORIGINAL.store(discords as *const () as usize, Ordering::Relaxed);
+        let pick = |stage| { unsafe { dispatch(0, std::ptr::null(), 0, stage, 0, 0, 0) }; STAGE.load(Ordering::Relaxed) };
+        assert_eq!((pick(0), pick(1)), (0, 1), "off");
+        set_paste(true);
+        assert_eq!((pick(0), pick(1)), (1, 1));
+        set_paste(false);
+        assert_eq!(pick(0), 0);
     }
 
     #[test]

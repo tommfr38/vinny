@@ -486,6 +486,11 @@ type Deliver = unsafe extern "C-unwind" fn(u64, u64, u64, *const u64);
 unsafe extern "C-unwind" fn deliver(window: u64, app: u64, handler: u64, message: *const u64) {
     if unsafe { caught(message, window, app) } { return; }
     let original: Deliver = unsafe { std::mem::transmute(DELIVER.load(Ordering::Relaxed) as usize) };
+    let downcast: unsafe extern "C-unwind" fn(*const u64) -> *mut u64 = unsafe { f(BUILD.downcast) };
+    let data = if message.is_null() { std::ptr::null_mut() } else { unsafe { downcast(message) } };
+    if !data.is_null() && unsafe { data.read() } == message::BAR {
+        unsafe { crate::reveal_spoilers::clicked(data, || original(window, app, handler, message)) };
+    }
     unsafe { original(window, app, handler, message) }
 }
 

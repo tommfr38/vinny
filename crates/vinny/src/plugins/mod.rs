@@ -47,6 +47,7 @@ pub mod show_connections;
 pub mod shiki_codeblocks;
 pub mod show_hidden_channels;
 pub mod show_me_your_name;
+pub mod irc_colors;
 pub mod show_timeout_duration;
 pub mod silent_message_toggle;
 pub mod silent_typing;
@@ -57,6 +58,7 @@ pub mod tweaks;
 pub mod translate;
 pub mod translate_languages;
 pub mod typing_indicator;
+pub mod typing_tweaks;
 pub mod unindent;
 pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
@@ -86,6 +88,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(message_latency::MessageLatency),
         Box::new(show_timeout_duration::ShowTimeoutDuration),
         Box::new(typing_indicator::TypingIndicator),
+        Box::new(typing_tweaks::TypingTweaks),
         Box::new(read_all_notifications::ReadAllNotifications),
         Box::new(replace_google_search::ReplaceGoogleSearch),
         Box::new(show_connections::ShowConnections),
@@ -106,6 +109,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(loading_quotes::LoadingQuotes),
         Box::new(silent_message_toggle::SilentMessageToggle),
         Box::new(show_me_your_name::ShowMeYourName),
+        Box::new(irc_colors::IrcColors),
         Box::new(send_timestamps::SendTimestamps),
         Box::new(unsuppress_embeds::UnsuppressEmbeds),
         Box::new(relationship_notifier::RelationshipNotifier::default()),

@@ -108,8 +108,9 @@ static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 static APP: AtomicU64 = AtomicU64::new(0);
 static HERE: Location = Location::of(b"vinny/typing_list.rs\0");
 
+/// `server` 0: in a direct message or a group, where the event has neither name nor picture.
 #[derive(Clone, Debug, PartialEq)]
-struct Typer { user: u64, server: u64, name: String, picture: String, until: Instant }
+pub(crate) struct Typer { pub user: u64, pub server: u64, pub name: String, pub picture: String, pub until: Instant }
 
 struct State {
     /// By account and channel, the first to start first.
@@ -185,7 +186,7 @@ fn redraw() {
 
 /// An event for account `me` arrived.
 pub fn seen(event: &str, json: &str, me: Option<u64>) {
-    if wanted().is_none() || !matches!(event, "TYPING_START" | "MESSAGE_CREATE" | "READY") { return; }
+    if wanted().is_none() && !crate::typing_tweaks::on() || !matches!(event, "TYPING_START" | "MESSAGE_CREATE" | "READY") { return; }
     if event != "TYPING_START" && !ANYBODY.load(Ordering::Relaxed) { return; }
     let Some(me) = me else { return };
     let changed = if event == "READY" { state().keep(|at, _| at.0 != me) } else {
@@ -208,9 +209,10 @@ pub fn seen(event: &str, json: &str, me: Option<u64>) {
 
 fn id(v: &Value) -> Option<u64> { v.as_str()?.parse().ok() }
 
-/// Who a server's TYPING_START is about. In a DM there is no list to show it in.
+/// Who a TYPING_START is about.
 fn typer(d: &Value, now: Instant) -> Option<Typer> {
-    let (server, user) = (id(&d["guild_id"])?, id(&d["user_id"])?);
+    let user = id(&d["user_id"])?;
+    let Some(server) = id(&d["guild_id"]) else { return Some(Typer { user, server: 0, name: String::new(), picture: String::new(), until: now + LASTS }) };
     let (member, person) = (&d["member"], &d["member"]["user"]);
     let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(String::from);
     let hash = |v: &Value| text(v).filter(|h| h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
@@ -256,6 +258,9 @@ fn who(channel: u64, bits: u8) -> Vec<Typer> {
     all.retain(|t| shows_person(bits, crate::friends::shut_out(account, t.user)));
     all
 }
+
+/// Who types in `channel`, without those blocked or ignored, for TypingTweaks.
+pub(crate) fn people(channel: u64) -> Vec<Typer> { who(channel, 0) }
 
 fn shows_person(bits: u8, (blocked, ignored): (bool, bool)) -> bool { (!blocked || bits & BLOCKED != 0) && (!ignored || bits & IGNORED != 0) }
 fn shows_row(bits: u8, muted: bool, selected: bool) -> bool { (!muted || bits & MUTED != 0) && (!selected || bits & ELSEWHERE == 0) }
@@ -429,8 +434,8 @@ unsafe fn tip(part: &mut ui::Div, words: &str) { unsafe {
 const TAG: u64 = 0x5459_5049_0000_0000;
 pub fn owns(action: u64) -> bool { action >> 32 == TAG >> 32 }
 
-/// Names a person in a press.
-fn token(server: u64, user: u64) -> u64 {
+/// Names a person in a press; `server` 0: none.
+pub(crate) fn token(server: u64, user: u64) -> u64 {
     let mut h = DefaultHasher::new();
     (server, user).hash(&mut h);
     let token = TAG | h.finish() >> 32;
@@ -449,10 +454,13 @@ pub fn clicked(token: u64, window: u64, app: u64) {
         if session == 0 { return; }
         let Some(first) = safe_read(session + SESSION_ACCOUNT, 8).map(|b| u64::from_le_bytes(b[..8].try_into().unwrap())) else { return };
         let name = [first, f::<unsafe extern "C-unwind" fn(u64) -> u64>(NAME_END)(session + SESSION_CLIENT)];
-        open_profile(name, app, Some(server), user)
+        open_profile(name, app, (server != 0).then_some(server), user)
     };
-    crate::log(if open { "TypingIndicator: opened a profile" } else { "TypingIndicator: Discord has no window for that profile" });
+    crate::log(if open { "typing: opened a profile" } else { "typing: Discord has no window for that profile" });
 }
+
+/// Finds what a press on a person needs.
+pub(crate) fn prepare(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> { row::prepare(m, slide, &[IN_WINDOW, NAME_END, PROFILE]) }
 
 /// Hooks the end of a row, if this is the build Vinny knows.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
@@ -512,7 +520,8 @@ mod tests {
         e["member"]["avatar"] = json!("../x");
         assert!(typer(&e, now).unwrap().picture.contains("/avatars/4194304/"), "not a hash");
         e["guild_id"] = Value::Null;
-        assert!(typer(&e, now).is_none(), "a DM");
+        let t = typer(&e, now).unwrap();
+        assert_eq!((t.server, t.name.as_str()), (0, ""), "a DM");
     }
 
     #[test]

@@ -67,12 +67,17 @@ const GUARDS: [Range; 7] = [GROUP, ROW, LINE, ROW_MAKER, ROW_VIEW, LINE_CALLER, 
 /// A group's kind; the others are suspended accounts, likely spammers and players without an account.
 const BLOCKED: u8 = 1;
 const IGNORED: u8 = 2;
+/// "Hidden from likely spammer", which iLoveSpam shows as normal rows; and "no group".
+const SPAMMER: u8 = 3;
+const NONE: u64 = 0xff;
 /// Makes a group's id one that no message has.
 const NOT_OPENED: u64 = 1 << 63;
 
 static ON: AtomicBool = AtomicBool::new(false);
 static IGNORED_TOO: AtomicBool = AtomicBool::new(false);
 static KEEP_OUT: AtomicBool = AtomicBool::new(false);
+/// iLoveSpam, which shares these hooks.
+static SPAM: AtomicBool = AtomicBool::new(false);
 /// All three functions are hooked.
 static HOOKED: AtomicBool = AtomicBool::new(false);
 /// Where Discord's code is loaded (`text_base + slide`).
@@ -89,6 +94,8 @@ fn switch(which: &AtomicBool, on: bool) {
 
 /// The plugin was switched on or off. Any thread, as the next two.
 pub fn set(on: bool) { switch(&ON, on); }
+/// iLoveSpam was switched on or off.
+pub fn set_spam(on: bool) { switch(&SPAM, on); }
 /// `applyToIgnoredUsers`.
 pub fn set_ignored(on: bool) { switch(&IGNORED_TOO, on); }
 /// `ignoreMessages`.
@@ -97,6 +104,8 @@ pub fn set_keep_out(on: bool) { KEEP_OUT.store(on, Ordering::Relaxed); }
 fn hidden(kind: u8) -> bool {
     ON.load(Ordering::Relaxed) && (kind == BLOCKED || kind == IGNORED && IGNORED_TOO.load(Ordering::Relaxed))
 }
+
+fn spam_shown(kind: u64) -> bool { SPAM.load(Ordering::Relaxed) && kind as u8 == SPAMMER }
 
 /// Whether the plugin, as set, hides what such a person writes.
 pub(crate) fn hides(blocked: bool, ignored: bool) -> bool { blocked && hidden(BLOCKED) || ignored && hidden(IGNORED) }
@@ -118,6 +127,11 @@ struct Group { first: u64, id: u64, len: u64, kind: u64 }
 
 /// `returns`: where in Discord's code the answer goes.
 fn answered(mut group: Group, index: u64, returns: u64) -> Group {
+    // Only where the group is closed for: the row drawer's arguments are kept, so it changes its own copy.
+    if spam_shown(group.kind) && (returns == HELD_RETURN || STEPS.iter().any(|s| s.1 == returns)) {
+        group.kind |= NONE;
+        return group;
+    }
     if !hidden(group.kind as u8) { return group; }
     if returns == HELD_RETURN {
         // Not the first row, so its line isn't drawn, and closed: nothing at all.
@@ -155,10 +169,11 @@ unsafe extern "C-unwind" fn row(args: *const Row, b: u64, c: u64, d: u64, e: u64
     unsafe {
         let original: unsafe extern "C-unwind" fn(*const Row, u64, u64, u64, u64, u64, u64, u64) -> Element = std::mem::transmute(ROW_ORIGINAL.load(Ordering::Relaxed) as usize);
         APP.store(app, Ordering::Relaxed);
-        if !hidden((*args)[ROW_KIND] as u8) { return original(args, b, c, d, e, f, window, app); }
+        let spam = spam_shown((*args)[ROW_KIND]);
+        if !spam && !hidden((*args)[ROW_KIND] as u8) { return original(args, b, c, d, e, f, window, app); }
         // Bits only: what it points to stays the original's.
         let mut now = *args;
-        now[ROW_ID] |= NOT_OPENED;
+        if spam { now[ROW_KIND] |= NONE; } else { now[ROW_ID] |= NOT_OPENED; }
         original(&now, b, c, d, e, f, window, app)
     }
 }
@@ -246,6 +261,34 @@ pub(crate) mod tests {
         for (_, returns) in STEPS { assert_eq!(answered(group, 3, returns), Group { id: 77 | NOT_OPENED, ..group }); }
         let none = Group { kind: 0xff, ..group };
         assert_eq!(answered(none, 3, HELD_RETURN), none, "no group");
+        switches(false, false, false);
+    }
+
+    #[test]
+    fn a_likely_spammers_rows_are_plain_ones_whether_or_not_blocked_ones_are_hidden() {
+        extern "C" fn original(args: *const Row, _: u64, _: u64, _: u64, _: u64, _: u64, _: u64, _: u64) -> Element {
+            Element([args as u64, unsafe { (*args)[ROW_ID] }, unsafe { (*args)[ROW_KIND] }, 0])
+        }
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        ROW_ORIGINAL.store(original as *const () as u64, Ordering::Relaxed);
+        let mut args: Row = [0; 12];
+        (args[ROW_ID], args[ROW_KIND]) = (77, 0x1200 | SPAMMER as u64);
+        let draw = || unsafe { row(&args, 0, 0, 0, 0, 0, 0, 0) }.0;
+        let group = Group { first: 3, id: 77, len: 4, kind: SPAMMER as u64 };
+        for blocked_too in [false, true] {
+            switches(blocked_too, blocked_too, false);
+            assert_eq!(draw()[1..3], [77, 0x1203], "off");
+            assert_eq!(answered(group, 3, HELD_RETURN), group);
+            set_spam(true);
+            assert_eq!(draw()[1..3], [77, 0x12ff]);
+            assert_eq!(answered(group, 3, HELD_RETURN), Group { kind: 0xff, ..group });
+            assert_eq!(answered(group, 3, STEPS[0].1), Group { kind: 0xff, ..group });
+            assert_eq!(answered(group, 3, 0x3bf1018), group, "a jump gets Discord's answer");
+            for kind in [1u64, 2, 4] {
+                if !blocked_too { assert_eq!(answered(Group { kind, ..group }, 3, HELD_RETURN).kind, kind, "other kinds stay"); }
+            }
+            set_spam(false);
+        }
         switches(false, false, false);
     }
 

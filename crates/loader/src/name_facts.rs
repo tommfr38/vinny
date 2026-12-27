@@ -72,6 +72,8 @@ static READY: AtomicBool = AtomicBool::new(false);
 pub struct Facts {
     /// In a direct message or a group: the channel has no server.
     pub private: bool,
+    /// Who it is.
+    pub id: u64,
     pub username: String,
     pub display: Option<String>,
     /// The nickname you gave them as a friend.
@@ -186,7 +188,7 @@ pub fn about(message: u64, user: u64, fresh: Duration) -> Option<Arc<Facts>> {
 
 /// The plugins are off: nothing is kept.
 pub fn forget() {
-    if crate::show_name::on() || crate::timeout_left::on() { return; }
+    if crate::show_name::on() || crate::timeout_left::on() || crate::irc_colors::on() { return; }
     store(|s| s.0.clear());
 }
 
@@ -238,7 +240,7 @@ fn look(message: u64, user: u64) -> Option<Facts> {
             let member = server.map_or(0, |s| f::<unsafe extern "C-unwind" fn(u64, u64, u64) -> u64>(MEMBER)(cache, s, id));
             let out = server.map_or(Until { some: 0, at: 0 }, |s| f::<unsafe extern "C-unwind" fn(u64, u64, u64, u64) -> Until>(TIMED_OUT)(cache, s, id, now_ms()));
             let facts = Facts {
-                private: server.is_none(), username, display,
+                private: server.is_none(), id, username, display,
                 friend: (friend != 0).then(|| name(friend)).flatten(),
                 nick: (member != 0).then(|| name(member + SERVER_NICK)).flatten(),
                 until: if out.some & 1 == 1 { out.at } else { 0 },

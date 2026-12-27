@@ -27,6 +27,7 @@ use std::sync::Mutex;
 
 use serde_json::Value;
 
+use crate::irc_colors::{self, Colour};
 use crate::message_row::{self as row, Node, Range, KIT};
 use crate::name_extras::{self, Extra, Look};
 use crate::settings_page::Element;
@@ -52,6 +53,8 @@ const IN_SERVER: u64 = 0;
 const SERVER: u64 = 8;
 const USER: u64 = 0x270;
 const OWNER: u64 = 0x29e;
+/// The name's role colour, an `Option<Hsla>`.
+const COLOUR: u64 = 0x280;
 /// Discord's gap in a line of names, in px, and Vencord's before what a plugin adds.
 const GAP: f32 = 4.0;
 /// A one-to-one DM's channel type.
@@ -186,10 +189,20 @@ fn told(in_server: bool, server: u64, user: u64) -> Option<u8> {
 unsafe extern "C-unwind" fn build_row<const N: usize>(facts: u64, a: u64, b: u64, c: u64) -> Built { unsafe {
     let theirs: RowFn = std::mem::transmute(ROW_ORIGINALS[N].load(Ordering::Relaxed) as usize);
     /// Puts Discord's answer back, also if Discord's code panics.
-    struct Done(Option<(*mut u8, u8)>);
-    impl Drop for Done { fn drop(&mut self) { NOW.set(0); if let Some((at, was)) = self.0 { unsafe { at.write(was) } } } }
+    struct Done(Option<(*mut u8, u8)>, Option<(*mut Colour, Colour)>);
+    impl Drop for Done { fn drop(&mut self) {
+        NOW.set(0);
+        if let Some((at, was)) = self.0 { unsafe { at.write(was) } }
+        if let Some((at, was)) = self.1 { unsafe { at.write(was) } }
+    } }
     let user = *((facts + USER) as *const u64);
-    let mut done = Done(None);
+    let mut done = Done(None, None);
+    let at = (facts + COLOUR) as *mut Colour;
+    let in_server = *((facts + IN_SERVER) as *const u64) == 1;
+    if let Some(new) = catch_unwind(|| irc_colors::list(user, !in_server, *(at as *const u32) == 1)).ok().flatten() {
+        done.1 = Some((at, at.read()));
+        at.write(new);
+    }
     if let Some(is) = told(*((facts + IN_SERVER) as *const u64) == 1, *((facts + SERVER) as *const u64), user) {
         let at = (facts + OWNER) as *mut u8;
         done.0 = Some((at, at.read()));
@@ -350,6 +363,28 @@ mod tests {
         assert_eq!(run(Some(9_300_001), 5, 0).0, 0, "an owner nobody knows");
         assert_eq!((run(None, 5, 1).0, run(None, 5, 0).0), (1, 0), "a group");
         CROWN.store(false, Ordering::Relaxed);
+    }
+
+    /// Gives back the name's colour it was drawn with.
+    unsafe extern "C-unwind" fn a_coloured_row(facts: u64, _: u64, _: u64, _: u64) -> Built { unsafe {
+        let c = *((facts + COLOUR) as *const Colour);
+        Built([c.tag as u64, c.hsla[2].to_bits() as u64, 0, 0])
+    } }
+
+    #[test]
+    fn irc_colors_are_a_rows_for_one_build() {
+        ROW_ORIGINALS[1].store(a_coloured_row as *const () as u64, Ordering::Relaxed);
+        let mut facts = vec![0u64; 0x2b0 / 8];
+        facts[USER as usize / 8] = 42;
+        let at = facts.as_mut_ptr() as u64;
+        let run = || unsafe { build_row::<1>(at, 0, 0, 0) }.0;
+        assert_eq!(run()[0], 0, "off");
+        irc_colors::set(irc_colors::settings("irc-colors:70:100:true:false:false:"));
+        assert_eq!(run()[..2], [1, 0.7f32.to_bits() as u64]);
+        assert!(unsafe { *((at + COLOUR) as *const Colour) }.tag == 0, "Discord's answer is back");
+        irc_colors::set(irc_colors::settings("irc-colors:70:100:false:false:false:"));
+        assert_eq!(run()[0], 0, "memberListColors off");
+        irc_colors::set(None);
     }
 
     #[test]

@@ -23,6 +23,7 @@ use vinny_hook::inline::safe_read;
 
 use crate::emoji_facts::word;
 use crate::message_row::{self as row, f, Node, Range, KIT};
+use crate::irc_colors;
 use crate::name_facts::{self, Facts};
 
 /// (message id, name's `Arc<str>`, its length, &colour, &click, a ready styled name or 0,
@@ -57,6 +58,8 @@ const REPLY_NAME: usize = 0x78;
 /// The author's server tag; -1: none.
 const REPLY_TAG: usize = 0x90;
 const REPLY_AT: u64 = 0x312;
+/// The name's role colour, an `Option<Hsla>`.
+const REPLY_COLOUR: usize = 0x2f8;
 const LONGEST: u64 = 512;
 /// How old a username or friend nickname may be.
 const FRESH: Duration = Duration::from_secs(30);
@@ -192,6 +195,8 @@ thread_local! {
     static SECOND: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The reply preview being made: the name Discord has for it and what to draw.
     static PREVIEW: RefCell<Option<Preview>> = const { RefCell::new(None) };
+    /// The preview being made has IrcColors' colour.
+    static PREVIEW_IRC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// `tag`: Discord draws the name with a server tag, not with the style it asks for first.
@@ -232,7 +237,25 @@ unsafe extern "C-unwind" fn name(message: u64, mut text: u64, mut len: u64, colo
         if new != 0 || !other { second = parts.second; }
     }
     SECOND.with(|s| *s.borrow_mut() = second);
+    let irc = careful(|| irc(message, 0, colour));
+    let mut colour = colour;
+    if let Some(irc) = &irc {
+        colour = irc as *const irc_colors::Colour as u64;
+        // A gradient or name style would draw over the colour.
+        if styled != 0 { f::<unsafe extern "C-unwind" fn(*const u64)>(DROP_NODE)(&styled); }
+        styled = 0;
+    }
     original::<Name>(0)(message, text, len, colour, click, styled, hover, alt, alt_len, theme)
+}
+
+/// IrcColors' colour in place of the one at `colour`; `user` 0: the message's author.
+unsafe fn irc(message: u64, user: u64, colour: u64) -> Option<irc_colors::Colour> {
+    if !irc_colors::on() { return None; }
+    let has_colour = *(colour as *const u32) == 1;
+    // A deleted message's name without a role colour stays MessageLogger's red.
+    if !has_colour && row::drawn_deleted(message) { return None; }
+    let facts = name_facts::about(message, user, FRESH)?;
+    irc_colors::chat(facts.id, facts.private, has_colour)
 }
 
 /// The preview `model` is, if its name changes (`names`: ShowMeYourName's settings, for
@@ -263,8 +286,22 @@ unsafe extern "C-unwind" fn reply(column: u64, model: u64, message: u64, theme: 
     let names = unpack(SET.load(Ordering::Relaxed)).filter(|s| s.replies);
     let found = careful(|| preview(names, model, message));
     PREVIEW.with(|p| *p.borrow_mut() = found);
+    // The preview's name colour is in the model: swapped for this draw only.
+    let theirs = careful(|| {
+        if !irc_colors::on() { return None; }
+        let b = safe_read(model, REPLY_COLOUR + 20)?;
+        let user = word(&b, REPLY_AUTHOR + 8).filter(|_| b[REPLY_AUTHOR] & 1 == 1)?;
+        let at = (model + REPLY_COLOUR as u64) as *mut irc_colors::Colour;
+        let new = irc(message, user, at as u64)?;
+        let was = at.read();
+        at.write(new);
+        PREVIEW_IRC.set(true);
+        Some((at, was))
+    });
     let made = original::<Reply>(1)(column, model, message, theme, a, b, c, d, e);
     PREVIEW.with(|p| *p.borrow_mut() = None);
+    PREVIEW_IRC.set(false);
+    if let Some((at, was)) = theirs { at.write(was); }
     made
 }
 
@@ -318,6 +355,7 @@ unsafe extern "C-unwind" fn styled(a: u64, b: u64, text: u64, d: u64, e: u64, g:
     let (changes, tag) = careful(|| PREVIEW.with(|p| p.borrow().as_ref().map(|p| (p.parts.first != p.drawn, p.tag)))).unwrap_or((false, false));
     let made = original::<Styled>(3)(a, b, text, d, e, g, size);
     if made == 0 { return 0; }
+    let changes = changes || PREVIEW_IRC.get();
     // The style has the old text in it. Without it Discord draws the name plain: PLAIN.
     if changes {
         f::<unsafe extern "C-unwind" fn(*const u64)>(DROP_NODE)(&made);

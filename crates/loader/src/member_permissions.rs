@@ -156,7 +156,7 @@ fn server(j: &Json) -> Option<(String, u64, Vec<Role>)> {
     Some((text(own("name")).unwrap_or_default(), number(own("owner_id")).unwrap_or(0), roles))
 }
 
-fn person(j: &Json, id: u64) -> Option<Person> {
+pub(crate) fn person(j: &Json, id: u64) -> Option<Person> {
     let name = text(j.get("username"))?;
     let discriminator = text(j.get("discriminator")).unwrap_or_else(|| "0".into());
     // Bots still have the four digits.
@@ -183,6 +183,13 @@ fn member(server: u64, user: u64, me: Option<u64>) -> Option<Member> {
             of_member(at)
         }
     })?
+}
+
+/// The colour of someone's name in a server: that of their highest role with one. On a thread of Vinny's own.
+pub(crate) fn name_colour(server: u64, user: u64, me: Option<u64>) -> Option<u32> {
+    let mut roles: Vec<Role> = member(server, user, me)?.roles.iter().filter_map(|id| role(&raw_data::read(&Of::Role(*id), me)?)).collect();
+    sort_roles(&mut roles);
+    roles.iter().map(|r| r.colour).find(|c| *c != 0)
 }
 
 /// A member's record.

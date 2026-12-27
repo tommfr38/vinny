@@ -34,6 +34,11 @@ pub fn all() -> Vec<Tweak> {
         Tweak { name: "ForceOwnerCrown", description: "Force the owner crown next to usernames even if the server is large.", category: Category::Appearance, vencord: "forceOwnerCrown", id: "owner-crown" },
         Tweak { name: "MutualGroupDMs", description: "Shows mutual group dms in profiles", category: Category::Utility, vencord: "mutualGroupDMs", id: "mutual-group-dms" },
         Tweak { name: "BiggerStreamPreview", description: "This plugin allows you to enlarge stream previews", category: Category::Utility, vencord: "biggerStreamPreview", id: "bigger-stream-preview" },
+        Tweak { name: "StickerPaste", description: "Makes picking a sticker in the sticker picker insert it into the chatbox instead of instantly sending", category: Category::Chat, vencord: "stickerPaste", id: "sticker-paste" },
+        Tweak { name: "VoiceChatDoubleClick", description: "Join voice chats via double click instead of single click", category: Category::Utility, vencord: "vcDoubleClick", id: "voice-double-click" },
+        Tweak { name: "RevealAllSpoilers", description: "Reveal all spoilers in a message by Cmd-clicking a spoiler, or in the chat with Cmd+Shift-click", category: Category::Chat, vencord: "revealAllSpoilers", id: "reveal-all-spoilers" },
+        Tweak { name: "NoUnblockToJump", description: "Allows you to jump to messages of blocked or ignored users and likely spammers without unblocking them", category: Category::Utility, vencord: "noUnblockToJump", id: "jump-without-unblock" },
+        Tweak { name: "iLoveSpam", description: "Do not hide messages from 'likely spammers'", category: Category::Chat, vencord: "iLoveSpam", id: "show-spammer-messages" },
     ]
 }
 
@@ -104,6 +109,14 @@ impl Plugin for TweakNumber {
 
 pub fn sets() -> Vec<TweakSet> {
     vec![
+        TweakSet {
+            name: "AlwaysTrust", description: "Removes the annoying untrusted domain and suspicious file popup",
+            category: Category::Utility, vencord: "alwaysTrust",
+            switches: &[
+                ("domain", "Remove the untrusted domain popup when opening links", "always-trust-domain"),
+                ("file", "Remove the 'Potentially Dangerous Download' popup when opening links", "always-trust-file"),
+            ],
+        },
         TweakSet {
             name: "NoPendingCount", description: "Removes the ping count of incoming friend requests, message requests, and nitro offers.",
             category: Category::Appearance, vencord: "noPendingCount",
