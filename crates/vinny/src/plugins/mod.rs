@@ -27,10 +27,14 @@ pub mod new_guild_settings;
 pub mod no_blocked_messages;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
+pub mod quick_reply;
+pub mod custom_commands;
+pub mod reply_timestamp;
 pub mod permissions_viewer;
 pub mod pin_dms;
 pub mod plain_folder_icon;
 pub mod quick_mention;
+pub mod hide_media;
 pub mod read_all_notifications;
 pub mod relationship_notifier;
 pub mod replace_google_search;
@@ -114,6 +118,10 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(custom_idle::CustomIdle),
         Box::new(custom_rpc::CustomRpc::default()),
         Box::new(no_reply_mention::NoReplyMention),
+        Box::new(quick_reply::QuickReply),
+        Box::new(custom_commands::CustomCommands),
+        Box::new(reply_timestamp::ReplyTimestamp),
+        Box::new(hide_media::HideMedia),
         Box::new(quick_mention::QuickMention),
         Box::new(silent_typing::SilentTyping),
         Box::new(text_replace::TextReplace::default()),

@@ -589,7 +589,7 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB", "PermissionsViewer", "NoBlockedMessages",
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
-    "NoReplyMention", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
+    "NoReplyMention", "QuickReply", "CustomCommands", "ReplyTimestamp", "HideMedia", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
     "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
@@ -1721,6 +1721,7 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("copy-emoji-markdown", crate::emoji_menu::set),
     ("view-raw", crate::raw_dialog::set),
     ("fetch-mentioned-users", crate::valid_user::set),
+    ("hide-media", crate::hide_media::set),
     ("permissions-viewer", crate::member_permissions::set),
     ("server-info", crate::server_info::set),
     ("new-guild-settings", crate::new_guild_settings::set),
@@ -1728,6 +1729,9 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("unsuppress-embeds", crate::suppress_embeds::set),
     ("silent-messages", crate::silent_message::set),
     ("reply-ping", crate::reply_ping::set),
+    ("quick-reply", crate::quick_reply::set),
+    ("custom-commands", crate::custom_commands::set),
+    ("reply-timestamp", crate::reply_timestamp::set),
     ("gif-paste", crate::gif_paste::set),
     ("anonymous-file-names", crate::file_names::set),
     ("typing-indicator", |on| crate::typing_list::set(crate::typing_list::ON, on)),
@@ -2462,9 +2466,10 @@ mod tests {
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
         assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
-            "CustomIdle", "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "JumpToTop", "LoadingQuotes", "MemberCount", "MessageClickActions",
-            "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoTypingAnimation", "NotificationVolume",
-            "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB",
+            "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "JumpToTop",
+            "LoadingQuotes", "MemberCount", "MessageClickActions", "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes",
+            "NoReplyMention", "NoTypingAnimation", "NotificationVolume", "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch",
+            "ReplyTimestamp", "ReverseImageSearch", "ReviewDB",
             "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "TextReplace",
             "Translate", "TypingIndicator", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ValidUser", "ViewIcons", "ViewRaw", "WhoReacted"]);
     }

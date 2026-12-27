@@ -194,6 +194,48 @@ fn channels(cache: u64) -> Option<Vec<u64>> {
     full.into_iter().map(|slot| word(&safe_read(control - (slot + 1) * LIST_SIZE, 8)?, 0)).collect()
 }
 
+/// In a channel's entry of [`LISTS`]: its messages, a `VecDeque` of (`Arc`, state), as `FIND` reads it.
+const LOADED: u64 = 0x1a0;
+/// In the `Arc`: the message's id.
+const ARC_ID: u64 = 0x1f8;
+const MOST_LOADED: u64 = 100_000;
+
+/// A ring's `len` elements from `head`, each the first word of its 16 bytes.
+fn ring(buffer: &[u8], head: u64, len: u64) -> Option<Vec<u64>> {
+    let capacity = buffer.len() as u64 / 16;
+    if len > capacity || (head >= capacity && len != 0) { return None; }
+    (0..len).map(|i| word(buffer, ((head + i) % capacity) as usize * 16)).collect()
+}
+
+/// The ids of the messages loaded in `channel`, oldest first. `cache` as in [`read`].
+fn ids_in(cache: u64, channel: u64) -> Option<Vec<u64>> {
+    let table = safe_read(cache + LISTS, 0x20)?;
+    let (control, mask) = (word(&table, 0)?, word(&table, 8)?);
+    let slots = mask.checked_add(1).filter(|n| n.is_power_of_two() && *n <= MOST_CHANNELS)?;
+    if control <= slots * LIST_SIZE { return None; }
+    let full = safe_read(control, slots as usize)?;
+    let entry = (0u64..).zip(full).filter(|(_, b)| b & 0x80 == 0).map(|(slot, _)| control - (slot + 1) * LIST_SIZE)
+        .find(|entry| safe_read(*entry, 8).and_then(|b| word(&b, 0)) == Some(channel))?;
+    let deque = safe_read(entry + LOADED, 0x20)?;
+    let (capacity, at, head, len) = (word(&deque, 0)?, word(&deque, 8)?, word(&deque, 0x10)?, word(&deque, 0x18)?);
+    if len == 0 { return Some(vec![]); }
+    if capacity > MOST_LOADED { return None; }
+    let arcs = ring(&safe_read(at, capacity as usize * 16)?, head, len)?;
+    let mut ids = arcs.into_iter().map(|arc| word(&safe_read(arc + ARC_ID, 8)?, 0)).collect::<Option<Vec<u64>>>()?;
+    ids.sort_unstable();
+    Some(ids)
+}
+
+/// The messages `client` has loaded in `channel`, oldest first. Takes the cache's lock, as
+/// [`message`] does.
+pub(crate) fn loaded(client: u64, channel: u64) -> Option<Vec<u64>> {
+    let discord = DISCORD.get()?;
+    let cache = cache_of(client)?;
+    // SAFETY: as in `message`.
+    let locked = unsafe { Locked::new(discord.lock, discord.unlock, cache, &HERE) };
+    ids_in(locked.cache(), channel)
+}
+
 /// `id` in `channel`, or, if `anywhere`, in any channel: its channel and JSON.
 ///
 /// # Safety
@@ -317,6 +359,15 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::emoji_facts::Guard;
+
+    #[test]
+    fn a_ring_is_read_from_its_head() {
+        let buffer: Vec<u8> = [1u64, 0, 2, 0, 3, 0].into_iter().flat_map(u64::to_le_bytes).collect();
+        assert_eq!(ring(&buffer, 2, 3), Some(vec![3, 1, 2]));
+        assert_eq!(ring(&buffer, 0, 4), None);
+        assert_eq!(ring(&buffer, 3, 1), None);
+        assert_eq!(ring(&[], 0, 0), Some(vec![]));
+    }
     use std::cell::{Cell, RefCell};
 
     const CHANNEL_ID: u64 = 0xc1;

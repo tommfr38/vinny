@@ -228,6 +228,9 @@ fn icon(icon: HoverIcon) -> u16 {
         HoverIcon::Raw => crate::menus::icons::BRACKETS,
         // `At`, the "@" in a circle.
         HoverIcon::Mention => 0x26,
+        // `EyeSlash` and `Eye`: Discord has no crossed-out picture.
+        HoverIcon::HideMedia => 0x122,
+        HoverIcon::ShowMedia => 0x11f,
     }
 }
 
@@ -235,6 +238,8 @@ fn icon(icon: HoverIcon) -> u16 {
 static RAW: AtomicU64 = AtomicU64::new(0);
 /// QuickMention's, the same: its clicks go to `quick_mention.rs`, on this thread.
 static MENTION: AtomicU64 = AtomicU64::new(0);
+/// HideMedia's two: their clicks go to `hide_media.rs`.
+static MEDIA: AtomicU64 = AtomicU64::new(0);
 const _: () = assert!(SLOTS <= 64);
 fn is_in(kinds: &AtomicU64, kind: u8) -> bool { kind >= FIRST && kind < FIRST + SLOTS as u8 && kinds.load(Ordering::Relaxed) >> (kind - FIRST) & 1 != 0 }
 
@@ -258,6 +263,8 @@ fn plan(message: u64, hide: bool, buttons: &[HoverButton]) -> Plan {
         HoverIcon::Raw => crate::raw_data::ready(),
         // As in Vencord: not on a message kept after its delete, nor where you can't send.
         HoverIcon::Mention => !hide && crate::quick_mention::shows(message),
+        HoverIcon::HideMedia => crate::hide_media::shows(message, true),
+        HoverIcon::ShowMedia => crate::hide_media::shows(message, false),
         _ => true,
     }).filter_map(|b| {
         let Some((kind, id)) = slot(b.tag) else {
@@ -268,6 +275,7 @@ fn plan(message: u64, hide: bool, buttons: &[HoverButton]) -> Plan {
         match b.icon {
             HoverIcon::Raw => { RAW.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
             HoverIcon::Mention => { MENTION.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
+            HoverIcon::HideMedia | HoverIcon::ShowMedia => { MEDIA.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
             _ => {}
         }
         Some(Planned { kind, id, label: b.label, icon: icon(b.icon) })
@@ -405,7 +413,7 @@ enum Ours {
     RawAt(u64, [f32; 4]),
     Raw(u64),
     /// A click on QuickMention's button under this message.
-    Mention(u64),
+    Media(u64), Mention(u64),
     /// A plugin button's click: (message id, tag).
     Click(u64, u32),
 }
@@ -434,6 +442,7 @@ unsafe fn ours(message: *const u64) -> Ours {
     if kind < FIRST || kind == 0xff { return Ours::No; }
     if is_in(&RAW, kind) { return unsafe { let id = data.add(2).read(); if click { Ours::Raw(id) } else { Ours::RawAt(id, (data.add(3) as *const [f32; 4]).read()) } }; }
     if !click { return Ours::Bounds; }
+    if is_in(&MEDIA, kind) { return Ours::Media(unsafe { data.add(2).read() }); }
     if is_in(&MENTION, kind) { return Ours::Mention(unsafe { data.add(2).read() }); }
     if kind == crate::translation_row::DISMISS_KIND { return Ours::Dismiss(unsafe { data.add(2).read() }); }
     if kind == FACE_KIND { return Ours::Face(unsafe { data.add(2).read() }); }
@@ -458,6 +467,7 @@ unsafe fn caught(message: *const u64, window: u64, app: u64) -> bool {
         Ours::Face(token) => { crate::who_reacted::clicked(token, app); true }
         Ours::Dismiss(id) => { crate::translation_row::dismissed(id); true }
         Ours::Raw(id) => { crate::raw_dialog::pressed(id, false, window, app); true }
+        Ours::Media(id) => { crate::hide_media::pressed(id); true }
         Ours::Mention(id) => { crate::quick_mention::pressed(id, window, app); true }
         Ours::RawAt(id, at) => { crate::raw_dialog::placed(id, at, window, app); true }
         Ours::Bounds => true,

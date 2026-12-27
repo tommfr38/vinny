@@ -1319,7 +1319,7 @@ unsafe fn tile(n: usize, plugin: &native::PluginRow) -> ui::Div {
     let mut right = ui::div();
     ui::style(&mut right).flex_row().center().gap(8.0);
     if popups() {
-        let icon = if rows_of(plugin).next().is_none() { "icons/CircleInformation.svg" } else { "icons/Settings.svg" };
+        let icon = if rows_of(plugin).next().is_none() && plugin.name != "CustomCommands" { "icons/CircleInformation.svg" } else { "icons/Settings.svg" };
         let mut details = ui::div();
         ui::add_icon(&mut details, icon, 20.0, ICON);
         // On a greyed tile the tile itself takes the press.
@@ -1437,7 +1437,7 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     ui::style(&mut settings).padding_top(12.0);
     title_sized(&mut settings, "Settings", 18.0);
     if plugin.name == "ShowHiddenChannels" { limited(&mut settings); }
-    if rows_of(plugin).next().is_none() { note(&mut settings, "This mod has no settings."); }
+    if rows_of(plugin).next().is_none() && plugin.name != "CustomCommands" { note(&mut settings, "This mod has no settings."); }
     // Big plugins split their settings over tabs.
     let tabs = tabs_of(plugin.name);
     let mut open_tab = "";
@@ -1554,6 +1554,8 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     if plugin.name == "TextReplace" && plugin.settings.iter().any(|s| s.kind == native::Kind::Rules) {
         ui::add_div(&mut settings, rule_tester(plugin.name, app));
     }
+    // Vencord's CustomCommands lists its tags in its settings.
+    if plugin.name == "CustomCommands" { ui::add_div(&mut settings, crate::tag_dialog::settings_list()); }
     ui::add_div(&mut body, settings);
     if scrolls {
         body = ui::scrolling(keep(&scroll_name(plugin.name, open_tab)), body, if tabs.is_some() { TALLEST_TAB } else { 0.0 });
@@ -1719,7 +1721,7 @@ static TRANSIENT: Mutex<std::collections::VecDeque<Box<str>>> = Mutex::new(std::
 /// a string is only read while the frame that drew it is built, painted and compared with the
 /// next one, and it is freed only after 4096 others were used since: every use, also of a
 /// string that is already there, puts it at the end again.
-fn transient(text: &str) -> &'static str {
+pub(crate) fn transient(text: &str) -> &'static str {
     let mut kept = TRANSIENT.lock().unwrap_or_else(|e| e.into_inner());
     let at = kept.iter().rposition(|k| &**k == text);
     let string = at.and_then(|at| kept.remove(at)).unwrap_or_else(|| text.into());

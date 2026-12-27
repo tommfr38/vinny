@@ -39,6 +39,7 @@ mod gif_provider;
 mod code_blocks;
 mod all_message_buttons;
 mod quick_mention;
+mod hide_media;
 mod name_facts;
 mod show_name;
 mod timeout_left;
@@ -108,6 +109,11 @@ mod profile_badges;
 mod typing;
 mod composer;
 mod reply_ping;
+mod quick_reply;
+mod custom_commands;
+mod tag_dialog;
+mod reply_timestamp;
+mod jump;
 mod silent_message;
 mod panel;
 mod raw_data;
@@ -823,10 +829,14 @@ fn install_hooks() {
         Err(e) => log(&format!("timestamp picker off (no button in the message bar): {e}")),
     }
     // QuickMention's button in the hover bar: calls Discord's functions, hooks none. After what it uses.
+    if let Err(e) = hide_media::install(&m, slide) { log(&format!("HideMedia: nothing is hidden: {e}")); }
     match quick_mention::install(&m, slide) {
         Ok(()) => log("QuickMention: found what its button needs"),
         Err(e) => log(&format!("QuickMention: no button in the hover bar: {e}")),
     }
+    if let Err(e) = jump::install(&m, slide) { log(&format!("QuickReply: it can't jump to a message: {e}")); }
+    if let Err(e) = quick_reply::install(&m, slide) { log(&format!("QuickReply: it can't end a reply or an edit: {e}")); }
+    if let Err(e) = reply_timestamp::install(&m, slide) { log(&format!("ReplyTimestamp: no times: {e}")); }
     // After the cached messages and the rows, which both use.
     match show_name::install(&m, slide) {
         Ok(()) => log("hooked the names on messages: ShowMeYourName can change them"),

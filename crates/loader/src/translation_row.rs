@@ -180,7 +180,7 @@ const MAP: Range = (0x68b7d74, 0x68b7d78, 0xd0b89d9b0486c9e1);
 /// (box, &[`Icon`]) -> box.
 const ICON: Range = (0x72b9974, 0x72b9a18, 0x41630e18e8e7d93d);
 /// (box) -> box: italic.
-const ITALIC: Range = (0x67d8be8, 0x67d8c38, 0xc304b1ada2083217);
+pub(crate) const ITALIC: Range = (0x67d8be8, 0x67d8c38, 0xc304b1ada2083217);
 /// (box, name) -> box: the name its insides are told apart by.
 const NAME: Range = (0x66fd188, 0x66fd258, 0x4900a16e1e6b3829);
 /// (text) -> a SharedString of its own.
@@ -262,6 +262,12 @@ unsafe fn found(args: *const Args) -> Option<(u64, std::rc::Rc<Ready>)> {
 unsafe extern "C-unwind" fn end(column: u64, args: *const Args) -> u64 {
     let original: unsafe extern "C-unwind" fn(u64, *const Args) -> u64 = std::mem::transmute(ORIGINAL.load(Ordering::Relaxed) as usize);
     let column = original(column, args);
+    let column = std::panic::catch_unwind(|| {
+        let message = (*args).message;
+        let at = |offset: usize| (message.add(offset) as *const u64).read_unaligned();
+        // +0x1e0: the text's length.
+        crate::hide_media::note(column, at(row::ARGS_MESSAGE_ID), at(0x1e0) != 0)
+    }).unwrap_or(column);
     // A panic of Vinny's must not unwind into Discord's frames.
     let found = std::panic::catch_unwind(|| found(args)).unwrap_or_else(|_| {
         static PANICKED: std::sync::Once = std::sync::Once::new();
@@ -279,16 +285,19 @@ pub(crate) unsafe fn string(text: &str) -> [u64; 3] {
     f::<unsafe extern "C-unwind" fn(*const u8, usize) -> [u64; 3]>(STRING)(text.as_ptr(), text.len())
 }
 
+/// `node` with room above its insides.
+pub(crate) unsafe fn above(mut node: Node, room: f32) -> Node {
+    let style = f::<unsafe extern "C-unwind" fn(*mut u64) -> *mut u8>(STYLE)(&mut node.0);
+    crate::ui::Style::at(style).padding_top(room);
+    node
+}
+
 /// The translation into the message's column.
 unsafe fn under(column: u64, id: u64, env: *const u8, ready: &Ready) -> u64 {
     let Some((zoom, scale)) = row::scales() else { return column };
     let muted = crate::theme::colour("text-muted").map_or(crate::ui::Color(0.0, 0.0, 0.6, 1.0), |c| row::colour_of(c, 1.0));
     let weight = (env.add(row::ENV_WEIGHT) as *const f32).read_unaligned();
-    let padded = |mut node: Node, above: f32| {
-        let style = f::<unsafe extern "C-unwind" fn(*mut u64) -> *mut u8>(STYLE)(&mut node.0);
-        crate::ui::Style::at(style).padding_top(above * zoom);
-        node
-    };
+    let padded = |node: Node, room: f32| above(node, room * zoom);
 
     let mut text = Node::new().with(KIT.flex).with(KIT.column).with(KIT.can_shrink).px(KIT.margin_left, ICON_GAP * zoom);
     match ready.tree.as_deref().filter(|_| cell_is_free(env)) {

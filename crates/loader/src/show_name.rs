@@ -195,7 +195,8 @@ thread_local! {
 }
 
 /// `tag`: Discord draws the name with a server tag, not with the style it asks for first.
-struct Preview { drawn: String, parts: Parts, tag: bool }
+/// `time`: ReplyTimestamp's text, after the name.
+struct Preview { drawn: String, parts: Parts, tag: bool, time: Option<String> }
 
 static ORIGINALS: [AtomicUsize; 5] = [const { AtomicUsize::new(0) }; 5];
 unsafe fn original<F: Copy>(n: usize) -> F {
@@ -234,38 +235,59 @@ unsafe extern "C-unwind" fn name(message: u64, mut text: u64, mut len: u64, colo
     original::<Name>(0)(message, text, len, colour, click, styled, hover, alt, alt_len, theme)
 }
 
-/// The preview `model` is, if its name changes.
-fn preview(s: Settings, model: u64, message: u64) -> Option<Preview> {
-    if !s.replies { return None; }
+/// The preview `model` is, if its name changes (`names`: ShowMeYourName's settings, for
+/// previews) or it gets a time.
+fn preview(names: Option<Settings>, model: u64, message: u64) -> Option<Preview> {
+    let time = crate::reply_timestamp::text(message);
+    if names.is_none() && time.is_none() { return None; }
     let b = safe_read(model, REPLY_TAG + 8)?;
     if word(&b, REPLY_AUTHOR)? & 1 == 0 { return None; }
     let (user, room, text, len) = (word(&b, REPLY_AUTHOR + 8)?, word(&b, REPLY_NAME)?, word(&b, REPLY_NAME + 8)?, word(&b, REPLY_NAME + 16)?);
     if user == 0 || room > i64::MAX as u64 || len == 0 || len > LONGEST { return None; }
     let name = String::from_utf8(safe_read(text, len as usize)?).ok()?;
-    let mut parts = wanted(s, message, user, &name)?;
+    let new = names.and_then(|s| wanted(s, message, user, &name));
+    if new.is_none() && time.is_none() { return None; }
     let at = safe_read(model + REPLY_AT, 1)?[0] & 1 == 1;
-    if at { parts.first.insert(0, '@'); }
-    Some(Preview { drawn: if at { format!("@{name}") } else { name }, parts, tag: word(&b, REPLY_TAG)? != u64::MAX })
+    let with_at = |mut name: String| { if at { name.insert(0, '@'); } name };
+    let parts = match new {
+        Some(p) => Parts { first: with_at(p.first), second: p.second },
+        None => Parts { first: with_at(name.clone()), second: None },
+    };
+    Some(Preview { drawn: with_at(name), parts, tag: word(&b, REPLY_TAG)? != u64::MAX, time })
 }
 
 type Reply = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
 
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C-unwind" fn reply(column: u64, model: u64, message: u64, theme: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
-    let found = unpack(SET.load(Ordering::Relaxed)).and_then(|s| careful(|| preview(s, model, message)));
+    let names = unpack(SET.load(Ordering::Relaxed)).filter(|s| s.replies);
+    let found = careful(|| preview(names, model, message));
     PREVIEW.with(|p| *p.borrow_mut() = found);
     let made = original::<Reply>(1)(column, model, message, theme, a, b, c, d, e);
     PREVIEW.with(|p| *p.borrow_mut() = None);
     made
 }
 
-/// The parts for a text of the preview being made, if it is the name: once per preview.
-fn preview_name(is: impl FnOnce(&str) -> bool) -> Option<Parts> {
+/// The parts and time for a text of the preview being made, if it is the name: once per preview.
+fn preview_name(is: impl FnOnce(&str) -> bool) -> Option<(Parts, Option<String>)> {
     PREVIEW.with(|p| {
         let mut p = p.borrow_mut();
         if !is(&p.as_ref()?.drawn) { return None; }
-        p.take().map(|p| p.parts)
+        p.take().map(|p| (p.parts, p.time))
     })
+}
+
+/// ReplyTimestamp's text after `name`, muted, 0.5rem before the preview's text.
+unsafe fn stamped(name: u64, time: Option<String>) -> u64 {
+    let (Some(time), Some((zoom, _))) = (time, row::scales()) else { return name };
+    let muted = crate::theme::colour("text-muted").map_or(crate::ui::Color(0.0, 0.0, 0.6, 1.0), |c| row::colour_of(c, 1.0));
+    let stamp = Node::new().with(KIT.flex_none).px(KIT.margin_left, GAP * zoom).px(MARGIN_RIGHT, 2.0 * GAP * zoom).colour(muted).text(crate::translation_row::string(&time));
+    Node::new().with(KIT.flex).with(KIT.can_shrink).child(Node(name)).child(stamp).0
+}
+
+/// `name` with the preview's second part and time.
+unsafe fn finished(name: u64, second: Option<String>, time: Option<String>) -> u64 {
+    stamped(match second { Some(second) => beside(name, &second), None => name }, time)
 }
 
 /// Whether the `String` at `text` is `name`.
@@ -284,10 +306,10 @@ unsafe fn swap(text: *mut [u64; 3], first: &str) -> bool {
 
 unsafe extern "C-unwind" fn plain(into: u64, text: *mut [u64; 3]) -> u64 {
     let original = original::<unsafe extern "C-unwind" fn(u64, *mut [u64; 3]) -> u64>(2);
-    let Some(parts) = careful(|| preview_name(|name| is(text, name))) else { return original(into, text) };
+    let Some((parts, time)) = careful(|| preview_name(|name| is(text, name))) else { return original(into, text) };
     let swapped = swap(text, &parts.first);
     let made = original(into, text);
-    match parts.second { Some(second) if swapped => beside(made, &second), _ => made }
+    finished(made, parts.second.filter(|_| swapped), time)
 }
 
 type Styled = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64, f32) -> u64;
@@ -302,17 +324,17 @@ unsafe extern "C-unwind" fn styled(a: u64, b: u64, text: u64, d: u64, e: u64, g:
         return 0;
     }
     if tag { return made; }
-    match careful(|| preview_name(|_| true)).and_then(|p| p.second) { Some(second) => beside(made, &second), None => made }
+    match careful(|| preview_name(|_| true)) { Some((parts, time)) => finished(made, parts.second, time), None => made }
 }
 
 type Tagged = unsafe extern "C-unwind" fn(*mut [u64; 3], u64, u64, u64, u64, u64, f32) -> u64;
 
 unsafe extern "C-unwind" fn tagged(text: *mut [u64; 3], b: u64, c: u64, d: u64, e: u64, g: u64, size: f32) -> u64 {
     let original = original::<Tagged>(4);
-    let Some(parts) = careful(|| preview_name(|name| is(text, name))) else { return original(text, b, c, d, e, g, size) };
+    let Some((parts, time)) = careful(|| preview_name(|name| is(text, name))) else { return original(text, b, c, d, e, g, size) };
     let swapped = swap(text, &parts.first);
     let made = original(text, b, c, d, e, g, size);
-    match parts.second { Some(second) if swapped => beside(made, &second), _ => made }
+    finished(made, parts.second.filter(|_| swapped), time)
 }
 
 const HOOKED: [Range; 5] = [NAME, REPLY, PLAIN, STYLED, TAGGED];
@@ -400,11 +422,11 @@ mod tests {
 
     #[test]
     fn a_previews_name_is_taken_once() {
-        let set = || PREVIEW.with(|p| *p.borrow_mut() = Some(Preview { drawn: "@Pixel".into(), parts: Parts { first: "@amy".into(), second: None }, tag: false }));
+        let set = || PREVIEW.with(|p| *p.borrow_mut() = Some(Preview { drawn: "@Pixel".into(), parts: Parts { first: "@amy".into(), second: None }, tag: false, time: None }));
         set();
         let text = |t: &str| [0u64, t.as_ptr() as u64, t.len() as u64];
         assert_eq!(preview_name(|n| unsafe { is(&text("Pixel"), n) }), None, "another text of the preview");
-        assert_eq!(preview_name(|n| unsafe { is(&text("@Pixel"), n) }).unwrap().first, "@amy");
+        assert_eq!(preview_name(|n| unsafe { is(&text("@Pixel"), n) }).unwrap().0.first, "@amy");
         assert_eq!(preview_name(|_| true), None);
     }
 
@@ -415,9 +437,9 @@ mod tests {
         let mut put = |at: usize, v: u64| model[at..at + 8].copy_from_slice(&v.to_le_bytes());
         put(0, 1); put(8, 7); put(REPLY_NAME, 5); put(REPLY_NAME + 8, name.as_ptr() as u64); put(REPLY_NAME + 16, 5);
         let at = model.as_ptr() as u64;
-        assert!(preview(Settings { replies: true, ..with(Mode::User) }, at, 1).is_none(), "nothing is known about them yet");
-        assert!(preview(with(Mode::User), at, 1).is_none(), "previews are left alone");
-        assert!(preview(Settings { replies: true, ..with(Mode::User) }, 0x10, 1).is_none());
+        assert!(preview(Some(Settings { replies: true, ..with(Mode::User) }), at, 1).is_none(), "nothing is known about them yet");
+        assert!(preview(None, at, 1).is_none(), "previews are left alone");
+        assert!(preview(Some(Settings { replies: true, ..with(Mode::User) }), 0x10, 1).is_none());
     }
 
     #[test]

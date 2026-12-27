@@ -379,6 +379,8 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let translate = ids.filter(|_| crate::translate_dialog::draws_in(window)).map(|(app, _)| app);
     // PinDMs' "New Category" (`category_dialog.rs`).
     let category = ids.filter(|_| crate::category_dialog::draws_in(window)).map(|(app, _)| app);
+    // CustomCommands' "Create Tag" (`tag_dialog.rs`).
+    let tag = ids.filter(|_| crate::tag_dialog::draws_in(window)).map(|(app, _)| app);
     // ReviewDB's reviews and blocked users (`review_dialog.rs`).
     let reviews = ids.filter(|_| crate::review_dialog::draws_in(window)).map(|(app, _)| app);
     // ViewRaw's window (`raw_dialog.rs`).
@@ -387,7 +389,7 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let permissions = ids.filter(|_| crate::permissions_dialog::draws_in(window)).map(|(app, _)| app);
     // ServerInfo's window (`server_info_dialog.rs`).
     let server = ids.filter(|_| crate::server_info_dialog::draws_in(window)).map(|(app, _)| app);
-    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && reviews.is_none() && raw.is_none() && permissions.is_none() && server.is_none() { return element; }
+    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && tag.is_none() && reviews.is_none() && raw.is_none() && permissions.is_none() && server.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();
         ui::style(&mut screen).cover().flex_column();
@@ -397,6 +399,7 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
         if let Some(app) = picker { frames |= crate::timestamp_picker::draw(&mut screen, window, app); }
         if let Some(app) = translate { frames |= crate::translate_dialog::draw(&mut screen, window, app); }
         if let Some(app) = category { frames |= crate::category_dialog::draw(&mut screen, window, app); }
+        if let Some(app) = tag { crate::tag_dialog::draw(&mut screen, window, app); }
         if let Some(app) = reviews { frames |= crate::review_dialog::draw(&mut screen, window, app); }
         if let Some(app) = raw { frames |= crate::raw_dialog::draw(&mut screen, window, app); }
         if let Some(app) = permissions { frames |= crate::permissions_dialog::draw(&mut screen, window, app); }
@@ -715,6 +718,23 @@ pub(crate) unsafe fn with_entity(app: u64, id: [u64; 4], f: &mut dyn FnMut(u64, 
     let update: Update = unsafe { std::mem::transmute(update as usize) };
     unsafe { update(app, &id, PANE_TYPE.as_ptr(), PANE_TYPE.len(), (&mut env as *mut WithPane).cast(), &WITH_PANE) };
     if env.ran { Ok(()) } else { Err("it is gone") }
+}
+
+/// As [`with_pane`], for `window`'s root view (Discord's Workspace), with the Context it last
+/// drew with.
+///
+/// # Safety
+/// As [`with_pane`].
+pub(crate) unsafe fn with_root(window: u64, app: u64, f: &mut dyn FnMut(u64, &[u64; 5])) -> Result<(), &'static str> {
+    let update = at(2);
+    if update == 0 { return Err("Vinny can't reach Discord's window here"); }
+    let [_, e0, e1, e2, e3] = root_context(window, app).ok_or("the window hasn't drawn yet")?;
+    let (data, _) = unsafe { entity(app, e0) }.ok_or("the window is gone")?;
+    let mut env = WithPane { pane: data, entity: [e0, e1, e2, e3], f, ran: false };
+    let update: Update = unsafe { std::mem::transmute(update as usize) };
+    let name = "discord_desktop_workspace::Workspace";
+    unsafe { update(app, &env.entity.clone(), name.as_ptr(), name.len(), (&mut env as *mut WithPane).cast(), &WITH_PANE) };
+    if env.ran { Ok(()) } else { Err("the window is gone") }
 }
 
 /// The channel a chat pane shows now.

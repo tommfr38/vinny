@@ -39,9 +39,9 @@ const BACKGROUND: Range = (0xab7ed28, 0xab7ee40, 0xbd046df2a0f9d8b9);
 const HIT_TEST: Range = (0xa9eea78, 0xa9ef070, 0x977b897f6ec2f9c3);
 const CUT: Range = (0xa9d1998, 0xa9d1b18, 0x77f0474d74468d55);
 const ALL: [Range; 5] = [FOCUS, BOX_FOCUS, BACKGROUND, HIT_TEST, CUT];
-const HANDLE: u64 = 0x120;
+pub(crate) const HANDLE: u64 = 0x120;
 /// In gpui's Window: the id of what has the keyboard (its low half is 0 for nothing).
-const FOCUSED: u64 = 0x4348;
+pub(crate) const FOCUSED: u64 = 0x4348;
 
 type Focus = unsafe extern "C-unwind" fn(u64, *const u64, u64);
 static FOCUS_AT: AtomicU64 = AtomicU64::new(0);
@@ -319,7 +319,7 @@ unsafe fn boxes_of(ns_window: isize, window: u64, app: u64) -> Option<Boxes> {
 ///
 /// # Safety
 /// On Discord's UI thread, outside any draw, with a live window.
-unsafe fn focus(id: u64, window: u64, app: u64) {
+pub(crate) unsafe fn focus(id: u64, window: u64, app: u64) {
     let at = FOCUS_AT.load(Ordering::Relaxed);
     if at == 0 || id as u32 == 0 { return; }
     let f: Focus = std::mem::transmute(at as usize);
