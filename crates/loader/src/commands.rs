@@ -70,7 +70,7 @@ unsafe extern "C" {
 fn commands() -> MutexGuard<'static, Vec<(u32, Command)>> { COMMANDS.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// A string Discord may keep for as long as it runs: each is leaked once.
-fn keep(s: &str) -> &'static str {
+pub(crate) fn keep(s: &str) -> &'static str {
     static KEPT: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(found) = kept.iter().find(|k| **k == s) { return found; }
@@ -103,18 +103,35 @@ fn record(id: u8, name: &'static str, description: &'static str, params: &[(&'st
     [0, 0, np, nl, dp, dl, dp, dl, options, count, FLAGS | u64::from(id) << 8]
 }
 
+type Params = Vec<(&'static str, &'static str, bool)>;
+
+/// [`record`], made once for each command as it is: Discord may keep what it was given, and a
+/// plugin may list the same command again and again.
+fn kept_record(id: u8, name: &'static str, description: &'static str, params: &[(&'static str, &'static str, bool)]) -> &'static [u64; 11] {
+    type Made = (u8, &'static str, Params, &'static [u64; 11]);
+    static MADE: Mutex<Vec<Made>> = Mutex::new(Vec::new());
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(m) = made.iter().find(|m| m.0 == id && m.1 == description && m.2 == params) { return m.3; }
+    let new: &'static [u64; 11] = Box::leak(Box::new(record(id, name, description, params)));
+    made.push((id, description, params.to_vec(), new));
+    new
+}
+
 /// Adds the command of `handle`; the plugins' runtime knows it by `tag`.
 pub fn add(handle: u32, tag: u32, name: &str, description: &str, params: &[Param]) {
     let (name, description) = (keep(name), keep(description));
     let params: Vec<_> = params.iter().map(|p| (keep(p.name), keep(p.description), p.required)).collect();
     // A command without an id of its own would be picked as some other command: not listed.
     let Some(id) = id_of(name) else { return };
-    let record = Box::leak(Box::new(record(id, name, description, &params)));
+    let record = kept_record(id, name, description, &params);
     let command = Command { tag, id, name, params: params.iter().map(|p| p.0).collect(), record };
     commands().push((handle, command));
 }
 
 pub fn remove(handle: u32) { commands().retain(|(h, _)| *h != handle); }
+
+/// Removes every command with a handle of `first` or above.
+pub(crate) fn remove_from(first: u32) { commands().retain(|(h, _)| *h < first); }
 
 /// Vinny's record for Discord's id string, or null.
 extern "C" fn ours(id: *const u8, len: usize) -> *const [u64; 11] {
@@ -220,24 +237,50 @@ unsafe extern "C" fn lookup() {
 }
 
 /// The command `text` (without its "/") names, the longest name first, and its arguments as
-/// JSON: what follows goes to the first option.
+/// JSON.
 fn parse(text: &str) -> Option<(u32, String)> {
     let all = commands();
     let (command, rest) = find(&all, text)?;
-    let rest = rest.trim();
-    let mut args = json!({});
-    if let Some(first) = command.params.first() {
-        let rest = rest.strip_prefix(first).and_then(|r| r.strip_prefix(':')).map_or(rest, str::trim);
-        if !rest.is_empty() { args[*first] = Value::from(rest); }
-    }
-    Some((command.tag, args.to_string()))
+    Some((command.tag, arguments(rest.trim(), &command.params).to_string()))
 }
 
-fn run(text: *const u8, len: usize) -> Option<Outcome> {
+/// What follows a command's name, as its options. Written with labels (`name: value`), each
+/// takes what follows it up to the next, and text before the first goes to the first option
+/// without a value. Without labels each option takes one word and the last one the rest, but
+/// for "ephemeral", which needs its label. A lone option takes it all.
+fn arguments(rest: &str, params: &[&str]) -> Value {
+    let mut labels: Vec<(usize, &str)> = params.iter().filter_map(|p| {
+        let label = format!("{p}:");
+        rest.match_indices(&label).find(|(i, _)| rest[..*i].chars().next_back().is_none_or(char::is_whitespace)).map(|(i, _)| (i, *p))
+    }).collect();
+    labels.sort_unstable();
+    let mut args = json!({});
+    for (n, (at, name)) in labels.iter().enumerate() {
+        let end = labels.get(n + 1).map_or(rest.len(), |next| next.0);
+        let value = rest[at + name.len() + 1..end].trim();
+        if !value.is_empty() { args[*name] = Value::from(value); }
+    }
+    let mut left = rest[..labels.first().map_or(rest.len(), |l| l.0)].trim();
+    let mut open = params.iter().filter(|p| !labels.iter().any(|l| l.1 == **p) && (params.len() == 1 || **p != "ephemeral")).peekable();
+    while let Some(name) = open.next() {
+        if left.is_empty() { break; }
+        let (word, after) = match open.peek() {
+            Some(_) => left.split_once(char::is_whitespace).unwrap_or((left, "")),
+            None => (left, ""),
+        };
+        args[*name] = Value::from(word);
+        left = after.trim_start();
+    }
+    args
+}
+
+/// What the command in the composer's text does; `commit` once, when it is really sent.
+fn run(text: *const u8, len: usize, commit: bool) -> Option<Outcome> {
     if len == 0 || len > 8000 || commands().is_empty() { return None; }
     // SAFETY: the composer's text, as Discord hands it to its own function.
     let text = std::str::from_utf8(unsafe { std::slice::from_raw_parts(text, len) }).ok()?;
     let (tag, args) = parse(text.trim_end())?;
+    if tag >= crate::custom_commands::FIRST { return crate::custom_commands::run(tag, &args, commit); }
     crate::native::command_run(tag, args)
 }
 
@@ -298,7 +341,7 @@ fn nothing() -> Action {
 }
 
 unsafe extern "C-unwind" fn classify(a: u64, b: u64, text: *const u8, len: usize, e: u64, f: u64) -> Action {
-    match std::panic::catch_unwind(|| run(text, len)).ok().flatten() {
+    match std::panic::catch_unwind(|| run(text, len, false)).ok().flatten() {
         Some(Outcome::Send(s)) => if let Some(out) = send_text(&s) { return out },
         Some(_) => return nothing(),
         None => {}
@@ -308,7 +351,7 @@ unsafe extern "C-unwind" fn classify(a: u64, b: u64, text: *const u8, len: usize
 }
 
 unsafe extern "C-unwind" fn submit(pane: u64, b: u64, text: *const u8, len: usize, window: u64, app: u64) -> u32 {
-    let outcome = std::panic::catch_unwind(|| run(text, len)).ok().flatten();
+    let outcome = std::panic::catch_unwind(|| run(text, len, true)).ok().flatten();
     if let Some(outcome @ (Outcome::Reply(_) | Outcome::Request { .. } | Outcome::None)) = outcome {
         // SAFETY: the arguments Discord's own submit has.
         if let Err(why) = unsafe { answer(outcome, pane, window, app) } { crate::log(&format!("commands: {why}")); }
@@ -423,6 +466,10 @@ mod tests {
         assert_eq!(parse("zz friend invite").map(|p| p.0), Some(2));
         assert_eq!(parse("zzshare hi there"), Some((3, r#"{"message":"hi there"}"#.into())));
         assert_eq!(parse("zzshare message: hi"), Some((3, r#"{"message":"hi"}"#.into())));
+        let two = ["name", "message", "ephemeral"];
+        assert_eq!(arguments("greet hello there", &two), json!({"name": "greet", "message": "hello there"}));
+        assert_eq!(arguments("name: a b message: c: d ephemeral: true", &two), json!({"name": "a b", "message": "c: d", "ephemeral": "true"}));
+        assert_eq!(arguments("hi message: yo", &two), json!({"name": "hi", "message": "yo"}));
         assert_eq!(parse("zzshared"), None);
         for h in [9001, 9002, 9003] { remove(h); }
         assert_eq!(parse("zzshare"), None);
