@@ -125,7 +125,8 @@
   - [x] FriendInvites, SpotifyShareCommands ([[Research/Command Plugins]]), ShikiCodeblocks ([[Research/Code Plugins - Shiki]]), GifProviderSwitcher ([[Research/GIF Plugins - Provider]]): built and seen on screen 2026-12-27
   - [ ] `/track` with a song really playing, and as a reply; GIF suggestions while typing
   - [x] Last: ValidUser, NewGuildSettings (2026-12-27; what wasn't seen is in their notes)
-  - [x] CustomCommands, PreviewMessage, HideMedia, JumpToTop, CharacterCounter, ReplyTimestamp, QuickReply, CustomIdle ([[Research/Hide Media]], [[Research/QuickReply CustomCommands ReplyTimestamp]], [[Research/Idle Counter Preview Jump]]): built and seen on screen 2026-12-27
+  - [x] CustomCommands, PreviewMessage, HideMedia, JumpToTop, CharacterCounter, ReplyTimestamp, QuickReply, CustomIdle ([[Research/Hide Media]], [[Research/QuickReply CustomCommands ReplyTimestamp]], [[Research/Idle Counter Preview Jump]]): built and seen on screen 2026-12-27; the parts Claude had not seen were tested by the owner the same day
+  - [ ] ReplyTimestamp in another Discord language; a GIF and a JPEG in PreviewMessage
   - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
   - [ ] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing
   - [x] The red bar "installation is corrupt": Discord couldn't find its voice program in Vinny.app; the launcher links it now (2026-12-25, [[Code]])
@@ -160,7 +161,8 @@
 - [x] MessageLogger: messages from before Vinny started (2026-12-22, Discord's loaded copy)
 - [x] Message row hook (draw-time colours, redraw a row from any thread)
 - [x] Context menus: plugin items and taking Discord's out (`menus.rs`, 2026-12-16)
-- [ ] Next hooks: request layer (Discord's API), slash commands, profile sections
+- [x] Slash commands (`commands.rs`, 2026-12-27, [[Research/Command Plugins]]) and profile sections (2026-12-26, [[Research/Profile and Server Plugins]])
+- [ ] Next hooks: request layer (Discord's API)
 
 ## Build switcher (temporary)
 - [x] Starting Discord closes it and asks "Which build do you want to open?": Discord Electron, Discord Phoenix, Vinny. It asks at every start (2026-12-25, `crates/launcher/src/switcher.rs`, [[Code]])

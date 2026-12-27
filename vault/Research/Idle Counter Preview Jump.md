@@ -24,7 +24,7 @@ Stable 2.0.102170, macOS arm64. [V] read in the code, [G] guess. Seen on screen 
 
 ## JumpToTop (`jump_to_top.rs`)
 - [V] `+0x6fb7a50` builds the header toolbar; its first item function is `+0x6f13d40(toolbar, context)`. The toolbar is a `Div` (items are pushed to it at `+0x40`); the context's fourth word is the workspace's `Context`, its fifth `&channel`.
-- [V] `+0x6fc20c4(workspace, channel, message, cx)` is Discord's jump (`chat_jump.rs`): it sets the pending jump at workspace `+0x330`.
+- [V] `+0x6fc20c4(workspace, channel, message, cx)` is Discord's jump (`jump.rs`): it sets the pending jump at workspace `+0x330`.
 - [G] With the channel's id as the message, Discord shows the top and no error.
 - [G] `ArrowLargeUp` is the icon nearest Vencord's; the tooltip's place under the button.
 - Differences: no arrow in forum posts, as in Vencord. A switched plugin shows or hides at the header's next draw.

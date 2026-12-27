@@ -7,7 +7,7 @@
 //! - [`ITEM`]: the first of the functions that each add their buttons to the header's toolbar, a
 //!   `Div`. Its context has the workspace's `Context` (fourth word) and `&channel` (fifth). Vinny
 //!   adds its button first, then lets it run.
-//! - [`GO`]: `(workspace, channel, message, cx)`, Discord's "go to this message" (`chat_jump.rs`).
+//! - [`GO`]: `(workspace, channel, message, cx)`, Discord's "go to this message" (`jump.rs`).
 //!   The message with the channel's own id is the first one, or there is none that old: either
 //!   way Discord shows the top.
 
