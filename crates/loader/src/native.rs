@@ -590,7 +590,7 @@ const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "Clea
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1184,7 +1184,7 @@ impl Host for NativeHost {
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         // The hooks go in after the plugins start; where one is refused the log says so.
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some()) { return Err(NOT_YET.into()); }
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some()) { return Err(NOT_YET.into()); }
         let h = self.grant();
         self.tweaks.insert(h.0, id.to_string());
         if !self.quiet { set_tweak(id, true); }
@@ -1771,6 +1771,7 @@ fn set_tweak(id: &str, on: bool) {
     if let Some(s) = crate::blur_nsfw::settings(id) { return crate::blur_nsfw::set(on.then_some(s)); }
     if let Some(s) = crate::dearrow::settings(id) { return crate::dearrow::set(on.then_some(s)); }
     if let Some(s) = vinny::plugins::shiki_codeblocks::settings(id) { return crate::code_blocks::set(on.then_some(s)); }
+    if let Some(s) = crate::char_counter::settings(id) { return crate::char_counter::set(on.then_some(s)); }
     if let Some(s) = crate::custom_idle::settings(id) { return crate::custom_idle::set(on.then_some(s)); }
     if let Some(days) = new_accounts(id) { return crate::account_age::set_new_days(if on { days } else { 0 }); }
     if let Some((_, set)) = TWEAKS.iter().find(|(t, _)| *t == id) { set(on); }
@@ -2452,12 +2453,12 @@ mod tests {
 
     #[test]
     fn the_plugins_that_say_they_work_are_the_ones_that_do() {
-        // Each was seen working in Discord (FriendInvites, SpotifyShareCommands and CustomIdle: not yet). A plugin that starts but whose effects this host
+        // Each was seen working in Discord (FriendInvites, SpotifyShareCommands, CustomIdle and CharacterCounter: not yet). A plugin that starts but whose effects this host
         // skips (`apply`) must fail to start instead, so the page never offers it.
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
+        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
             "CustomIdle", "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "LoadingQuotes", "MemberCount", "MessageClickActions",
             "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoTypingAnimation", "NotificationVolume",
             "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "QuickMention", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB",

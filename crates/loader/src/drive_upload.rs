@@ -1184,7 +1184,7 @@ pub(crate) unsafe fn box_text(pane: u64, app: u64) -> Option<String> {
 }
 
 /// The pane's box state (`RichTextState`), checked by its type as submit checks it.
-unsafe fn rich_text(pane: u64, app: u64) -> Option<(u64, u64)> {
+pub(crate) unsafe fn rich_text(pane: u64, app: u64) -> Option<(u64, u64)> {
     let id = word(pane + PANE_BOX)?;
     let (data, vtable) = crate::question::entity(app, id)?;
     let type_of: TypeIdOf = std::mem::transmute(word(vtable + 0x18)? as usize);

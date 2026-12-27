@@ -27,6 +27,7 @@ mod link_stickers;
 mod link_transform;
 mod loading_quotes;
 mod call_idle;
+mod char_counter;
 mod custom_idle;
 mod call_timer;
 mod file_names;
@@ -712,6 +713,10 @@ fn install_hooks() {
     match call_idle::install(&m, slide) {
         Ok(()) => log("hooked the idle timers of calls: DisableCallIdle can hold them"),
         Err(e) => log(&format!("DisableCallIdle: Discord still ends idle calls: {e}")),
+    }
+    match char_counter::install(&m, slide) {
+        Ok(()) => log("hooked the message box's counter: CharacterCounter can show its own"),
+        Err(e) => log(&format!("CharacterCounter: only Discord's own counter is shown: {e}")),
     }
     match custom_idle::install(&m, slide) {
         Ok(()) => log("hooked your idle state and its timer: CustomIdle can change them"),

@@ -6,6 +6,7 @@ pub mod better_folders;
 pub mod better_sessions;
 pub mod blur_nsfw;
 pub mod call_timer;
+pub mod character_counter;
 pub mod clear_urls;
 pub mod copy_emoji_markdown;
 pub mod copy_user_urls;
@@ -72,6 +73,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown),
         Box::new(spotify_share_commands::SpotifyShareCommands::default()),
         Box::new(call_timer::CallTimer),
+        Box::new(character_counter::CharacterCounter),
         Box::new(game_activity_toggle::GameActivityToggle),
         Box::new(gif_provider_switcher::GifProviderSwitcher),
         Box::new(server_list_indicators::ServerListIndicators),
