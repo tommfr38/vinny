@@ -1,6 +1,6 @@
-# QuickReply, CustomCommands, ReplyTimestamp (and HideMedia, not built)
+# QuickReply, CustomCommands, ReplyTimestamp
 
-Stable 2.0.102170, offsets without the vmaddr. [V] read in code, [G] guess. None of this was seen on screen yet.
+Stable 2.0.102170, offsets without the vmaddr. [V] read in code, [G] guess. Seen on screen on 2026-12-27, in a test group.
 
 ## Loaded messages of a channel
 - [V] `FIND` `+0xe194fe4`: table at cache `+0xbe88`, entries 0x2e8, first word the channel id. In an entry a `VecDeque`: capacity `+0x1a0`, buffer `+0x1a8`, head `+0x1b0`, length `+0x1b8`; 16-byte elements, the first word an `Arc`; message id at `Arc+0x1f8`.
@@ -24,15 +24,14 @@ Stable 2.0.102170, offsets without the vmaddr. [V] read in code, [G] guess. None
 - [V] Discord's formatters (crate `intl`): language name `+0xa19ca78`, its `&str` `+0xab87f04`, time alone `+0xea16514` with the pattern at language data `+0x7e8` (data from `+0xea09564`), calendar form `+0xea161b4(out, language, secs, offset, now, offset)`.
 - Difference: a preview of a deleted or unloaded message has no name box and gets nothing.
 
-## HideMedia: not built
-- [V] A row (`+0x674fd74`) gets its accessories from `+0x39fece0`, through a registry (`+0x3acf52c`) of `{fn, kind}`, each `(env, column) -> column`. Built-in kinds at `+0x19f4d8c8`.
-- [V] Kinds that add an element built before (taken from env, so leaving it is safe): 0 `+0x39a9e0c` (env `+0xb8`), 8 `+0x39a9c48` (`+0xc8`), 11 `+0x39a9bb0` (`+0xd0`), 12 `+0x39a9df8` (`+0xd8`), 13 `+0x39a9c5c` (`+0xe0`), 15 `+0x39a9bc4` (`+0xe8`).
-- [V] Kinds that build through a callback or the message: 2 `+0x39a9bd8` (`+0xb0`), 5 `+0x39a9c70` (`+0x188`), 9 `+0x39a9e20` (`+0x1a8`), 10 `+0x39a99d4`, 16 `+0x39a9ce4`. Stickers come from an extension (`+0x237e924`, `+0x2350c44`).
-- Missing: which kind draws what. Reactions and the thread are among them, so the lot can't be dropped. The elements come in from the row renderer's closures, which carry no names.
-- Next: in the running app, `b` on each of the eleven functions and note which add something for a message with only an attachment, only an embed, only components, only reactions. Then each media kind returns the column for a hidden message.
-- Message data offsets (JSON serializer `+0xe6b33ec`): attachments `+0xa0`, embeds `+0xb8`, reactions `+0xd0`, stickers `+0xe8`, components `+0x130`, snapshots `+0x148`.
+## Seen on screen (2026-12-27)
+- QuickReply: up twice, down past the end, the editor opened, moved and closed without saving, a reply sent with Enter; off, the keys are Discord's again.
+- CustomCommands: `/tags create`, `list` and `delete`; a tag sent with both options, with its default, and with `ephemeral: true`; create, edit and delete in the settings.
+- ReplyTimestamp: a reply on the same day and one from days before, also with ShowMeYourName.
+- Not seen: another Discord language, a server channel or thread.
 
-## On screen, first
-1. QuickReply: Cmd+Up in a chat (a reply bar, the chat jumps to it), far up (older message), Cmd+Down past the end (bar gone, nothing else closed); Cmd+Shift+Up and Down (editor opens and closes, text not saved).
-2. `/tags create` (popup opens; type, Tab, Enter), `/greet` from the list, the list in the plugin's settings (edit, delete, Create Tag over the settings popup), `ephemeral: true`.
-3. ReplyTimestamp: a reply from today and one to an old message, in the Mac's and in another Discord language (a crash here would be the formatter calls); with ShowMeYourName on too.
+Two faults only the screen showed:
+- Discord's jump gives the message list the keyboard, so Enter didn't send. `keep_focus` gives it back 100 ms later.
+- The tag popup opened from the settings was drawn behind the plugin's popup. It is drawn by the settings screen now, as Translate's dialog is (`draws_over_settings`).
+
+HideMedia has its own note: [[Hide Media]].

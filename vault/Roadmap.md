@@ -125,6 +125,7 @@
   - [x] FriendInvites, SpotifyShareCommands ([[Research/Command Plugins]]), ShikiCodeblocks ([[Research/Code Plugins - Shiki]]), GifProviderSwitcher ([[Research/GIF Plugins - Provider]]): built and seen on screen 2026-12-27
   - [ ] `/track` with a song really playing, and as a reply; GIF suggestions while typing
   - [x] Last: ValidUser, NewGuildSettings (2026-12-27; what wasn't seen is in their notes)
+  - [x] CustomCommands, PreviewMessage, HideMedia, JumpToTop, CharacterCounter, ReplyTimestamp, QuickReply, CustomIdle ([[Research/Hide Media]], [[Research/QuickReply CustomCommands ReplyTimestamp]], [[Research/Idle Counter Preview Jump]]): built and seen on screen 2026-12-27
   - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
   - [ ] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing
   - [x] The red bar "installation is corrupt": Discord couldn't find its voice program in Vinny.app; the launcher links it now (2026-12-25, [[Code]])

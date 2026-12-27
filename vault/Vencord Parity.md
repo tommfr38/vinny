@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-27:** 69 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's; it runs too.)
+> **As of 2026-12-27:** 77 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 78th plugin, AccountAge, isn't Vencord's; it runs too.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -51,8 +51,8 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
-| ✅ Vinny | 69 | ported, in Vinny. All run |
-| 🔒 Blocked | 82 | needs a hook Vinny doesn't have yet |
+| ✅ Vinny | 77 | ported, in Vinny. All run |
+| 🔒 Blocked | 74 | needs a hook Vinny doesn't have yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -81,7 +81,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | biggerStreamPreview | ✅ Vinny | This plugin allows you to enlarge stream previews | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
 | blurNsfw | ✅ Vinny | Blur Amount (in pixels) | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
 | callTimer | ✅ Vinny | The timer format. This can be any valid moment.js format | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
-| characterCounter | 🔒 Blocked | Enable yellow/red colouring as you get closer to the character limit | needs a hook Vinny doesn't have yet |
+| characterCounter | ✅ Vinny | Enable yellow/red colouring as you get closer to the character limit | runs since 2026-12-27: characters typed out of the longest message, with the selection's count and Discord-like colours ([[Research/Idle Counter Preview Jump]]) |
 | clearURLs | ✅ Vinny | Automatically removes tracking elements from URLs you send | works natively (sends and edits), with the ClearURLs project's full rule list shipped in Vinny (2026-12-18); 30 reference links give the same result as Vencord's code |
 | clientTheme | 🔒 Blocked | Recreation of the old client theme experiment. Add a color to your Discord client theme | needs a hook Vinny doesn't have yet |
 | colorSighted | ✅ Vinny | Removes the colorblind-friendly icons from statuses, just like 2015-2017 Discord | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
@@ -91,8 +91,8 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | copyFileContents | 🔒 Blocked | Adds a button to text file attachments to copy their contents | needs a hook Vinny doesn't have yet |
 | copyUserURLs | ✅ Vinny | Adds a 'Copy User URL' option to the user context menu. | works on Vinny's own hooks since 2026-12-25, seen on screen; [[Research/Menu Plugins]] |
 | crashHandler | ⛔ N/A | Whether to attempt to prevent Discord crashes. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| customCommands | 🔒 Blocked | Whether the response should only be visible to you | needs a hook Vinny doesn't have yet |
-| customIdle | 🔒 Blocked | Minutes before Discord goes idle (0 to disable auto-idle) | needs a hook Vinny doesn't have yet. Lead (2026-12-24): Discord's 10 minutes are the constant 600000 ms at `+0xbc12a30`, `+0xbc136d4`, `+0xbc13d80` and `+0xbb436d0` ([[Research/Easy Ports - Quotes and Calls]]) |
+| customCommands | ✅ Vinny | Whether the response should only be visible to you | runs since 2026-12-27: `/tags create, list, delete`, a slash command per tag, and the tags in the plugin's settings ([[Research/QuickReply CustomCommands ReplyTimestamp]]) |
+| customIdle | ✅ Vinny | Minutes before Discord goes idle (0 to disable auto-idle) | runs since 2026-12-27: the time until idle (0: never), and staying idle until "Exit idle" ([[Research/Idle Counter Preview Jump]]) |
 | customRPC | ✅ Vinny | Add a fully customisable Rich Presence (Game status) to your Discord profile | works natively: Discord's own `discord-ipc` socket; all settings incl. Streaming, Reset all. No profiles (owner's choice) |
 | dearrow | ✅ Vinny | Hides the Dearrow button from YouTube embeds | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
 | decor | 🔒 Blocked | Create and use your own custom avatar decorations, or pick your favorite from the presets. | needs a hook Vinny doesn't have yet |
@@ -117,7 +117,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | gifPaste | ✅ Vinny | Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly  | ported, runs ([[Research/Message Plugins]]) |
 | gifProviderSwitcher | ✅ Vinny | The provider to use. You can also change this directly in the GIF picker | ported, runs ([[Research/GIF Plugins - Provider]]) |
 | greetStickerPicker | 🔒 Blocked | Choose the greet mode | needs a hook Vinny doesn't have yet |
-| hideAttachments | 🔒 Blocked | Hide attachments and embeds for individual messages via hover button | needs a hook Vinny doesn't have yet |
+| hideAttachments | ✅ Vinny | Hide attachments and embeds for individual messages via hover button | runs since 2026-12-27: named HideMedia, as in Vencord's list; a hover button hides one message's media, also inside a forward ([[Research/Hide Media]]) |
 | ignoreActivities | 🔒 Blocked | Change the mode of the filter list | needs a hook Vinny doesn't have yet |
 | iLoveSpam | 🔒 Blocked | Do not hide messages from 'likely spammers' | needs a hook Vinny doesn't have yet |
 | imageFilename | 🔒 Blocked | Show the full URL of the image instead of just the file name. Always enabled for GIFs beca | needs a hook Vinny doesn't have yet |
@@ -125,7 +125,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | imageZoom | 🔒 Blocked | Whether to save zoom and lens size values | needs a hook Vinny doesn't have yet |
 | implicitRelationships | 🔒 Blocked | Whether to sort implicit relationships by their affinity to you. | needs a hook Vinny doesn't have yet |
 | ircColors | 🔒 Blocked | Lightness, in %. Change if the colors are too light or too dark | needs a hook Vinny doesn't have yet |
-| jumpToTop | 🔒 Blocked | Adds a button to jump to the first message in a channel | needs a hook Vinny doesn't have yet |
+| jumpToTop | ✅ Vinny | Adds a button to jump to the first message in a channel | runs since 2026-12-27: an arrow in the channel header ([[Research/Idle Counter Preview Jump]]) |
 | keepCurrentChannel | 🔒 Blocked | Attempt to navigate to the channel you were in before switching accounts or loading Discor | needs a hook Vinny doesn't have yet |
 | loadingQuotes | ✅ Vinny | Replaces Discord's loading quotes | works natively since 2026-12-24, seen on screen; no "replaceEvents", Phoenix has no event quotes; Discord practically never shows its loading screen ([[Research/Easy Ports]]) |
 | memberCount | ✅ Vinny | Show member count on the server tooltip | ported, runs ([[Research/Profile and Server Plugins]]) |
@@ -167,14 +167,14 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | pinDms | ✅ Vinny | Allows you to pin private channels to the top of your DM list | works natively since 2026-12-24, seen on screen; differences in [[Research/Pin DMs]] |
 | plainFolderIcon | ✅ Vinny | Dont show the small guild icons in folders | works natively, no restart needed; a folder without a colour keeps Discord's neutral tile ([[Research/Folder Icon]]) |
 | platformIndicators | ✅ Vinny | In the member list | ported, runs ([[Research/Name Plugins]]) |
-| previewMessage | 🔒 Blocked | Lets you preview your message before sending it. | needs a hook Vinny doesn't have yet |
+| previewMessage | ✅ Vinny | Lets you preview your message before sending it. | runs since 2026-12-27: an eye in the message bar; PNG, GIF and JPEG files are shown, others as a file ([[Research/Idle Counter Preview Jump]]) |
 | quickMention | ✅ Vinny | Adds a quick mention button to the message actions bar | ported, runs ([[Research/Message Plugins]]) |
-| quickReply | 🔒 Blocked | Ping reply by default | needs a hook Vinny doesn't have yet |
+| quickReply | ✅ Vinny | Ping reply by default | runs since 2026-12-27: Cmd+Up and Down reply, Cmd+Shift+Up and Down edit ([[Research/QuickReply CustomCommands ReplyTimestamp]]) |
 | reactErrorDecoder | ⛔ N/A |  | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | readAllNotificationsButton | ✅ Vinny | Read all server notifications with a single button click! | works natively (2026-12-22), differences in [[Research/Server List]] |
 | relationshipNotifier | ✅ Vinny | Notifies you when a friend, group chat, or server removes you. | works natively with every Vencord setting, offline removals and per-account state; your own removals stay quiet; `notices` and click-to-profile are missing (see the audit above) |
 | replaceGoogleSearch | ✅ Vinny | Name of the custom search engine | works on Vinny's own hooks since 2026-12-25, seen on screen; no site icons in the list; [[Research/Menu Plugins]] |
-| replyTimestamp | 🔒 Blocked | Shows a timestamp on replied-message previews | needs a hook Vinny doesn't have yet |
+| replyTimestamp | ✅ Vinny | Shows a timestamp on replied-message previews | runs since 2026-12-27: in Discord's own time format ([[Research/QuickReply CustomCommands ReplyTimestamp]]) |
 | revealAllSpoilers | 🔒 Blocked | Reveal all spoilers in a message by Ctrl-clicking a spoiler, or in the chat with Ctrl+Shif | needs a hook Vinny doesn't have yet |
 | reverseImageSearch | ✅ Vinny | Adds ImageSearch to image context menus | works on Vinny's own hooks since 2026-12-25, seen on screen; no site icons in the list; [[Research/Menu Plugins - Pictures and Emoji]] |
 | reviewDB | ✅ Vinny | Review other users (Adds a new settings to profiles) | works on Vinny's own hooks since 2026-12-24, seen on screen against a stand-in server; real login tested by the owner (said 2026-12-25). Differences: [[Research/ReviewDB - Popup]] |

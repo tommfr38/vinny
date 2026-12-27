@@ -1,6 +1,6 @@
 # CustomIdle, CharacterCounter, PreviewMessage, JumpToTop
 
-Stable 2.0.102170, macOS arm64. [V] read in the code, [G] guess. Nothing here was seen on screen yet.
+Stable 2.0.102170, macOS arm64. [V] read in the code, [G] guess. Seen on screen on 2026-12-27, in a test group.
 
 ## CustomIdle (`custom_idle.rs`)
 - [V] Set-idle `+0xbc1402c`, its timer `+0xba65640`. The 10 minutes are `movz`/`movk` pairs at `+0xbc128b0`, `+0xbc13554`, `+0xbb43550`.
@@ -18,7 +18,7 @@ Stable 2.0.102170, macOS arm64. [V] read in the code, [G] guess. Nothing here wa
 ## PreviewMessage (`preview_message.rs`)
 - [V] A local `MESSAGE_CREATE` with flags 64, as a command's reply; the author is your user from the cache.
 - A waiting file has no address Discord can load. A PNG, GIF or JPEG is served on 127.0.0.1 under a random name (newest 32 kept, while Vinny runs). Other files show as a name and size.
-- [G] Discord loads a picture from such an address (it may want its media proxy or https). Check this first.
+- Seen: Discord loads a picture from such an address (a PNG).
 - Differences: WebP and video have no picture; a spoiler isn't marked.
 - Check: the eye appears with text or a file only; text; a pasted picture; a dragged picture; dismiss.
 
@@ -29,3 +29,10 @@ Stable 2.0.102170, macOS arm64. [V] read in the code, [G] guess. Nothing here wa
 - [G] `ArrowLargeUp` is the icon nearest Vencord's; the tooltip's place under the button.
 - Differences: no arrow in forum posts, as in Vencord. A switched plugin shows or hides at the header's next draw.
 - Check: a long channel, a DM, a thread, a forum post (no arrow).
+
+## Seen on screen (2026-12-27)
+- CustomIdle at 1 minute: the bar after coming back, X, "Exit idle". Background clicks aren't input to the Mac, so with those the bar comes back at once. The account was on Do Not Disturb, so the idle dot others see wasn't checked.
+- CharacterCounter: plain and yellow (over half), and a selection ("1/2111/4000"). Orange and red weren't reached.
+- PreviewMessage: a text, and a PNG waiting to be sent.
+- JumpToTop: the arrow, its tooltip, and the jump to the first message, in a group only.
+- All off again while Discord ran: nothing of them stayed.

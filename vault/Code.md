@@ -49,7 +49,7 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
 - `crates/vinny/src/drive_queue.rs`: the Drive upload's queue and texts, unit-tested: when Vinny takes over the popup, which files go to Drive and which back to the tray, which tray files go to Drive at Enter (`over_limit`, `held_for`, `send_when_done`), the links after the text (one per line, bare), Enter's hold/send per channel, failure, the chip's words, a safe file name.
 - `crates/vinny/src/drive.rs`: the Drive upload's pure half, unit-tested: PKCE, the auth URL, the loopback redirect, token answers, the upload session state machine (256 KiB chunks, `Range` from 308), the folder query, error sorting, and the link per media kind.
 - `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu (pure view tree) and themes. The terminal menu (`vinny menu`) is separate; Discord's settings pages are drawn by `settings_page.rs`.
-- `crates/vinny/src/plugins/`: 70 registered plugins, including 69 Vencord ports (see [[Vencord Parity]]).
+- `crates/vinny/src/plugins/`: 78 registered plugins, including 77 Vencord ports (see [[Vencord Parity]]).
 - `crates/xtask`: `test | install | icons | keygen | release`.
 - `wit/sunbird.wit`: reference copy of Sunbird's plugin API (not used by the build).
 
@@ -66,13 +66,13 @@ Offsets above are from the Development build; stable's come from the same string
 
 ## Tests
 - `cargo test --workspace`: 1121 pass on 2026-12-27 (vinny 381, loader 721, hook 9, launcher 10), no warnings. Frozen-build checks: 112 pass. **Never run the loader's whole `--ignored` set**: `drive::tests::live_upload_to_a_real_drive` uses the real Google Drive connected to Vinny. Add `--skip live`.
-- `cargo test --release -p vinny-loader -- --ignored --skip drive::tests`: 112 frozen-build checks, every guard against the kept copy of stable 2.0.102170.
+- `cargo test --release -p vinny-loader -- --ignored --skip drive::tests`: the frozen-build checks, every guard against the kept copy of stable 2.0.102170.
 - The latest numbers are in the newest `Log/` note; the macOS permission setup is in [[Claude Handoff 2026-12-13]].
 
 ## Running it
 `cargo xtask install`, then `~/Library/Application Support/Vinny/vinny`. Log: `~/Library/Application Support/Vinny/loader.log`. Settings: `storage.json` next to it.
 Voice: some accounts run it as a program of its own. The launcher links `Vinny.app/Contents/MacOS/discord_media` to Discord's `Discord Helper (Media Engine)`; without it voice is off there and Discord shows "installation is corrupt" ([[Log/2026-12-25]]).
-All 70 plugins are available (`vinny plugins` lists them). `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
+All 78 plugins are available (`vinny plugins` lists them). `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
 
 Settings are changed in Discord (Plugins page popups) or with the `vinny` command. The loader polls for changes every two seconds and preserves unrelated plugins’ state.
 
