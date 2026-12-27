@@ -28,6 +28,7 @@ mod link_transform;
 mod loading_quotes;
 mod call_idle;
 mod char_counter;
+mod preview_message;
 mod custom_idle;
 mod call_timer;
 mod file_names;

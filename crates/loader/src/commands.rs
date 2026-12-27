@@ -353,7 +353,7 @@ unsafe fn answer(outcome: Outcome, pane: u64, window: u64, app: u64) -> Result<(
 }
 
 /// A message from Clyde that only you see: applied to this computer's cache, never sent.
-fn clyde_message(channel: u64, id: u64, iso: &str, text: &str) -> Value {
+pub(crate) fn clyde_message(channel: u64, id: u64, iso: &str, text: &str) -> Value {
     json!({
         "id": id.to_string(), "channel_id": channel.to_string(), "type": 0, "flags": 64,
         "author": {"id": "1", "username": "Clyde", "discriminator": "0000", "avatar": "clyde", "bot": true},
@@ -363,7 +363,7 @@ fn clyde_message(channel: u64, id: u64, iso: &str, text: &str) -> Value {
 }
 
 /// Milliseconds since 1970 as Discord writes a time.
-fn iso(ms: u64) -> String {
+pub(crate) fn iso(ms: u64) -> String {
     let (days, s) = ((ms / 86_400_000) as i64, ms / 1000 % 86_400);
     // Days to date (Howard Hinnant's `civil_from_days`).
     let z = days + 719_468;

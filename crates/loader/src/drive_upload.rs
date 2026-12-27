@@ -269,7 +269,7 @@ fn enabled() -> bool { ON.load(Ordering::Relaxed) && crate::drive::is_connected(
 
 /// A refused file's data.
 #[derive(Clone)]
-enum Data {
+pub(crate) enum Data {
     Path(PathBuf),
     Bytes(Arc<Vec<u8>>),
     /// Bytes still in Discord's tray (read when the press needs them).
@@ -279,7 +279,7 @@ enum Data {
 
 /// `id`: the file's id in Discord's tray (the send-time route; 0 for a refused add).
 #[derive(Clone)]
-struct Copied { name: String, size: u64, data: Data, id: u64 }
+pub(crate) struct Copied { pub(crate) name: String, pub(crate) size: u64, pub(crate) data: Data, id: u64 }
 
 impl Copied {
     fn refused(&self) -> Refused { Refused { size: self.size, has_data: !matches!(self.data, Data::None) } }
@@ -329,7 +329,7 @@ unsafe fn copy_item(item: u64, bytes: bool) -> Option<Copied> {
 ///
 /// # Safety
 /// On Discord's UI thread, with a chat pane's Context.
-unsafe fn staged(cx: &[u64; 5], channel: u64, bytes_of: &[u64]) -> Option<Vec<Copied>> {
+pub(crate) unsafe fn staged(cx: &[u64; 5], channel: u64, bytes_of: &[u64]) -> Option<Vec<Copied>> {
     let fs = [at(F_STAGED), at(F_STAGED_DROP), at(F_CLIENT), at(F_CLIENT_REF)];
     if fs.contains(&0) { return None; }
     let read: StagedRead = std::mem::transmute(fs[0] as usize);

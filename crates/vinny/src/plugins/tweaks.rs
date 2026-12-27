@@ -20,6 +20,7 @@ impl Plugin for Tweak {
 
 pub fn all() -> Vec<Tweak> {
     vec![
+        Tweak { name: "PreviewMessage", description: "Lets you preview your message before sending it.", category: Category::Chat, vencord: "previewMessage", id: "preview-message" },
         Tweak { name: "NoF1", description: "Disables F1 help bind.", category: Category::Utility, vencord: "noF1", id: "no-f1" },
         Tweak { name: "AlwaysExpandRoles", description: "Always expands the role list in profile popouts", category: Category::Appearance, vencord: "alwaysExpandRoles", id: "expand-profile-roles" },
         Tweak { name: "ShowAllMessageButtons", description: "Always show all message buttons no matter if you are holding the shift key or not.", category: Category::Chat, vencord: "showAllMessageButtons", id: "all-message-buttons" },

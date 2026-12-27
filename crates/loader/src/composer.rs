@@ -1,5 +1,5 @@
-//! Vinny's buttons in the message bar, leftmost of the bar's: SendTimestamps'
-//! picker, SilentMessageToggle's bell, SilentTyping's on/off, then Translate's
+//! Vinny's buttons in the message bar, leftmost of the bar's: PreviewMessage's
+//! eye, SendTimestamps' picker, SilentMessageToggle's bell, SilentTyping's on/off, then Translate's
 //! ([`BUTTONS`], in Vencord's order).
 //! Each is there only while its own plugin runs.
 //!
@@ -111,7 +111,9 @@ struct BarButton { plugin: &'static str, shown: fn() -> bool, draw: unsafe fn(&B
 struct Bar { pane: u64, window: u64, cx: u64 }
 
 /// Left to right. Vencord's order is the order its plugins start in: by name.
-const BUTTONS: [BarButton; 4] = [
+const BUTTONS: [BarButton; 5] = [
+    // Vencord starts it first, so that it is leftmost.
+    BarButton { plugin: "PreviewMessage", shown: preview_shown, draw: preview_button },
     BarButton { plugin: "SendTimestamps", shown: timestamps_shown, draw: timestamps_button },
     BarButton { plugin: "SilentMessageToggle", shown: bell_shown, draw: bell_button },
     BarButton { plugin: "SilentTyping", shown: button_shown, draw: silent_button },
@@ -122,6 +124,10 @@ fn any_shown() -> bool { BUTTONS.iter().any(|b| (b.shown)()) }
 
 /// Whether `plugin` has a button here (the bar is drawn again when it is switched).
 pub fn has_button(plugin: &str) -> bool { BUTTONS.iter().any(|b| b.plugin == plugin) }
+
+fn preview_shown() -> bool {
+    KIND_KNOWN.load(Ordering::Relaxed) && crate::native::plugins().into_iter().any(|r| r.name == "PreviewMessage" && r.works && r.enabled)
+}
 
 fn timestamps_shown() -> bool {
     crate::timestamp_picker::ready() && crate::native::plugins().into_iter().any(|r| r.name == "SendTimestamps" && r.works && r.enabled)
@@ -320,6 +326,21 @@ unsafe fn timestamps_button(bar: &Bar) -> Option<ui::Div> { unsafe {
     }))
 } }
 
+/// PreviewMessage's eye, only while the box has text or files wait above it.
+unsafe fn preview_button(bar: &Bar) -> Option<ui::Div> { unsafe {
+    let app = crate::overlay::word(bar.cx)?;
+    let words = vinny_hook::inline::safe_read(bar.cx, 40)?;
+    let cx: [u64; 5] = std::array::from_fn(|i| u64::from_le_bytes(words[i * 8..i * 8 + 8].try_into().unwrap()));
+    let typed = crate::drive_upload::box_text(bar.pane, app).is_some_and(|t| !t.is_empty());
+    let waiting = || crate::question::pane_channel(bar.pane).and_then(|c| crate::drive_upload::tray(&cx, c)).is_some_and(|t| !t.1.is_empty());
+    if !typed && !waiting() { return None; }
+    let action = crate::preview_message::action(crate::overlay::bar(bar.pane, bar.window, bar.cx)?);
+    const NAME: &str = "vinny-preview-message";
+    Some(bar_button(NAME, "Preview Message", false, action, |button| {
+        ui::add_icon_hovered(button, "icons/Eye.svg", 20.0 * 1.096, themed("interactive-icon-default", GREY), NAME, themed("interactive-icon-hover", GREY));
+    }))
+} }
+
 /// Vencord's `--green-360`, Translate's colour while it translates what is sent.
 const GREEN: ui::Color = ui::Color(145.0 / 360.0, 0.65, 0.394, 1.0);
 
@@ -501,10 +522,10 @@ mod tests {
 
     #[test]
     fn the_buttons_are_in_vencords_order_and_each_its_own_plugins() {
-        assert_eq!(BUTTONS.map(|b| b.plugin), ["SendTimestamps", "SilentMessageToggle", "SilentTyping", "Translate"]);
+        assert_eq!(BUTTONS.map(|b| b.plugin), ["PreviewMessage", "SendTimestamps", "SilentMessageToggle", "SilentTyping", "Translate"]);
         assert!(has_button("SilentTyping") && has_button("SendTimestamps") && has_button("Translate") && !has_button("FakeNitro"));
         // Without the picker's functions there is no button for it, whatever the other does.
-        assert!(!timestamps_shown() && !translate_shown() && !bell_shown());
+        assert!(!preview_shown() && !timestamps_shown() && !translate_shown() && !bell_shown());
         assert_eq!(unsafe { crate::timestamp_picker::button_action(0, 0, 0) }, None);
     }
 
