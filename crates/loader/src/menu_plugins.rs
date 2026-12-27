@@ -46,6 +46,7 @@ pub fn lines(s: &MenuSubject, props: Props) -> Lines {
         out.early.push((Place::InsteadOf("search-google"), vec![searching(search::plan(&text, &set("customEngineName"), &set("customEngineURL"), &set("replacementEngine")))]));
     }
     if let Some(src) = props.image { out.early.push((Place::GroupOf("copy-link"), vec![crate::picture_menu::line(&src, Line::Rich)])); }
+    out.late.extend(crate::new_guild_settings::lines(s));
     out.late.extend(crate::server_info::lines(s));
     out.late.extend(props.embeds.map(crate::suppress_embeds::line));
     out.late.extend(crate::view_icons::lines(s));

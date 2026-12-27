@@ -590,7 +590,7 @@ const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "Clea
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1318,6 +1318,7 @@ impl Vinny {
         crate::member_rows::seen(event, json, me);
         crate::platform_status::seen(event, json, me);
         crate::server_info::seen(event);
+        crate::new_guild_settings::seen(event, json, me);
         crate::member_permissions::seen(event);
         if matches!(event, "READY" | "RELATIONSHIP_ADD" | "RELATIONSHIP_REMOVE") { crate::who_reacted::blocked_changed(); }
         crate::typing_list::seen(event, json, me);
@@ -1719,6 +1720,7 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("view-raw", crate::raw_dialog::set),
     ("permissions-viewer", crate::member_permissions::set),
     ("server-info", crate::server_info::set),
+    ("new-guild-settings", crate::new_guild_settings::set),
     ("view-icons", crate::view_icons::set),
     ("unsuppress-embeds", crate::suppress_embeds::set),
     ("silent-messages", crate::silent_message::set),
@@ -2456,7 +2458,7 @@ mod tests {
         works.sort_unstable();
         assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
             "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "LoadingQuotes", "MemberCount", "MessageClickActions",
-            "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoTypingAnimation", "NotificationVolume",
+            "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoTypingAnimation", "NotificationVolume",
             "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "QuickMention", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB",
             "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "TextReplace",
             "Translate", "TypingIndicator", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ViewIcons", "ViewRaw", "WhoReacted"]);

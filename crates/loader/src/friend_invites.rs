@@ -33,6 +33,8 @@ const LEAVE: Range = (0xdc97e90, 0xdc97ea4, 0x10c061fd9a48b6e8);
 const SET: Range = (0xdc975e4, 0xdc97688, 0xf02fb7689eea62e7);
 const RESET: Range = (0xdc7ab5c, 0xdc7ac94, 0x539d999cd6f4571e);
 const MULTI_THREAD: u64 = 1;
+/// In a request: 0 before its first poll.
+const POLLED: u64 = 0x448;
 pub(crate) const GUARDS: [Range; 10] = [SEND, POLL, DROP_RESPONSE, DROP_OPTIONS, REQUEST, CURRENT, ENTER, LEAVE, SET, RESET];
 /// In the client: the part that makes requests.
 const CLIENT_HTTP: u64 = 0x7d0;
@@ -44,7 +46,10 @@ static BASE: AtomicU64 = AtomicU64::new(0);
 static RUNTIME: OnceLock<[u64; 2]> = OnceLock::new();
 
 /// A poll of [`REQUEST`] is about to run.
-extern "C" fn requesting(_: u64, _: *const [u64; 9]) {
+extern "C" fn requesting(_: u64, regs: *const [u64; 9]) {
+    // SAFETY: the probe hands over the nine registers; the request is the function's own.
+    let request = unsafe { (*regs)[0] };
+    if safe_read(request + POLLED, 1).is_some_and(|b| b[0] == 0) { crate::new_guild_settings::requesting(request); }
     if RUNTIME.get().is_some() { return; }
     let base = BASE.load(Ordering::Acquire);
     // SAFETY: `CURRENT` by its hash; it writes the two words through x8.
@@ -67,6 +72,15 @@ unsafe fn entered<R>(base: u64, runtime: &[u64; 2], work: impl FnOnce() -> R) ->
         done
     }
 }
+
+/// The same for other modules' futures. None: no request can be made (yet).
+pub(crate) fn in_runtime<R>(work: impl FnOnce() -> R) -> Option<R> {
+    let runtime = RUNTIME.get()?;
+    // SAFETY: `BASE` is set before anything fills `RUNTIME`.
+    Some(unsafe { entered(BASE.load(Ordering::Acquire), runtime, work) })
+}
+
+pub(crate) fn found() -> bool { BASE.load(Ordering::Acquire) != 0 }
 
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     if let Some(r) = GUARDS.into_iter().find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {

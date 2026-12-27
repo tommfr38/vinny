@@ -93,6 +93,7 @@ mod picture_menu;
 mod translation_row;
 mod name_extras;
 mod name_line;
+mod new_guild_settings;
 mod account_age;
 mod member_count;
 mod member_rows;
@@ -864,6 +865,10 @@ fn install_hooks() {
     match server_info::install(&m, slide) {
         Ok(()) => log("server info: found what it reads"),
         Err(e) => log(&format!("ServerInfo: no window and no menu items: {e}")),
+    }
+    match new_guild_settings::install(&m, slide) {
+        Ok(()) => log("server settings: found how Discord saves a server's notification settings"),
+        Err(e) => log(&format!("NewGuildSettings: nothing is changed and no menu items: {e}")),
     }
     // After what it reads messages and profiles with.
     match name_line::install(&m, slide) {

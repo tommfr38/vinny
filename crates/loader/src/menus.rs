@@ -674,6 +674,7 @@ pub(crate) mod icons {
     pub const OPEN_EXTERNAL: u16 = super::OPEN_EXTERNAL;
     pub const SAFETY: u16 = 0x200;
     pub const INFO: u16 = 0x7b;
+    pub const SETTINGS: u16 = 0x22a;
     pub const SCREEN: u16 = 0x221;
 }
 

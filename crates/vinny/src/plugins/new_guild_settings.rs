@@ -1,107 +1,76 @@
-//! NewGuildSettings (port of Vencord's): when you join a server, apply your
-//! preferred notification settings (mute it, mentions only, suppress @everyone...).
+//! NewGuildSettings (port of Vencord's, by Glitch, Nuckyz, carince, Mopi and GabiRP): when you join
+//! a server, your own notification settings are put on it. The host sees the join, saves the
+//! settings and has the "Apply NewGuildSettings" menu lines (`loader/src/new_guild_settings.rs`).
 
-use std::cell::RefCell;
-use std::collections::HashSet;
+use serde_json::Value;
 
-use serde_json::{json, Value};
+use crate::core::{Category, Ctx, Opt, OptKind, Plugin};
+use crate::util::iso_to_unix;
 
-use crate::core::{Category, Config, Ctx, Effect, HttpMethod, Opt, OptKind, Plugin, ThenFx};
+/// How far back a join may be, by this Mac's clock, to be the one just made here.
+const JUST_NOW: i64 = 120;
 
-fn applied(status: u16, _: &str) -> Vec<Effect> {
-    if (200..300).contains(&status) { vec![] } else { vec![Effect::Toast(format!("NewGuildSettings: Discord said no ({status})"))] }
+/// The server a GUILD_CREATE says `me` has just joined. The event also comes for servers you are
+/// in already (after an outage) and for one you make, which Vencord leaves alone.
+pub fn joined(d: &Value, me: u64, now: i64) -> Option<u64> {
+    let at = iso_to_unix(d.get("joined_at")?.as_str()?)?;
+    let owner = d.pointer("/properties/owner_id").or_else(|| d.get("owner_id")).and_then(Value::as_str);
+    ((now - at).abs() <= JUST_NOW && owner != Some(me.to_string().as_str())).then(|| id(d.get("id")?)).flatten()
 }
 
-/// The PATCH body for a new server.
-pub fn body(cfg: &Config) -> Value {
-    let level = match cfg.str("messages") { "all" => 0, "nothing" => 2, "default" => 3, _ => 1 };
-    json!({
-        "muted": cfg.bool("guild"),
-        "message_notifications": level,
-        "suppress_everyone": cfg.bool("everyone"),
-        "suppress_roles": cfg.bool("role"),
-        "mute_scheduled_events": cfg.bool("events"),
-        // 1 = highlights off, 0 = Discord's default.
-        "notify_highlights": if cfg.bool("highlights") { 1 } else { 0 },
-    })
+/// The server whose GUILD_JOIN_REQUEST_UPDATE says `me` was let in.
+pub fn approved(d: &Value, me: u64) -> Option<u64> {
+    (d.get("status")?.as_str()? == "APPROVED" && id(d.pointer("/request/user_id")?)? == me).then(|| id(d.get("guild_id")?)).flatten()
 }
 
-#[derive(Default)]
-pub struct NewGuildSettings {
-    /// Servers you were already in (from READY); `None` until READY arrives.
-    known: RefCell<Option<HashSet<String>>>,
-}
+fn id(v: &Value) -> Option<u64> { v.as_str()?.parse().ok() }
+
+pub struct NewGuildSettings;
 
 impl Plugin for NewGuildSettings {
     fn name(&self) -> &'static str { "NewGuildSettings" }
-    fn description(&self) -> &'static str { "Automatically applies your notification settings to servers you join" }
+    fn description(&self) -> &'static str { "Automatically mute new servers and change various other settings upon joining" }
     fn category(&self) -> Category { Category::Utility }
     fn vencord(&self) -> Option<&'static str> { Some("newGuildSettings") }
     fn options(&self) -> Vec<Opt> {
         vec![
-            Opt { key: "guild", title: "Mute the server", description: "", kind: OptKind::Bool(true) },
-            Opt { key: "messages", title: "Message notifications", description: "", kind: OptKind::Select { options: &[("mentions", "Only @mentions"), ("all", "All messages"), ("nothing", "Nothing"), ("default", "Server default")], default: "mentions" } },
-            Opt { key: "everyone", title: "Suppress @everyone and @here", description: "", kind: OptKind::Bool(true) },
-            Opt { key: "role", title: "Suppress all role @mentions", description: "", kind: OptKind::Bool(true) },
-            Opt { key: "highlights", title: "Suppress highlights", description: "", kind: OptKind::Bool(true) },
-            Opt { key: "events", title: "Mute new events", description: "", kind: OptKind::Bool(true) },
+            Opt { key: "guild", title: "Guild", description: "Mute Guild automatically", kind: OptKind::Bool(true) },
+            Opt { key: "messages", title: "Messages", description: "Server Notification Settings", kind: OptKind::Select { options: &[("all", "All messages"), ("mentions", "Only @mentions"), ("nothing", "Nothing"), ("default", "Server default")], default: "default" } },
+            Opt { key: "everyone", title: "Everyone", description: "Suppress @everyone and @here", kind: OptKind::Bool(true) },
+            Opt { key: "role", title: "Role", description: "Suppress All Role @mentions", kind: OptKind::Bool(true) },
+            Opt { key: "highlights", title: "Highlights", description: "Suppress Highlights automatically", kind: OptKind::Bool(true) },
+            Opt { key: "events", title: "Events", description: "Mute New Events automatically", kind: OptKind::Bool(true) },
+            Opt { key: "showAllChannels", title: "Show All Channels", description: "Show all channels automatically", kind: OptKind::Bool(true) },
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
-        ctx.require_requests()?;
-        ctx.subscribe(0, "READY")?;
-        ctx.subscribe(1, "GUILD_CREATE")?;
-        ctx.subscribe(2, "GUILD_DELETE")
-    }
-    fn stop(&mut self) { *self.known.borrow_mut() = None; }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, cfg: &Config) -> Vec<Effect> {
-        let mut known = self.known.borrow_mut();
-        let id = d.get("id").and_then(Value::as_str).map(str::to_string);
-        match event {
-            "READY" => {
-                let ids = d.get("guilds").and_then(Value::as_array).into_iter().flatten().filter_map(|g| g.get("id")?.as_str().map(str::to_string));
-                *known = Some(ids.collect());
-                vec![]
-            }
-            // Leaving (not an outage) means rejoining later counts as new again.
-            "GUILD_DELETE" if d.get("unavailable").and_then(Value::as_bool) != Some(true) => {
-                if let (Some(k), Some(id)) = (known.as_mut(), id) { k.remove(&id); }
-                vec![]
-            }
-            "GUILD_CREATE" => {
-                // Before READY, every server looks new: wait for it.
-                let (Some(k), Some(id)) = (known.as_mut(), id) else { return vec![] };
-                if !k.insert(id.clone()) { return vec![]; }
-                vec![Effect::Request {
-                    method: HttpMethod::Patch,
-                    path: format!("/users/@me/guilds/{id}/settings"),
-                    body: Some(body(cfg).to_string()),
-                    then: ThenFx::new(applied),
-                }]
-            }
-            _ => vec![],
-        }
+        // So that the gateway hook hands these over; the host reads them.
+        ctx.subscribe(0, "GUILD_CREATE")?;
+        ctx.subscribe(1, "GUILD_JOIN_REQUEST_UPDATE")?;
+        ctx.tweak("new-guild-settings")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
-    fn only_new_servers() {
-        let p = NewGuildSettings::default();
-        let cfg = Config::new(&p.options(), None);
-        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "1"}), None, &cfg).is_empty(), "before READY");
-        p.on_gateway(0, "READY", &json!({"guilds": [{"id": "1"}, {"id": "2", "unavailable": true}]}), None, &cfg);
-        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "2"}), None, &cfg).is_empty(), "came back from an outage");
-        let fx = p.on_gateway(0, "GUILD_CREATE", &json!({"id": "3"}), None, &cfg);
-        let Effect::Request { method, path, body, .. } = &fx[0] else { panic!("{fx:?}") };
-        assert_eq!((method, path.as_str()), (&HttpMethod::Patch, "/users/@me/guilds/3/settings"));
-        let b: Value = serde_json::from_str(body.as_deref().unwrap()).unwrap();
-        assert_eq!(b, json!({"muted": true, "message_notifications": 1, "suppress_everyone": true, "suppress_roles": true, "mute_scheduled_events": true, "notify_highlights": 1}));
-        assert!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "3"}), None, &cfg).is_empty(), "once");
-        p.on_gateway(0, "GUILD_DELETE", &json!({"id": "3"}), None, &cfg);
-        assert_eq!(p.on_gateway(0, "GUILD_CREATE", &json!({"id": "3"}), None, &cfg).len(), 1, "rejoined");
+    fn only_a_server_just_joined() {
+        let now = iso_to_unix("2026-12-27T12:00:30+00:00").unwrap();
+        let g = |at: Value, owner: &str| json!({"id": "3", "joined_at": at, "properties": {"owner_id": owner}});
+        assert_eq!(joined(&g(json!("2026-12-27T12:00:00.123000+00:00"), "8"), 9, now), Some(3));
+        assert_eq!(joined(&g(json!("2024-01-01T00:00:00+00:00"), "8"), 9, now), None, "back from an outage");
+        assert_eq!(joined(&g(json!("2026-12-27T12:00:00+00:00"), "9"), 9, now), None, "made by you");
+        assert_eq!(joined(&g(Value::Null, "8"), 9, now), None, "only looking around");
+    }
+
+    #[test]
+    fn only_your_own_approval() {
+        let d = |status: &str, user: &str| json!({"guild_id": "3", "status": status, "request": {"user_id": user}});
+        assert_eq!(approved(&d("APPROVED", "9"), 9), Some(3));
+        assert_eq!(approved(&d("SUBMITTED", "9"), 9), None);
+        assert_eq!(approved(&d("APPROVED", "8"), 9), None);
     }
 }

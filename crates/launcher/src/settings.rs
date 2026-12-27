@@ -41,7 +41,7 @@ fn parse(kind: &OptKind, raw: &str) -> Result<Value, String> {
 pub(super) fn status(name: &str, available: bool) -> &'static str {
     match (available, name) {
         (true, _) => "available",
-        (false, "NewGuildSettings" | "ValidUser") => "needs Discord API",
+        (false, "ValidUser") => "needs Discord API",
         _ => "needs hooks",
     }
 }
@@ -364,9 +364,7 @@ mod tests {
         edit(&["enable", "bettersessions"]);
         edit(&["set", "BetterSessions", "sticky", "off"]);
         edit(&["set", "BetterSessions", "backgroundCheck", "on"]);
-        edit(&["enable", "NewGuildSettings"]);
         let mut v = Vinny::boot(path.clone());
-        assert!(!v.rt.is_running("NewGuildSettings"));
         assert!(v.gateway("SESSIONS_REPLACE", "[]", Some(1)).is_empty());
         edit(&["enable", "RelationshipNotifier"]);
         let reload = |v: &mut Vinny| v.rt.reload(&mut v.host, &load_store(&path).unwrap().1);
