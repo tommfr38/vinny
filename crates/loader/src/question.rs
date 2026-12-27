@@ -703,6 +703,23 @@ pub(crate) unsafe fn with_pane(app: u64, w: &Waiting, f: &mut dyn FnMut(u64, &[u
     if env.ran { Ok(()) } else { Err("the chat it was for is gone") }
 }
 
+/// As [`with_pane`], for `window`'s root view (Discord's Workspace), with the Context it last
+/// drew with.
+///
+/// # Safety
+/// As [`with_pane`].
+pub(crate) unsafe fn with_root(window: u64, app: u64, f: &mut dyn FnMut(u64, &[u64; 5])) -> Result<(), &'static str> {
+    let update = at(2);
+    if update == 0 { return Err("Vinny can't reach Discord's window here"); }
+    let [_, e0, e1, e2, e3] = root_context(window, app).ok_or("the window hasn't drawn yet")?;
+    let (data, _) = unsafe { entity(app, e0) }.ok_or("the window is gone")?;
+    let mut env = WithPane { pane: data, entity: [e0, e1, e2, e3], f, ran: false };
+    let update: Update = unsafe { std::mem::transmute(update as usize) };
+    let name = "discord_desktop_workspace::Workspace";
+    unsafe { update(app, &env.entity.clone(), name.as_ptr(), name.len(), (&mut env as *mut WithPane).cast(), &WITH_PANE) };
+    if env.ran { Ok(()) } else { Err("the window is gone") }
+}
+
 /// The channel a chat pane shows now.
 pub(crate) fn pane_channel(pane: u64) -> Option<u64> {
     vinny_hook::inline::safe_read(pane + PANE_CHANNEL, 8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes)

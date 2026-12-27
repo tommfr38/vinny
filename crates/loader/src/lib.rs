@@ -107,6 +107,7 @@ mod reply_ping;
 mod quick_reply;
 mod custom_commands;
 mod reply_timestamp;
+mod jump;
 mod silent_message;
 mod panel;
 mod raw_data;
@@ -814,6 +815,8 @@ fn install_hooks() {
         Ok(()) => log("QuickMention: found what its button needs"),
         Err(e) => log(&format!("QuickMention: no button in the hover bar: {e}")),
     }
+    if let Err(e) = jump::install(&m, slide) { log(&format!("QuickReply: it can't jump to a message: {e}")); }
+    if let Err(e) = quick_reply::install(&m, slide) { log(&format!("QuickReply: it can't end a reply or an edit: {e}")); }
     // After the cached messages and the rows, which both use.
     match show_name::install(&m, slide) {
         Ok(()) => log("hooked the names on messages: ShowMeYourName can change them"),

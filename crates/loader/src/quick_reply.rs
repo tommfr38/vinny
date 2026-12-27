@@ -4,19 +4,21 @@
 //! No Discord code is patched. While the plugin runs, a macOS key monitor takes these four key
 //! presses; off, there is no monitor. The chat is the one that drew a message row last, its
 //! messages come from Discord's cache, and the reply or editor is started by the action the
-//! message menu uses. Going past the newest or oldest message ends it by sending Discord an Escape.
+//! message menu uses, after Discord's own jump to the message (`jump.rs`). Going past the newest
+//! or oldest message drops the reply or closes the editor as Discord's own buttons do.
 //!
-//! shortcut: a message that is off screen isn't scrolled to; Discord's jump isn't known yet.
+//! shortcut: Vencord jumps only to a message that is off screen; which are on screen isn't
+//! known here, so Discord's jump runs every time.
 //! shortcut: with several windows the first one Vinny drew gets the action.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
-use objc2_foundation::{NSPoint, NSString};
 use serde_json::Value;
 
 use crate::message_actions::{self, Ctx, InPane};
@@ -24,7 +26,25 @@ use crate::message_actions::{self, Ctx, InPane};
 const NAME: &str = "QuickReply";
 const UP: u16 = 126;
 const DOWN: u16 = 125;
-const ESCAPE: u16 = 53;
+
+type Range = (u64, u64, u64);
+
+/// `(pane, &Reply, cx)`: sets the reply the next message goes with, as the reply bar's buttons
+/// and a picked reply do; tag -1 is none [V].
+const SET_REPLY: Range = (0x3c77ea0, 0x3c78140, 0x0d04bb7b19adb560);
+/// `(pane, cx)`: closes the message editor without saving, and gives the message bar the
+/// keyboard back [V: it is the only one of the pane's edit calls that only clears the editor].
+const CANCEL_EDIT: Range = (0x3ca4438, 0x3ca4554, 0xab00ed04ea7f1ce0);
+static SET_REPLY_AT: AtomicU64 = AtomicU64::new(0);
+static CANCEL_EDIT_AT: AtomicU64 = AtomicU64::new(0);
+
+pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    for (range, to) in [(SET_REPLY, &SET_REPLY_AT), (CANCEL_EDIT, &CANCEL_EDIT_AT)] {
+        if crate::settings_menu::section_hash(m, range) != Some(range.2) { return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0)); }
+        to.store(m.text_base + slide + range.0, Ordering::Relaxed);
+    }
+    Ok(())
+}
 const SHIFT: u64 = 1 << 17;
 const CONTROL: u64 = 1 << 18;
 const OPTION: u64 = 1 << 19;
@@ -72,7 +92,7 @@ fn watch() -> Option<Retained<AnyObject>> {
     monitor
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Step { Go(u64), End, Stay }
 
 /// Vencord's `getNextMessage`, over `ids` (oldest first) of which `fits` count: from no message
@@ -128,7 +148,9 @@ fn step(up: bool, edit: bool) {
     let ignore = crate::native::named_setting(NAME, "ignoreBlockedAndIgnored") != Some(false);
     let mention = crate::native::text_setting(NAME, "shouldMention");
     let pane = found.pane;
-    let mut work = |at: u64, cx: &[u64; 5]| {
+    // Two updates of the pane: the jump between them is the workspace's.
+    let chosen = Cell::new((Step::Stay, None));
+    let mut choose = |at: u64, cx: &[u64; 5]| {
         let _ = catch_unwind(AssertUnwindSafe(|| {
             // SAFETY: inside the pane's update, with its Context, holding no lock.
             let current = if edit { found.editing } else { unsafe { crate::send_wait::replying_to(at, cx) } };
@@ -145,35 +167,48 @@ fn step(up: bool, edit: bool) {
                     ignore && (blocked || ignored) || crate::no_blocked::hides(blocked, ignored)
                 })
             });
-            match to {
-                // SAFETY: as above.
-                Step::Go(id) => {
-                    let go = || unsafe { message_actions::start(at, ctx.window, cx, edit, id, mention != "false") };
-                    // "follow": NoReplyMention, if it runs, says whether this reply pings.
-                    if mention == "true" || mention == "false" { crate::reply_ping::as_asked(go) } else { go() }
-                }
-                Step::End if current.is_some() => escape(),
-                _ => {}
-            }
+            chosen.set((to, current));
         }));
     };
     // SAFETY: the main queue, outside any update.
-    if let Err(why) = unsafe { crate::question::with_pane(ctx.app, &pane, &mut work) } { crate::log(&format!("quick reply: {why}")); }
+    if let Err(why) = unsafe { crate::question::with_pane(ctx.app, &pane, &mut choose) } { return crate::log(&format!("quick reply: {why}")); }
+    let (to, current) = chosen.get();
+    if let Step::Go(id) = to {
+        // SAFETY: as above.
+        if let Err(why) = unsafe { crate::jump::to_message(ctx.window, ctx.app, pane.channel, id) } { crate::log(&format!("quick reply: {why}")); }
+    }
+    let mut act = |at: u64, cx: &[u64; 5]| {
+        let _ = catch_unwind(AssertUnwindSafe(|| match to {
+            Step::Go(id) => {
+                // SAFETY: inside the pane's update, with its Context.
+                let go = || unsafe { message_actions::start(at, ctx.window, cx, edit, id, mention != "false") };
+                // "follow": NoReplyMention, if it runs, says whether this reply pings.
+                if mention == "true" || mention == "false" { crate::reply_ping::as_asked(go) } else { go() }
+            }
+            // SAFETY: as above.
+            Step::End if current.is_some() => unsafe { end(at, cx, edit) },
+            _ => {}
+        }));
+    };
+    // SAFETY: the main queue, outside any update.
+    if let Err(why) = unsafe { crate::question::with_pane(ctx.app, &pane, &mut act) } { crate::log(&format!("quick reply: {why}")); }
 }
 
-/// Escape, to the window that has the keys: Discord ends the reply or closes the editor.
-fn escape() {
+/// Drops the pending reply, or closes the editor.
+///
+/// # Safety
+/// Inside an update of the pane `pane` with its `cx`.
+unsafe fn end(pane: u64, cx: &[u64; 5], edit: bool) {
+    let at = if edit { &CANCEL_EDIT_AT } else { &SET_REPLY_AT }.load(Ordering::Relaxed) as usize;
+    if at == 0 { return; }
+    // SAFETY: the functions `install` checked, with the arguments Discord gives them. A reply of
+    // tag -1 has no other word that is read as more than a number.
     unsafe {
-        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
-        let window: *mut AnyObject = msg_send![app, keyWindow];
-        if window.is_null() { return; }
-        let number: isize = msg_send![window, windowNumber];
-        let text = NSString::from_str("\u{1b}");
-        for kind in [10usize, 11] {
-            let event: Option<Retained<AnyObject>> = msg_send![class!(NSEvent), keyEventWithType: kind, location: NSPoint::new(0.0, 0.0), modifierFlags: 0usize,
-                timestamp: 0.0f64, windowNumber: number, context: std::ptr::null_mut::<AnyObject>(), characters: &*text, charactersIgnoringModifiers: &*text,
-                isARepeat: false, keyCode: ESCAPE];
-            if let Some(event) = event { let _: () = msg_send![app, postEvent: &*event, atStart: false]; }
+        if edit {
+            std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64, *const [u64; 5])>(at)(pane, cx);
+        } else {
+            let none: [u64; 7] = [u64::MAX, 0, 0, 0, 0, 0, 0];
+            std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64, *const [u64; 7], *const [u64; 5])>(at)(pane, &none, cx);
         }
     }
 }
@@ -181,6 +216,15 @@ fn escape() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "needs the frozen 2.0.102170 build"]
+    fn guards_match_the_frozen_build() {
+        let home = std::env::var("HOME").unwrap();
+        let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        for r in [SET_REPLY, CANCEL_EDIT] { assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0); }
+    }
 
     #[test]
     fn only_command_with_an_arrow() {
