@@ -310,7 +310,7 @@ fn snowflake(v: &Value) -> Option<u64> {
 /// A MESSAGE_UPDATE ready for Discord: its channel and its JSON text (the
 /// payload's `d`, as the gateway hands it on).
 #[derive(Debug, PartialEq)]
-struct Update { channel: u64, json: String }
+struct Update { name: &'static str, channel: u64, json: String }
 
 /// Checks what a plugin built: an object (or a whole gateway payload, whose
 /// `d` is taken) with the two fields Discord requires, `id` and `channel_id`.
@@ -320,7 +320,7 @@ fn shape(data: &Value) -> Result<Update, &'static str> {
     if !d.is_object() { return Err("not a JSON object"); }
     if d.get("id").and_then(snowflake).is_none() { return Err("no message id"); }
     let channel = d.get("channel_id").and_then(snowflake).ok_or("no channel id")?;
-    Ok(Update { channel, json: d.to_string() })
+    Ok(Update { name: MESSAGE_UPDATE, channel, json: d.to_string() })
 }
 
 /// The "what changed" key for `channel`'s messages.
@@ -347,9 +347,18 @@ fn channel_event(channel: u64) -> [u8; 0xb0] {
 /// # Safety
 /// `calls` are Discord's functions (or stand-ins with their ABI) and `client`
 /// a live `&Client` held strongly for the call.
+#[cfg(test)]
 unsafe fn apply_one(calls: &Calls, client: *const u64, channel: u64, json: &str) -> bool {
+    unsafe { apply_named(calls, client, MESSAGE_UPDATE, channel, json) }
+}
+
+/// The same for the event `name`.
+///
+/// # Safety
+/// As [`apply_one`].
+unsafe fn apply_named(calls: &Calls, client: *const u64, name: &str, channel: u64, json: &str) -> bool {
     let k = key(channel);
-    let args = Args { name: MESSAGE_UPDATE.as_ptr(), name_len: MESSAGE_UPDATE.len(), json: json.as_ptr(), json_len: json.len(), key: &k };
+    let args = Args { name: name.as_ptr(), name_len: name.len(), json: json.as_ptr(), json_len: json.len(), key: &k };
     let out = unsafe { (calls.apply)(client, &args, calls.location) };
     // Discord's own callers drop the changes in both outcomes, unless there are none.
     let mut changes = out.changes;
@@ -378,10 +387,14 @@ fn log_first(counter: &AtomicU64, n: u64, what: &str) {
 /// client that last saw the channel). It is applied soon, on Vinny's own
 /// thread, in the order asked. Err: it won't be (why, without any of its data).
 pub fn message_update(account: Option<u64>, data: &Value) -> Result<(), String> {
+    hand(MESSAGE_UPDATE, account, data)
+}
+
+fn hand(name: &'static str, account: Option<u64>, data: &Value) -> Result<(), String> {
     if STATE.load(Ordering::Relaxed) != 1 || CALLS.get().is_none() {
         return Err("off on this Discord build (or not set up yet)".into());
     }
-    let update = shape(data).map_err(|e| e.to_string())?;
+    let update = Update { name, ..shape(data).map_err(|e| e.to_string())? };
     let tx = WORK.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<Job>();
         let spawned = std::thread::Builder::new().name("vinny-inject".into()).spawn(move || {
@@ -399,12 +412,13 @@ pub fn message_update(account: Option<u64>, data: &Value) -> Result<(), String> 
     tx.lock().map_err(|_| "its queue is broken".to_string())?.send((account.unwrap_or(0), update)).map_err(|_| "its thread is gone".to_string())
 }
 
-/// Any event a plugin hands Discord (`Effect::Enqueue`). Only MESSAGE_UPDATE
-/// has Discord's local apply worked out; anything else is refused.
+/// Any event a plugin hands Discord (`Effect::Enqueue`). MESSAGE_UPDATE, and
+/// MESSAGE_CREATE for a command's reply only you see; anything else is refused.
 pub fn enqueue(account: Option<u64>, event: &str, data: &Value) -> Result<(), String> {
     match event {
         MESSAGE_UPDATE => message_update(account, data),
-        _ => Err("only MESSAGE_UPDATE can be handed to Discord yet".into()),
+        "MESSAGE_CREATE" => hand("MESSAGE_CREATE", account, data),
+        _ => Err("only message events can be handed to Discord yet".into()),
     }
 }
 
@@ -422,7 +436,7 @@ fn run((account, update): Job) {
     }
     // SAFETY: the client is held strongly by `with_client` for the call; this
     // thread holds no cache guard of Discord's.
-    match crate::forget::with_client(account, update.channel, |client| unsafe { apply_one(&calls, client, update.channel, &update.json) }) {
+    match crate::forget::with_client(account, update.channel, |client| unsafe { apply_named(&calls, client, update.name, update.channel, &update.json) }) {
         Some(true) => {
             let n = APPLIED.fetch_add(1, Ordering::Relaxed) + 1;
             if n <= 20 || n % 100 == 0 { crate::log(&format!("inject: Discord applied a MESSAGE_UPDATE Vinny built ({n} so far)")); }
@@ -452,7 +466,7 @@ mod tests {
         assert_eq!(shape(&json!({"id": 1, "channel_id": 2, "mentions": []})).unwrap().channel, 2, "numbers too");
         // A whole gateway payload: its d.
         let whole = json!({"op": 0, "t": "MESSAGE_UPDATE", "d": {"id": "5", "channel_id": "6"}});
-        assert_eq!(shape(&whole).unwrap(), Update { channel: 6, json: r#"{"channel_id":"6","id":"5"}"#.into() });
+        assert_eq!(shape(&whole).unwrap(), Update { name: MESSAGE_UPDATE, channel: 6, json: r#"{"channel_id":"6","id":"5"}"#.into() });
         // What Discord would refuse.
         assert_eq!(shape(&json!({"channel_id": "2"})), Err("no message id"));
         assert_eq!(shape(&json!({"id": "1"})), Err("no channel id"));

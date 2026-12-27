@@ -43,6 +43,8 @@ mod stream_preview;
 mod relative_time;
 mod status_shapes;
 mod suppress_embeds;
+mod commands;
+mod friend_invites;
 mod no_blocked;
 mod typing_dots;
 mod typing_list;
@@ -683,6 +685,11 @@ fn install_hooks() {
         },
         Err(e) => log(&format!("GifProviderSwitcher: GIFs still come from Klipy: {e}")),
     }
+    match commands::install(&m, slide) {
+        Ok(()) => log("hooked slash commands: plugins' commands are in Discord's \"/\" list"),
+        Err(e) => log(&format!("commands: plugins add no slash commands: {e}")),
+    }
+    if let Err(e) = friend_invites::install(&m, slide) { log(&format!("FriendInvites: no requests can be made: {e}")); }
     match gif_paste::install(&m, slide) {
         Ok(()) => log("hooked the GIF picker's picks: GifPaste can put them in the box"),
         Err(e) => log(&format!("GifPaste: a picked GIF is still sent: {e}")),

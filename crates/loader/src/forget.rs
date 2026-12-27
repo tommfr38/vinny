@@ -139,7 +139,7 @@ fn client_for(account: u64, channel: u64) -> Option<u64> {
 }
 
 /// A strong reference for a call, if the client is still alive.
-fn upgrade(inner: u64) -> bool {
+pub(crate) fn upgrade(inner: u64) -> bool {
     let strong = count(inner);
     let mut s = strong.load(Ordering::Relaxed);
     loop {
@@ -151,7 +151,7 @@ fn upgrade(inner: u64) -> bool {
     }
 }
 
-fn release(inner: u64) {
+pub(crate) fn release(inner: u64) {
     if count(inner).fetch_sub(1, Ordering::Release) == 1 {
         // Vinny held the last one: Discord's client can't be dropped from here; it leaks.
         crate::log("forget: the client went away during a clear (left allocated)");

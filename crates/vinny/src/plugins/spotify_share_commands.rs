@@ -6,7 +6,7 @@ use std::cell::RefCell;
 
 use serde_json::Value;
 
-use crate::core::{Category, Config, Ctx, Effect, Outcome, Place, Plugin};
+use crate::core::{Category, Config, Ctx, Effect, Outcome, Param, ParamKind, Place, Plugin};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Track { pub track: String, pub album: Option<String>, pub artist: Option<String> }
@@ -36,9 +36,10 @@ impl Plugin for SpotifyShareCommands {
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
         ctx.subscribe(1, "READY")?;
         ctx.subscribe(2, "SESSIONS_REPLACE")?;
-        ctx.command(0, "track", "Send your current Spotify track", &[])?;
-        ctx.command(1, "album", "Send your current Spotify album", &[])?;
-        ctx.command(2, "artist", "Send your current Spotify artist", &[])
+        let message = [Param { name: "message", description: "A message to send before the link", kind: ParamKind::Text, required: false }];
+        ctx.command(0, "track", "Share your current Spotify track in chat", &message)?;
+        ctx.command(1, "album", "Share your current Spotify album in chat", &message)?;
+        ctx.command(2, "artist", "Share your current Spotify artist in chat", &message)
     }
     fn stop(&mut self) { *self.now.borrow_mut() = None; }
     fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
@@ -47,14 +48,18 @@ impl Plugin for SpotifyShareCommands {
         *self.now.borrow_mut() = found;
         vec![]
     }
-    fn on_command(&self, tag: u16, _: &Value, _: Place, _: &Config) -> Outcome {
-        let Some(t) = self.now.borrow().clone() else { return Outcome::Reply("You're not listening to anything on Spotify.".into()) };
+    fn on_command(&self, tag: u16, args: &Value, _: Place, _: &Config) -> Outcome {
+        let Some(t) = self.now.borrow().clone() else { return Outcome::Reply("You're not listening to any music.".into()) };
         let link = match tag {
             0 => Some(format!("https://open.spotify.com/track/{}", t.track)),
             1 => t.album.map(|a| format!("https://open.spotify.com/album/{a}")),
             _ => t.artist.map(|a| format!("https://open.spotify.com/artist/{a}")),
         };
-        link.map_or_else(|| Outcome::Reply("Spotify didn't say which one that is.".into()), Outcome::Send)
+        let message = args.get("message").and_then(Value::as_str);
+        link.map_or_else(
+            || Outcome::Reply("Failed to find the track on spotify.".into()),
+            |link| Outcome::Send(message.map_or_else(|| link.clone(), |m| format!("{m} {link}"))),
+        )
     }
 }
 
@@ -72,6 +77,8 @@ mod tests {
         p.on_gateway(0, "SESSIONS_REPLACE", &json!([{"activities": []}, {"activities": [{"name": "Spotify", "type": 2, "sync_id": "T1", "party": {"id": "spotify:5"}, "metadata": {"album_id": "A1", "artist_ids": ["R1", "R2"]}}]}]), None, &cfg);
         let send = |tag| match p.on_command(tag, &Value::Null, Place::default(), &cfg) { Outcome::Send(s) => s, _ => panic!() };
         assert_eq!((send(0), send(1), send(2)), ("https://open.spotify.com/track/T1".into(), "https://open.spotify.com/album/A1".into(), "https://open.spotify.com/artist/R1".into()));
+        let with = p.on_command(0, &json!({"message": "listen"}), Place::default(), &cfg);
+        assert_eq!(with, Outcome::Send("listen https://open.spotify.com/track/T1".into()));
         p.on_gateway(0, "SESSIONS_REPLACE", &json!([{"activities": []}]), None, &cfg);
         assert!(matches!(p.on_command(0, &Value::Null, Place::default(), &cfg), Outcome::Reply(_)), "stopped");
     }

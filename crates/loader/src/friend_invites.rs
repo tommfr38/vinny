@@ -1,0 +1,143 @@
+//! A bodyless request through Discord's own http client, for plugins' commands (FriendInvites).
+//! Discord signs it; Vinny never sees the token, and logs neither the path nor the reply.
+//!
+//! Stable 2.0.102170 (`vault/Research/Command Plugins.md`). [`SEND`] boxes a request struct into
+//! a future whose output is Discord's response; its body is a `bytes::Bytes` at +0x30. The future
+//! is polled on the main queue, where Discord's own tasks poll theirs.
+
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Wake, Waker};
+
+use vinny::core::HttpMethod;
+use vinny_hook::inline::safe_read;
+
+type Range = (u64, u64, u64);
+const SEND: Range = (0xce6b910, 0xce6b990, 0x7ede54cdc1a47217);
+const POLL: Range = (0xcf74bd4, 0xcf74fec, 0xcecbae546b506205);
+const DROP_RESPONSE: Range = (0xce9f560, 0xce9f5e0, 0xb74a86d08f365d80);
+const DROP_OPTIONS: Range = (0xce9e908, 0xce9ecfc, 0x68c097dc9a415a42);
+pub(crate) const GUARDS: [Range; 4] = [SEND, POLL, DROP_RESPONSE, DROP_OPTIONS];
+/// In the client: the part that makes requests.
+const CLIENT_HTTP: u64 = 0x7d0;
+const PENDING: u64 = -2i64 as u64;
+const DONE: u64 = -1i64 as u64;
+
+static BASE: AtomicU64 = AtomicU64::new(0);
+
+pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
+    if let Some(r) = GUARDS.into_iter().find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
+        return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", r.0));
+    }
+    BASE.store(m.text_base + slide, Ordering::Release);
+    Ok(())
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Boxed { data: *mut c_void, vtable: *const Vtable }
+#[repr(C)]
+struct Vtable { drop: Option<unsafe extern "C-unwind" fn(*mut c_void)>, size: usize, align: usize, poll: unsafe extern "C-unwind" fn(*mut c_void, *mut Context<'_>) -> [u64; 15] }
+
+/// Discord's `http::Method` in the request (read off its match at +0xcf1aba0).
+fn method(m: HttpMethod) -> u8 {
+    match m { HttpMethod::Get => 1, HttpMethod::Post => 2, HttpMethod::Put => 3, HttpMethod::Delete => 4, HttpMethod::Patch => 8 }
+}
+
+/// The options Discord's routes build when they set none, as `/checkpoint` does (+0xcf1d204).
+fn options() -> Box<[u64; 88]> {
+    let mut o = Box::new([0u64; 88]);
+    let word = |o: &mut [u64; 88], at: usize, v: u64| o[at / 8] = v;
+    word(&mut o, 0, 2);
+    word(&mut o, 0xd8, 8); // an empty Vec: capacity 0, pointer 8
+    word(&mut o, 0xf0, 8);
+    for at in [0xb0, 0x100, 0x148, 0x160, 0x178, 0x1b0, 0x1e0, 0x1f8, 0x210] { word(&mut o, at, DONE); }
+    for at in [0x230, 0x240, 0x250] { word(&mut o, at, 0xffff_ffff); }
+    o
+}
+
+/// The request struct [`SEND`] boxes. `path` and `options` must outlive the future.
+fn request(m: HttpMethod, path: &'static str, http: u64, options: &[u64; 88]) -> [u64; 11] {
+    let tag = u64::from(method(m)) * 0x0101_0101_0101_0101;
+    [0, 0, path.as_ptr() as u64, path.len() as u64, 0, http, options.as_ptr() as u64, tag, 0, 0, 0]
+}
+
+type Then = Box<dyn FnOnce(Option<String>) + Send>;
+struct Running { future: Boxed, options: Box<[u64; 88]>, client: u64, then: Then }
+// Only touched on the main queue.
+unsafe impl Send for Running {}
+struct Job(Mutex<Option<Running>>);
+
+impl Wake for Job {
+    fn wake(self: Arc<Self>) { crate::send_wait::on_main(Box::new(move || poll(self))); }
+}
+
+fn poll(job: Arc<Job>) {
+    let Ok(mut slot) = job.0.lock() else { return };
+    let Some(running) = slot.as_ref() else { return };
+    let waker = Waker::from(job.clone());
+    // SAFETY: the future is the one `SEND` made, polled as its vtable says, never after it ended.
+    let mut out = unsafe { ((*running.future.vtable).poll)(running.future.data, &mut Context::from_waker(&waker)) };
+    if out[0] == PENDING { return; }
+    let Some(mut done) = slot.take() else { return };
+    drop(slot);
+    let base = BASE.load(Ordering::Acquire);
+    // shortcut: an error value (refused, offline) is left allocated: its drop isn't proven.
+    let body = (out[0] == DONE).then(|| {
+        let (at, len) = (out[8], out[9] as usize);
+        let body = (len < 1 << 22).then(|| safe_read(at, len)).flatten().and_then(|b| String::from_utf8(b).ok());
+        // SAFETY: `out[1..]` is the response, which Discord drops with this.
+        unsafe { std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut u64)>((base + DROP_RESPONSE.0) as usize)(out[1..].as_mut_ptr()) };
+        body
+    }).flatten();
+    // SAFETY: the future has ended; dropped and freed once, and then the options it borrowed.
+    unsafe {
+        let v = &*done.future.vtable;
+        if let Some(drop) = v.drop { drop(done.future.data); }
+        if v.size > 0 { crate::commands::free(done.future.data); }
+        std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut u64)>((base + DROP_OPTIONS.0) as usize)(done.options.as_mut_ptr());
+    }
+    crate::forget::release(done.client);
+    (done.then)(body);
+}
+
+/// Makes the request on `inner` (a signed-in client's `ArcInner`) and hands `then` the reply's
+/// body, or None if Discord refused or the request failed.
+///
+/// # Safety
+/// On Discord's main queue, with `inner` a live client.
+pub unsafe fn send(inner: u64, m: HttpMethod, path: &'static str, then: Then) -> Result<(), &'static str> {
+    let base = BASE.load(Ordering::Acquire);
+    if base == 0 { return Err("requests aren't known on this Discord"); }
+    if !crate::forget::upgrade(inner) { return Err("the account's client is gone"); }
+    let options = options();
+    let asked = request(m, path, inner + CLIENT_HTTP, &options);
+    // SAFETY: `SEND` by its hash: moves the struct into a box and returns it with its vtable.
+    let future = unsafe { std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*const [u64; 11]) -> Boxed>((base + SEND.0) as usize)(&asked) };
+    poll(Arc::new(Job(Mutex::new(Some(Running { future, options, client: inner, then })))));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_is_laid_out_as_the_route_does() {
+        let o = options();
+        assert_eq!((o[0], o[0xd8 / 8], o[0x230 / 8]), (2, 8, 0xffff_ffff));
+        let r = request(HttpMethod::Delete, "/x", 0x1000, &o);
+        assert_eq!((r[3], r[5], r[7] & 0xff, r[10]), (2, 0x1000, 4, 0));
+        assert_eq!((method(HttpMethod::Get), method(HttpMethod::Post)), (1, 2));
+    }
+
+    #[test]
+    #[ignore = "needs the frozen Discord build"]
+    fn guards_match_the_frozen_build() {
+        let path = format!("{}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord", std::env::var("HOME").unwrap());
+        let file = std::fs::read(path).unwrap();
+        let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        for r in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0); }
+    }
+}
