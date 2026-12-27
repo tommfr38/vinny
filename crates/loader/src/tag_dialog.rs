@@ -23,7 +23,7 @@ const EXAMPLE: &str = "Hello {{user}}! I am feeling {{mood = great}}.";
 #[derive(Clone, Copy)]
 struct Boxes { inputs: [ui::Entity; 2], ids: [u64; 2], nowhere: (ui::Entity, u64) }
 
-struct Dialog { window: u64, app: u64, ns_window: isize, boxes: Boxes, old: String, name: String, message: String, guide: bool, before: u64 }
+struct Dialog { window: u64, app: u64, ns_window: isize, boxes: Boxes, old: String, name: String, message: String, guide: bool, before: u64, over_settings: bool }
 
 static DIALOG: Mutex<Option<Dialog>> = Mutex::new(None);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -57,7 +57,7 @@ unsafe fn begin(window: u64, app: u64, old: String) {
         return say("not opened: Discord's text boxes couldn't be filled");
     }
     let before = word(window + FOCUSED).unwrap_or(0);
-    *lock(&DIALOG) = Some(Dialog { window, app, ns_window, boxes, name: old.clone(), old, message, guide: false, before });
+    *lock(&DIALOG) = Some(Dialog { window, app, ns_window, boxes, name: old.clone(), old, message, guide: false, before, over_settings: crate::settings_page::popup_is_open() });
     ACTIVE.store(true, Ordering::Relaxed);
     focus(boxes.ids[0], window, app);
     overlay::take_input(NAME, false, taken);
@@ -159,7 +159,22 @@ pub(crate) fn clicked(action: u64, window: u64, app: u64) {
 
 // ------------------------------------------------------------------ drawing
 
-pub(crate) fn draws_in(window: u64) -> bool { ACTIVE.load(Ordering::Relaxed) && lock(&DIALOG).as_ref().is_some_and(|d| d.window == window) }
+/// Whether the root draw of `window` has the popup to draw.
+pub(crate) fn draws_in(window: u64) -> bool { open_in(window, false) }
+/// Whether the settings screen of `window` has it to draw, over the plugin's popup.
+pub(crate) fn draws_over_settings(window: u64) -> bool { open_in(window, true) }
+fn open_in(window: u64, over_settings: bool) -> bool {
+    ACTIVE.load(Ordering::Relaxed) && lock(&DIALOG).as_ref().is_some_and(|d| d.window == window && d.over_settings == over_settings)
+}
+
+/// The settings it was opened from aren't on screen any more: it goes too, or it would keep the
+/// keyboard without being seen. From the settings screen's draw.
+pub(crate) fn settings_gone(window: u64) {
+    if !draws_over_settings(window) { return; }
+    *lock(&DIALOG) = None;
+    ACTIVE.store(false, Ordering::Relaxed);
+    stop_input(NAME);
+}
 
 /// A line of text that wraps.
 unsafe fn words(parent: &mut ui::Div, text: &str, width: f32, size: f32, colour: ui::Color) {

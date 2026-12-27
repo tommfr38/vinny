@@ -192,6 +192,26 @@ fn step(up: bool, edit: bool) {
     };
     // SAFETY: the main queue, outside any update.
     if let Err(why) = unsafe { crate::question::with_pane(ctx.app, &pane, &mut act) } { crate::log(&format!("quick reply: {why}")); }
+    if matches!(to, Step::Go(_)) { keep_focus(ctx.window, ctx.app); }
+}
+
+/// Discord carries the jump out when it draws next, and gives the message list the keyboard then:
+/// what has it now (the message box, or the editor) gets it back.
+fn keep_focus(window: u64, app: u64) {
+    extern "C" fn back(kept: *mut u8) {
+        // SAFETY: the box made below, once.
+        let (id, window, app) = *unsafe { Box::from_raw(kept as *mut (u64, u64, u64)) };
+        // SAFETY: the main queue, with a window Discord still has.
+        let _ = catch_unwind(|| if crate::question::knows(window, app) { unsafe { crate::category_dialog::focus(id, window, app) } });
+    }
+    unsafe extern "C" {
+        static _dispatch_main_q: u8;
+        fn dispatch_time(when: u64, delta: i64) -> u64;
+        fn dispatch_after_f(when: u64, queue: *const u8, ctx: *mut u8, work: extern "C" fn(*mut u8));
+    }
+    let Some(id) = crate::category_dialog::focused_in(window) else { return };
+    // SAFETY: libdispatch, with a context `back` frees.
+    unsafe { dispatch_after_f(dispatch_time(0, 100_000_000), &raw const _dispatch_main_q, Box::into_raw(Box::new((id, window, app))) as *mut u8, back) }
 }
 
 /// Drops the pending reply, or closes the editor.

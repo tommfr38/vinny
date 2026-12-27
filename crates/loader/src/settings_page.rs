@@ -2180,6 +2180,7 @@ unsafe fn popup(open: u64, shown: f32) -> ui::Div {
 fn dialogs_gone(window: u64) {
     crate::translate_dialog::settings_gone(window);
     crate::review_dialog::settings_gone(window);
+    crate::tag_dialog::settings_gone(window);
 }
 
 /// The settings screen (also a server's and a channel's), with ViewRaw's window over it.
@@ -2259,11 +2260,13 @@ unsafe fn own_layer(state: u64, window: u64, cx: u64) -> Element {
     ui::style(&mut screen).cover().flex_column();
     ui::add_element(&mut screen, settings);
     ui::add_div(&mut screen, popup(open, shown));
-    // Translate's languages or ReviewDB's blocked users, opened from their popup.
+    // Translate's languages, ReviewDB's blocked users or CustomCommands' tag, opened from their popup.
     let (translate, reviews) = (crate::translate_dialog::draws_over_settings(window), crate::review_dialog::draws_over_settings(window));
-    if (translate || reviews) && let Some([its_app]) = words::<1>(cx) {
+    let tag = crate::tag_dialog::draws_over_settings(window);
+    if (translate || reviews || tag) && let Some([its_app]) = words::<1>(cx) {
         let mut fading = translate && crate::translate_dialog::draw(&mut screen, window, its_app);
         fading |= reviews && crate::review_dialog::draw(&mut screen, window, its_app);
+        if tag { crate::tag_dialog::draw(&mut screen, window, its_app); }
         if fading && let Some(app) = app {
             let next: NextFrame = std::mem::transmute(next_frame as usize);
             next(window, app);

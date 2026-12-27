@@ -315,6 +315,9 @@ unsafe fn boxes_of(ns_window: isize, window: u64, app: u64) -> Option<Boxes> {
     Some(boxes)
 }
 
+/// What has the keyboard in a window, by gpui's id.
+pub(crate) fn focused_in(window: u64) -> Option<u64> { word(window + FOCUSED).filter(|&i| i as u32 != 0) }
+
 /// Gives the keyboard to what gpui knows by `id`.
 ///
 /// # Safety
