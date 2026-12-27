@@ -14,11 +14,16 @@
 //! that `Option` or null, two words, a word, the drawing context, a flag) and gives the box.
 //! The context holds the block's colours as `0xRRGGBBAA` words. For its own blocks Vinny puts
 //! the theme's there for the call; an untagged block, which the highlighter is never asked
-//! about, gets Vinny's numbered text here. `+0x7a8ae84` builds the Copy button, which Vinny
+//! about, gets Vinny's numbered text here. A message keeps its parsed tree, with the result in
+//! it, so for messages the highlighter's hook only notes the tag (also while the plugin is off:
+//! the builder isn't told it) and the builder's puts Vinny's block in at every draw. `+0x7a8ae84` builds the Copy button, which Vinny
 //! moves to Vencord's corner.
 //!
-//! Only the calls from a message's markup and from a file's preview are answered; the third
-//! caller (`+0x619dfb8`) keeps Discord's.
+//! Stable 2.0.102170 [V]: `+0x654f1d4` gives a text file's preview its highlighted text, kept per
+//! file: (what is kept, language, its length, text, its length, flag) and x8 as above. Vinny
+//! answers it, and fills the card around the text in the theme's background.
+//!
+//! The highlighter's third caller (`+0x619dfb8`) is the message box, which keeps Discord's.
 //!
 //! The hook never waits: the first time a block is seen it shows as Discord's, a worker thread
 //! fetches what it needs and colours it, and the rows are made anew. Downloads are untrusted:
@@ -42,7 +47,8 @@ type Range = (u64, u64, u64);
 
 /// The highlighter. Replaced.
 const HIGHLIGHT: Range = (0x7af0244, 0x7af051c, 0x492ae9e269379b0b);
-/// Its callers that are answered (their return addresses are relied on),
+/// Its caller for messages (its return address is relied on), and for files' previews. The
+/// second is replaced,
 const MARKUP: Range = (0x7ae7dd0, 0x7ae8a14, 0xef3cda0d4970eb18);
 const PREVIEW: Range = (0x654f1d4, 0x654f518, 0x3b7f85772cd1447c);
 /// what reads the result (its layout), and makes a style's colours,
@@ -55,7 +61,11 @@ const CLASSES: Range = (0x7ad963c, 0x7ad9978, 0xb3463735248b39c3);
 /// The Copy button, and a box's style. Replaced and called.
 const COPY_BUTTON: Range = (0x7a8ae84, 0x7a8b310, 0x5785579efde1c8d8);
 const BOX_STYLE: Range = (0x7f6a9a0, 0x7f6aa3c, 0x14f47e3678dac158);
-const GUARDS: [Range; 10] = [HIGHLIGHT, MARKUP, PREVIEW, CODE_BLOCK, STYLE, COLOUR, ANSI, CLASSES, COPY_BUTTON, BOX_STYLE];
+/// (box, what it takes its colours from) -> the box: the last thing done to the box around a
+/// preview's text. Replaced. And what builds the card: it asks for the text first.
+const CARD_LOOK: Range = (0x66a1608, 0x66a167c, 0x878c87ef7568032f);
+const CARD: Range = (0x655df04, 0x655fecc, 0x677e64fc19a6a294);
+const GUARDS: [Range; 12] = [CARD_LOOK, CARD, HIGHLIGHT, MARKUP, PREVIEW, CODE_BLOCK, STYLE, COLOUR, ANSI, CLASSES, COPY_BUTTON, BOX_STYLE];
 
 /// The drawing context's colours of a code block [V]: fill, edge, text without its own.
 const FILL: usize = 0x2dc;
@@ -65,9 +75,8 @@ const TEXT: usize = 0xcc0;
 const TOP: usize = 0x1c8;
 const BOTTOM: usize = 0x1d8;
 
-/// The return addresses of the two calls.
+/// The return address of the messages' call.
 const FROM_MARKUP: u64 = 0x7ae8878;
-const FROM_PREVIEW: u64 = 0x654f2d8;
 
 const SPAN: usize = 0x28;
 /// `Option::None` in the `String`'s capacity.
@@ -96,9 +105,17 @@ static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 static BASE: AtomicU64 = AtomicU64::new(0);
 static BUILDER: AtomicU64 = AtomicU64::new(0);
 static BUTTON: AtomicU64 = AtomicU64::new(0);
+static PREVIEWS: AtomicU64 = AtomicU64::new(0);
+static CARD_LOOKS: AtomicU64 = AtomicU64::new(0);
+/// The language tag of the code blocks Discord parsed, by their code's hash.
+/// shortcut: two blocks with the same code and other tags share the last one's.
+static TAGS: Mutex<Option<HashMap<u64, String>>> = Mutex::new(None);
+const MOST_TAGS: usize = 5_000;
 thread_local! {
     /// Set while Discord builds one of Vinny's blocks.
     static OURS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The fill for the box of the preview Vinny just gave the text of, `0xRRGGBBAA`.
+    static PREVIEW_FILL: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
 }
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
@@ -163,14 +180,52 @@ type Highlight = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64) -> Out;
 
 unsafe extern "C-unwind" fn highlight(lang: u64, lang_len: u64, code: u64, code_len: u64, flag: u64, from: u64) -> Out {
     let original: Highlight = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Relaxed) as usize) };
-    let theirs = || unsafe { original(lang, lang_len, code, code_len, flag) };
-    let base = BASE.load(Ordering::Relaxed);
-    if !ON.load(Ordering::Relaxed) || ![base + FROM_MARKUP, base + FROM_PREVIEW].contains(&from) { return theirs(); }
-    if lang_len == 0 || lang_len > 64 || code_len == 0 || code_len > LARGEST_CODE as u64 { return theirs(); }
-    // Both are `&str`s Discord is about to read itself.
-    let text = |at: u64, len: u64| std::str::from_utf8(unsafe { std::slice::from_raw_parts(at as *const u8, len as usize) }).ok();
-    let (Some(lang), Some(code)) = (text(lang, lang_len), text(code, code_len)) else { return theirs() };
-    std::panic::catch_unwind(|| answer(lang, code, theirs)).unwrap_or_else(|_| theirs())
+    if from == BASE.load(Ordering::Relaxed) + FROM_MARKUP && (1..=64).contains(&lang_len) && (1..=LARGEST_CODE as u64).contains(&code_len) {
+        let _ = std::panic::catch_unwind(|| note_tag(unsafe { words(lang, lang_len) }?, unsafe { words(code, code_len) }?));
+    }
+    unsafe { original(lang, lang_len, code, code_len, flag) }
+}
+
+/// A `&str` Discord is about to read itself.
+unsafe fn words<'a>(at: u64, len: u64) -> Option<&'a str> {
+    if len == 0 { return Some(""); }
+    std::str::from_utf8(unsafe { std::slice::from_raw_parts(at as *const u8, len as usize) }).ok()
+}
+
+type Preview = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64) -> Out;
+
+unsafe extern "C-unwind" fn preview(kept: u64, lang: u64, lang_len: u64, code: u64, code_len: u64, flag: u64) -> Out {
+    let original: Preview = unsafe { std::mem::transmute(PREVIEWS.load(Ordering::Relaxed) as usize) };
+    let theirs = || unsafe { original(kept, lang, lang_len, code, code_len, flag) };
+    PREVIEW_FILL.set(None);
+    if !ON.load(Ordering::Relaxed) || lang_len > 64 || code_len > LARGEST_CODE as u64 { return theirs(); }
+    let ours = std::panic::catch_unwind(|| {
+        let (lang, code) = unsafe { (words(lang, lang_len)?, words(code, code_len)?) };
+        // Whether Discord has the language isn't known before it is asked: it has most.
+        let block = wanted(lang, code, !lang.is_empty())?;
+        Some((out(&block)?, rgba(block.background, block.alpha)))
+    });
+    match ours {
+        Ok(Some((out, fill))) => { PREVIEW_FILL.set(Some(fill)); out }
+        _ => theirs(),
+    }
+}
+
+type CardLook = unsafe extern "C-unwind" fn(u64, u64) -> u64;
+
+unsafe extern "C-unwind" fn card_look(element: u64, colours: u64) -> u64 {
+    let original: CardLook = unsafe { std::mem::transmute(CARD_LOOKS.load(Ordering::Relaxed) as usize) };
+    let mut element = unsafe { original(element, colours) };
+    if let Some(fill) = PREVIEW_FILL.take() {
+        unsafe { crate::ui::Style::at(box_style(&mut element)).background(crate::message_row::colour_of(fill, 1.0)) };
+    }
+    element
+}
+
+/// The `StyleRefinement` of a box of Discord's.
+unsafe fn box_style(element: &mut u64) -> *mut u8 {
+    let get: unsafe extern "C-unwind" fn(*mut u64) -> *mut u8 = unsafe { std::mem::transmute((BASE.load(Ordering::Relaxed) + BOX_STYLE.0) as usize) };
+    unsafe { get(element) }
 }
 
 fn key(lang: &str, code: &str) -> u64 {
@@ -179,27 +234,14 @@ fn key(lang: &str, code: &str) -> u64 {
     hasher.finish()
 }
 
-fn answer(lang: &str, code: &str, theirs: impl Fn() -> Out) -> Out {
-    let code = code.strip_suffix('\n').unwrap_or(code);
-    let key = key(lang, code);
-    let (seen, discords) = match state().as_ref() {
-        Some(s) => (s.blocks.get(&key).cloned(), s.settings.discords),
-        None => return theirs(),
-    };
-    if discords == Discords::Always { return theirs(); }
-    match seen {
-        Some(Some(Some(block))) => return out(&block).unwrap_or_else(theirs),
-        Some(_) => return theirs(),
-        None => {}
-    }
-    let got = theirs();
-    if code.split('\n').take(MOST_LINES + 1).count() <= MOST_LINES
-        && let Some(s) = state().as_mut()
-        && let std::collections::hash_map::Entry::Vacant(slot) = s.blocks.entry(key) {
-        slot.insert(None);
-        let _ = s.jobs.send(Job { key, generation: s.generation, lang: lang.into(), code: code.into(), discords_knows: got.0[0] != NONE, settings: s.settings.clone() });
-    }
-    got
+fn tags() -> MutexGuard<'static, Option<HashMap<u64, String>>> { TAGS.lock().unwrap_or_else(|e| e.into_inner()) }
+
+fn note_tag(lang: &str, code: &str) -> Option<()> {
+    let mut tags = tags();
+    let tags = tags.get_or_insert_default();
+    if tags.len() >= MOST_TAGS { tags.clear(); }
+    tags.insert(key("", code.strip_suffix('\n').unwrap_or(code)), lang.into());
+    Some(())
 }
 
 type Builder = unsafe extern "C-unwind" fn(u64, u64, *const Out, u64, u64, u64, *mut u8, u64) -> u64;
@@ -233,31 +275,33 @@ impl Drop for Colours {
 
 fn rgba(c: [u8; 3], alpha: u8) -> u32 { u32::from_be_bytes([c[0], c[1], c[2], alpha]) }
 
-/// What the builder is to draw instead.
-fn for_builder(code: &str, given: Option<&[u8]>) -> Option<Arc<Block>> {
-    match given {
-        // Vinny's if the highlighter hook gave it this text.
-        Some(text) => state().as_ref()?.blocks.values().flatten().flatten()
-            .find(|b| b.text.as_bytes() == text).cloned(),
-        // No text: untagged, or a tag neither highlighter has. Vencord numbers it unless
-        // Discord's highlighter is preferred.
-        None => {
-            if !matches!(state().as_ref()?.settings.discords, Discords::Secondary | Discords::Never) { return None; }
-            let code = code.strip_suffix('\n').unwrap_or(code);
-            if code.is_empty() || code.len() > LARGEST_CODE || code.split('\n').take(MOST_LINES + 1).count() > MOST_LINES { return None; }
-            let key = key("", code);
-            let mut state = state();
-            let s = state.as_mut()?;
-            match s.blocks.get(&key) {
-                Some(made) => made.clone().flatten(),
-                None => {
-                    s.blocks.insert(key, None);
-                    let _ = s.jobs.send(Job { key, generation: s.generation, lang: String::new(), code: code.into(), discords_knows: false, settings: s.settings.clone() });
-                    None
-                }
-            }
-        }
+/// What the builder is to draw instead. `discords`: Discord's highlighter coloured it.
+fn for_builder(code: &str, discords: bool) -> Option<Arc<Block>> {
+    let untagged = key("", code.strip_suffix('\n').unwrap_or(code));
+    let lang = tags().as_ref().and_then(|t| t.get(&untagged).cloned()).unwrap_or_default();
+    // The tag was forgotten.
+    if lang.is_empty() && discords { return None; }
+    wanted(&lang, code, discords)
+}
+
+/// Vinny's block of `code`, once it is made; until then, or if there is none, Discord's stays.
+/// `discords`: Discord's highlighter has the language.
+fn wanted(lang: &str, code: &str, discords: bool) -> Option<Arc<Block>> {
+    let code = code.strip_suffix('\n').unwrap_or(code);
+    if code.is_empty() || code.len() > LARGEST_CODE || code.split('\n').take(MOST_LINES + 1).count() > MOST_LINES { return None; }
+    let mut state = state();
+    let s = state.as_mut()?;
+    match s.settings.discords {
+        Discords::Always => return None,
+        // Vencord numbers an untagged block unless Discord's highlighter is preferred.
+        Discords::Primary if lang.is_empty() => return None,
+        _ => {}
     }
+    let key = key(lang, code);
+    if let Some(made) = s.blocks.get(&key) { return made.clone().flatten(); }
+    s.blocks.insert(key, None);
+    let _ = s.jobs.send(Job { key, generation: s.generation, lang: lang.into(), code: code.into(), discords_knows: discords, settings: s.settings.clone() });
+    None
 }
 
 unsafe extern "C-unwind" fn build_block(code: u64, code_len: u64, highlighted: *const Out, a: u64, b: u64, c: u64, context: *mut u8, d: u64) -> u64 {
@@ -267,13 +311,13 @@ unsafe extern "C-unwind" fn build_block(code: u64, code_len: u64, highlighted: *
     let found = std::panic::catch_unwind(|| {
         // `&str`s Discord is about to read itself.
         let bytes = |at: u64, len: u64| unsafe { std::slice::from_raw_parts(at as *const u8, len as usize) };
-        let given = unsafe { highlighted.as_ref() }.map(|o| bytes(o.0[1], o.0[2]));
-        for_builder(std::str::from_utf8(bytes(code, code_len)).ok()?, given)
+        let discords = unsafe { highlighted.as_ref() }.is_some_and(|o| o.0[0] != NONE);
+        for_builder(std::str::from_utf8(bytes(code, code_len)).ok()?, discords)
     });
     let Ok(Some(block)) = found else { return theirs() };
     // Lent to the builder, which copies what it draws. The box is filled, so no text is: a
     // see-through fill stays even.
-    let list: Vec<u8> = block.runs.iter().flat_map(|&(start, end, style)| span(start, end, style, None)).collect();
+    let list: Vec<u8> = block.runs.iter().flat_map(|&(start, end, style)| span(start, end, style)).collect();
     let lent = Out([block.text.len() as u64, block.text.as_ptr() as u64, block.text.len() as u64, block.runs.len() as u64, list.as_ptr() as u64, block.runs.len() as u64]);
     let _colours = unsafe { Colours::set(context, rgba(block.background, block.alpha), rgba(block.foreground, 255)) };
     let outer = OURS.replace(true);
@@ -299,15 +343,14 @@ unsafe extern "C-unwind" fn copy_button(a: u64, code: u64, code_len: u64, contex
     let original: Button = unsafe { std::mem::transmute(BUTTON.load(Ordering::Relaxed) as usize) };
     let mut element = unsafe { original(a, code, code_len, context) };
     if OURS.get() {
-        let get: unsafe extern "C-unwind" fn(*mut u64) -> *mut u8 = unsafe { std::mem::transmute((BASE.load(Ordering::Relaxed) + BOX_STYLE.0) as usize) };
-        unsafe { to_the_corner(get(&mut element)) };
+        unsafe { to_the_corner(box_style(&mut element)) };
     }
     element
 }
 
 /// A span as Discord keeps it: the range, the tag of its own colours, bold, italic, underline,
 /// struck through, then each colour as a tag (1: these bytes; 2: none) and red, green, blue.
-fn span(start: usize, end: usize, style: vinny::textmate::Style, background: Option<[u8; 3]>) -> [u8; SPAN] {
+fn span(start: usize, end: usize, style: vinny::textmate::Style) -> [u8; SPAN] {
     let mut s = [0; SPAN];
     s[..8].copy_from_slice(&(start as u64).to_le_bytes());
     s[8..16].copy_from_slice(&(end as u64).to_le_bytes());
@@ -315,20 +358,36 @@ fn span(start: usize, end: usize, style: vinny::textmate::Style, background: Opt
     s[0x15] = 1;
     s[0x16..0x19].copy_from_slice(&style.color);
     s[0x19] = 2;
-    if let Some(background) = background {
-        s[0x19] = 1;
-        s[0x1a..0x1d].copy_from_slice(&background);
-    }
     s
+}
+
+/// The block's text and runs without the spaces that make its lines one width: a preview is
+/// narrow, and they would wrap.
+fn unpadded(block: &Block) -> (String, Vec<(usize, usize, vinny::textmate::Style)>) {
+    let (mut text, mut runs, mut at) = (String::new(), Vec::new(), 0);
+    let mut left = block.runs.iter().peekable();
+    for line in block.text.split_inclusive('\n') {
+        let (start, end) = (text.len(), at + line.trim_end().len());
+        text.push_str(line.trim_end());
+        // No run goes over a line's end.
+        while let Some(&&(a, b, style)) = left.peek() && a < at + line.len() {
+            if a < end { runs.push((a - at + start, b.min(end) - at + start, style)); }
+            left.next();
+        }
+        if line.ends_with('\n') { text.push('\n'); }
+        at += line.len();
+    }
+    (text, runs)
 }
 
 /// The block as a result of Discord's own: both buffers are its to free.
 fn out(block: &Block) -> Option<Out> {
-    let (len, spans) = (block.text.len(), block.runs.len());
+    let (text, runs) = unpadded(block);
+    let (len, spans) = (text.len(), runs.len());
     if len == 0 || spans == 0 { return None; }
-    let list: Vec<u8> = block.runs.iter().flat_map(|&(start, end, style)| span(start, end, style, Some(block.background))).collect();
+    let list: Vec<u8> = runs.iter().flat_map(|&(start, end, style)| span(start, end, style)).collect();
     // Out of memory for the second leaks the first, once.
-    let (text, list) = (crate::gateway::malloc_copy(block.text.as_bytes())?, crate::gateway::malloc_copy(&list)?);
+    let (text, list) = (crate::gateway::malloc_copy(text.as_bytes())?, crate::gateway::malloc_copy(&list)?);
     Some(Out([len as u64, text, len as u64, spans as u64, list, spans as u64]))
 }
 
@@ -340,7 +399,8 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
             return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0));
         }
     }
-    let hooks = [(HIGHLIGHT, entry as *const () as usize, &ORIGINAL), (CODE_BLOCK, build_block as *const () as usize, &BUILDER), (COPY_BUTTON, copy_button as *const () as usize, &BUTTON)];
+    let hooks = [(HIGHLIGHT, entry as *const () as usize, &ORIGINAL), (CODE_BLOCK, build_block as *const () as usize, &BUILDER), (COPY_BUTTON, copy_button as *const () as usize, &BUTTON),
+        (PREVIEW, preview as *const () as usize, &PREVIEWS), (CARD_LOOK, card_look as *const () as usize, &CARD_LOOKS)];
     for (range, ..) in hooks { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
     BASE.store(m.text_base + slide, Ordering::Relaxed);
     // All do nothing until the plugin is on, so a later failure leaves Discord as it was.
@@ -514,36 +574,42 @@ mod tests {
         assert!(read_capped(&b"abc"[..], 3).is_some() && read_capped(&b"abcd"[..], 3).is_none());
     }
 
-    /// The hook as Discord calls it, with a stand-in for its highlighter.
+    /// The hooks as Discord calls them, with a stand-in for its highlighter.
     #[test]
     fn a_block_is_discords_until_vinnys_is_ready_and_again_when_off() {
         unsafe extern "C-unwind" fn discords(_: u64, _: u64, _: u64, _: u64, _: u64) -> Out { Out([NONE, 0, 0, 0, 0, 0]) }
+        unsafe extern "C-unwind" fn discords_preview(_: u64, _: u64, _: u64, _: u64, _: u64, _: u64) -> Out { Out([NONE, 0, 0, 0, 0, 0]) }
         ORIGINAL.store(discords as *const () as u64, Ordering::Relaxed);
+        PREVIEWS.store(discords_preview as *const () as u64, Ordering::Relaxed);
         BASE.store(0x1000, Ordering::Relaxed);
-        let call = |from: u64| unsafe { highlight(b"t".as_ptr() as u64, 1, b"if x\n".as_ptr() as u64, 5, 0, from).0 };
+        let (t, code) = (b"t".as_ptr() as u64, b"if x\n".as_ptr() as u64);
+        let file = || unsafe { preview(0, t, 1, code, 5, 0).0 };
         let (jobs, queue) = std::sync::mpsc::channel();
         *state() = Some(State { settings: settings(Discords::Secondary), generation: 0, blocks: HashMap::new(), bytes: 0, jobs });
         ON.store(true, Ordering::Relaxed);
-        assert_eq!(call(0x1000 + FROM_MARKUP)[0], NONE);
-        assert_eq!(call(0x1000 + FROM_MARKUP)[0], NONE);
+        assert_eq!(unsafe { highlight(t, 1, code, 5, 0, 0x1000 + FROM_MARKUP).0 }[0], NONE, "a message's tree keeps Discord's");
+        assert!(for_builder("if x\n", true).is_none() && for_builder("if x", true).is_none(), "not ready");
+        assert_eq!(file()[0], NONE);
         let job = queue.try_recv().unwrap();
         assert!(queue.try_recv().is_err(), "asked for once");
-        assert_eq!(job.code, "if x");
+        assert_eq!((job.lang.as_str(), job.code.as_str(), job.discords_knows), ("t", "if x", true));
+        assert!(for_builder("a block Vinny has no tag of", true).is_none());
         assert!(store(0, job.key, Worker::default().make(&job, &served)));
-        assert_eq!(call(0x1234)[0], NONE, "another caller gets Discord's");
-        let got = call(0x1000 + FROM_PREVIEW);
+        assert_eq!(for_builder("if x", true).expect("ready").text, " Tee     \n 1  if x ");
+        let got = file();
+        assert_eq!(PREVIEW_FILL.take(), Some(0x0102037f));
         unsafe {
-            assert_eq!(std::slice::from_raw_parts(got[1] as *const u8, got[2] as usize), b" Tee     \n 1  if x ");
+            assert_eq!(std::slice::from_raw_parts(got[1] as *const u8, got[2] as usize), b" Tee\n 1  if x");
             let spans = std::slice::from_raw_parts(got[4] as *const u8, got[5] as usize * SPAN);
             let red = spans.chunks_exact(SPAN).find(|s| s[0x15..0x19] == [1, 255, 0, 0]).expect("the keyword");
-            assert_eq!((u64::from_le_bytes(red[..8].try_into().unwrap()), u64::from_le_bytes(red[8..16].try_into().unwrap()), red[0x10]), (14, 16, 1));
-            assert_eq!(red[0x19..0x1d], [1, 1, 2, 3]);
+            assert_eq!((u64::from_le_bytes(red[..8].try_into().unwrap()), u64::from_le_bytes(red[8..16].try_into().unwrap()), red[0x10]), (9, 11, 1));
+            assert_eq!(red[0x19], 2);
             unsafe extern "C" { fn free(at: *mut std::ffi::c_void); }
             free(got[1] as *mut _);
             free(got[4] as *mut _);
         }
         ON.store(false, Ordering::Relaxed);
-        assert_eq!(call(0x1000 + FROM_MARKUP)[0], NONE);
+        assert_eq!((file()[0], PREVIEW_FILL.take()), (NONE, None));
         *state() = None;
     }
 
@@ -574,9 +640,9 @@ mod tests {
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for range in GUARDS { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
-        for range in [HIGHLIGHT, CODE_BLOCK, COPY_BUTTON] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap(); }
-        // The return addresses follow calls of the highlighter.
-        for from in [FROM_MARKUP, FROM_PREVIEW] {
+        for range in [HIGHLIGHT, CODE_BLOCK, COPY_BUTTON, PREVIEW, CARD_LOOK] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap(); }
+        // The return address follows a call of the highlighter.
+        for from in [FROM_MARKUP] {
             let at = from as usize - 4;
             let word = u32::from_le_bytes(file[at..at + 4].try_into().unwrap());
             let offset = ((word << 6) as i32 >> 6) as i64 * 4;

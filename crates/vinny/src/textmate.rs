@@ -299,7 +299,8 @@ impl Registry {
         if let Some(r) = self.regexes.get(pattern) { return r.clone(); }
         if self.regexes.len() >= MAX_REGEXES { self.regexes.clear(); }
         let made = (pattern.len() <= MAX_PATTERN).then(|| {
-            RegexBuilder::new(pattern).oniguruma_mode(true).backtrack_limit(BACKTRACKS).delegate_size_limit(1 << 24).build().ok().map(Rc::new)
+            // Oniguruma's `$` also matches before a newline, which every line here ends with.
+            RegexBuilder::new(pattern).oniguruma_mode(true).multi_line(true).backtrack_limit(BACKTRACKS).delegate_size_limit(1 << 24).build().ok().map(Rc::new)
         }).flatten();
         self.regexes.insert(pattern.to_string(), made.clone());
         made
@@ -668,6 +669,14 @@ mod tests {
     #[test]
     fn matches_lookbehind_captures_and_the_theme() {
         assert_eq!(run("if $if fn go"), vec![got(&[("if", GREY), (" $if ", PLAIN), ("fn", RED), (" ", PLAIN), ("go", GREEN)])]);
+    }
+
+    #[test]
+    fn a_dollar_matches_at_the_end_of_each_line() {
+        let mut reg = Registry::default();
+        assert!(reg.add("source.d", r#"{"patterns":[{"match":"(//).*$","name":"keyword"}]}"#));
+        let lines = reg.highlight("source.d", &Theme::parse(THEME).unwrap(), "// a\nb // c", Duration::from_secs(5)).unwrap();
+        assert!(lines.iter().all(|l| l.last().unwrap().style.color != PLAIN));
     }
 
     #[test]

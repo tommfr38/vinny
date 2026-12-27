@@ -96,7 +96,7 @@ pub struct Settings { pub discords: Discords, pub opacity: u8, pub theme: String
 fn tweak(cfg: &Config) -> String {
     let custom = cfg.str("customTheme").trim();
     let theme = if custom_is_usable(custom) { custom.to_string() } else { theme_url(cfg.str("theme")) };
-    let opacity = cfg.num("bgOpacity").clamp(0.0, 100.0).round() as u8;
+    let opacity = cfg.get("bgOpacity").and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())).filter(|a| a.is_finite()).unwrap_or(100.0).clamp(0.0, 100.0).round() as u8;
     format!("shiki:{}:{opacity}:{theme}", cfg.str("tryDiscordHighlighter"))
 }
 
@@ -204,7 +204,8 @@ impl Plugin for ShikiCodeblocks {
                 options: &[("NEVER", "Never"), ("SECONDARY", "Prefer Shiki instead of Discord's highlighter"), ("PRIMARY", "Prefer Discord's highlighter instead of Shiki"), ("ALWAYS", "Always")],
                 default: "SECONDARY",
             } },
-            Opt { key: "bgOpacity", title: "Background opacity", description: "Background opacity, 0 to 100", kind: OptKind::Number(100.0) },
+            // Text: the settings page can't edit an `OptKind::Number`.
+            Opt { key: "bgOpacity", title: "Background opacity", description: "Background opacity, 0 to 100", kind: OptKind::Text("100") },
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
@@ -224,6 +225,9 @@ mod tests {
         assert_eq!((got.discords, got.opacity, got.theme), (Discords::Secondary, 100, theme_url("dark-plus")));
         let got = settings(&tweak(&saved(serde_json::json!({"theme": "nord", "customTheme": " https://a.b/t.json ", "tryDiscordHighlighter": "ALWAYS"})))).unwrap();
         assert_eq!((got.discords, got.theme.as_str()), (Discords::Always, "https://a.b/t.json"));
+        for (saved_as, is) in [(serde_json::json!(" 50 "), 50), (serde_json::json!(30), 30), (serde_json::json!("much"), 100), (serde_json::json!("-4"), 0)] {
+            assert_eq!(settings(&tweak(&saved(serde_json::json!({"bgOpacity": saved_as})))).unwrap().opacity, is);
+        }
         for bad in ["http://a.b/t.json", "https://a.b/t.txt", "file:///etc/x.json"] {
             assert_eq!(settings(&tweak(&saved(serde_json::json!({"theme": "nord", "customTheme": bad})))).unwrap().theme, theme_url("nord"), "{bad}");
         }
