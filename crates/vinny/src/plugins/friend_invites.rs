@@ -1,5 +1,5 @@
 //! FriendInvites (port of Vencord's): create, list and revoke friend invite links.
-//! Vencord's command names have spaces; Phoenix commands can't, so they're hyphenated.
+//! The command names have spaces, as Vencord's do.
 
 use serde_json::Value;
 
@@ -22,14 +22,14 @@ fn failed(status: u16, body: &str) -> Option<Outcome> {
 pub fn created(status: u16, body: &str) -> Outcome {
     if let Some(o) = failed(status, body) { return o; }
     let Ok(v) = serde_json::from_str::<Value>(body) else { return Outcome::Reply("Couldn't read Discord's reply.".into()) };
-    let code = v.get("code").and_then(Value::as_str).unwrap_or("?");
+    let Some(code) = v.get("code").and_then(Value::as_str) else { return Outcome::Reply("Couldn't read Discord's reply.".into()) };
     let uses = v.get("max_uses").and_then(Value::as_u64).unwrap_or(0);
     Outcome::Reply(format!("discord.gg/{code} · Expires: {} · Max uses: `{uses}`", expires(&v)))
 }
 
 pub fn listed(status: u16, body: &str) -> Outcome {
     if let Some(o) = failed(status, body) { return o; }
-    let invites = serde_json::from_str::<Value>(body).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    let Some(invites) = serde_json::from_str::<Value>(body).ok().and_then(|v| v.as_array().cloned()) else { return Outcome::Reply("Couldn't read Discord's reply.".into()) };
     if invites.is_empty() { return Outcome::Reply("You have no active friend invites!".into()); }
     let lines: Vec<String> = invites
         .iter()
@@ -44,7 +44,11 @@ pub fn listed(status: u16, body: &str) -> Outcome {
 }
 
 pub fn revoked(status: u16, body: &str) -> Outcome {
-    failed(status, body).unwrap_or_else(|| Outcome::Reply("All friend invites have been revoked.".into()))
+    failed(status, body).unwrap_or_else(|| {
+        // Discord answers with the list of what it revoked; anything else is a refusal.
+        let done = serde_json::from_str::<Value>(body).is_ok_and(|v| v.is_array());
+        Outcome::Reply(if done { "All friend invites have been revoked." } else { "Couldn't read Discord's reply." }.into())
+    })
 }
 
 pub struct FriendInvites;
@@ -55,13 +59,13 @@ impl Plugin for FriendInvites {
     fn category(&self) -> Category { Category::Utility }
     fn vencord(&self) -> Option<&'static str> { Some("friendInvites") }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
-        ctx.command(0, "create-friend-invite", "Generates a friend invite link.", &[])?;
-        ctx.command(1, "view-friend-invites", "View a list of all generated friend invites.", &[])?;
-        ctx.command(2, "revoke-friend-invites", "Revokes all generated friend invites.", &[])
+        ctx.command(0, "create friend invite", "Generates a friend invite link.", &[])?;
+        ctx.command(1, "view friend invites", "View a list of all generated friend invites.", &[])?;
+        ctx.command(2, "revoke friend invites", "Revokes all generated friend invites.", &[])
     }
     fn on_command(&self, tag: u16, _: &Value, _: Place, _: &Config) -> Outcome {
         let (method, body, then): (HttpMethod, Option<String>, fn(u16, &str) -> Outcome) = match tag {
-            0 => (HttpMethod::Post, Some("{}".into()), created),
+            0 => (HttpMethod::Post, None, created),
             1 => (HttpMethod::Get, None, listed),
             _ => (HttpMethod::Delete, None, revoked),
         };

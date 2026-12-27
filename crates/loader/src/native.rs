@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
-use vinny::core::{Body, Clock, Config, Effect, EmojiFacts, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Outgoing, Param, Place, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot, StickerFacts, Verdict};
+use vinny::core::{Outcome, Body, Clock, Config, Effect, EmojiFacts, Handle, Host, HoverButton, Level, MenuPlan, MenuSubject, MenuTarget, Outgoing, Param, Place, RequestInfo, RequestVerdict, RewriteVerdict, Route, Runtime, Slot, StickerFacts, Verdict};
 
 pub const STORE_PLUGINS: &str = "vinny.plugins";
 const BULK: &str = "MESSAGE_DELETE_BULK";
@@ -38,6 +38,8 @@ pub enum Work {
     /// new (name, json) if a plugin changed it, goes back on `reply`.
     /// Events to rewrite, and the account they came to (`gateway::me_here`).
     Rewrite(Vec<(String, String)>, Option<u64>, Reply),
+    /// A slash command of a plugin was typed: what it does goes back on the sender.
+    Command(u32, String, std::sync::mpsc::SyncSender<Outcome>),
     /// A context menu is opening on `subject`: what running plugins add to it
     /// and take out of it goes back on `reply`.
     MenuPlan(MenuSubject, std::sync::mpsc::SyncSender<MenuPlan>),
@@ -346,6 +348,14 @@ pub fn verdict(route: Route) -> RequestVerdict {
     rx.recv_timeout(Duration::from_millis(100)).unwrap_or(RequestVerdict::Keep)
 }
 
+/// What the plugin of the command `tag` does with `args` (JSON), from a hook on Discord's
+/// thread. None if the vinny thread doesn't answer in time.
+pub fn command_run(tag: u32, args: String) -> Option<Outcome> {
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    send(Work::Command(tag, args, tx));
+    rx.recv_timeout(Duration::from_millis(100)).ok()
+}
+
 /// One of a plugin's settings, as its popup shows it.
 #[derive(Clone, Copy)]
 pub struct Setting {
@@ -580,7 +590,7 @@ const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "Clea
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -988,6 +998,7 @@ impl Host for NativeHost {
         Ok(h)
     }
     fn release(&mut self, handle: Handle) {
+        if !self.quiet { crate::commands::remove(handle.0); }
         if self.subs.remove(&handle.0).is_some() { self.publish_server_names(); }
         if self.intercepts.remove(&handle.0).is_some() { self.publish_intercepts(); }
         if self.rewrites.remove(&handle.0).is_some() { self.publish_rewrites(); }
@@ -1163,7 +1174,13 @@ impl Host for NativeHost {
     fn user_panel(&mut self, _: u32) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn profile_section(&mut self, _: u32, _: &str, _: i32) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn intercept_responses(&mut self, _: u32, _: Route) -> Result<Handle, String> { Err(NOT_YET.into()) }
-    fn command(&mut self, _: u32, _: &str, _: &str, _: &[Param]) -> Result<Handle, String> { Err(NOT_YET.into()) }
+    fn command(&mut self, tag: u32, name: &str, description: &str, params: &[Param]) -> Result<Handle, String> {
+        // The hooks go in after the plugins start; where one is refused the log says so.
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
+        let h = self.grant();
+        if !self.quiet { crate::commands::add(h.0, tag, name, description, params); }
+        Ok(h)
+    }
     fn menu_action(&mut self, _: u32, _: MenuTarget, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
@@ -1632,6 +1649,7 @@ impl Vinny {
                         self.apply(fx);
                     }
                 }
+                Ok(Work::Command(tag, args, reply)) => { let _ = reply.try_send(self.rt.on_command(tag, &args, Place::default())); }
                 Ok(Work::Request(route, reply)) => {
                     let req = RequestInfo { now_ms: self.host.now_ms(), ..RequestInfo::default() };
                     let v = self.host.tags_for_route(route).into_iter()
@@ -2429,16 +2447,16 @@ mod tests {
 
     #[test]
     fn the_plugins_that_say_they_work_are_the_ones_that_do() {
-        // Each was seen working in Discord. A plugin that starts but whose effects this host
+        // Each was seen working in Discord (FriendInvites and SpotifyShareCommands: not yet). A plugin that starts but whose effects this host
         // skips (`apply`) must fail to start instead, so the page never offers it.
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
         assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
-            "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "GameActivityToggle", "GifPaste", "LoadingQuotes", "MemberCount", "MessageClickActions",
+            "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "LoadingQuotes", "MemberCount", "MessageClickActions",
             "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoTypingAnimation", "NotificationVolume",
             "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "QuickMention", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB",
-            "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "TextReplace",
+            "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "TextReplace",
             "Translate", "TypingIndicator", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ViewIcons", "ViewRaw", "WhoReacted"]);
     }
 
