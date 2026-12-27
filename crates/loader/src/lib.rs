@@ -106,6 +106,7 @@ mod composer;
 mod reply_ping;
 mod quick_reply;
 mod custom_commands;
+mod tag_dialog;
 mod reply_timestamp;
 mod jump;
 mod silent_message;

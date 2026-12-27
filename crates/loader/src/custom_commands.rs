@@ -3,10 +3,10 @@
 //!
 //! The tags are kept in `plugin-data/CustomCommands.json`. Nothing of them is logged.
 //!
-//! shortcut: Vencord's "Create New Tag" dialog and the tag list in settings aren't built.
-//! `/tags create` takes `name` and `message` as command options instead.
+//! `/tags create` opens the popup of `tag_dialog.rs`, which also lists the tags in the settings.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use serde_json::Value;
@@ -52,8 +52,41 @@ pub fn set(on: bool) {
     list_commands(&s);
 }
 
+/// The tags, also while the plugin is off (its settings list them).
+pub(crate) fn tags() -> Vec<(String, String)> {
+    let s = state();
+    if s.on { s.tags.clone() } else { load() }
+}
+
+/// Saves a tag, over the one of the same name; `old` (the name it was edited from) goes.
+pub(crate) fn put(old: &str, name: &str, message: &str) -> bool {
+    change(|tags| {
+        if !old.is_empty() && old != name { tags.retain(|t| t.0 != old); }
+        match tags.iter_mut().find(|t| t.0 == name) {
+            Some(t) => t.1 = message.to_string(),
+            None => tags.push((name.to_string(), message.to_string())),
+        }
+    })
+}
+
+pub(crate) fn remove(name: &str) -> bool { change(|tags| tags.retain(|t| t.0 != name)) }
+
+fn change(with: impl FnOnce(&mut Vec<(String, String)>)) -> bool {
+    let mut s = state();
+    let mut tags = if s.on { s.tags.clone() } else { load() };
+    with(&mut tags);
+    if !save(&tags) { return false; }
+    s.tags = tags;
+    list_commands(&s);
+    true
+}
+
+/// `/tags create` was just sent: the popup is wanted (taken once).
+pub(crate) fn wants_dialog() -> bool { WANTED.swap(false, Ordering::Relaxed) }
+static WANTED: AtomicBool = AtomicBool::new(false);
+
 /// The `{{name=default}}`s of a message, each name once, in order.
-fn arguments(message: &str) -> Vec<(String, Option<String>)> {
+pub(crate) fn arguments(message: &str) -> Vec<(String, Option<String>)> {
     let mut found: Vec<(String, Option<String>)> = vec![];
     for (_, _, name, default) in places(message) {
         if !found.iter().any(|a| a.0 == name) { found.push((name, default)); }
@@ -103,7 +136,7 @@ fn list_commands(s: &State) {
         let params: Vec<Param> = params.iter().map(|(n, d, required)| Param { name: keep(n), description: keep(d), kind: ParamKind::Text, required: *required }).collect();
         crate::commands::add(handle, handle, name, description, &params);
     };
-    add(CREATE, "tags create", "Create a new tag", &[("name", "Name", true), ("message", "Response", true)]);
+    add(CREATE, "tags create", "Create a new tag", &[]);
     add(LIST, "tags list", "List all your tags", &[]);
     add(DELETE, "tags delete", "Remove a tag by name", &[("tag-name", "The name of the tag", true)]);
     for (i, (name, message)) in (0u32..).zip(&s.tags) {
@@ -132,23 +165,8 @@ pub(crate) fn run(tag: u32, args: &str, commit: bool) -> Option<Outcome> {
     Some(match tag {
         LIST => Outcome::Reply(listed(&s.tags)),
         CREATE => {
-            let (Some(name), Some(message)) = (given("name"), given("message")) else {
-                return Some(Outcome::Reply("Give the tag a name and a response: `/tags create name: greet message: Hello {{user}}!`".into()));
-            };
-            if arguments(&message).iter().any(|a| a.0 == EPHEMERAL) {
-                return Some(Outcome::Reply("The argument name \"ephemeral\" is reserved and cannot be used.".into()));
-            }
-            if !commit { return Some(Outcome::None); }
-            let mut tags = s.tags.clone();
-            let old = tags.iter().position(|t| t.0 == name);
-            match old {
-                Some(at) => tags[at].1 = message,
-                None => tags.push((name.clone(), message)),
-            }
-            if !save(&tags) { return Some(Outcome::Reply("That didn't work.".into())); }
-            s.tags = tags;
-            list_commands(&s);
-            Outcome::Reply(if old.is_some() { format!("Saved the tag **{name}**, over the one with that name.") } else { format!("Created the tag **{name}**!") })
+            if commit { WANTED.store(true, Ordering::Relaxed); }
+            Outcome::None
         }
         DELETE => {
             let name = given("tag-name").unwrap_or_default();
@@ -185,10 +203,12 @@ mod tests {
     #[test]
     fn a_tag_is_made_listed_run_and_deleted() {
         set(true);
-        let create = r#"{"name":"zztag","message":"yo {{who}}"}"#;
-        assert_eq!(run(CREATE, create, false), Some(Outcome::None));
-        assert!(state().tags.is_empty(), "asking changes nothing");
-        run(CREATE, create, true);
+        assert_eq!(run(CREATE, "{}", false), Some(Outcome::None));
+        assert!(!wants_dialog(), "asking changes nothing");
+        run(CREATE, "{}", true);
+        assert!(wants_dialog() && !wants_dialog());
+        assert!(put("", "zz0", "old"));
+        assert!(put("zz0", "zztag", "yo {{who}}"));
         assert_eq!(run(LIST, "{}", true), Some(Outcome::Reply("`zztag`: yo {{who}}".into())));
         assert_eq!(run(TAGS, r#"{"who":"you"}"#, true), Some(Outcome::Send("yo you".into())));
         assert_eq!(run(TAGS, r#"{"who":"you","ephemeral":"True"}"#, true), Some(Outcome::Reply("yo you".into())));

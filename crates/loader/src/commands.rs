@@ -352,6 +352,7 @@ unsafe extern "C-unwind" fn classify(a: u64, b: u64, text: *const u8, len: usize
 
 unsafe extern "C-unwind" fn submit(pane: u64, b: u64, text: *const u8, len: usize, window: u64, app: u64) -> u32 {
     let outcome = std::panic::catch_unwind(|| run(text, len, true)).ok().flatten();
+    if crate::custom_commands::wants_dialog() { crate::tag_dialog::open(window, app, String::new()); }
     if let Some(outcome @ (Outcome::Reply(_) | Outcome::Request { .. } | Outcome::None)) = outcome {
         // SAFETY: the arguments Discord's own submit has.
         if let Err(why) = unsafe { answer(outcome, pane, window, app) } { crate::log(&format!("commands: {why}")); }
