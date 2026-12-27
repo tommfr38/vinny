@@ -590,7 +590,7 @@ const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "Clea
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -980,7 +980,6 @@ impl NativeHost {
 
 impl Host for NativeHost {
     fn remembered(&self, plugin: &str) -> Option<Value> { read_data(self.data.as_deref()?, plugin) }
-    fn require_requests(&self) -> Result<(), String> { Err("Discord API requests unavailable".into()) }
     fn require_events(&self) -> Result<(), String> {
         if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
         crate::inject::ready()
@@ -1718,6 +1717,7 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("reverse-image-search", crate::picture_menu::set),
     ("copy-emoji-markdown", crate::emoji_menu::set),
     ("view-raw", crate::raw_dialog::set),
+    ("fetch-mentioned-users", crate::valid_user::set),
     ("permissions-viewer", crate::member_permissions::set),
     ("server-info", crate::server_info::set),
     ("new-guild-settings", crate::new_guild_settings::set),
@@ -2402,7 +2402,7 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         assert_eq!(rows.len(), vinny::plugins::all().len());
         assert!(rows.windows(2).all(|w| w[0].name.to_lowercase() <= w[1].name.to_lowercase()));
-        assert!(rows.iter().any(|r| r.works) && rows.iter().any(|r| !r.works));
+        assert!(rows.iter().all(|r| r.works));
         assert!(rows.iter().all(|r| ["Appearance", "Chat", "Fun", "Privacy", "Utility"].contains(&r.tag)), "the tag filter knows every tag");
         assert!(!restart_needed(&rows));
     }
@@ -2461,7 +2461,7 @@ mod tests {
             "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoTypingAnimation", "NotificationVolume",
             "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "QuickMention", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB",
             "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "TextReplace",
-            "Translate", "TypingIndicator", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ViewIcons", "ViewRaw", "WhoReacted"]);
+            "Translate", "TypingIndicator", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ValidUser", "ViewIcons", "ViewRaw", "WhoReacted"]);
     }
 
     #[test]

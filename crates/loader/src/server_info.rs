@@ -304,6 +304,16 @@ pub(crate) unsafe fn need(view: u64, account: u64, server: u64, ids: &[u64]) -> 
     }).unwrap_or(view)
 }
 
+/// The server `channel` is in. None: a DM, or not loaded. On Vinny's own thread.
+pub(crate) fn server_of(account: u64, channel: u64) -> Option<u64> {
+    if !ready() { return None; }
+    with_cache(account, |cache| unsafe {
+        let record = f::<ChannelOf>(CHANNEL)(cache + CHANNELS, &channel);
+        if record == 0 || word(record)? != 1 { return None; }
+        word(record + 8)
+    })?
+}
+
 /// Has Discord fetch the user `id`. On its UI thread, outside a draw.
 pub(crate) unsafe fn fetch(account: u64, id: u64) {
     if !ready() { return; }

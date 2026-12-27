@@ -38,13 +38,7 @@ fn parse(kind: &OptKind, raw: &str) -> Result<Value, String> {
     }
 }
 
-pub(super) fn status(name: &str, available: bool) -> &'static str {
-    match (available, name) {
-        (true, _) => "available",
-        (false, "ValidUser") => "needs Discord API",
-        _ => "needs hooks",
-    }
-}
+pub(super) fn status(available: bool) -> &'static str { if available { "available" } else { "needs hooks" } }
 
 /// A setting's value as it is printed: the user's own key never is, only whether there is one.
 fn printed(value: &Value, secret: bool) -> String {
@@ -137,7 +131,7 @@ pub(super) fn command(dir: &Path, args: &[&str]) -> Result<(), String> {
                 "{name:<28} {:<12} {:<5} {}",
                 category.label(),
                 if on { "on" } else { "off" },
-                status(name, available)
+                status(available)
             );
         }
         println!("{count} available out of {} matches", names.len());
@@ -156,7 +150,7 @@ pub(super) fn command(dir: &Path, args: &[&str]) -> Result<(), String> {
     let p = &rt.plugins().find(|p| p.name == name).unwrap();
     let all = vinny::plugins::all();
     let plugin = all.iter().find(|p| p.name() == name).unwrap().as_ref();
-    let support = status(name, p.running);
+    let support = status(p.running);
     match args {
         ["settings", _] => {
             println!(

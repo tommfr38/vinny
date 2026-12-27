@@ -41,8 +41,13 @@ fn text_of(message: &Value) -> Option<String> {
 /// message, and the next one is most likely in the same channel.
 static CHANNEL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-/// Reads it from Discord's cache. The calling thread must not hold the cache's lock.
+/// Its text. The calling thread must not hold the cache's lock.
 fn read(me: Option<u64>, channel: Option<u64>, message: u64) -> Option<String> {
+    text_of(&serde_json::from_str(&json(me, channel, message)?).ok()?)
+}
+
+/// Reads it from Discord's cache, as JSON. The calling thread must not hold the cache's lock.
+pub(crate) fn json(me: Option<u64>, channel: Option<u64>, message: u64) -> Option<String> {
     use std::sync::atomic::Ordering::Relaxed;
     if !crate::cached_messages::found() {
         static ONCE: std::sync::Once = std::sync::Once::new();
@@ -54,7 +59,7 @@ fn read(me: Option<u64>, channel: Option<u64>, message: u64) -> Option<String> {
         crate::cached_messages::message(client as u64, near, channel.is_none(), message)
     })??;
     CHANNEL.store(at, Relaxed);
-    text_of(&serde_json::from_str(&json).ok()?)
+    Some(json)
 }
 
 /// The text for a message menu about to be built, on Discord's UI thread, before

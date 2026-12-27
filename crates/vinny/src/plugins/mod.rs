@@ -84,7 +84,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(show_connections::ShowConnections),
         Box::new(user_messages_pronouns::UserMessagesPronouns),
         Box::new(fake_nitro::FakeNitro),
-        Box::new(valid_user::ValidUser::default()),
+        Box::new(valid_user::ValidUser),
         Box::new(dearrow::Dearrow),
         Box::new(blur_nsfw::BlurNsfw),
         Box::new(no_profile_themes::NoProfileThemes),

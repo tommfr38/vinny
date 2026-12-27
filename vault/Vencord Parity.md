@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-27:** 69 ported, 67 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's; it runs too.)
+> **As of 2026-12-27:** 69 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's; it runs too.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -51,7 +51,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
-| ✅ Vinny | 69 | ported, in Vinny. 67 run; the other 2 say "doesn't run yet" |
+| ✅ Vinny | 69 | ported, in Vinny. All run |
 | 🔒 Blocked | 82 | needs a hook Vinny doesn't have yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
@@ -138,7 +138,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | musicRichPresence | 🔒 Blocked | The scrobbler backend to use. | needs a hook Vinny doesn't have yet |
 | mutedServersActivityBadge | 🔒 Blocked | Keeps the servers activity badge visible even when server is muted. | needs a hook Vinny doesn't have yet |
 | mutualGroupDMs | ✅ Vinny | Shows mutual group dms in profiles | ported, runs ([[Research/Profile and Server Plugins]]) |
-| newGuildSettings | ✅ Vinny | Mute Guild automatically | ported, doesn't run yet: needs Discord's API |
+| newGuildSettings | ✅ Vinny | Mute Guild automatically | runs since 2026-12-27; applying it from the menu was seen, on a real join not ([[Research/New Guild Settings]]) |
 | noBlockedMessages | ✅ Vinny | Completely ignores incoming messages from blocked and ignored (if enabled) users | ported, runs ([[Research/Message Plugins]]) |
 | noDeepLinks | 🔒 Blocked | Disables Discord's stupid deep linking feature which tries to force you to use their Deskt | no hook on `discord://` links opened from outside |
 | noDevtoolsWarning | ⛔ N/A | Disables the 'HOLD UP' banner in the console. As a side effect, also prevents Discord from | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
@@ -212,7 +212,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | userVoiceShow | 🔒 Blocked | Show a user's Voice Channel indicator in their profile next to the name | needs a hook Vinny doesn't have yet |
 | usrbg | 🔒 Blocked | Banner to use if both Nitro and USRBG banners are present | needs a hook Vinny doesn't have yet |
 | validReply | 🔒 Blocked |  | needs a hook Vinny doesn't have yet |
-| validUser | ✅ Vinny | Active Developer | ported, doesn't run yet: needs Discord's API. Handing Discord an updated message works since 2026-12-19 |
+| validUser | ✅ Vinny | Active Developer | runs since 2026-12-27, on hovering the message; Discord refuses most lookups by id, so in practice it fixes members of the same server ([[Research/ValidUser]]) |
 | vcDoubleClick | 🔒 Blocked | Join voice chats via double click instead of single click | needs a hook Vinny doesn't have yet |
 | vcNarrator | 🔒 Blocked | Announces when users join, leave, or move voice channels via narrator | needs a hook Vinny doesn't have yet |
 | vencordToolbox | ⛔ N/A | Show the plugins menu in the toolbox | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |

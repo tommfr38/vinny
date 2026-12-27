@@ -10,7 +10,7 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170**
 
 > [!warning] Offsets below are from stable 687742 unless a line says otherwise
 > Discord updated itself on 2026-12-17 and that build is gone. The current offsets are in the code (2.0.102170: [[Research/Port 2.0.102170]]; notes older than 2026-12-25 give the 2.0.101989 ones, and `vinny-locate` translates them). What each one is: [[Research/Port 2.0.101989]] with [[Research/Port 989 UI]], [[Research/Port 989 Gateway]], [[Research/Port 989 Rows]], [[Research/Port 989 Media]], [[Research/Port 989 Send]], [[Research/Port 989 Emoji]], [[Research/Port 989 Drive]]. The build before it: [[Research/Port 2.0.101652]] with [[Research/Port Gateway]], [[Research/Port Rows]], [[Research/Port Menus]], [[Research/Port UI]]. What the hooks do, and why, still holds.
-**Available: 68 of 70** (`vinny plugins` lists them). All were seen on screen by Claude, except that SpotifyShareCommands only sent a made-up track ([[Research/Command Plugins]]), BlurNSFW was only seen in a test build that took every channel for age-restricted, and NotificationVolume was measured, not heard ([[Research/Media and Call Plugins]]), NoBlockedMessages was never seen hiding a message ([[Research/Message Plugins]]), ForceOwnerCrown never adding a crown and TypingIndicator only in a test build ([[Research/Name Plugins]]); the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
+**Available: 70 of 70** (`vinny plugins` lists them). All were seen on screen by Claude, except that **NewGuildSettings** was never seen applying itself on a real join (Discord asked for a CAPTCHA; [[Research/New Guild Settings]]), **ValidUser** only on a message changed locally, because Discord refuses most lookups by id ([[Research/ValidUser]]), SpotifyShareCommands only sent a made-up track ([[Research/Command Plugins]]), BlurNSFW was only seen in a test build that took every channel for age-restricted, and NotificationVolume was measured, not heard ([[Research/Media and Call Plugins]]), NoBlockedMessages was never seen hiding a message ([[Research/Message Plugins]]), ForceOwnerCrown never adding a crown and TypingIndicator only in a test build ([[Research/Name Plugins]]); the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
 
 | Since | Plugins |
 |---|---|
@@ -26,7 +26,7 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170**
 | 2026-12-27, media, calls and sound ([[Research/Media and Call Plugins]]) | BiggerStreamPreview, BlurNSFW, CallTimer, Dearrow, NotificationVolume |
 | 2026-12-27, commands, code blocks, GIFs ([[Research/Command Plugins]], [[Research/Code Plugins - Shiki]], [[Research/GIF Plugins - Provider]]) | FriendInvites, GifProviderSwitcher, ShikiCodeblocks, SpotifyShareCommands |
 
-**On for the owner (17, read from the settings on 2026-12-27):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, SendTimestamps, Translate, FriendInvites, SpotifyShareCommands, ShikiCodeblocks, GifProviderSwitcher, the five media, call and sound plugins, the six profile and server plugins, the ten small ones, the six menu plugins, the eight message plugins and the eight name plugins. The other 2 plugins (ValidUser, NewGuildSettings) wait on Discord's API ([[Vencord Parity]]).
+**On for the owner (19, read from the settings on 2026-12-27; GifProviderSwitcher and SpotifyShareCommands switched on by the owner):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, SendTimestamps, Translate, FriendInvites, ShikiCodeblocks, ValidUser, NewGuildSettings, the five media, call and sound plugins, the six profile and server plugins, the ten small ones, the six menu plugins, the eight message plugins and the eight name plugins.
 
 ## Loop
 ```sh
@@ -166,4 +166,4 @@ The text-box and style offsets live in the build table (`UiBuild`: `text_replace
 - The updater reserves the bottom slot. Only the installed card can restart Discord. Use **Vinny Settings → Updater → Test Notification** for a five-second preview without changing settings.
 
 ## Ideas for the next plugins
-Message rows, context menus and gateway rewriting are there now. What would unblock the most: the request layer (Discord's API and its answers), slash commands and code blocks. Six plugins don't run yet: ValidUser and NewGuildSettings need the request layer; FriendInvites, SpotifyShareCommands, ShikiCodeblocks and GifProviderSwitcher need hooks and are the next batch ([[Vencord Parity]]). CustomIdle has a lead in [[Vencord Parity]].
+Message rows, context menus and gateway rewriting are there now. All 70 registered plugins run ([[Vencord Parity]]). CustomIdle has a lead in [[Vencord Parity]].

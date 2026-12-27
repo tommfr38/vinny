@@ -70,7 +70,7 @@
   - [x] Patch Helper: Save Draft Table (moved functions, re-hashed checks, review list, diff against a known table)
   - [ ] Sign tables and download them through the updater (release plan step 1, second half)
   - [x] Text boxes can be filled with a value (`replace_text_in_range`), so settings open with what's saved
-- [ ] Step 4b · Support Discord API requests and verify NewGuildSettings applies the chosen preferences.
+- [ ] Step 4b · NewGuildSettings saves the chosen preferences through Discord's own code (seen from the menu, 2026-12-27). Left: see it on a real join, which needs the owner (CAPTCHA).
 - [x] Step 4c · Message-send plugins: hooks on sending and on saving an edit (2026-12-17). ClearURLs, TextReplace, Unindent, SendTimestamps and FakeNitro (emoji) seen working: [[Log/2026-12-17]]
   - [x] FakeNitro: emoji you can't use offered in the picker, edit-box picker, autocomplete and `:name:`; reactions, status and poll pickers stay locked as in Vencord (2026-12-18, [[Log/2026-12-18]])
   - [x] FakeNitro: stickers (sticker bypass, `stickerSize`): picker offers every sticker, links for PNG/GIF/Lottie, animated ones as a GIF file in the same message (2026-12-18, [[Log/2026-12-18]])
@@ -124,7 +124,7 @@
   - [ ] BlurNSFW in a really age-restricted channel (Discord asks for the owner's age there: the owner's to do); NotificationVolume by ear; CallTimer and BiggerStreamPreview in calls with other people
   - [x] FriendInvites, SpotifyShareCommands ([[Research/Command Plugins]]), ShikiCodeblocks ([[Research/Code Plugins - Shiki]]), GifProviderSwitcher ([[Research/GIF Plugins - Provider]]): built and seen on screen 2026-12-27
   - [ ] `/track` with a song really playing, and as a reply; GIF suggestions while typing
-  - [ ] Last: ValidUser, NewGuildSettings (Discord's API)
+  - [x] Last: ValidUser, NewGuildSettings (2026-12-27; what wasn't seen is in their notes)
   - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
   - [ ] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing
   - [x] The red bar "installation is corrupt": Discord couldn't find its voice program in Vinny.app; the launcher links it now (2026-12-25, [[Code]])
@@ -145,7 +145,7 @@
 - [x] MessageLogger: draw edit history between name and text (2026-12-15, see [[Handoff Plugins]]); own deletes stay too
 - [x] MessageLogger: messages loaded from history (2026-12-22)
 - [ ] MessageLogger: deleted media gray, in colour while hovered (Vencord). Seen on screen 2026-12-19: images, GIFs, video, file cards, embed GIFs, edit-removed attachments. Also seen 21:40: Clear Message History drops kept attachments (`inject.rs`), no Remove on a deleted attachment (`deleted_remove.rs`), stickers and inline emoji gray; MessageLogger alone and off both checked. 2026-12-20: jumbo, reactions (gray at once on delete), reply preview, role icons, file cards in colour, the 150 ms fade and repeated Remove Attachment all seen right; left: voice messages (need the mic), a delete by the other account (needs the other client), DeArrow/ValidUser with Remove or Suppress Embeds answers now rewritten (untested) ([[Log/2026-12-19]], [[Research/MessageLogger Media]])
-- [x] Native `Effect::Enqueue` through Discord's own local apply (`inject.rs`, 2026-12-19; seen with MessageLogger's Clear history. ValidUser uses it too: not yet seen. Dearrow doesn't any more: it changes what is drawn)
+- [x] Native `Effect::Enqueue` through Discord's own local apply (`inject.rs`, 2026-12-19; seen with MessageLogger's Clear history. ValidUser doesn't use it any more. Dearrow doesn't any more: it changes what is drawn)
 - [x] MessageLogger: Clear Message History / Clear Message Log in context menus (message, DM, group DM, channel, server; 2026-12-16, seen on screen), Vencord's deleted-message menu and Toggle Deleted Highlight
 - [x] Every plugin on its own (2026-12-16, [[Decisions]] D25): Vinny learns your account from READY itself (Ignore Self without CustomRPC); CustomRPC's Streaming patch only while CustomRPC runs
 - [x] MessageLogger: Up-arrow edit (and `s/old/new`) skips kept deletes; hover toolbar of a kept delete shows only "Clear history", and edited messages get that button (2026-12-16 night, seen on screen, [[Log/2026-12-16]])

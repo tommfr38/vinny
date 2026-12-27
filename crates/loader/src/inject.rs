@@ -1,8 +1,7 @@
 //! Handing Discord an event Vinny built (`Effect::Enqueue`): a MESSAGE_UPDATE
 //! applied as if it had come from the gateway. MessageLogger's "Clear Message
-//! History" uses it to drop the attachments it kept after an edit; DeArrow and
-//! ValidUser send partial updates (only `id`, `channel_id` and the field they
-//! change).
+//! History" uses it to drop the attachments it kept after an edit; DeArrow sends
+//! partial updates (only `id`, `channel_id` and the field it changes).
 //!
 //! Discord's own way (stable 2.0.102170, `vault/Research/MessageLogger
 //! Media.md` § "Applying an update Vinny builds"): `+0xb897a9c(&Client, &Args,
@@ -461,7 +460,7 @@ mod tests {
         let u = shape(&full).unwrap();
         assert_eq!(u.channel, 1200000000000000002);
         assert_eq!(serde_json::from_str::<Value>(&u.json).unwrap(), full);
-        // DeArrow, ValidUser: partial ones.
+        // DeArrow: partial ones.
         assert_eq!(shape(&json!({"id": "1", "channel_id": "2", "embeds": []})).unwrap().channel, 2);
         assert_eq!(shape(&json!({"id": 1, "channel_id": 2, "mentions": []})).unwrap().channel, 2, "numbers too");
         // A whole gateway payload: its d.

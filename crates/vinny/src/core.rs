@@ -788,7 +788,6 @@ pub struct Handle(pub u32);
 pub trait Host {
     /// What `plugin` last saved with [`Effect::Remember`], if anything.
     fn remembered(&self, _plugin: &str) -> Option<Value> { None }
-    fn require_requests(&self) -> Result<(), String>;
     /// Whether plugins can hand Discord an event of their own ([`Effect::Enqueue`]).
     fn require_events(&self) -> Result<(), String>;
     fn log(&self, level: Level, text: &str);
@@ -963,7 +962,6 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    pub fn require_requests(&self) -> Result<(), String> { self.host.require_requests() }
     /// What this plugin last saved with [`Effect::Remember`] (on this computer), if anything.
     pub fn remembered(&self) -> Option<Value> { self.host.remembered(self.name) }
     /// For a plugin whose work ends in [`Effect::Enqueue`]: without it, it would run and do nothing.
@@ -1698,7 +1696,6 @@ pub mod tests {
 
     impl Host for FakeHost {
         fn remembered(&self, _: &str) -> Option<Value> { self.remembered.clone() }
-        fn require_requests(&self) -> Result<(), String> { Ok(()) }
         fn require_events(&self) -> Result<(), String> { Ok(()) }
         fn log(&self, _: Level, _: &str) {}
         fn now_ms(&self) -> u64 { 0 }
