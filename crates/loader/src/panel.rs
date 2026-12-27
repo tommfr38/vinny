@@ -392,7 +392,7 @@ fn shown() -> bool {
 }
 
 /// A new box's style.
-unsafe fn style(node: &mut u64) -> ui::Style {
+pub(crate) unsafe fn style(node: &mut u64) -> ui::Style {
     let get: unsafe extern "C-unwind" fn(*mut u64) -> *mut u8 = unsafe { f(build().style) };
     unsafe { ui::Style::at(get(node)) }
 }
@@ -410,7 +410,7 @@ fn taken() {
 
 /// An empty box. Each one is checked, not just the button: the tooltip's layer lies
 /// over the button, and the row is around Discord's own buttons too.
-unsafe fn new() -> u64 {
+pub(crate) unsafe fn new() -> u64 {
     unsafe {
         let new: unsafe extern "C-unwind" fn() -> u64 = f(build().new);
         let mut node = new();
@@ -430,7 +430,7 @@ unsafe fn slot(node: &mut u64, at: u64) -> *mut [u64; 2] {
 /// No message: the first word, the `Rc`, is 0. The second means nothing then.
 unsafe fn is_empty(slot: *const [u64; 2]) -> bool { unsafe { (*slot)[0] == 0 } }
 
-unsafe fn child(parent: u64, node: u64) -> u64 {
+pub(crate) unsafe fn child(parent: u64, node: u64) -> u64 {
     let add: unsafe extern "C-unwind" fn(u64, u64) -> u64 = unsafe { f(build().child) };
     unsafe { add(parent, node) }
 }
@@ -439,7 +439,7 @@ unsafe fn child(parent: u64, node: u64) -> u64 {
 #[repr(C)]
 struct Icon { kind: u32, size: f32, offset: [u64; 2], icon: u16, one: u16 }
 
-unsafe fn icon(node: u64, number: u16, size: f32) -> u64 {
+pub(crate) unsafe fn icon(node: u64, number: u16, size: f32) -> u64 {
     let scaled: unsafe extern "C-unwind" fn(f32) -> f32 = unsafe { f(build().scaled) };
     let add: unsafe extern "C-unwind" fn(u64, *const Icon) -> u64 = unsafe { f(build().icon) };
     unsafe { add(node, &Icon { kind: 6, size: scaled(size), offset: [0; 2], icon: number, one: 1 }) }
@@ -484,10 +484,7 @@ unsafe fn button(on: bool, message: u64) -> u64 {
                 node = child(node, over);
             }
         }
-        let unique: unsafe extern "C-unwind" fn(*mut u64) -> u64 = f(build().unique);
-        let lay: unsafe extern "C-unwind" fn(u64, *mut u8) = f(build().hover);
-        let data = unique(&mut node);
-        ui::with_refinement(|s| { s.background(hover); }, |r| lay(data, r));
+        hovered(&mut node, |s| { s.background(hover); });
         // The tooltip, over the button while the mouse is on it.
         node = child(node, tooltip(if on { "Disable Game Activity" } else { "Enable Game Activity" }));
         on_click(&mut node, message, &MESSAGE as *const Message as u64);
@@ -495,9 +492,30 @@ unsafe fn button(on: bool, message: u64) -> u64 {
     node
 }
 
+pub(crate) unsafe fn add_text(node: u64, text: &'static str) -> u64 {
+    let add: unsafe extern "C-unwind" fn(u64, *const crate::settings_page::Name) -> u64 = unsafe { f(build().text) };
+    unsafe { add(node, &crate::settings_page::static_string(text)) }
+}
+
+/// The style laid over a box while the mouse is on it.
+pub(crate) unsafe fn hovered(node: &mut u64, set: impl FnOnce(ui::Style)) {
+    let unique: unsafe extern "C-unwind" fn(*mut u64) -> u64 = unsafe { f(build().unique) };
+    let lay: unsafe extern "C-unwind" fn(u64, *mut u8) = unsafe { f(build().hover) };
+    unsafe {
+        let data = unique(node);
+        ui::with_refinement(set, |r| lay(data, r));
+    }
+}
+
+/// Whether the panel's hooks are in, so its boxes can be made (`gif_picker`).
+pub(crate) fn ready() -> bool { PAIR.load(Ordering::Relaxed) != 0 }
+
+/// Discord's zoom applied to a size in pixels.
+pub(crate) unsafe fn scaled(px: f32) -> f32 { unsafe { f::<unsafe extern "C-unwind" fn(f32) -> f32>(build().scaled)(px) } }
+
 /// Gives a box Vinny just made its click message. The box owns one count of
 /// it, which its drop gives back; Vinny keeps its own, so it's never freed.
-unsafe fn on_click(node: &mut u64, rc: u64, vtable: u64) {
+pub(crate) unsafe fn on_click(node: &mut u64, rc: u64, vtable: u64) {
     unsafe {
         match build().click {
             Click::Setter(at) => {
@@ -555,15 +573,10 @@ unsafe fn tooltip(text: &'static str) -> u64 {
             .background(themed("background-surface-highest", ui::Color(0.0, 0.0, 0.12, 1.0)))
             .border(1.0, themed("border-subtle", ui::Color(0.0, 0.0, 1.0, 0.08)))
             .text_color(themed("text-strong", ui::Color(0.0, 0.0, 0.98, 1.0))).text_size(14.0).medium();
-        let words = crate::settings_page::static_string(text);
-        let add_text: unsafe extern "C-unwind" fn(u64, *const crate::settings_page::Name) -> u64 = f(build().text);
-        bubble = add_text(bubble, &words);
+        bubble = add_text(bubble, text);
         strip = child(strip, bubble);
         layer = child(layer, strip);
-        let unique: unsafe extern "C-unwind" fn(*mut u64) -> u64 = f(build().unique);
-        let lay: unsafe extern "C-unwind" fn(u64, *mut u8) = f(build().hover);
-        let data = unique(&mut layer);
-        ui::with_refinement(|s| { s.opacity(1.0); }, |r| lay(data, r));
+        hovered(&mut layer, |s| { s.opacity(1.0); });
         layer
     }
 }

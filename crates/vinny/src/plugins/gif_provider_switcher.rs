@@ -1,119 +1,143 @@
-//! GifProviderSwitcher (port of Vencord's): search GIFs with Tenor or Giphy instead
-//! of Discord's Klipy. Vinny swaps the GIF picker's `/gifs/*` responses for the
-//! chosen provider's results, converted to Discord's shape; a switcher sits in the
-//! GIF picker.
-
-use std::rc::Rc;
+//! GifProviderSwitcher (port of Vencord's): the GIF picker searches Tenor or Giphy instead of
+//! Klipy, which Discord uses. The loader (`gif_provider`) answers the picker's own requests with
+//! what [`answer`] makes of the provider's results, in the JSON Discord expects.
 
 use serde_json::{json, Value};
 
 use super::reverse_image_search::encode;
-use crate::core::{Category, Config, Ctx, Effect, Opt, OptKind, Plugin, Route, Swap, Widget};
+use crate::core::{Category, Ctx, Opt, OptKind, Plugin};
 
-// Public keys from the providers' own websites (the same ones Vencord uses).
+// Public keys, the same ones Vencord uses: from giphy.com and from the GBoard app.
 const GIPHY_KEY: &str = "Gc7131jiJuvI7IdN0HZ1D7nh0ow5BU6g";
 const TENOR_KEY: &str = "3Z0688EVWYKH";
-const LIMIT: u32 = 50;
-const PROVIDERS: &[(&str, &str)] = &[("tenor", "Tenor"), ("giphy", "Giphy"), ("klipy", "Klipy")];
+/// The most either provider gives at once.
+const PAGE: usize = 50;
+pub const PROVIDERS: &[(&str, &str)] = &[("tenor", "Tenor"), ("giphy", "Giphy"), ("klipy", "Klipy")];
 
-fn q<'a>(query: &'a [(String, String)], key: &str) -> Option<&'a str> {
-    query.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Provider { Tenor, Giphy }
+
+impl Provider {
+    /// Nothing for Klipy: Discord does that itself.
+    pub fn named(id: &str) -> Option<Provider> { match id { "tenor" => Some(Provider::Tenor), "giphy" => Some(Provider::Giphy), _ => None } }
 }
 
-fn num(v: Option<&Value>) -> u64 { v.and_then(|x| x.as_u64().or_else(|| x.as_str()?.parse().ok())).unwrap_or(0) }
+/// What the picker asks for.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Ask { Search(String), Suggest(String), Trending, Categories, Selected { id: String, query: String } }
 
-/// A Giphy result as a Discord GIF.
-pub fn giphy_gif(item: &Value, format: &str) -> Option<Value> {
+type Get<'a> = &'a mut dyn FnMut(&str) -> Option<Value>;
+
+fn giphy_lang(locale: &str) -> String {
+    let locale = locale.to_lowercase();
+    if locale.starts_with("zh") { return if locale.contains("tw") || locale.contains("hant") { "zh-TW" } else { "zh-CN" }.into(); }
+    locale.split('-').next().unwrap_or("").into()
+}
+
+fn address(provider: Provider, path: &str, locale: &str, extra: &str) -> String {
+    match provider {
+        Provider::Tenor => format!("https://api.tenor.com/v1{path}?key={TENOR_KEY}&locale={}{extra}", encode(&locale.replacen('-', "_", 1).to_lowercase())),
+        Provider::Giphy => format!("https://api.giphy.com/v1{path}?api_key={GIPHY_KEY}&lang={}{extra}", encode(&giphy_lang(locale))),
+    }
+}
+
+fn number(v: Option<&Value>) -> u64 { v.and_then(|x| x.as_u64().or_else(|| x.as_f64().map(|f| f as u64)).or_else(|| x.as_str()?.parse().ok())).unwrap_or(0) }
+
+fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> { v.get(key)?.as_str().filter(|s| !s.is_empty()) }
+
+/// A Giphy result as a Discord GIF. `webp`: Discord asked for pictures rather than videos.
+fn giphy_gif(item: &Value, webp: bool) -> Option<Value> {
     let images = item.get("images")?;
     let fixed = images.get("fixed_height")?;
-    let original = images.get("original")?.get("url")?.as_str()?;
-    let src = fixed.get(format).or_else(|| fixed.get("url"))?.as_str()?;
-    let preview = images.get("fixed_height_still").and_then(|s| s.get("url")).and_then(Value::as_str).unwrap_or(original);
+    let original = text(images.get("original")?, "url")?;
+    let still = images.get("fixed_height_still").and_then(|s| text(s, "url")).unwrap_or(original);
     Some(json!({
-        "id": item.get("id")?, "title": item.get("title").cloned().unwrap_or_default(), "url": item.get("url")?,
-        "gif_src": original, "src": src, "width": num(fixed.get("width")), "height": num(fixed.get("height")), "preview": preview,
+        "id": text(item, "id")?, "title": text(item, "title").unwrap_or(""), "url": text(item, "url")?, "gif_src": original,
+        "src": text(fixed, if webp { "webp" } else { "mp4" })?, "width": number(fixed.get("width")), "height": number(fixed.get("height")), "preview": still,
     }))
 }
 
 /// A Tenor result as a Discord GIF.
-pub fn tenor_gif(item: &Value, format: &str) -> Option<Value> {
+fn tenor_gif(item: &Value, webp: bool) -> Option<Value> {
     let media = item.get("media")?.get(0)?;
-    let gif = media.get("gif")?;
-    let m = media.get(format).or_else(|| media.get("mp4"))?;
-    let dims = m.get("dims")?;
+    let shown = media.get(if webp { "webp" } else { "tinywebm" })?;
+    let size = shown.get("dims")?;
     Some(json!({
-        "id": item.get("id")?, "title": item.get("title").or_else(|| item.get("h1_title")).cloned().unwrap_or_default(),
-        "url": item.get("itemurl")?, "gif_src": gif.get("url")?, "src": m.get("url")?,
-        "width": num(dims.get(0)), "height": num(dims.get(1)), "preview": m.get("preview").cloned().unwrap_or_default(),
+        "id": text(item, "id")?, "title": text(item, "title").or_else(|| text(item, "h1_title")).unwrap_or(""), "url": text(item, "itemurl")?,
+        "gif_src": text(media.get("gif")?, "url")?, "src": text(shown, "url")?,
+        "width": number(size.get(0)), "height": number(size.get(1)), "preview": text(shown, "preview").unwrap_or(""),
     }))
 }
 
-fn gifs(list: Option<&Value>, f: fn(&Value, &str) -> Option<Value>, format: &str) -> Vec<Value> {
-    list.and_then(Value::as_array).into_iter().flatten().filter_map(|i| f(i, format)).collect()
+/// Up to `limit` results, page by page and each once.
+fn results(provider: Provider, path: &str, locale: &str, extra: &str, limit: usize, get: Get) -> Option<Vec<Value>> {
+    let (mut items, mut seen, mut pos) = (Vec::new(), std::collections::HashSet::new(), String::new());
+    let mut offset = 0;
+    while items.len() < limit && offset < limit {
+        let page = match provider {
+            Provider::Tenor if pos.is_empty() => format!("{extra}&limit={}", PAGE.min(limit - items.len())),
+            Provider::Tenor => format!("{extra}&limit={}&pos={}", PAGE.min(limit - items.len()), encode(&pos)),
+            Provider::Giphy => format!("{extra}&limit={}&offset={offset}", PAGE.min(limit - offset)),
+        };
+        let mut body = get(&address(provider, path, locale, &page))?;
+        let before = items.len();
+        if let Some(Value::Array(list)) = body.get_mut(if provider == Provider::Tenor { "results" } else { "data" }).map(Value::take) {
+            for item in list {
+                let Some(id) = text(&item, "id") else { continue };
+                if items.len() < limit && seen.insert(id.to_string()) { items.push(item); }
+            }
+        }
+        offset += PAGE;
+        if provider == Provider::Tenor {
+            let next = text(&body, "next").unwrap_or("");
+            if items.len() == before || next.is_empty() || next == pos { break; }
+            pos = next.into();
+        }
+    }
+    Some(items)
 }
 
-/// Builds the swap for one picker request.
-pub fn swap(provider: &str, path: &str, query: &[(String, String)]) -> Option<Swap> {
-    let format = match q(query, "media_format") { Some(f) if f.contains("webp") => "webp", _ => "mp4" }.to_string();
-    let text = encode(q(query, "q").unwrap_or(""));
-    let (url, map): (String, Rc<dyn Fn(&str) -> Option<Value>>) = match (provider, path) {
-        ("giphy", "/gifs/search") => (format!("https://api.giphy.com/v1/gifs/search?api_key={GIPHY_KEY}&q={text}&limit={LIMIT}"),
-            Rc::new(move |b| Some(Value::Array(gifs(serde_json::from_str::<Value>(b).ok()?.get("data"), giphy_gif, &format))))),
-        ("giphy", "/gifs/trending-gifs") => (format!("https://api.giphy.com/v1/gifs/trending?api_key={GIPHY_KEY}&limit={LIMIT}"),
-            Rc::new(move |b| Some(Value::Array(gifs(serde_json::from_str::<Value>(b).ok()?.get("data"), giphy_gif, &format))))),
-        ("giphy", "/gifs/suggest") => (format!("https://api.giphy.com/v1/gifs/search/tags?api_key={GIPHY_KEY}&q={text}&limit=5"),
-            Rc::new(|b| Some(Value::Array(serde_json::from_str::<Value>(b).ok()?.get("data")?.as_array()?.iter().filter_map(|t| t.get("name").cloned()).collect())))),
-        ("giphy", "/gifs/trending") => (format!("https://api.giphy.com/v1/gifs/categories?api_key={GIPHY_KEY}"),
-            Rc::new(|b| {
-                let cats: Vec<Value> = serde_json::from_str::<Value>(b).ok()?.get("data")?.as_array()?.iter().filter_map(|c| {
-                    let src = c.get("gif")?.get("images")?.get("fixed_height")?.get("url")?;
-                    Some(json!({"name": c.get("name")?, "src": src}))
-                }).collect();
-                let first = cats.first()?.get("src")?.clone();
-                Some(json!({"categories": cats, "gifs": [{"src": first}]}))
-            })),
-        ("tenor", "/gifs/search") => (format!("https://api.tenor.com/v1/search?key={TENOR_KEY}&q={text}&limit={LIMIT}"),
-            Rc::new(move |b| Some(Value::Array(gifs(serde_json::from_str::<Value>(b).ok()?.get("results"), tenor_gif, &format))))),
-        ("tenor", "/gifs/trending-gifs") => (format!("https://api.tenor.com/v1/trending?key={TENOR_KEY}&limit={LIMIT}"),
-            Rc::new(move |b| Some(Value::Array(gifs(serde_json::from_str::<Value>(b).ok()?.get("results"), tenor_gif, &format))))),
-        ("tenor", "/gifs/suggest") => (format!("https://api.tenor.com/v1/search_suggestions?key={TENOR_KEY}&q={text}&limit=5"),
-            Rc::new(|b| serde_json::from_str::<Value>(b).ok()?.get("results").cloned())),
-        ("tenor", "/gifs/trending") => (format!("https://api.tenor.com/v1/categories?key={TENOR_KEY}"),
-            Rc::new(|b| {
-                let cats: Vec<Value> = serde_json::from_str::<Value>(b).ok()?.get("tags")?.as_array()?.iter()
-                    .filter_map(|t| Some(json!({"name": t.get("searchterm")?, "src": t.get("image")?}))).collect();
-                let first = cats.first()?.get("src")?.clone();
-                Some(json!({"categories": cats, "gifs": [{"src": first}]}))
-            })),
-        _ => return None,
-    };
-    Some(Swap { url, map })
+/// What Discord's server would have said, had it asked this provider. `get` fetches an address
+/// as JSON. Nothing when the provider didn't answer.
+pub fn answer(provider: Provider, ask: &Ask, locale: &str, webp: bool, get: Get) -> Option<Value> {
+    let gifs = |items: Vec<Value>| Value::Array(items.iter().filter_map(|i| match provider { Provider::Tenor => tenor_gif(i, webp), Provider::Giphy => giphy_gif(i, webp) }).collect());
+    let tenor = provider == Provider::Tenor;
+    match ask {
+        Ask::Search(q) => results(provider, if tenor { "/search" } else { "/gifs/search" }, locale, &format!("&q={}", encode(q)), 100, get).map(gifs),
+        Ask::Trending => results(provider, if tenor { "/trending" } else { "/gifs/trending" }, locale, "", 50, get).map(gifs),
+        Ask::Suggest(q) => {
+            let body = get(&address(provider, if tenor { "/search_suggestions" } else { "/gifs/search/tags" }, locale, &format!("&q={}&limit=5", encode(q))))?;
+            let list = body.get(if tenor { "results" } else { "data" }).and_then(Value::as_array).cloned().unwrap_or_default();
+            Some(Value::Array(list.iter().filter_map(|t| if tenor { Some(t) } else { t.get("name") }).filter(|t| t.is_string()).cloned().collect()))
+        }
+        Ask::Categories => {
+            let body = get(&if tenor { address(provider, "/categories", locale, "&type=featured") } else { address(provider, "/gifs/categories", locale, "") })?;
+            let categories: Vec<Value> = body.get(if tenor { "tags" } else { "data" })?.as_array()?.iter().filter_map(|c| {
+                let (name, src) = if tenor { (text(c, "searchterm")?, text(c, "image")?) } else { (text(c, "name")?, text(c.get("gif")?.get("images")?.get("fixed_height")?, "url")?) };
+                Some(json!({"name": name, "src": src}))
+            }).collect();
+            let first = categories.first()?.get("src")?.clone();
+            Some(json!({"categories": categories, "gifs": [{"src": first}]}))
+        }
+        // Giphy has nothing to tell.
+        Ask::Selected { id, query } if tenor => get(&address(provider, "/registershare", locale, &format!("&id={}&q={}", encode(id), encode(query)))),
+        Ask::Selected { .. } => Some(Value::Null),
+    }
 }
 
 pub struct GifProviderSwitcher;
 
 impl Plugin for GifProviderSwitcher {
     fn name(&self) -> &'static str { "GifProviderSwitcher" }
-    fn description(&self) -> &'static str { "Search GIFs with Tenor or Giphy instead of Klipy" }
+    fn description(&self) -> &'static str { "Allows you to use Tenor or Giphy GIF search instead of Klipy" }
     fn category(&self) -> Category { Category::Utility }
     fn vencord(&self) -> Option<&'static str> { Some("gifProviderSwitcher") }
     fn options(&self) -> Vec<Opt> {
-        vec![Opt { key: "provider", title: "GIF provider", description: "You can also switch it in the GIF picker", kind: OptKind::Select { options: PROVIDERS, default: "tenor" } }]
+        vec![Opt { key: "provider", title: "Provider", description: "The provider to use. You can also change this directly in the GIF picker", kind: OptKind::Select { options: PROVIDERS, default: "tenor" } }]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
-        ctx.intercept_responses(1, Route::Gifs)?;
-        ctx.mount(0, "gif-picker")
-    }
-    fn swap_response(&self, _: u16, _: Route, path: &str, query: &[(String, String)], cfg: &Config) -> Option<Swap> {
-        swap(cfg.str("provider"), path, query)
-    }
-    fn widget(&self, _: u16, cfg: &Config) -> Option<Widget> {
-        let now = cfg.str("provider");
-        Some(Widget::Row(PROVIDERS.iter().enumerate().map(|(i, (id, label))| Widget::Button { tag: i as u32 + 1, label: (*label).into(), active: *id == now }).collect()))
-    }
-    fn on_widget(&self, tag: u16, _: &Config) -> Vec<Effect> {
-        let Some((id, _)) = PROVIDERS.get(usize::from(tag).wrapping_sub(1)) else { return vec![] };
-        vec![Effect::SetOwnOption { by: "", key: "provider", value: Value::String((*id).into()) }]
+        let id = format!("gif-provider-{}", ctx.config.str("provider"));
+        ctx.tweak(&id)
     }
 }
 
@@ -121,34 +145,52 @@ impl Plugin for GifProviderSwitcher {
 mod tests {
     use super::*;
 
-    fn query(pairs: &[(&str, &str)]) -> Vec<(String, String)> { pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect() }
-
-    #[test]
-    fn giphy_search() {
-        let s = swap("giphy", "/gifs/search", &query(&[("q", "cat dance"), ("media_format", "mp4")])).unwrap();
-        assert!(s.url.starts_with("https://api.giphy.com/v1/gifs/search?") && s.url.contains("q=cat%20dance"), "{}", s.url);
-        let body = r#"{"data":[{"id":"a","title":"Cat","url":"https://giphy.com/a","images":{"original":{"url":"https://o.gif"},"fixed_height":{"url":"https://f.gif","mp4":"https://f.mp4","width":"200","height":"100"},"fixed_height_still":{"url":"https://s.gif"}}},{"id":"broken"}]}"#;
-        assert_eq!((s.map)(body).unwrap(), json!([{"id":"a","title":"Cat","url":"https://giphy.com/a","gif_src":"https://o.gif","src":"https://f.mp4","width":200,"height":100,"preview":"https://s.gif"}]));
+    fn run(provider: Provider, ask: Ask, webp: bool, pages: &[&str]) -> (Option<Value>, Vec<String>) {
+        let mut asked = Vec::new();
+        let got = answer(provider, &ask, "en-US", webp, &mut |url| { asked.push(url.to_string()); serde_json::from_str(pages.get(asked.len() - 1)?).ok() });
+        (got, asked)
     }
 
     #[test]
-    fn tenor_trending_and_suggest() {
-        let s = swap("tenor", "/gifs/trending-gifs", &[]).unwrap();
-        let body = r#"{"results":[{"id":"t","h1_title":"Hi","itemurl":"https://tenor.com/t","media":[{"gif":{"url":"https://g.gif"},"mp4":{"url":"https://m.mp4","dims":[320,240],"preview":"https://p.png"}}]}]}"#;
-        assert_eq!((s.map)(body).unwrap()[0]["src"], "https://m.mp4");
-        let s = swap("tenor", "/gifs/suggest", &query(&[("q", "ca")])).unwrap();
-        assert_eq!((s.map)(r#"{"results":["cat","car"]}"#).unwrap(), json!(["cat", "car"]));
-        let s = swap("tenor", "/gifs/trending", &[]).unwrap();
-        assert_eq!((s.map)(r#"{"tags":[{"searchterm":"happy","image":"https://h.gif"}]}"#).unwrap(), json!({"categories":[{"name":"happy","src":"https://h.gif"}],"gifs":[{"src":"https://h.gif"}]}));
-        assert!(swap("klipy", "/gifs/search", &[]).is_none(), "Klipy is Discord's own");
+    fn giphy_search_takes_two_pages_and_each_gif_once() {
+        let cat = r#"{"id":"a","title":"Cat","url":"https://giphy.com/a","images":{"original":{"url":"https://o.gif"},"fixed_height":{"url":"https://f.gif","mp4":"https://f.mp4","webp":"https://f.webp","width":"200","height":"100"},"fixed_height_still":{"url":"https://s.gif"}}}"#;
+        let page = format!(r#"{{"data":[{cat},{{"id":"broken"}}]}}"#);
+        let (got, asked) = run(Provider::Giphy, Ask::Search("cat dance".into()), false, &[&page, &page]);
+        assert_eq!(got.unwrap(), json!([{"id":"a","title":"Cat","url":"https://giphy.com/a","gif_src":"https://o.gif","src":"https://f.mp4","width":200,"height":100,"preview":"https://s.gif"}]));
+        assert_eq!(asked.len(), 2);
+        assert!(asked[0].contains("/gifs/search?") && asked[0].contains("&lang=en&q=cat%20dance&limit=50&offset=0") && asked[1].ends_with("&limit=50&offset=50"), "{asked:?}");
+        assert_eq!(run(Provider::Giphy, Ask::Trending, true, &[&page]).0.unwrap()[0]["src"], "https://f.webp");
     }
 
     #[test]
-    fn switcher() {
-        let p = GifProviderSwitcher;
-        let cfg = Config::new(&p.options(), None);
-        let Some(Widget::Row(b)) = p.widget(0, &cfg) else { panic!() };
-        assert_eq!(b[0], Widget::Button { tag: 1, label: "Tenor".into(), active: true });
-        assert_eq!(p.on_widget(2, &cfg), vec![Effect::SetOwnOption { by: "", key: "provider", value: "giphy".into() }]);
+    fn tenor_follows_its_pages_until_they_end() {
+        let gif = |id: &str| format!(r#"{{"id":"{id}","title":"","h1_title":"Hi","itemurl":"https://tenor.com/t","media":[{{"gif":{{"url":"https://g.gif"}},"tinywebm":{{"url":"https://m.webm","dims":[320,240],"preview":"https://p.png"}}}}]}}"#);
+        let (one, two) = (format!(r#"{{"next":"5","results":[{}]}}"#, gif("a")), format!(r#"{{"next":"5","results":[{},{}]}}"#, gif("a"), gif("b")));
+        let (got, asked) = run(Provider::Tenor, Ask::Search("x".into()), false, &[&one, &two]);
+        let got = got.unwrap();
+        assert_eq!((got.as_array().unwrap().len(), &got[0]["src"], &got[0]["title"], &got[0]["width"]), (2, &json!("https://m.webm"), &json!("Hi"), &json!(320)));
+        assert!(asked.len() == 2 && asked[0].contains("&locale=en_us&q=x&limit=50") && asked[1].ends_with("&limit=50&pos=5"), "{asked:?}");
+        assert!(run(Provider::Tenor, Ask::Trending, false, &[]).0.is_none(), "no answer");
+    }
+
+    #[test]
+    fn suggestions_categories_and_picks() {
+        assert_eq!(run(Provider::Tenor, Ask::Suggest("ca".into()), false, &[r#"{"results":["cat","car"]}"#]).0.unwrap(), json!(["cat", "car"]));
+        assert_eq!(run(Provider::Giphy, Ask::Suggest("ca".into()), false, &[r#"{"data":[{"name":"cat"},{}]}"#]).0.unwrap(), json!(["cat"]));
+        let want = json!({"categories":[{"name":"happy","src":"https://h.gif"}],"gifs":[{"src":"https://h.gif"}]});
+        let (got, asked) = run(Provider::Tenor, Ask::Categories, false, &[r#"{"tags":[{"searchterm":"happy","image":"https://h.gif"}]}"#]);
+        assert_eq!(got.unwrap(), want);
+        assert!(asked[0].ends_with("&type=featured"));
+        assert_eq!(run(Provider::Giphy, Ask::Categories, false, &[r#"{"data":[{"name":"none"},{"name":"happy","gif":{"images":{"fixed_height":{"url":"https://h.gif"}}}}]}"#]).0.unwrap(), want);
+        assert!(run(Provider::Giphy, Ask::Categories, false, &[r#"{"data":[]}"#]).0.is_none());
+        let pick = Ask::Selected { id: "7".into(), query: "a b".into() };
+        assert!(run(Provider::Tenor, pick.clone(), false, &["{}"]).1[0].contains("/registershare?") );
+        assert!(run(Provider::Giphy, pick, false, &[]).1.is_empty(), "Giphy isn't told");
+    }
+
+    #[test]
+    fn languages_and_providers() {
+        assert_eq!(["en-US", "zh-TW", "zh-CN", "de"].map(giphy_lang), ["en", "zh-TW", "zh-CN", "de"]);
+        assert_eq!(["tenor", "giphy", "klipy"].map(Provider::named), [Some(Provider::Tenor), Some(Provider::Giphy), None]);
     }
 }

@@ -191,6 +191,8 @@ impl Style {
     pub unsafe fn padding_bottom(&self, px: f32) -> &Self { self.pixels(&[0x1a8], px); self }
     pub unsafe fn padding_left(&self, px: f32) -> &Self { self.pixels(&[0x1b0], px); self }
     pub unsafe fn height_fraction(&self, share: f32) -> &Self { self.word(0x1f0, (share.to_bits() as u64) << 32 | 2); self }
+    /// Takes the room left in a row (`flex: 1`), as `+0x63e2784` writes it.
+    pub unsafe fn grow(&self) -> &Self { self.word(0xf0, 0x3f80_0000_0000_0001); self.word(0xf8, 0x3f80_0000_0000_0001); self.word(0x238, 2); self }
     /// Neither grows nor shrinks in a row (`flex: none`), as `+0xa6e8db4` writes it.
     pub unsafe fn keep_size(&self) -> &Self { self.word(0xf0, 1); self.word(0xf8, 1); self.half(0x238, u32::MAX); self }
     /// Children in the middle along the row.

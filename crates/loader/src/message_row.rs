@@ -399,7 +399,7 @@ extern "C" fn after(_: u64, _: *const [u64; 9]) {
 }
 
 /// Each earlier text once, kept for good (Discord's boxes borrow it).
-fn kept(text: &str) -> &'static str {
+pub(crate) fn kept(text: &str) -> &'static str {
     static KEPT: Mutex<Option<std::collections::HashSet<&'static str>>> = Mutex::new(None);
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     let kept = kept.get_or_insert_with(Default::default);

@@ -30,6 +30,8 @@ mod call_idle;
 mod call_timer;
 mod file_names;
 mod gif_paste;
+mod gif_picker;
+mod gif_provider;
 mod all_message_buttons;
 mod quick_mention;
 mod name_facts;
@@ -673,6 +675,13 @@ fn install_hooks() {
     match loading_quotes::install(&m, slide) {
         Ok(()) => log("hooked the loading screen's quote: LoadingQuotes can pick it"),
         Err(e) => log(&format!("LoadingQuotes: the loading screen keeps Discord's quotes: {e}")),
+    }
+    match gif_provider::install(&m, slide) {
+        Ok(()) => match gif_picker::install(&m, slide) {
+            Ok(()) => log("hooked the GIF requests and the GIF picker: GifProviderSwitcher works"),
+            Err(e) => log(&format!("GifProviderSwitcher: hooked the GIF requests, but the picker has no choice of provider: {e}")),
+        },
+        Err(e) => log(&format!("GifProviderSwitcher: GIFs still come from Klipy: {e}")),
     }
     match gif_paste::install(&m, slide) {
         Ok(()) => log("hooked the GIF picker's picks: GifPaste can put them in the box"),
