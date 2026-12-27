@@ -1,8 +1,8 @@
 # Call Plugins - Timer
 
-**Seen on screen 2026-12-27; what was and wasn't: [[Media and Call Plugins]].** Where this note says nothing was seen, that was before the test.
+**Seen on screen 2026-12-27; what was and wasn't: [[Media and Call Plugins]].**
 
-Vencord's `callTimer`. Stable 2.0.102170, offsets from vmaddr `0x100000000`. [V] read in the binary, [G] a guess. **Status: written 2026-12-26, built and unit-tested, guards match the frozen build. Not seen on screen yet.** Code: `crates/loader/src/call_timer.rs`; settings and format: `crates/vinny/src/plugins/call_timer.rs`.
+Vencord's `callTimer`. Stable 2.0.102170, offsets from vmaddr `0x100000000`. [V] read in the binary, [G] a guess. **Status: done.** Code: `crates/loader/src/call_timer.rs`; settings and format: `crates/vinny/src/plugins/call_timer.rs`.
 
 ## How it works
 - **Voice panel**: a third line under "Voice Connected" and the channel, in `text-voice-connected`, with digits of one width (gpui font feature `tnum`), 12/16 medium like the channel's line. The time is worked out in `+0x40b76b4` (what the panel shows, called right before the panel is drawn, from both of its callers) and the line is added in the drawer at `+0x7a61e70`, where x0 is "rtc-label-wrapper" with both of Discord's lines in it [V].
@@ -41,7 +41,6 @@ The boxes' functions are listed with their hashes in the code.
 - Discord shows no card on rows of people on a console, and Vinny doesn't change that.
 
 ## Not sure
-- That the panel grows by the line: it has no fixed height in the code read, but this was not seen [G].
 - That nothing is drawn while the window is hidden: left to Discord's clock and window, not looked into [G]. Discord pauses this clock when a window isn't active; Vinny doesn't, because Vencord's keeps ticking.
 
 ## To check on screen

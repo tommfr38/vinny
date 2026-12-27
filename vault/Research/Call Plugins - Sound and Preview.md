@@ -1,8 +1,8 @@
 # Call Plugins - Sound and Preview
 
-**Seen on screen 2026-12-27; what was and wasn't: [[Media and Call Plugins]].** Where this note says nothing was seen, that was before the test.
+**Seen on screen 2026-12-27; what was and wasn't: [[Media and Call Plugins]].**
 
-Vencord's `notificationVolume` and `biggerStreamPreview`. Stable 2.0.102170, offsets from vmaddr `0x100000000`. [V] read in the binary, [G] a guess. **Status: written, unit tests and guards pass; neither was heard or seen in a running Discord yet.** Code: `crates/loader/src/sound_volume.rs`, `crates/loader/src/stream_preview.rs`; both plugins are entries in `crates/vinny/src/plugins/tweaks.rs`.
+Vencord's `notificationVolume` and `biggerStreamPreview`. Stable 2.0.102170, offsets from vmaddr `0x100000000`. [V] read in the binary, [G] a guess. **Status: done.** The volume was measured, not heard. Code: `crates/loader/src/sound_volume.rs`, `crates/loader/src/stream_preview.rs`; both plugins are entries in `crates/vinny/src/plugins/tweaks.rs`.
 
 ## NotificationVolume
 - Every sound Discord plays by itself is a 0x70-byte command for its player's thread, and all pass through `+0x84d290c` [V]. Vinny replaces that function, multiplies the volume in the command and calls Discord's.
@@ -20,7 +20,7 @@ Vencord's `notificationVolume` and `biggerStreamPreview`. Stable 2.0.102170, off
 
 - **Never changed**: soundboard and soundmoji sounds people play (kinds 6, 7, 9), soundboard previews (kind 3, key `soundboard…`), stops and preloads. Voices and streams don't use this function.
 - The setting counts from the next sound. A sound that already plays keeps its volume. Off, or 100, changes nothing.
-- The settings page has a text box with Save, as for MoreQuickReactions: it can't draw a slider.
+- The settings page has a text box that applies while you type, as for MoreQuickReactions: it can't draw a slider.
 
 ### Out of reach
 When Discord hands a notification to macOS, macOS plays its sound (`UNNotificationSound`, in `+0x8d28604`) [V]. That has no volume to change. `+0x87622e0` chooses between the two ways.
@@ -30,7 +30,7 @@ When Discord hands a notification to macOS, macOS plays its sound (`UNNotificati
 - **The line** is "View Stream Preview" (id `view-stream-preview`) with a separator, at the end of a person's menu, before CopyUserURLs' line. A stream's own menu is made by `+0x3f284a0`, which has the stream's key in x0 and x1; the line is added to what it returns.
 - **The picture**: `+0xbcabbec` gives the address for a key (`guild:G:C:U`, `call:C:U`) and has Discord fetch it if there is none or it is old [V]. Vinny asks it on click and then every 0.2 s for 10 s. Discord stops after its own number of failures and never has two requests under way for one stream [V]. The address opens in Discord's viewer at 1280 by 720.
 - Another click, switching the plugin off or changing account ends the wait.
-- The icon is Discord's `ScreenArrow`, `0x221` [V]. That it looks like Vencord's is a guess [G].
+- The icon is Discord's `ScreenArrow`, `0x221` [V]. It is a screen with an arrow, as Vencord's (seen 2026-12-27).
 
 ### Different from Vencord
 - Vencord opens only a picture that is already loaded. Vinny waits for it, up to 10 s. If none comes, both do nothing.
@@ -53,7 +53,7 @@ When Discord hands a notification to macOS, macOS plays its sound (`UNNotificati
 | `(0xe808910, 0xe8089a4, 0x28a1af9401c9477f)` | makes a stream's key [V] |
 
 ## Unsure
-- Your own stream's preview can be a `data:` address. Whether Discord's viewer draws it wasn't seen [G].
+- Your own stream's preview can be a `data:` address. The viewer showed an own stream's picture (2026-12-27); which kind of address it had wasn't looked at.
 - The preview function also refuses some keys and returns a byte at `+0x18` whose meaning isn't known. Vinny treats a refusal as "no picture yet" [G].
 - That Vencord leaves soundboard previews alone was judged from its patch, not heard [G].
 

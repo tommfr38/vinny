@@ -1,8 +1,8 @@
 # Media Plugins: BlurNSFW (stable 2.0.102170)
 
-**Seen on screen 2026-12-27; what was and wasn't: [[Media and Call Plugins]].** Where this note says nothing was seen, that was before the test.
+**Seen on screen 2026-12-27; what was and wasn't: [[Media and Call Plugins]].**
 
-**Status 2026-12-26: built, unit tests and frozen-build guards pass, not seen on screen.** Code: `crates/loader/src/blur_nsfw.rs`, `crates/vinny/src/plugins/blur_nsfw.rs`. The old port (renaming files to `SPOILER_`) is gone; no message data is changed. **[V]** read in the frozen build, **[G]** guess. Offsets are from the image base; hashes are in the code.
+**Status: done.** Code: `crates/loader/src/blur_nsfw.rs`, `crates/vinny/src/plugins/blur_nsfw.rs`. The old port (renaming files to `SPOILER_`) is gone; no message data is changed. **[V]** read in the frozen build, **[G]** guess. Offsets are from the image base; hashes are in the code.
 
 ## What Vencord does
 - `filter: blur(Npx); transition: filter 0.2s` on a message's `imageContainer` and `wrapperPaused` (a paused video), `blur(0)` on `:hover`.
@@ -25,7 +25,7 @@
 An embed's picture box can hold a `media-` box: only the outer one is blurred.
 
 ## Different from Vencord
-- A playing video is blurred too while the mouse is elsewhere; Vencord blurs only a paused one. If Discord paints a playing video outside the group it is not blurred [G].
+- A playing video is blurred too while the mouse is elsewhere; Vencord blurs only a paused one. Seen on screen 2026-12-27.
 - What lies on the picture (play button, ALT, Discord's "Spoiler") is blurred with it.
 - The blur is cut off at the box's straight edges, not at round corners. It fades out there, so little should show.
 - More than 200 px counts as 200.

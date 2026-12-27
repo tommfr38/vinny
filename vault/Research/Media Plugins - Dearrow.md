@@ -1,11 +1,11 @@
 # Media Plugins: Dearrow
 
-**Seen on screen 2026-12-27; what was and wasn't: [[Media and Call Plugins]].** Where this note says nothing was seen, that was before the test.
+**Seen on screen 2026-12-27; what was and wasn't: [[Media and Call Plugins]].**
 
-2026-12-26, stable 2.0.102170, offsets from the image base. **[V]** read in the binary, **[G]** guess. Not seen on screen yet. Code: `crates/loader/src/dearrow.rs`, `crates/vinny/src/plugins/dearrow.rs`.
+2026-12-26, stable 2.0.102170, offsets from the image base. **[V]** read in the binary, **[G]** guess. Code: `crates/loader/src/dearrow.rs`, `crates/vinny/src/plugins/dearrow.rs`.
 
 ## Status
-- Built and unit-tested. The guards match the frozen build, and both of DeArrow's web answers were tried for real. Nothing has run inside Discord.
+- Built and unit-tested. The guards match the frozen build, and both of DeArrow's web answers were tried for real. It is installed next to ShowConnections, after Vinny's own elements are ready: earlier it refuses to start (found on screen 2026-12-27).
 - The message is never changed: MessageLogger, ViewRaw and copying see the true one. Off means the next draw is Discord's own.
 
 ## How it works
@@ -61,8 +61,7 @@ Made by `+0x6722a58`, whose picture part comes from `+0xd202d94`. That one also 
 - An embed pressed stays so until Discord closes, also after leaving the channel (as Vencord).
 
 ## Unsure
-- [G] That the card's box places an absolute child from its own edge, inside the coloured border. A spoilered embed gives the box around the card instead.
-- [G] The suppress X may lie close to the button on your own messages.
+- [G] A spoilered embed gives the box around the card: where the button is there wasn't seen. On a plain one it is inside the border, at the top right (seen).
 - [G] How large `data:` addresses do while scrolling: each draw of such an embed copies one.
 
 ## To check on screen

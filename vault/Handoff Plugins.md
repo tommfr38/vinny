@@ -6,7 +6,7 @@
 > **Working solo:** when the owner says "work solo/alone", ask for full system control (full-screen computer use) right away, since they will be away and can't accept or decline prompts, then do the full testing yourself on screen.
 > **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
 
-Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170** since 2026-12-25; [[Research/Port 2.0.102170]]) without Sunbird. Read [[Master Prompt]] first. Latest session: [[Log/2026-12-26]].
+Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170** since 2026-12-25; [[Research/Port 2.0.102170]]) without Sunbird. Read [[Master Prompt]] first. Latest session: [[Log/2026-12-27]].
 
 > [!warning] Offsets below are from stable 687742 unless a line says otherwise
 > Discord updated itself on 2026-12-17 and that build is gone. The current offsets are in the code (2.0.102170: [[Research/Port 2.0.102170]]; notes older than 2026-12-25 give the 2.0.101989 ones, and `vinny-locate` translates them). What each one is: [[Research/Port 2.0.101989]] with [[Research/Port 989 UI]], [[Research/Port 989 Gateway]], [[Research/Port 989 Rows]], [[Research/Port 989 Media]], [[Research/Port 989 Send]], [[Research/Port 989 Emoji]], [[Research/Port 989 Drive]]. The build before it: [[Research/Port 2.0.101652]] with [[Research/Port Gateway]], [[Research/Port Rows]], [[Research/Port Menus]], [[Research/Port UI]]. What the hooks do, and why, still holds.
@@ -23,8 +23,9 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170**
 | 2026-12-25, messages ([[Research/Message Plugins]]) | AnonymiseFileNames, GifPaste, MoreQuickReactions, NoBlockedMessages, NoReplyMention, QuickMention, SilentMessageToggle, UnsuppressEmbeds |
 | 2026-12-25, names ([[Research/Name Plugins]]) | AccountAge, ForceOwnerCrown, MessageLatency, PlatformIndicators, ShowMeYourName, ShowTimeoutDuration, TypingIndicator, UserMessagesPronouns |
 | 2026-12-26, profiles and servers ([[Research/Profile and Server Plugins]]) | MemberCount, MutualGroupDMs, NoProfileThemes, PermissionsViewer, ServerInfo, ShowConnections |
+| 2026-12-27, media, calls and sound ([[Research/Media and Call Plugins]]) | BiggerStreamPreview, BlurNSFW, CallTimer, Dearrow, NotificationVolume |
 
-**On for the owner (17, read from the settings on 2026-12-26):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, SendTimestamps, Translate, the six profile and server plugins, the ten small ones, the six menu plugins, the eight message plugins and the eight name plugins. The other 11 plugins wait on hooks or Discord's API ([[Vencord Parity]]).
+**On for the owner (17, read from the settings on 2026-12-27):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, SendTimestamps, Translate, the five media, call and sound plugins, the six profile and server plugins, the ten small ones, the six menu plugins, the eight message plugins and the eight name plugins. The other 6 plugins wait on hooks or Discord's API ([[Vencord Parity]]).
 
 ## Loop
 ```sh
@@ -164,4 +165,4 @@ The text-box and style offsets live in the build table (`UiBuild`: `text_replace
 - The updater reserves the bottom slot. Only the installed card can restart Discord. Use **Vinny Settings → Updater → Test Notification** for a five-second preview without changing settings.
 
 ## Ideas for the next plugins
-Message rows, context menus and gateway rewriting are there now. What would unblock the most: the request layer (Discord's API and its answers), slash commands, video and streams, and code blocks. Eleven plugins don't run yet: ValidUser and NewGuildSettings need the request layer, the other nine need hooks ([[Vencord Parity]]). CustomIdle has a lead in [[Vencord Parity]].
+Message rows, context menus and gateway rewriting are there now. What would unblock the most: the request layer (Discord's API and its answers), slash commands and code blocks. Six plugins don't run yet: ValidUser and NewGuildSettings need the request layer; FriendInvites, SpotifyShareCommands, ShikiCodeblocks and GifProviderSwitcher need hooks and are the next batch ([[Vencord Parity]]). CustomIdle has a lead in [[Vencord Parity]].

@@ -120,6 +120,9 @@
   - [x] Eight message plugins ([[Research/Message Plugins]]): built and seen on screen 2026-12-25
   - [ ] NoBlockedMessages: see it hide a blocked person's messages (needs someone blocked, the owner's to do)
   - [x] Six profile and server plugins ([[Research/Profile and Server Plugins]]): built and seen on screen 2026-12-26
+  - [x] Five media, call and sound plugins ([[Research/Media and Call Plugins]]): built and seen on screen 2026-12-27
+  - [ ] BlurNSFW in a really age-restricted channel (Discord asks for the owner's age there: the owner's to do); NotificationVolume by ear; CallTimer and BiggerStreamPreview in calls with other people
+  - [ ] Next batch: FriendInvites, SpotifyShareCommands, ShikiCodeblocks, GifProviderSwitcher. Last: ValidUser, NewGuildSettings (Discord's API)
   - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
   - [ ] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing
   - [x] The red bar "installation is corrupt": Discord couldn't find its voice program in Vinny.app; the launcher links it now (2026-12-25, [[Code]])
@@ -140,7 +143,7 @@
 - [x] MessageLogger: draw edit history between name and text (2026-12-15, see [[Handoff Plugins]]); own deletes stay too
 - [x] MessageLogger: messages loaded from history (2026-12-22)
 - [ ] MessageLogger: deleted media gray, in colour while hovered (Vencord). Seen on screen 2026-12-19: images, GIFs, video, file cards, embed GIFs, edit-removed attachments. Also seen 21:40: Clear Message History drops kept attachments (`inject.rs`), no Remove on a deleted attachment (`deleted_remove.rs`), stickers and inline emoji gray; MessageLogger alone and off both checked. 2026-12-20: jumbo, reactions (gray at once on delete), reply preview, role icons, file cards in colour, the 150 ms fade and repeated Remove Attachment all seen right; left: voice messages (need the mic), a delete by the other account (needs the other client), DeArrow/ValidUser with Remove or Suppress Embeds answers now rewritten (untested) ([[Log/2026-12-19]], [[Research/MessageLogger Media]])
-- [x] Native `Effect::Enqueue` through Discord's own local apply (`inject.rs`, 2026-12-19; seen with MessageLogger's Clear history. DeArrow and ValidUser use it too: not yet seen for them)
+- [x] Native `Effect::Enqueue` through Discord's own local apply (`inject.rs`, 2026-12-19; seen with MessageLogger's Clear history. ValidUser uses it too: not yet seen. Dearrow doesn't any more: it changes what is drawn)
 - [x] MessageLogger: Clear Message History / Clear Message Log in context menus (message, DM, group DM, channel, server; 2026-12-16, seen on screen), Vencord's deleted-message menu and Toggle Deleted Highlight
 - [x] Every plugin on its own (2026-12-16, [[Decisions]] D25): Vinny learns your account from READY itself (Ignore Self without CustomRPC); CustomRPC's Streaming patch only while CustomRPC runs
 - [x] MessageLogger: Up-arrow edit (and `s/old/new`) skips kept deletes; hover toolbar of a kept delete shows only "Clear history", and edited messages get that button (2026-12-16 night, seen on screen, [[Log/2026-12-16]])

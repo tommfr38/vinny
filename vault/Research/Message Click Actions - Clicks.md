@@ -14,7 +14,7 @@ Which message a click was on, for `crates/loader/src/message_click.rs`. Plan: [[
 - [V] `Interactivity`: listener lists `(cap, ptr, len)` of 16-byte `Box<dyn Fn>`: mouse down `+0x198` (Discord's own right-click listener for this box is pushed there by `+0x65e1c70`), mouse up `+0x1b0`. Turned into window listeners by `(0xab33400, 0xab355cc, 0xe46488e123f9f3ef)`. `Vec::push` is `(0xdc0fcf8, 0xdc0fd74, 0x344e7e61cdeed240)`, as `ui.rs` uses.
 - [V] A listener is called `(data, &event, phase, &hitbox, window, app)`; phase 1 = capture, 0 = bubble (`+0x66ae1e8`: Discord's own on the same box). Bubble runs in reverse paint order: what is inside the message first, the message's box after it.
 - [V] Event: x `+0`, y `+4` (f32), click count `+8`, button `+0x10` (2 left, 3 right), Shift `+0x13` (text selection extends with it, `+0x9eab0ec`). Ctrl `+0x11` [G: gpui's order, which Shift's place fits].
-- [V] `stop_propagation` = byte `app + 0x5f0` set to 0. Dispatch: `(0xaa09bd4, 0xaa0a664, 0xb8cab3c3b9f72ece)`.
+- [V] `stop_propagation` = byte `app + 0x5f0` set to 0. Dispatch: `(0xaa09bd4, 0xaa0a664, 0xb8cab3c3b9f72ece)` in the build of then; in 2.0.102170 it is `(0xaa0b31c, 0xaa0c0a8, 0xbda4fecc49bdab6d)` [V].
 - [V] Hovered: `(0xa9ede7c, 0xa9edf3c, 0x863983e2a81cd66e)`, `(&hitbox, window) -> bool`; something that blocks the mouse on top makes it false.
 - [G] macOS: gpui turns Ctrl+left click into a right click, so Ctrl never arrives with a left one. With "require a modifier" on, Shift is the one that works. A web page on a Mac gets no click for Ctrl+click either.
 

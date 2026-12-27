@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-26:** 69 ported, 58 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's; it runs too.)
+> **As of 2026-12-27:** 69 ported, 63 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's; it runs too.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -46,12 +46,12 @@ Each was compared with Vencord's source (`src/plugins/<name>`, fetched 2026-12-1
   - Missing: unindenting code blocks as they are drawn (received messages too).
 - **TextReplace**: matches (both lists, the rule editor and tester, sends only, not in Vencord's rule-sharing channel).
 
-The plugins that came after this audit (2026-12-22 to 2026-12-24) have their differences in their own notes, linked in the table. The ported ones marked "doesn't run yet" weren't audited.
+The plugins that came after this audit (since 2026-12-22) have their differences in their own notes, linked in the table. The ported ones marked "doesn't run yet" weren't audited.
 
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
-| ✅ Vinny | 69 | ported, in Vinny. 52 run; the other 17 say "doesn't run yet" |
+| ✅ Vinny | 69 | ported, in Vinny. 63 run; the other 6 say "doesn't run yet" |
 | 🔒 Blocked | 82 | needs a hook Vinny doesn't have yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
