@@ -817,6 +817,7 @@ fn install_hooks() {
     }
     if let Err(e) = jump::install(&m, slide) { log(&format!("QuickReply: it can't jump to a message: {e}")); }
     if let Err(e) = quick_reply::install(&m, slide) { log(&format!("QuickReply: it can't end a reply or an edit: {e}")); }
+    if let Err(e) = reply_timestamp::install(&m, slide) { log(&format!("ReplyTimestamp: no times: {e}")); }
     // After the cached messages and the rows, which both use.
     match show_name::install(&m, slide) {
         Ok(()) => log("hooked the names on messages: ShowMeYourName can change them"),
