@@ -31,6 +31,8 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170**
 
 **On for the owner (19, read from the settings on 2026-12-27; GifProviderSwitcher and SpotifyShareCommands switched on by the owner):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, SendTimestamps, Translate, FriendInvites, ShikiCodeblocks, ValidUser, NewGuildSettings, the sixteen more of 2026-12-27, the five media, call and sound plugins, the six profile and server plugins, the ten small ones, the six menu plugins, the eight message plugins and the eight name plugins.
 
+**Testing what needs other people** (typing, blocked, ignored, spammers): in a temporary build, hand made-up events to Discord on this computer with `inject.rs`; nothing is sent. Take the code out again before the last tests. A jump only works to a real message id in its right place in the list. Switch the owner's plugins that you turned off for a test back on, and compare with the list above.
+
 ## Loop
 ```sh
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
