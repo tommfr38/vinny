@@ -4,7 +4,7 @@ Static reading only. Offsets are from the executable's start (vmaddr 0x100000000
 **[V]** read in the new code, **[L]** seen live, **[G]** guess. "dev" is the
 Development binary on disk (the first table in `builds.rs`).
 
-Status: in progress. No guard is switched on until its facts are all [V].
+Status: done, for 2.0.101652 ([[Port 2.0.101652]]). Newer builds: [[Port 989 UI]], then [[Port 2.0.102170]].
 
 ## Changes in the build that matter here
 

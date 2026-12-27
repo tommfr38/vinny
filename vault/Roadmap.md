@@ -6,14 +6,14 @@
 > **Working solo:** when the owner says "work solo/alone", ask for full system control (full-screen computer use) right away, since they will be away and can't accept or decline prompts, then do the full testing yourself on screen.
 > **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
 
-## Phase 0: Recon (in progress)
+## Phase 0: Recon (done; the two open lines were about Sunbird, which Vinny no longer uses: D13)
 - [x] Understand Vencord ([[Research/Vencord]])
 - [x] Understand Phoenix ([[Research/Discord Phoenix]])
 - [x] Take apart the Sunbird launcher and loader ([[Research/Sunbird]])
 - [x] Recover Sunbird's full plugin interface (WIT from all 70 plugins) → [[Research/Sunbird API]]
-- [ ] Load `vinny.wasm` in real Discord: Reload All Plugins, turn on AccountAge
+- ~~Load `vinny.wasm` in real Discord: Reload All Plugins, turn on AccountAge~~ (dropped)
 - [x] Read Sunbird's own JS plugin to learn the format ([[Research/Sunbird API]])
-- [ ] Check Sunbird's license and terms, and whether a third-party plugin pack is welcome
+- ~~Check Sunbird's license and terms, and whether a third-party plugin pack is welcome~~ (dropped)
 
 ## Phase 1: Vinny on Sunbird (MVP), 100% Rust (see [[Decisions]] D6)
 - [x] Rust workspace: `crates/vinny` (wasm component) + `crates/xtask`, see [[Code]]
@@ -50,7 +50,7 @@
 - [x] First live hooks in Phoenix: counting probes, alongside Sunbird (gateway.apply 30 calls / 30 s)
 - [x] Read gateway.apply's arguments (event batch layout) to deliver events to Vinny's plugins
 - [x] More points: composer, message row, server sidebar
-- [ ] Message rendering, server sidebar: unblock the 🔒 plugins (hooks are there, see "Plugins on own hooks"; 82 plugins still blocked)
+- [ ] Message rendering, server sidebar: unblock the 🔒 plugins (hooks are there, see "Plugins on own hooks"; 66 plugins still blocked)
 
 ## Independent of Sunbird (D13)
 - [x] Step 1: not a Sunbird plugin; install goes to Vinny's own folder
