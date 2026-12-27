@@ -10,7 +10,7 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170**
 
 > [!warning] Offsets below are from stable 687742 unless a line says otherwise
 > Discord updated itself on 2026-12-17 and that build is gone. The current offsets are in the code (2.0.102170: [[Research/Port 2.0.102170]]; notes older than 2026-12-25 give the 2.0.101989 ones, and `vinny-locate` translates them). What each one is: [[Research/Port 2.0.101989]] with [[Research/Port 989 UI]], [[Research/Port 989 Gateway]], [[Research/Port 989 Rows]], [[Research/Port 989 Media]], [[Research/Port 989 Send]], [[Research/Port 989 Emoji]], [[Research/Port 989 Drive]]. The build before it: [[Research/Port 2.0.101652]] with [[Research/Port Gateway]], [[Research/Port Rows]], [[Research/Port Menus]], [[Research/Port UI]]. What the hooks do, and why, still holds.
-**Available: 64 of 70** (`vinny plugins` lists them). All were seen on screen by Claude, except that BlurNSFW was only seen in a test build that took every channel for age-restricted, and NotificationVolume was measured, not heard ([[Research/Media and Call Plugins]]), NoBlockedMessages was never seen hiding a message ([[Research/Message Plugins]]), ForceOwnerCrown never adding a crown and TypingIndicator only in a test build ([[Research/Name Plugins]]); the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
+**Available: 68 of 70** (`vinny plugins` lists them). All were seen on screen by Claude, except that SpotifyShareCommands only sent a made-up track ([[Research/Command Plugins]]), BlurNSFW was only seen in a test build that took every channel for age-restricted, and NotificationVolume was measured, not heard ([[Research/Media and Call Plugins]]), NoBlockedMessages was never seen hiding a message ([[Research/Message Plugins]]), ForceOwnerCrown never adding a crown and TypingIndicator only in a test build ([[Research/Name Plugins]]); the owner confirmed GameActivityToggle (2026-12-14) and MessageLogger (2026-12-16).
 
 | Since | Plugins |
 |---|---|
@@ -24,8 +24,9 @@ Start here for plugin work. Vinny runs on vanilla Phoenix (stable **2.0.102170**
 | 2026-12-25, names ([[Research/Name Plugins]]) | AccountAge, ForceOwnerCrown, MessageLatency, PlatformIndicators, ShowMeYourName, ShowTimeoutDuration, TypingIndicator, UserMessagesPronouns |
 | 2026-12-26, profiles and servers ([[Research/Profile and Server Plugins]]) | MemberCount, MutualGroupDMs, NoProfileThemes, PermissionsViewer, ServerInfo, ShowConnections |
 | 2026-12-27, media, calls and sound ([[Research/Media and Call Plugins]]) | BiggerStreamPreview, BlurNSFW, CallTimer, Dearrow, NotificationVolume |
+| 2026-12-27, commands, code blocks, GIFs ([[Research/Command Plugins]], [[Research/Code Plugins - Shiki]], [[Research/GIF Plugins - Provider]]) | FriendInvites, GifProviderSwitcher, ShikiCodeblocks, SpotifyShareCommands |
 
-**On for the owner (17, read from the settings on 2026-12-27):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, SendTimestamps, Translate, the five media, call and sound plugins, the six profile and server plugins, the ten small ones, the six menu plugins, the eight message plugins and the eight name plugins. The other 6 plugins wait on hooks or Discord's API ([[Vencord Parity]]).
+**On for the owner (17, read from the settings on 2026-12-27):** all but BetterFolders (switched off by the owner on 2026-12-24), CustomRPC, SendTimestamps, Translate, FriendInvites, SpotifyShareCommands, ShikiCodeblocks, GifProviderSwitcher, the five media, call and sound plugins, the six profile and server plugins, the ten small ones, the six menu plugins, the eight message plugins and the eight name plugins. The other 2 plugins (ValidUser, NewGuildSettings) wait on Discord's API ([[Vencord Parity]]).
 
 ## Loop
 ```sh
@@ -41,7 +42,7 @@ A plugin counts as working only once the owner has seen it work in Discord.
 ## How a plugin reaches Discord
 - Core (`crates/vinny`): `Plugin` trait, `Ctx`, options (`Bool`, `Text`, `Multiline`, `Number`, `Select`). `Runtime::set_option` restarts a running plugin.
 - Native host (`crates/loader/src/native.rs`): each `Host` call is either on an own hook or fails with "not on Vinny's own hooks yet" (that plugin then shows as "needs hooks").
-- Plugins in `LIVE` (SilentTyping, CustomRPC, GameActivityToggle, ClearURLs, TextReplace, SendTimestamps, Translate, MessageClickActions, BetterFolders, ShowHiddenChannels, PinDMs, ReviewDB, the nine small ones of 2026-12-24 ([[Research/Easy Ports]]) and a few more) apply changes at once. Others are saved and wait for a restart ("Restart required!").
+- Plugins in `LIVE` (SilentTyping, CustomRPC, GameActivityToggle, ClearURLs, TextReplace, SendTimestamps, Translate, MessageClickActions, BetterFolders, ShowHiddenChannels, PinDMs, ReviewDB, FriendInvites, SpotifyShareCommands, ShikiCodeblocks, GifProviderSwitcher, the nine small ones of 2026-12-24 ([[Research/Easy Ports]]) and a few more) apply changes at once. Others are saved and wait for a restart ("Restart required!").
 - Popup controls by kind: Bool → switch, Text → Discord text box (filled, saved as typed), Select → dropdown, Number → "Not changeable here yet". Big plugins can split their settings into tabs (`tabs_of` in `settings_page.rs`); `@reset` in a tab adds the "Reset everything" row.
 
 ## Sending and editing messages (2026-12-17)

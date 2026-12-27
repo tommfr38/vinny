@@ -122,7 +122,9 @@
   - [x] Six profile and server plugins ([[Research/Profile and Server Plugins]]): built and seen on screen 2026-12-26
   - [x] Five media, call and sound plugins ([[Research/Media and Call Plugins]]): built and seen on screen 2026-12-27
   - [ ] BlurNSFW in a really age-restricted channel (Discord asks for the owner's age there: the owner's to do); NotificationVolume by ear; CallTimer and BiggerStreamPreview in calls with other people
-  - [ ] Next batch: FriendInvites, SpotifyShareCommands, ShikiCodeblocks, GifProviderSwitcher. Last: ValidUser, NewGuildSettings (Discord's API)
+  - [x] FriendInvites, SpotifyShareCommands ([[Research/Command Plugins]]), ShikiCodeblocks ([[Research/Code Plugins - Shiki]]), GifProviderSwitcher ([[Research/GIF Plugins - Provider]]): built and seen on screen 2026-12-27
+  - [ ] `/track` with a song really playing, and as a reply; GIF suggestions while typing
+  - [ ] Last: ValidUser, NewGuildSettings (Discord's API)
   - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
   - [ ] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing
   - [x] The red bar "installation is corrupt": Discord couldn't find its voice program in Vinny.app; the launcher links it now (2026-12-25, [[Code]])

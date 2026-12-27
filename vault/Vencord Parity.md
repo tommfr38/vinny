@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-27:** 69 ported, 63 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's; it runs too.)
+> **As of 2026-12-27:** 69 ported, 67 of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 70th plugin, AccountAge, isn't Vencord's; it runs too.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -51,7 +51,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
-| ✅ Vinny | 69 | ported, in Vinny. 63 run; the other 6 say "doesn't run yet" |
+| ✅ Vinny | 69 | ported, in Vinny. 67 run; the other 2 say "doesn't run yet" |
 | 🔒 Blocked | 82 | needs a hook Vinny doesn't have yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
@@ -111,11 +111,11 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | fixImagesQuality | 🔒 Blocked | Also load the original image in Chat. WARNING: Read the caveats above | needs a hook Vinny doesn't have yet |
 | fixSpotifyEmbeds | 🔒 Blocked | The volume % to set for spotify embeds. Anything above 10% is veeeery loud | needs a hook Vinny doesn't have yet |
 | forceOwnerCrown | ✅ Vinny | Force the owner crown next to usernames even if the server is large. | ported, runs ([[Research/Name Plugins]]) |
-| friendInvites | ✅ Vinny | Create and manage friend invite links via slash commands (/create friend invite, /view fri | ported, doesn't run yet: needs hooks; slash commands + discord-write.send to /users/@me/invites |
+| friendInvites | ✅ Vinny | Create and manage friend invite links via slash commands (/create friend invite, /view fri | ported, runs ([[Research/Command Plugins]]) |
 | fullSearchContext | 🔒 Blocked | Makes the message context menu in message search results have all options you'd expect | needs a hook Vinny doesn't have yet |
 | gameActivityToggle | ✅ Vinny | Button next to mute that turns activity sharing on and off | ported |
 | gifPaste | ✅ Vinny | Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly  | ported, runs ([[Research/Message Plugins]]) |
-| gifProviderSwitcher | ✅ Vinny | The provider to use. You can also change this directly in the GIF picker | ported, doesn't run yet: needs hooks |
+| gifProviderSwitcher | ✅ Vinny | The provider to use. You can also change this directly in the GIF picker | ported, runs ([[Research/GIF Plugins - Provider]]) |
 | greetStickerPicker | 🔒 Blocked | Choose the greet mode | needs a hook Vinny doesn't have yet |
 | hideAttachments | 🔒 Blocked | Hide attachments and embeds for individual messages via hover button | needs a hook Vinny doesn't have yet |
 | ignoreActivities | 🔒 Blocked | Change the mode of the filter list | needs a hook Vinny doesn't have yet |
@@ -183,7 +183,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | sendTimestamps | ✅ Vinny | Replace timestamps in message contents | works natively: typed times, the message bar's calendar button and the Timestamp Picker |
 | serverInfo | ✅ Vinny | Allows you to view info about a server | ported, runs ([[Research/Profile and Server Plugins]]) |
 | serverListIndicators | ✅ Vinny | Mode | works natively (2026-12-22), differences in [[Research/Server List]] |
-| shikiCodeblocks | ✅ Vinny | Brings vscode-style codeblocks into Discord, powered by Shiki | ported, doesn't run yet: needs hooks; (message action opens highlighted code; plugins can't restyle chat) |
+| shikiCodeblocks | ✅ Vinny | Brings vscode-style codeblocks into Discord, powered by Shiki | ported, runs ([[Research/Code Plugins - Shiki]]) |
 | showAllMessageButtons | ✅ Vinny | Always show all message buttons no matter if you are holding the shift key or not. | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
 | showConnections | ✅ Vinny | Icon size (px) | ported, runs ([[Research/Profile and Server Plugins]]) |
 | showHiddenChannels | ✅ Vinny | List channels you can't view, without names (Discord doesn't send them) | works on Vinny's own hooks since 2026-12-24 ([[Research/Show Hidden Channels]]) |
@@ -195,7 +195,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | sortFriendRequests | 🔒 Blocked | Show dates on friend requests | needs a hook Vinny doesn't have yet |
 | spotifyControls | 🔒 Blocked | Show controls on hover | needs a hook Vinny doesn't have yet |
 | spotifyCrack | 🔒 Blocked | Disable Spotify auto-pause | needs a hook Vinny doesn't have yet |
-| spotifyShareCommands | ✅ Vinny | Share your current Spotify track, album or artist via slash command (/track, /album, /arti | ported, doesn't run yet: needs hooks |
+| spotifyShareCommands | ✅ Vinny | Share your current Spotify track, album or artist via slash command (/track, /album, /arti | ported, runs ([[Research/Command Plugins]]) |
 | startupTimings | ⛔ N/A | Adds Startup Timings to the Settings menu | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | stickerPaste | 🔒 Blocked | Makes picking a sticker in the sticker picker insert it into the chatbox instead of instan | needs a hook Vinny doesn't have yet |
 | streamerModeOnStream | 🔒 Blocked | Automatically enables streamer mode when you start streaming in Discord | needs a hook Vinny doesn't have yet |
