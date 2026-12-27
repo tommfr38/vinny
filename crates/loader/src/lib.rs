@@ -32,6 +32,7 @@ mod file_names;
 mod gif_paste;
 mod gif_picker;
 mod gif_provider;
+mod code_blocks;
 mod all_message_buttons;
 mod quick_mention;
 mod name_facts;
@@ -690,6 +691,10 @@ fn install_hooks() {
         Err(e) => log(&format!("commands: plugins add no slash commands: {e}")),
     }
     if let Err(e) = friend_invites::install(&m, slide) { log(&format!("FriendInvites: no requests can be made: {e}")); }
+    match code_blocks::install(&m, slide) {
+        Ok(()) => log("hooked the code blocks' highlighter: ShikiCodeblocks can colour them"),
+        Err(e) => log(&format!("ShikiCodeblocks: code blocks stay as they are: {e}")),
+    }
     match gif_paste::install(&m, slide) {
         Ok(()) => log("hooked the GIF picker's picks: GifPaste can put them in the box"),
         Err(e) => log(&format!("GifPaste: a picked GIF is still sent: {e}")),

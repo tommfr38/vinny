@@ -11,6 +11,7 @@ pub mod drive;
 pub mod drive_queue;
 pub mod menu;
 pub mod plugins;
+pub mod textmate;
 pub mod themes;
 pub mod util;
 
