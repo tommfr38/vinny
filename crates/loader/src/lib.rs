@@ -111,6 +111,7 @@ mod member_permissions;
 mod permissions_dialog;
 mod server_info;
 mod server_info_dialog;
+mod valid_user;
 mod review_api;
 mod review_auth;
 mod connections;
@@ -586,7 +587,7 @@ fn install_hooks() {
     }
     match inject::install(&m, slide) {
         Ok(()) => log("found Discord's own local apply: plugins can hand Discord a MESSAGE_UPDATE"),
-        Err(e) => log(&format!("plugins can't hand Discord events (MessageLogger's Clear Message History keeps removed attachments; DeArrow and ValidUser change nothing): {e}")),
+        Err(e) => log(&format!("plugins can't hand Discord events (MessageLogger's Clear Message History keeps removed attachments; DeArrow changes nothing): {e}")),
     }
     match inject::install_own(&m, slide) {
         Ok(()) => log("hooked Discord's own local apply: plugins rewrite its MESSAGE_UPDATEs (Remove Attachment's answer, …) as the gateway's"),

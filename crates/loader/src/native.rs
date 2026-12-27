@@ -590,7 +590,7 @@ const LIVE: &[&str] = &["SilentTyping", "CustomRPC", "GameActivityToggle", "Clea
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "ValidUser"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1717,6 +1717,7 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("reverse-image-search", crate::picture_menu::set),
     ("copy-emoji-markdown", crate::emoji_menu::set),
     ("view-raw", crate::raw_dialog::set),
+    ("fetch-mentioned-users", crate::valid_user::set),
     ("permissions-viewer", crate::member_permissions::set),
     ("server-info", crate::server_info::set),
     ("view-icons", crate::view_icons::set),
@@ -2449,7 +2450,7 @@ mod tests {
 
     #[test]
     fn the_plugins_that_say_they_work_are_the_ones_that_do() {
-        // Each was seen working in Discord (FriendInvites and SpotifyShareCommands: not yet). A plugin that starts but whose effects this host
+        // Each was seen working in Discord (FriendInvites, SpotifyShareCommands and ValidUser: not yet). A plugin that starts but whose effects this host
         // skips (`apply`) must fail to start instead, so the page never offers it.
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
@@ -2459,7 +2460,7 @@ mod tests {
             "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoTypingAnimation", "NotificationVolume",
             "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "QuickMention", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReverseImageSearch", "ReviewDB",
             "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "TextReplace",
-            "Translate", "TypingIndicator", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ViewIcons", "ViewRaw", "WhoReacted"]);
+            "Translate", "TypingIndicator", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ValidUser", "ViewIcons", "ViewRaw", "WhoReacted"]);
     }
 
     #[test]

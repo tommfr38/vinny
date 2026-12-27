@@ -41,7 +41,7 @@ fn parse(kind: &OptKind, raw: &str) -> Result<Value, String> {
 pub(super) fn status(name: &str, available: bool) -> &'static str {
     match (available, name) {
         (true, _) => "available",
-        (false, "NewGuildSettings" | "ValidUser") => "needs Discord API",
+        (false, "NewGuildSettings") => "needs Discord API",
         _ => "needs hooks",
     }
 }
