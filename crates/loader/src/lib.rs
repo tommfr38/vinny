@@ -30,6 +30,7 @@ mod call_idle;
 mod call_timer;
 mod file_names;
 mod gif_paste;
+mod code_blocks;
 mod all_message_buttons;
 mod quick_mention;
 mod name_facts;
@@ -673,6 +674,10 @@ fn install_hooks() {
     match loading_quotes::install(&m, slide) {
         Ok(()) => log("hooked the loading screen's quote: LoadingQuotes can pick it"),
         Err(e) => log(&format!("LoadingQuotes: the loading screen keeps Discord's quotes: {e}")),
+    }
+    match code_blocks::install(&m, slide) {
+        Ok(()) => log("hooked the code blocks' highlighter: ShikiCodeblocks can colour them"),
+        Err(e) => log(&format!("ShikiCodeblocks: code blocks stay as they are: {e}")),
     }
     match gif_paste::install(&m, slide) {
         Ok(()) => log("hooked the GIF picker's picks: GifPaste can put them in the box"),
