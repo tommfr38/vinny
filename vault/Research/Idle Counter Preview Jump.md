@@ -31,8 +31,10 @@ Stable 2.0.102170, macOS arm64. [V] read in the code, [G] guess. Seen on screen 
 - Check: a long channel, a DM, a thread, a forum post (no arrow).
 
 ## Seen on screen (2026-12-27)
-- CustomIdle at 1 minute: the bar after coming back, X, "Exit idle". Background clicks aren't input to the Mac, so with those the bar comes back at once. The account was on Do Not Disturb, so the idle dot others see wasn't checked.
-- CharacterCounter: plain and yellow (over half), and a selection ("1/2111/4000"). Orange and red weren't reached.
+- CustomIdle at 1 minute: the bar after coming back, X, "Exit idle". Background clicks aren't input to the Mac, so with those the bar comes back at once. The account was on Do Not Disturb, so the idle dot others see was left to the owner.
+- CharacterCounter: plain and yellow (over half), and a selection ("1/2111/4000"). Orange and red were left to the owner.
 - PreviewMessage: a text, and a PNG waiting to be sent.
-- JumpToTop: the arrow, its tooltip, and the jump to the first message, in a group only.
+- JumpToTop: the arrow, its tooltip, and the jump to the first message, in a group.
 - All off again while Discord ran: nothing of them stayed.
+- Tested by the owner afterwards, all work: CustomIdle with the status on Online, CharacterCounter's orange and red, JumpToTop in a server channel and a thread.
+- Not seen: a GIF or JPEG in PreviewMessage.

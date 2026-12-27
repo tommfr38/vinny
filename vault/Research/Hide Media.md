@@ -21,4 +21,4 @@ Stable 2.0.102170, offsets without the vmaddr. Read in the code and checked in t
 ## Seen on screen (2026-12-27)
 - A sent picture; attachment, embed and components, and a forward of them, in sample messages that existed on this computer only.
 - Show Media, off and on while Discord runs, and the list after a restart.
-- Not seen: a sticker being hidden.
+- Tested by the owner afterwards, works: hiding a sticker.
