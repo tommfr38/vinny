@@ -8,6 +8,8 @@
 //!   does nothing. It runs more than once per send, so it has no effects.
 //! - [`SUBMIT`] is where an action is carried out. For Vinny's commands that don't send, the hook
 //!   answers instead: a message only you see (Clyde), or a request.
+//! - [`LOOKUP`] finds the built-in command a picked row names, by the string "-<id>". Each of
+//!   Vinny's commands has an id Discord's table does not use, and the hook answers for those.
 //!
 //! D15: no text, name or id is logged.
 
@@ -29,16 +31,22 @@ const SUBMIT: Range = (0x3c6ed94, 0x3c6f410, 0xb51bd7d8dceb8a9f);
 const SESSION: Range = (0x3d06ea0, 0x3d06f2c, 0xb58bd51cf4b4fd59);
 const CLIENT_REF: Range = (0x9567018, 0x9567020, 0x71e0d9b63650a972);
 const CLEAR: Range = (0x3acef88, 0x3acefbc, 0x7f60cd4492935005);
-const GUARDS: [Range; 6] = [LIST, CLASSIFY, SUBMIT, SESSION, CLIENT_REF, CLEAR];
+/// `(x8: out, a, "-<id>", len, e, f)`: the built-in command of an id, -1 in `out` for none.
+const LOOKUP: Range = (0xe1204d0, 0xe1206e8, 0x21d17959351658b3);
+/// `(x8: out, a, record, e, f)`: a table record as a command. [`LOOKUP`] ends in this call.
+const CONVERT: Range = (0xe04d100, 0xe04d720, 0xcd9acd3e6fb5f1a6);
+const GUARDS: [Range; 8] = [LIST, CLASSIFY, SUBMIT, SESSION, CLIENT_REF, CLEAR, LOOKUP, CONVERT];
 /// The built-in table (17 records of 0x58 bytes).
 const TABLE: u64 = 0x1a8086b8;
-/// `/shrug`'s flags: no permissions, a plain text command.
-const FLAGS: u64 = 0x101;
+/// The flags word: byte 0 as `/shrug`'s (a plain text command), byte 1 the command's id.
+const FLAGS: u64 = 0x1;
+/// Discord's table uses ids 1-7 and 0xa-0x12. Its lookup answers "no command" above that.
+const FIRST_ID: u8 = 0x80;
 /// An option that is a string: optional.
 const OPTIONAL_STRING: u64 = 0x3_0000_0000;
 const ELEMENT: usize = 0xa0;
 
-struct Command { tag: u32, name: &'static str, params: Vec<&'static str>, record: [u64; 11] }
+struct Command { tag: u32, id: u8, name: &'static str, params: Vec<&'static str>, record: &'static [u64; 11] }
 static COMMANDS: Mutex<Vec<(u32, Command)>> = Mutex::new(Vec::new());
 static BASE: AtomicU64 = AtomicU64::new(0);
 
@@ -59,7 +67,18 @@ fn keep(s: &str) -> &'static str {
     new
 }
 
-fn record(name: &'static str, description: &'static str, params: &[(&'static str, &'static str, bool)]) -> [u64; 11] {
+/// The id of the command called `name`, the same each time it is added.
+fn id_of(name: &'static str) -> Option<u8> {
+    static NAMES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    let at = names.iter().position(|n| *n == name).unwrap_or_else(|| {
+        names.push(name);
+        names.len() - 1
+    });
+    u8::try_from(at).ok().and_then(|at| at.checked_add(FIRST_ID))
+}
+
+fn record(id: u8, name: &'static str, description: &'static str, params: &[(&'static str, &'static str, bool)]) -> [u64; 11] {
     let text = |s: &str| [s.as_ptr() as u64, s.len() as u64];
     let options: Vec<[u64; 11]> = params.iter().map(|(n, d, required)| {
         let ([np, nl], [dp, dl]) = (text(n), text(d));
@@ -69,18 +88,72 @@ fn record(name: &'static str, description: &'static str, params: &[(&'static str
     let options = if count == 0 { 8 } else { Box::leak(options.into_boxed_slice()).as_ptr() as u64 };
     let ([np, nl], [dp, dl]) = (text(name), text(description));
     // No translation has the description as its key, so Discord shows the description itself.
-    [0, 0, np, nl, dp, dl, dp, dl, options, count, FLAGS]
+    [0, 0, np, nl, dp, dl, dp, dl, options, count, FLAGS | u64::from(id) << 8]
 }
 
 /// Adds the command of `handle`; the plugins' runtime knows it by `tag`.
 pub fn add(handle: u32, tag: u32, name: &str, description: &str, params: &[Param]) {
     let (name, description) = (keep(name), keep(description));
     let params: Vec<_> = params.iter().map(|p| (keep(p.name), keep(p.description), p.required)).collect();
-    let command = Command { tag, name, params: params.iter().map(|p| p.0).collect(), record: record(name, description, &params) };
+    // A command without an id of its own would be picked as some other command: not listed.
+    let Some(id) = id_of(name) else { return };
+    let record = Box::leak(Box::new(record(id, name, description, &params)));
+    let command = Command { tag, id, name, params: params.iter().map(|p| p.0).collect(), record };
     commands().push((handle, command));
 }
 
 pub fn remove(handle: u32) { commands().retain(|(h, _)| *h != handle); }
+
+/// Vinny's record for Discord's id string, or null.
+extern "C" fn ours(id: *const u8, len: usize) -> *const [u64; 11] {
+    if !(2..=4).contains(&len) { return std::ptr::null(); }
+    // SAFETY: the id string Discord hands its own lookup.
+    let text = unsafe { std::slice::from_raw_parts(id, len) };
+    let Some(id) = text.strip_prefix(b"-").and_then(|d| std::str::from_utf8(d).ok()?.parse::<u8>().ok()) else { return std::ptr::null() };
+    commands().iter().find(|c| c.1.id == id).map_or(std::ptr::null(), |c| c.1.record)
+}
+
+static LOOKUP_WAS: AtomicU64 = AtomicU64::new(0);
+static CONVERT_AT: AtomicU64 = AtomicU64::new(0);
+
+/// In place of [`LOOKUP`]. Assembly, because the result is written through x8 and its size is
+/// Discord's business: every register is left as it came, and the end is a jump.
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+unsafe extern "C" fn lookup() {
+    std::arch::naked_asm!(
+        "stp x29, x30, [sp, #-0x50]!",
+        "mov x29, sp",
+        "stp x0, x1, [sp, #0x10]",
+        "stp x2, x3, [sp, #0x20]",
+        "stp x4, x5, [sp, #0x30]",
+        "str x8, [sp, #0x40]",
+        "mov x0, x2",
+        "mov x1, x3",
+        "bl {ours}",
+        "mov x9, x0",
+        "ldp x0, x1, [sp, #0x10]",
+        "ldp x2, x3, [sp, #0x20]",
+        "ldp x4, x5, [sp, #0x30]",
+        "ldr x8, [sp, #0x40]",
+        "ldp x29, x30, [sp], #0x50",
+        "cbnz x9, 2f",
+        "adrp x16, {was}@PAGE",
+        "ldr x16, [x16, {was}@PAGEOFF]",
+        "br x16",
+        // Ours: convert(out, a, record, e, f).
+        "2:",
+        "mov x1, x9",
+        "mov x2, x4",
+        "mov x3, x5",
+        "adrp x16, {convert}@PAGE",
+        "ldr x16, [x16, {convert}@PAGEOFF]",
+        "br x16",
+        ours = sym ours,
+        was = sym LOOKUP_WAS,
+        convert = sym CONVERT_AT,
+    )
+}
 
 /// The command `text` (without its "/") names, the longest name first, and its arguments as
 /// JSON: what follows goes to the first option.
@@ -134,7 +207,7 @@ unsafe extern "C-unwind" fn list(closure: *const [u64; 10]) -> [u64; 3] {
     let theirs = unsafe { was(closure) };
     // Only the whole built-in table is added to.
     if ours[0] != BASE.load(Ordering::Acquire) + TABLE { return theirs; }
-    let records: Vec<[u64; 11]> = commands().iter().map(|c| c.1.record).collect();
+    let records: Vec<[u64; 11]> = commands().iter().map(|c| *c.1.record).collect();
     if records.is_empty() { return theirs; }
     ours[0] = records.as_ptr() as u64;
     ours[1] = ours[0] + (records.len() * 0x58) as u64;
@@ -245,20 +318,22 @@ fn clyde(me: u64, channel: u64, text: &str) {
     if let Err(why) = crate::inject::enqueue(Some(me), "MESSAGE_CREATE", &message) { crate::log(&format!("commands: no reply shown: {why}")); }
 }
 
-/// Hooks the three functions, if this is the build Vinny knows.
+/// Hooks the four functions, if this is the build Vinny knows.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     if let Some(r) = GUARDS.into_iter().find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
         return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", r.0));
     }
     let base = m.text_base + slide;
     BASE.store(base, Ordering::Release);
-    let hooks: [(Range, usize, &AtomicU64); 3] = [
+    CONVERT_AT.store(base + CONVERT.0, Ordering::Release);
+    let hooks: [(Range, usize, &AtomicU64); 4] = [
         (LIST, list as *const () as usize, &LIST_WAS),
         (CLASSIFY, classify as *const () as usize, &CLASSIFY_WAS),
         (SUBMIT, submit as *const () as usize, &SUBMIT_WAS),
+        (LOOKUP, lookup as *const () as usize, &LOOKUP_WAS),
     ];
     for (r, ..) in hooks { vinny_hook::points::hookable(m, m.text_base + r.0)?; }
-    // Submit and classify before the list: a listed command must not be sent as text.
+    // The list last: a listed command must be findable, and must not be sent as text.
     for (r, to, was) in hooks.into_iter().rev() {
         // SAFETY: the hash says this is the function `to` replaces, with its arguments.
         let hook = unsafe { vinny_hook::inline::install((base + r.0) as usize, to)? };
@@ -284,6 +359,43 @@ mod tests {
         assert_eq!(parse("zzshared"), None);
         for h in [9001, 9002, 9003] { remove(h); }
         assert_eq!(parse("zzshare"), None);
+    }
+
+    #[test]
+    fn each_command_has_an_id_of_its_own_and_the_lookup_answers_only_for_those() {
+        add(9011, 1, "zzid one", "d", &[]);
+        add(9012, 2, "zzid two", "d", &[]);
+        let id = |h| commands().iter().find(|c| c.0 == h).unwrap().1.id;
+        let (one, two) = (id(9011), id(9012));
+        assert!(one >= FIRST_ID && two >= FIRST_ID && one != two);
+        let find = |s: String| ours(s.as_ptr(), s.len());
+        let record = find(format!("-{two}"));
+        assert_eq!(unsafe { (*record)[10] }, FLAGS | u64::from(two) << 8);
+        // /shrug's id, an application command's and junk go to Discord's own lookup.
+        for other in ["-1", "1", "-", "-999", "123456789012345678", "-x"] { assert!(find(other.into()).is_null(), "{other}"); }
+        remove(9011);
+        remove(9012);
+        assert!(find(format!("-{two}")).is_null());
+        add(9012, 2, "zzid two", "d", &[]);
+        assert_eq!(id(9012), two);
+        remove(9012);
+    }
+
+    #[cfg(target_arch = "aarch64")]
+    #[test]
+    fn the_hook_passes_on_what_it_was_given() {
+        /// What Discord's lookup (arguments x0-x5) or converter (x0-x3) would get, through x8.
+        extern "C" fn was(a: u64, b: u64, _: u64, _: u64, e: u64, f: u64) -> [u64; 4] { [a, b, e, f] }
+        extern "C" fn convert(a: u64, record: *const [u64; 11], e: u64, f: u64) -> [u64; 4] { [a, unsafe { (*record)[10] }, e, f] }
+        LOOKUP_WAS.store(was as *const () as u64, Ordering::Release);
+        CONVERT_AT.store(convert as *const () as u64, Ordering::Release);
+        add(9021, 1, "zzhook", "d", &[]);
+        let id = commands().iter().find(|c| c.0 == 9021).unwrap().1.id;
+        let call: extern "C" fn(u64, u64, *const u8, usize, u64, u64) -> [u64; 4] = unsafe { std::mem::transmute(lookup as *const ()) };
+        let (theirs, mine) = ("-1", format!("-{id}"));
+        assert_eq!(call(10, 11, theirs.as_ptr(), theirs.len(), 14, 15), [10, 11, 14, 15]);
+        assert_eq!(call(10, 11, mine.as_ptr(), mine.len(), 14, 15), [10, FLAGS | u64::from(id) << 8, 14, 15]);
+        remove(9021);
     }
 
     #[test]
