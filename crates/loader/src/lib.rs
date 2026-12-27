@@ -27,6 +27,7 @@ mod link_stickers;
 mod link_transform;
 mod loading_quotes;
 mod call_idle;
+mod custom_idle;
 mod call_timer;
 mod file_names;
 mod gif_paste;
@@ -711,6 +712,10 @@ fn install_hooks() {
     match call_idle::install(&m, slide) {
         Ok(()) => log("hooked the idle timers of calls: DisableCallIdle can hold them"),
         Err(e) => log(&format!("DisableCallIdle: Discord still ends idle calls: {e}")),
+    }
+    match custom_idle::install(&m, slide) {
+        Ok(()) => log("hooked your idle state and its timer: CustomIdle can change them"),
+        Err(e) => log(&format!("CustomIdle: Discord's own 10 minutes stay: {e}")),
     }
     match call_timer::install(&m, slide) {
         Ok(()) => log("hooked the voice panel and the cards of people in voice: CallTimer can show its times"),

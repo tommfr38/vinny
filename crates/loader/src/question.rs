@@ -368,6 +368,8 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     };
     let element = unsafe { original(state, cx, window) };
     drop(drawing);
+    // CustomIdle's "Welcome back" bar, above the window's content.
+    let element = unsafe { crate::custom_idle::with_notice(element) };
     let question = match shown { Some(Some(q)) => Some(q), _ => None };
     // FakeNitro's Drive popup and the chip of files waiting for a message (`drive_upload.rs`).
     let drive = ids.filter(|_| crate::drive_upload::draws_in(window)).map(|(app, _)| app);

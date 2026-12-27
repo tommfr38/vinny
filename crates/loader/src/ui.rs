@@ -832,6 +832,7 @@ unsafe impl Sync for VTable {}
 unsafe extern "C" fn nothing_to_drop(_: *mut u8) {}
 /// Arguments after `this` are gpui's (event, window, app).
 unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
+    if crate::custom_idle::owns(*this) { return crate::custom_idle::clicked(*this, a2, a3); }
     if crate::question::owns(*this) { return crate::question::clicked(*this, a2, a3); }
     if crate::drive_upload::owns(*this) { return crate::drive_upload::clicked(*this, a2, a3); }
     if crate::timestamp_picker::owns(*this) { return crate::timestamp_picker::clicked(*this, a2, a3); }
@@ -880,6 +881,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
     // Once per press: on the way back up (phase 0, "bubble"), and only if the
     // mouse is on this box.
     if phase as u8 == 0 && hovered(hitbox, window) {
+        if crate::custom_idle::owns(*data) { return crate::custom_idle::clicked(*data, window, app); }
         if crate::question::owns(*data) { return crate::question::clicked(*data, window, app); }
         if crate::drive_upload::owns(*data) { return crate::drive_upload::clicked(*data, window, app); }
         if crate::timestamp_picker::owns(*data) { return crate::timestamp_picker::clicked(*data, window, app); }
