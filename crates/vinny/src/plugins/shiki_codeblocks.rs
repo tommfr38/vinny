@@ -90,19 +90,22 @@ const WIDEST: usize = 80;
 pub enum Discords { Never, Secondary, Primary, Always }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Settings { pub discords: Discords, pub theme: String }
+pub struct Settings { pub discords: Discords, pub opacity: u8, pub theme: String }
 
-/// The options as one tweak: `shiki:<tryDiscordHighlighter>:<theme's address>`.
+/// The options as one tweak: `shiki:<tryDiscordHighlighter>:<bgOpacity>:<theme's address>`.
 fn tweak(cfg: &Config) -> String {
     let custom = cfg.str("customTheme").trim();
     let theme = if custom_is_usable(custom) { custom.to_string() } else { theme_url(cfg.str("theme")) };
-    format!("shiki:{}:{theme}", cfg.str("tryDiscordHighlighter"))
+    let opacity = cfg.num("bgOpacity").clamp(0.0, 100.0).round() as u8;
+    format!("shiki:{}:{opacity}:{theme}", cfg.str("tryDiscordHighlighter"))
 }
 
 pub fn settings(id: &str) -> Option<Settings> {
-    let (mode, theme) = id.strip_prefix("shiki:")?.split_once(':')?;
+    let (mode, rest) = id.strip_prefix("shiki:")?.split_once(':')?;
+    let (opacity, theme) = rest.split_once(':')?;
+    let opacity = opacity.parse::<u8>().ok()?.min(100);
     let discords = match mode { "NEVER" => Discords::Never, "PRIMARY" => Discords::Primary, "ALWAYS" => Discords::Always, _ => Discords::Secondary };
-    Some(Settings { discords, theme: theme.to_string() })
+    Some(Settings { discords, opacity, theme: theme.to_string() })
 }
 
 /// Vencord takes a link to a `.json` file; Vinny only over https.
@@ -146,18 +149,18 @@ pub fn resolve<'a>(languages: &'a [Language], tag: &str) -> Option<&'a Language>
 
 /// The text Discord is to show in a block, and the look of each part of it.
 #[derive(Debug, PartialEq)]
-pub struct Block { pub text: String, pub runs: Vec<(usize, usize, Style)>, pub background: Rgb }
+pub struct Block { pub text: String, pub runs: Vec<(usize, usize, Style)>, pub background: Rgb, pub alpha: u8, pub foreground: Rgb }
 
 /// The title (the language's name, if Shiki knows it), then each line behind its number.
 /// `spans`: per line, `None` for a language there is no grammar for.
-pub fn block(title: Option<&str>, code: &str, spans: Option<&[Vec<Span>]>, theme: &Theme) -> Block {
+pub fn block(title: Option<&str>, code: &str, spans: Option<&[Vec<Span>]>, theme: &Theme, opacity: u8) -> Block {
     let lines: Vec<&str> = code.split('\n').collect();
     let digits = lines.len().to_string().len();
     let columns = |s: &str| s.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum::<usize>();
     let prefix = digits + 3;
     let width = lines.iter().map(|l| prefix + columns(l)).chain(title.map(|t| 1 + columns(t))).max().unwrap_or(0).min(WIDEST) + 1;
     let plain = Style { color: theme.fg, ..Default::default() };
-    let mut out = Block { text: String::new(), runs: Vec::new(), background: theme.bg };
+    let mut out = Block { text: String::new(), runs: Vec::new(), background: theme.bg, alpha: (u16::from(opacity.min(100)) * 255 / 100) as u8, foreground: theme.fg };
     let put = |out: &mut Block, text: &str, style: Style| {
         if text.is_empty() { return; }
         let start = out.text.len();
@@ -201,6 +204,7 @@ impl Plugin for ShikiCodeblocks {
                 options: &[("NEVER", "Never"), ("SECONDARY", "Prefer Shiki instead of Discord's highlighter"), ("PRIMARY", "Prefer Discord's highlighter instead of Shiki"), ("ALWAYS", "Always")],
                 default: "SECONDARY",
             } },
+            Opt { key: "bgOpacity", title: "Background opacity", description: "Background opacity, 0 to 100", kind: OptKind::Number(100.0) },
         ]
     }
     fn start(&mut self, ctx: &mut Ctx) -> Result<(), String> {
@@ -217,7 +221,7 @@ mod tests {
     fn options_become_the_tweak() {
         let saved = |v: Value| Config::new(&ShikiCodeblocks.options(), Some(&v));
         let got = settings(&tweak(&saved(serde_json::json!({})))).unwrap();
-        assert_eq!((got.discords, got.theme), (Discords::Secondary, theme_url("dark-plus")));
+        assert_eq!((got.discords, got.opacity, got.theme), (Discords::Secondary, 100, theme_url("dark-plus")));
         let got = settings(&tweak(&saved(serde_json::json!({"theme": "nord", "customTheme": " https://a.b/t.json ", "tryDiscordHighlighter": "ALWAYS"})))).unwrap();
         assert_eq!((got.discords, got.theme.as_str()), (Discords::Always, "https://a.b/t.json"));
         for bad in ["http://a.b/t.json", "https://a.b/t.txt", "file:///etc/x.json"] {
@@ -241,11 +245,11 @@ mod tests {
         let theme = Theme::parse(r##"{"tokenColors":[],"colors":{"editor.background":"#000000","editor.foreground":"#cccccc"}}"##).unwrap();
         let red = Style { color: [255, 0, 0], ..Default::default() };
         let spans = vec![vec![Span { start: 0, end: 2, style: red }], vec![]];
-        let got = block(Some("Rust"), "fn\n", Some(&spans), &theme);
+        let got = block(Some("Rust"), "fn\n", Some(&spans), &theme, 100);
         assert_eq!(got.text, " Rust  \n 1  fn \n 2     ");
         assert!(got.runs.iter().any(|r| r.2 == red && &got.text[r.0..r.1] == "fn"));
         assert!(got.runs.iter().all(|r| r.0 < r.1 && got.text.get(r.0..r.1).is_some_and(|t| !t.contains('\n'))));
-        let plain = block(None, "é x", None, &theme);
+        let plain = block(None, "é x", None, &theme, 100);
         assert_eq!(plain.text, " 1  é x ");
     }
 }
