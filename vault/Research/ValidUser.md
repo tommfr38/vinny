@@ -20,7 +20,8 @@
 
 ## Seen on screen, 2026-12-27
 - A real message with the example id from Discord's documentation (its answer was not traced): stays "@unknown-user", no crash, no second request.
-- A message mentioning people you share a server with can't be made by sending one: Discord's server puts pinged users into the message, so they are known at once. The test changed Vinny's own message locally (temporary code, removed) to mention three owners not loaded, and asked for them as members of their own servers. The lookup of the message's server (`server_of`) was seen giving servers, but the two were not seen together on a real message.
+- A message mentioning people you share a server with can't be made by sending one: Discord's server puts pinged users into the message, so they are known at once. The test changed Vinny's own message locally (temporary code, removed) to mention three owners not loaded, and asked for them as members of their own servers. The lookup of the message's server (`server_of`) was seen giving servers, but Claude did not see the two together on a real message.
+- **A real message: tested by the owner, works** (reported 2026-12-27): hovering it turned "@unknown-user" into a name.
 
 ## Differences from Vencord
 - Also asks for the people as members of the message's server; Vencord doesn't.

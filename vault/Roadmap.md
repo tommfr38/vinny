@@ -70,7 +70,7 @@
   - [x] Patch Helper: Save Draft Table (moved functions, re-hashed checks, review list, diff against a known table)
   - [ ] Sign tables and download them through the updater (release plan step 1, second half)
   - [x] Text boxes can be filled with a value (`replace_text_in_range`), so settings open with what's saved
-- [ ] Step 4b · NewGuildSettings saves the chosen preferences through Discord's own code (seen from the menu, 2026-12-27). Left: see it on a real join, which needs the owner (CAPTCHA).
+- [x] Step 4b · NewGuildSettings saves the chosen preferences through Discord's own code (seen from the menu, and on a real join by the owner, 2026-12-27).
 - [x] Step 4c · Message-send plugins: hooks on sending and on saving an edit (2026-12-17). ClearURLs, TextReplace, Unindent, SendTimestamps and FakeNitro (emoji) seen working: [[Log/2026-12-17]]
   - [x] FakeNitro: emoji you can't use offered in the picker, edit-box picker, autocomplete and `:name:`; reactions, status and poll pickers stay locked as in Vencord (2026-12-18, [[Log/2026-12-18]])
   - [x] FakeNitro: stickers (sticker bypass, `stickerSize`): picker offers every sticker, links for PNG/GIF/Lottie, animated ones as a GIF file in the same message (2026-12-18, [[Log/2026-12-18]])
