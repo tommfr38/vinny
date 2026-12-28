@@ -41,8 +41,8 @@ const COPY_ID: Range = (0xe07014, 0xe07138, 0xc0eb3c99ddc14d43);
 const OPEN_MENU: Range = (0xe24670, 0xe247a4, 0x4bcacdfe38c4c187);
 /// `(&label, _, _, server, role) -> item` (x8): "Open in Server Settings" of a role mention's menu.
 const SETTINGS_ITEM: Range = (0x4fb9c7c, 0x4fb9d04, 0xeaab1920e1cc3b88);
-/// `(&mut Workspace, server, 1, role, &anchor, side, window, &mut Context, x, y)`: the popout with a
-/// role's members.
+/// `(&mut Workspace, channel, 1, role, &anchor, side, window, &mut Context, x, y)`: the popout with a
+/// role's members, in the server of that channel.
 const POPOUT: Range = (0x3c2dc54, 0x3c2e054, 0x18af46ef2bfa3f5e);
 /// gpui: adds a listener to a box's list; whether the mouse is on a hitbox (`message_click.rs`).
 const LISTEN: Range = (0xdc10738, 0xdc107b4, 0xd02d2da183d6b4ea);
@@ -98,7 +98,7 @@ fn on() -> bool { ON.load(Ordering::Relaxed) }
 // ------------------------------------------------------------------ what a role's menu has
 
 #[derive(Clone, Debug, Default)]
-struct Facts { server: u64, colour: u32, icon: Option<String>, may_edit: bool }
+struct Facts { server: u64, channel: Option<u64>, colour: u32, icon: Option<String>, may_edit: bool }
 
 fn facts(role: u64, me: Option<u64>) -> Option<Facts> {
     let server = crate::raw_data::read(&Of::ServerOfRole(role), me)?;
@@ -107,7 +107,8 @@ fn facts(role: u64, me: Option<u64>) -> Option<Facts> {
     let (_, owner, roles) = crate::member_permissions::server(&server)?;
     let found = roles.iter().find(|r| r.id == role)?;
     let mine = me.and_then(|me| crate::member_permissions::member(id, me, Some(me))).map(|m| m.roles).unwrap_or_default();
-    Some(Facts { server: id, colour: found.colour, icon: found.icon.clone(), may_edit: may_edit_roles(me == Some(owner), id, &roles, &mine) })
+    let channel = crate::member_count::first_channel(me.unwrap_or(0), id);
+    Some(Facts { server: id, channel, colour: found.colour, icon: found.icon.clone(), may_edit: may_edit_roles(me == Some(owner), id, &roles, &mine) })
 }
 
 /// Read on a thread of Vinny's own: `None` if Discord's cache is busy for longer than a menu may wait.
@@ -141,7 +142,9 @@ fn lines(role: u64, f: &Facts, at: [f32; 2]) -> (Vec<Line>, Vec<Line>) {
             if !unsafe { crate::image_viewer::open(window, app, &url, &url, 128, Some(128)) } { crate::log("BetterRoleContext: Discord's media viewer didn't open"); }
         }));
     }
-    after.push(item("vc-view-role-members", "View Role Members", Some(icons::INFO), move |window, _| members(server, role, window, at)));
+    if let Some(channel) = f.channel {
+        after.push(item("vc-view-role-members", "View Role Members", Some(icons::INFO), move |window, app| members(channel, role, window, app, at)));
+    }
     (before, after)
 }
 
@@ -159,16 +162,19 @@ fn settings_item(server: u64, role: u64) -> [u64; 0x220 / 8] {
     out
 }
 
-/// Discord's popout, from a line's click: only from a menu that gave its Workspace.
-fn members(server: u64, role: u64, window: u64, at: [f32; 2]) {
-    let at_code = POPOUT_AT.load(Ordering::Acquire) as usize;
-    let Some((workspace, cx)) = crate::menus::clicked_in() else { return crate::log("BetterRoleContext: the menu gave no window; no popout") };
-    if at_code == 0 { return; }
-    type Open = unsafe extern "C-unwind" fn(u64, u64, u64, u64, *const [u32; 5], u64, u64, u64, f32, f32);
-    let anchor = [0u32; 5];
-    // SAFETY: `POPOUT` by its hash, with what a role mention's click gives it; a click's Workspace
-    // and Context, as that has.
-    unsafe { std::mem::transmute::<usize, Open>(at_code)(workspace, server, 1, role, &anchor, 3, window, cx, at[0], at[1]) };
+/// Discord's popout, once the menu has closed: opened from the click itself, it goes with the menu.
+fn members(channel: u64, role: u64, window: u64, app: u64, at: [f32; 2]) {
+    crate::send_wait::on_main_after(Duration::from_millis(100), Box::new(move || {
+        let at_code = POPOUT_AT.load(Ordering::Acquire) as usize;
+        if at_code == 0 || !on() { return; }
+        type Open = unsafe extern "C-unwind" fn(u64, u64, u64, u64, *const [u32; 5], u64, u64, *const [u64; 5], f32, f32);
+        let anchor = [0u32; 5];
+        // SAFETY: on the main queue; `POPOUT` by its hash, with what a role mention's click gives it.
+        let done = unsafe { crate::question::with_root(window, app, &mut |workspace, cx| {
+            std::mem::transmute::<usize, Open>(at_code)(workspace, channel, 1, role, &anchor, 3, window, cx, at[0], at[1]);
+        }) };
+        if let Err(why) = done { crate::log(&format!("BetterRoleContext: no popout: {why}")); }
+    }));
 }
 
 // ------------------------------------------------------------------ profiles

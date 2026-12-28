@@ -319,6 +319,12 @@ unsafe fn default_channel(cache: u64, server: u64) -> Option<u64> { unsafe {
     (has & 1 == 1).then_some(channel)
 } }
 
+/// The channel Discord opens a server with, for an account. Called on a thread of Vinny's.
+pub(crate) fn first_channel(account: u64, server: u64) -> Option<u64> {
+    // SAFETY: the functions are those `install` checked; `of_account` holds the client.
+    HOOKED.load(Ordering::Relaxed).then(|| of_account(account, |client| unsafe { locked(client, |cache| default_channel(cache, server)) }.flatten())).flatten()
+}
+
 /// How many are in the server's voice channels you can view.
 unsafe fn in_voice(cache: u64, server: u64) -> usize { unsafe {
     let Some(end) = entries(cache + SERVERS, SERVER_SIZE).find(|e| at::<u64>(e - SERVER_SIZE) == server) else { return 0 };

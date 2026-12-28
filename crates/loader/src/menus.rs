@@ -688,21 +688,12 @@ pub(crate) mod icons {
 
 unsafe extern "C" fn drop_act(at: *mut Act) { let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { std::ptr::drop_in_place(at) })); }
 unsafe extern "C" fn drop_lines(at: *mut Vec<Line>) { let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { std::ptr::drop_in_place(at) })); }
-thread_local! {
-    static CLICKED_IN: std::cell::Cell<Option<(u64, u64)>> = const { std::cell::Cell::new(None) };
-}
-/// While a line's [`Act`] runs from an ordinary menu: the Workspace and its Context.
-pub(crate) fn clicked_in() -> Option<(u64, u64)> { CLICKED_IN.get() }
-
 /// A menu item's click handler: (closure, &mut Workspace, window, &mut Context), as "Leave Group"'s
 /// takes them: the Context starts with the App.
-unsafe extern "C-unwind" fn acted(act: *const Act, workspace: u64, window: u64, cx: *const u64) -> bool {
+unsafe extern "C-unwind" fn acted(act: *const Act, _: u64, window: u64, cx: *const u64) -> bool {
     // The menu, and this closure with it, can go while it runs.
     let (act, app) = unsafe { ((*act).clone(), *cx) };
-    CLICKED_IN.set(Some((workspace, cx as u64)));
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act(window, app))).is_ok();
-    CLICKED_IN.set(None);
-    done
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act(window, app))).is_ok()
 }
 /// The same for an item without a view: (closure, window, app).
 unsafe extern "C-unwind" fn acted_viewless(act: *const Act, window: u64, app: u64) {
