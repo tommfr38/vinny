@@ -152,6 +152,7 @@ mod no_masked_url_paste;
 mod super_reactions;
 mod account_panel;
 mod sort_friend_requests;
+mod volume_booster;
 mod press;
 mod valid_reply;
 mod valid_user;
@@ -886,6 +887,10 @@ fn install_hooks() {
     match sort_friend_requests::install(&m, slide) {
         Ok(()) => log("hooked the friends page's Pending tab: SortFriendRequests can sort it"),
         Err(e) => log(&format!("SortFriendRequests does nothing: {e}")),
+    }
+    match volume_booster::install(&m, slide) {
+        Ok(()) => log("hooked the volumes of people and streams: VolumeBooster can raise them past 200%"),
+        Err(e) => log(&format!("VolumeBooster: volumes end at Discord's 200%: {e}")),
     }
     match super_reactions::install(&m, slide) {
         Ok(()) => log("hooked the emoji picker and super reaction effects: SuperReactionTweaks can change them"),
