@@ -114,7 +114,7 @@ extern "C" fn before(_: u64, regs: *const [u64; 9]) {
             is_image(media).then(|| address(r[2])).flatten().map(|src| (r[8], src))
         });
         VIEWER.set(asked.flatten());
-        ZOOM.set(word(r[1]).and_then(|rc| rc.checked_add(COUNTS)).filter(|&media| is_image(media)).map(|_| r[8]));
+        ZOOM.set(word(r[1]).and_then(|rc| rc.checked_add(COUNTS)).filter(|&media| crate::image_zoom::has_lens(media)).map(|_| r[8]));
         // After the image's address was read: ViewIcons, for a picture it opened.
         if let Some(media) = word(r[1]).and_then(|rc| rc.checked_add(COUNTS)) { unsafe { crate::image_viewer::link(media, r[2]) } }
     });

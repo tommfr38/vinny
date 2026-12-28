@@ -6,8 +6,8 @@
 //! in the window. From the press on, an AppKit monitor has the mouse and the wheel, and the lens is
 //! a view of its own over Discord's: Discord draws nothing while the lens moves.
 //!
-//! The picture in the lens is loaded in its own size while the viewer is open. An animated one
-//! follows the frames Discord paints.
+//! The picture in the lens is loaded in its own size while the viewer is open. What moves (a GIF
+//! file, or a GIF that is a video) comes from Discord instead: each frame as it is painted.
 //!
 //! D15: addresses are never logged.
 
@@ -42,6 +42,8 @@ const MEDIA_BOX: Range = (0x4a2c910, 0x4a2dc48, 0x5a335f41720401d1);
 /// `Window::paint_image(&mut Window, &bounds, &image bounds, &corners, Arc<RenderImage>, frame,
 /// grayscale)`. Hooked.
 const PAINT_IMAGE: Range = (0xaa007c0, 0xaa01480, 0xad6b0e49636d2f91);
+/// `paint_surface(&mut Window, &bounds, &source)`: a video's frame. Hooked.
+const PAINT_SURFACE: Range = (0xa9dc040, 0xa9dc814, 0x92b0007325dd618c);
 /// `(&Viewer) -> &Media`: the one on screen. Read as [`current`] does.
 const CURRENT: Range = (0x49cc608, 0x49cc650, 0xf728ec58f8033d17);
 /// What the box multiplies its numbers with: Discord's zoom, by its thread-local's key.
@@ -98,17 +100,17 @@ fn current(viewer: u64) -> Option<u64> {
     (index < count).then(|| list.checked_add(index.checked_mul(MEDIA)?)).flatten()
 }
 
-/// Where the lens gets its picture: `None` for a video, and for what isn't on Discord's servers.
-fn picture_of(media: u64) -> Option<String> {
-    // shortcut: a GIF that Discord plays as a video (2) has no lens, until it is known on screen how its frames are painted.
-    if safe_read(media + MEDIA_FORM, 1)?[0] != 0 { return None; }
+/// Whether the picture gets a lens: every image, and every GIF played as a video. Vencord has none
+/// on a video. For an image, where it is loaded from: `None` if that isn't one of Discord's servers.
+fn lens_on(media: u64) -> Option<Option<String>> {
+    match safe_read(media + MEDIA_FORM, 1)?[0] { 0 => {} 2 => return Some(None), _ => return None }
     let text = |at: u64| {
         let (ptr, len) = (word(at + 8)?, word(at + 16)?);
         if len == 0 || len > LONGEST { return None; }
         String::from_utf8(safe_read(ptr, len as usize)?).ok()
     };
     let addresses: Vec<String> = [MEDIA_LINK, MEDIA_ZOOMED, MEDIA_SHOWN].into_iter().filter_map(|at| text(media + at)).collect();
-    zoom::source(addresses.iter().map(String::as_str))
+    zoom::source(addresses.iter().map(String::as_str)).map(Some)
 }
 
 thread_local! {
@@ -124,8 +126,12 @@ extern "C" fn before(_: u64, regs: *const [u64; 9]) {
         // Zoomed in with Discord's button: dragging moves the picture then.
         if floats::<1>(r[0] + VIEWER_ZOOM).is_none_or(|[z]| z > 1.001) { return; }
         let (Some(media), Some(place)) = (current(r[0]), floats::<4>(r[1])) else { return };
-        let Some(address) = picture_of(media) else { return };
-        load(address, (word(r[5]).unwrap_or(0), word(r[5] + 8).unwrap_or(0)));
+        match lens_on(media) {
+            Some(Some(address)) => load(address, (word(r[5]).unwrap_or(0), word(r[5] + 8).unwrap_or(0))),
+            // The last picture isn't this one's.
+            Some(None) => *lock(&LOADED) = None,
+            None => return,
+        }
         MAKING.set(Some((r[8], place)));
     });
 }
@@ -154,7 +160,7 @@ pub fn owns(action: u64) -> bool { action == PRESS }
 
 /// The picture was pressed: gpui's event starts with the mouse's place, and the hitbox has the
 /// box's place and size after its id.
-pub fn pressed(event: u64, hitbox: u64) {
+pub fn pressed(event: u64, hitbox: u64, window: u64, app: u64) {
     if !matches!(crate::overlay::pressed_with(), crate::overlay::Button::Left { .. }) { return; }
     let done = catch_unwind(|| unsafe {
         let (Some(settings), Some([x, y]), Some(shown)) = (wanted(), floats::<2>(event), floats::<4>(hitbox + 8)) else { return };
@@ -163,6 +169,9 @@ pub fn pressed(event: u64, hitbox: u64) {
         let lens = Lens::new(settings, (x, y), shown);
         HELD.set(Some(lens));
         show_picture();
+        FOLLOWING.store(true, Ordering::Relaxed);
+        // For the frame that is on screen now.
+        crate::overlay::redraw_soon(window, app);
     });
     if done.is_err() { say("a press failed; there is no lens"); }
 }
@@ -280,9 +289,8 @@ struct Lens {
     view: Retained<AnyObject>,
     cut: Retained<AnyObject>,
     picture: Retained<AnyObject>,
-    /// The image Discord paints whose frames are followed, and the frame in the lens.
-    follows: u64,
-    frame: usize,
+    /// The frame of Discord's in the lens (0: none).
+    frame: u64,
 }
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> NSRect { NSRect::new(NSPoint::new(x.into(), y.into()), NSSize::new(w.into(), h.into())) }
@@ -325,7 +333,7 @@ impl Lens {
             let _: () = msg_send![&*view, setLayer: &*root];
             let _: () = msg_send![&*view, setWantsLayer: true];
         });
-        let lens = Lens { zoom: settings.zoom, size: settings.size, settings, shown, mouse, parent, view, cut, picture, follows: 0, frame: 0 };
+        let lens = Lens { zoom: settings.zoom, size: settings.size, settings, shown, mouse, parent, view, cut, picture, frame: 0 };
         lens.place();
         let _: () = msg_send![&*lens.parent, addSubview: &*lens.view];
         Some(lens)
@@ -366,6 +374,12 @@ impl Lens {
         unsafe { at_once(|| { let _: () = msg_send![&*self.picture, setContents: image.0 as *mut AnyObject]; }) }
     }
 
+    /// Discord painted the frame called `frame` at `at`.
+    fn turn_to(&mut self, at: [f32; 4], frame: u64, image: impl FnOnce() -> Option<Image>) {
+        if self.frame == frame || !same_place(at, self.shown) { return; }
+        if let Some(i) = image() { self.show(&i); self.frame = frame; }
+    }
+
     fn gone(self) {
         FOLLOWING.store(false, Ordering::Relaxed);
         let _: () = unsafe { msg_send![&*self.view, removeFromSuperview] };
@@ -383,8 +397,6 @@ type Ref = *const c_void;
 #[link(name = "ImageIO", kind = "framework")]
 unsafe extern "C" {
     fn CGImageSourceCreateWithData(data: Ref, options: Ref) -> Ref;
-    fn CGImageSourceGetCount(source: Ref) -> usize;
-    fn CGImageSourceCreateImageAtIndex(source: Ref, index: usize, options: Ref) -> Ref;
     fn CGImageSourceCreateThumbnailAtIndex(source: Ref, index: usize, options: Ref) -> Ref;
     static kCGImageSourceShouldCacheImmediately: Ref;
     static kCGImageSourceCreateThumbnailFromImageAlways: Ref;
@@ -394,6 +406,7 @@ unsafe extern "C" {
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFRelease(it: Ref);
+    fn CFGetTypeID(it: Ref) -> usize;
     fn CFDataCreate(allocator: Ref, bytes: *const u8, length: isize) -> Ref;
     fn CFNumberCreate(allocator: Ref, kind: isize, value: *const i32) -> Ref;
     fn CFDictionaryCreate(allocator: Ref, keys: *const Ref, values: *const Ref, count: isize, key_calls: *const u8, value_calls: *const u8) -> Ref;
@@ -401,6 +414,17 @@ unsafe extern "C" {
     static kCFTypeDictionaryKeyCallBacks: [usize; 6];
     static kCFTypeDictionaryValueCallBacks: [usize; 5];
 }
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGDataProviderCreateWithCFData(data: Ref) -> Ref;
+    fn CGColorSpaceCreateWithName(name: Ref) -> Ref;
+    fn CGImageCreate(width: usize, height: usize, bits: usize, bits_per_pixel: usize, row: usize, space: Ref, info: u32, from: Ref, decode: Ref, smooth: bool, intent: i32) -> Ref;
+    static kCGColorSpaceSRGB: Ref;
+}
+#[link(name = "CoreVideo", kind = "framework")]
+unsafe extern "C" { fn CVPixelBufferGetTypeID() -> usize; }
+#[link(name = "VideoToolbox", kind = "framework")]
+unsafe extern "C" { fn VTCreateCGImageFromCVPixelBuffer(buffer: Ref, options: Ref, image: *mut Ref) -> i32; }
 #[link(name = "QuartzCore", kind = "framework")]
 unsafe extern "C" {}
 
@@ -416,18 +440,16 @@ type Image = Owned;
 /// The largest side Core Animation shows.
 static LARGEST: i32 = 16_384;
 
-struct Picture { source: Owned, frames: usize, first: Image }
-
-impl Picture {
-    fn new(bytes: &[u8]) -> Option<Picture> {
-        unsafe {
-            let data = Owned::new(CFDataCreate(std::ptr::null(), bytes.as_ptr(), bytes.len() as isize))?;
-            let source = Owned::new(CGImageSourceCreateWithData(data.0, std::ptr::null()))?;
-            let frames = CGImageSourceGetCount(source.0);
-            // One picture is turned as its camera says, as browsers do.
-            let first = if frames == 1 { upright(&source) } else { frame(&source, 0) }?;
-            Some(Picture { source, frames, first })
-        }
+/// The picture in a file, turned as its camera says, as browsers do. Of a moving one, the first frame.
+fn picture_in(file: &[u8]) -> Option<Image> {
+    unsafe {
+        let data = Owned::new(CFDataCreate(std::ptr::null(), file.as_ptr(), file.len() as isize))?;
+        let source = Owned::new(CGImageSourceCreateWithData(data.0, std::ptr::null()))?;
+        // 3: kCFNumberSInt32Type.
+        let largest = Owned::new(CFNumberCreate(std::ptr::null(), 3, &LARGEST))?;
+        let options = dictionary(&[(kCGImageSourceCreateThumbnailFromImageAlways, kCFBooleanTrue), (kCGImageSourceCreateThumbnailWithTransform, kCFBooleanTrue),
+            (kCGImageSourceShouldCacheImmediately, kCFBooleanTrue), (kCGImageSourceThumbnailMaxPixelSize, largest.0)])?;
+        Owned::new(CGImageSourceCreateThumbnailAtIndex(source.0, 0, options.0))
     }
 }
 
@@ -438,17 +460,13 @@ unsafe fn dictionary(of: &[(Ref, Ref)]) -> Option<Owned> {
         (&raw const kCFTypeDictionaryKeyCallBacks).cast(), (&raw const kCFTypeDictionaryValueCallBacks).cast()))
 }
 
-unsafe fn upright(source: &Owned) -> Option<Image> {
-    // 3: kCFNumberSInt32Type.
-    let largest = Owned::new(CFNumberCreate(std::ptr::null(), 3, &LARGEST))?;
-    let options = dictionary(&[(kCGImageSourceCreateThumbnailFromImageAlways, kCFBooleanTrue), (kCGImageSourceCreateThumbnailWithTransform, kCFBooleanTrue),
-        (kCGImageSourceShouldCacheImmediately, kCFBooleanTrue), (kCGImageSourceThumbnailMaxPixelSize, largest.0)])?;
-    Owned::new(CGImageSourceCreateThumbnailAtIndex(source.0, 0, options.0))
-}
-
-unsafe fn frame(source: &Owned, index: usize) -> Option<Image> {
-    let options = dictionary(&[(kCGImageSourceShouldCacheImmediately, kCFBooleanTrue)])?;
-    Owned::new(CGImageSourceCreateImageAtIndex(source.0, index, options.0))
+/// An image of gpui's pixels, copied: blue, green, red, alpha.
+unsafe fn from_pixels(at: u64, len: usize, width: usize, height: usize) -> Option<Image> {
+    if at == 0 || width == 0 || height == 0 || width.checked_mul(height)?.checked_mul(4)? != len || len as u64 > MOST_BYTES { return None; }
+    let data = Owned::new(CFDataCreate(std::ptr::null(), at as *const u8, len as isize))?;
+    let (from, space) = (Owned::new(CGDataProviderCreateWithCFData(data.0))?, Owned::new(CGColorSpaceCreateWithName(kCGColorSpaceSRGB))?);
+    // kCGImageAlphaFirst, kCGBitmapByteOrder32Little.
+    Owned::new(CGImageCreate(width, height, 8, 32, width * 4, space.0, 4 | 2 << 12, from.0, std::ptr::null(), true, 0))
 }
 
 /// The picture of the viewer that is open: only the one on screen.
@@ -458,7 +476,7 @@ struct Loaded {
     viewer: (u64, u64),
     drawn: Instant,
     /// `None` while it loads, and if it can't be had.
-    picture: Option<Arc<Picture>>,
+    picture: Option<Arc<Image>>,
 }
 static LOADED: Mutex<Option<Loaded>> = Mutex::new(None);
 
@@ -476,7 +494,7 @@ fn load(address: String, viewer: (u64, u64)) {
     forget_later();
     let job = move || {
         let _ = catch_unwind(|| {
-            let picture = match fetch(&address).and_then(|b| Picture::new(&b).ok_or("it isn't a picture macOS knows".into())) {
+            let picture = match fetch(&address).and_then(|b| picture_in(&b).ok_or("it isn't a picture macOS knows".into())) {
                 Ok(p) => Arc::new(p),
                 Err(e) => return say(&format!("a picture couldn't be loaded, its lens stays empty: {e}")),
             };
@@ -519,30 +537,62 @@ fn forget_later() {
 /// Puts the picture in the lens, if both are there. Main thread.
 fn show_picture() {
     let Some(picture) = lock(&LOADED).as_ref().and_then(|l| l.picture.clone()) else { return };
-    with_lens(|l| {
-        l.show(&picture.first);
-        FOLLOWING.store(picture.frames > 1, Ordering::Relaxed);
-    });
+    with_lens(|l| if l.frame == 0 { l.show(&picture) });
 }
 
-/// While a lens with an animated picture is on screen.
+/// While a lens is on screen.
 static FOLLOWING: AtomicBool = AtomicBool::new(false);
 
-/// Discord paints an image. If it is the viewer's, the lens shows the same frame.
+/// In a `RenderImage`: the stream it is a frame of (none for a still picture), its own number, and
+/// its frames, a `SmallVec` with room for one: how many, then that one, or a pointer and how many.
+const IMAGE_STREAM: u64 = 0x18;
+const IMAGE_ID: u64 = 0x1a0;
+const IMAGE_FRAMES: u64 = 0x1a8;
+/// A frame: the pixels' pointer and length at +8, their width and height at +0x18.
+const FRAME: u64 = 0x38;
+
+/// Discord paints an image. A moving picture is a new image for each frame, all of one stream (or
+/// one image with several frames). If it is the viewer's, the lens shows the same frame.
 extern "C" fn painted(_: u64, regs: *const [u64; 9]) {
     if !FOLLOWING.load(Ordering::Relaxed) { return; }
     let _ = catch_unwind(|| {
         let r = unsafe { &*regs };
-        let (Some(at), image, index) = (floats::<4>(r[2]), r[4], r[5] as usize) else { return };
-        let Some(picture) = lock(&LOADED).as_ref().and_then(|l| l.picture.clone()) else { return };
-        with_lens(|l| {
-            if !same_place(at, l.shown) { return; }
-            // A still one can be under it while it loads: that never gets past its first frame.
-            if index > 0 { l.follows = image; }
-            if l.follows != image || l.frame == index || index >= picture.frames { return; }
-            if let Some(f) = unsafe { frame(&picture.source, index) } { l.show(&f); l.frame = index; }
-        });
+        let (Some(at), image, index) = (floats::<4>(r[2]), r[4], r[5]) else { return };
+        if index == 0 && word(image + IMAGE_STREAM).is_none_or(|s| s == 0) { return; }
+        let Some(id) = word(image + IMAGE_ID) else { return };
+        with_lens(|l| l.turn_to(at, id << 16 | index << 1 | 1, || unsafe { frame_of(image, index) }));
     });
+}
+
+unsafe fn frame_of(image: u64, index: u64) -> Option<Image> {
+    let inline = word(image + IMAGE_FRAMES)?;
+    let (list, count) = if inline > 1 { (word(image + IMAGE_FRAMES + 8)?, word(image + IMAGE_FRAMES + 16)?) } else { (image + IMAGE_FRAMES + 8, inline) };
+    if index >= count { return None; }
+    let frame = list + index * FRAME;
+    let size = word(frame + 0x18)?;
+    from_pixels(word(frame + 8)?, word(frame + 0x10)? as usize, size as u32 as usize, (size >> 32) as usize)
+}
+
+/// In a surface's source: what it is, and that it is a `CVPixelBuffer`, whose pointer comes first.
+const SOURCE_KIND: u64 = 0x1c;
+const PIXEL_BUFFER: u32 = 10;
+
+/// The same for a video's frame: a GIF that is played as one.
+extern "C" fn surface(_: u64, regs: *const [u64; 9]) {
+    if !FOLLOWING.load(Ordering::Relaxed) { return; }
+    let _ = catch_unwind(|| {
+        let r = unsafe { &*regs };
+        let (Some(at), Some(buffer)) = (floats::<4>(r[1]), word(r[2])) else { return };
+        if safe_read(r[2] + SOURCE_KIND, 4).is_none_or(|k| k != PIXEL_BUFFER.to_le_bytes()) { return; }
+        with_lens(|l| l.turn_to(at, buffer, || unsafe { video_frame(buffer as Ref) }));
+    });
+}
+
+unsafe fn video_frame(buffer: Ref) -> Option<Image> {
+    if buffer.is_null() || safe_read(buffer as u64, 16).is_none() || CFGetTypeID(buffer) != CVPixelBufferGetTypeID() { return None; }
+    let mut image = std::ptr::null();
+    if VTCreateCGImageFromCVPixelBuffer(buffer, std::ptr::null(), &mut image) != 0 { return None; }
+    Owned::new(image)
 }
 
 /// Whether an image painted at `a` fills the box `b`: they share a middle, and one side at least.
@@ -552,6 +602,9 @@ fn same_place(a: [f32; 4], b: [f32; 4]) -> bool {
 }
 
 // ------------------------------------------------------------------ the menu
+
+/// Whether a media is an image or a GIF played as a video.
+pub fn has_lens(media: u64) -> bool { safe_read(media + MEDIA_FORM, 1).is_some_and(|b| b[0] == 0 || b[0] == 2) }
 
 /// Vencord's group in the picture's menu. `None` while the plugin is off.
 pub fn menu() -> Option<Vec<Line>> {
@@ -575,18 +628,19 @@ pub fn menu() -> Option<Vec<Line>> {
     ])
 }
 
-fn ranges() -> impl Iterator<Item = Range> { [MEDIA_BOX, PAINT_IMAGE, CURRENT, NUMBER].into_iter().chain(RELIED) }
+fn ranges() -> impl Iterator<Item = Range> { [MEDIA_BOX, PAINT_IMAGE, PAINT_SURFACE, CURRENT, NUMBER].into_iter().chain(RELIED) }
 
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     for r in ranges() {
         if crate::settings_menu::section_hash(m, r) != Some(r.2) { return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", r.0)); }
     }
-    for r in [MEDIA_BOX, PAINT_IMAGE] { vinny_hook::points::hookable(m, m.text_base + r.0)?; }
+    for r in [MEDIA_BOX, PAINT_IMAGE, PAINT_SURFACE] { vinny_hook::points::hookable(m, m.text_base + r.0)?; }
     let base = m.text_base + slide;
     if word(base + SCALE_KEY) != Some(base + SCALE_OF) { return Err("Discord's zoom isn't where Vinny knows it".into()); }
     BASE.store(base, Ordering::Relaxed);
     unsafe {
         std::mem::forget(vinny_hook::inline::probe((base + PAINT_IMAGE.0) as usize, 0, painted)?);
+        std::mem::forget(vinny_hook::inline::probe((base + PAINT_SURFACE.0) as usize, 0, surface)?);
         std::mem::forget(vinny_hook::inline::around((base + MEDIA_BOX.0) as usize, 0, before, after)?);
     }
     KNOWN.store(true, Ordering::Relaxed);
@@ -620,7 +674,7 @@ mod tests {
             let new = |class: &objc2::runtime::AnyClass| -> Retained<AnyObject> { msg_send![class, new] };
             let parent: Retained<AnyObject> = msg_send![msg_send![class!(NSView), alloc], initWithFrame: rect(0.0, 0.0, 800.0, 600.0)];
             let (view, cut, picture) = (new(class!(NSView)), new(class!(CALayer)), new(class!(CALayer)));
-            let mut lens = Lens { settings: some(), zoom: 2.0, size: 100.0, shown: [100.0, 100.0, 400.0, 200.0], mouse: (0.0, 0.0), parent, view, cut, picture, follows: 0, frame: 0 };
+            let mut lens = Lens { settings: some(), zoom: 2.0, size: 100.0, shown: [100.0, 100.0, 400.0, 200.0], mouse: (0.0, 0.0), parent, view, cut, picture, frame: 0 };
             // 150 from the left, 180 from the top.
             lens.follow(NSPoint::new(150.0, 420.0));
             let (view, picture): (NSRect, NSRect) = (msg_send![&*lens.view, frame], msg_send![&*lens.picture, frame]);
@@ -671,19 +725,47 @@ mod tests {
         assert!(!same_place([280.0, 180.0, 40.0, 40.0], shown), "an icon in its middle");
     }
 
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" { fn CGImageGetWidth(image: Ref) -> usize; fn CGImageGetHeight(image: Ref) -> usize; }
+    fn size(i: &Image) -> (usize, usize) { unsafe { (CGImageGetWidth(i.0), CGImageGetHeight(i.0)) } }
+
     #[test]
-    fn an_animated_picture_has_its_frames() {
-        #[link(name = "CoreGraphics", kind = "framework")]
-        unsafe extern "C" { fn CGImageGetWidth(image: Ref) -> usize; }
-        // Two frames, one pixel each.
-        let frame_of = |colour: u8| [&[0x21, 0xf9, 4, 0, 10, 0, 0, 0, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2][..], &[if colour == 0 { 0x44 } else { 0x4c }, 1, 0]].concat();
-        let gif = [&b"GIF89a"[..], &[1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff], &frame_of(0), &frame_of(1), &[0x3b]].concat();
-        let p = Picture::new(&gif).unwrap();
-        assert_eq!((p.frames, unsafe { CGImageGetWidth(p.first.0) }), (2, 1));
-        assert!(unsafe { frame(&p.source, 1) }.is_some());
-        let still = Picture::new(&[&gif[..gif.len() - 24], &[0x3b]].concat()).unwrap();
-        assert_eq!((still.frames, unsafe { CGImageGetWidth(still.first.0) }), (1, 1));
-        assert!(Picture::new(b"no picture").is_none() && Picture::new(b"").is_none());
+    fn a_file_is_read_and_anything_else_refused() {
+        let gif = [&b"GIF89a"[..], &[1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0xff, 0xff, 0xff], &[0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0, 0x3b]].concat();
+        assert_eq!(picture_in(&gif).as_ref().map(size), Some((1, 1)));
+        assert!(picture_in(b"no picture").is_none() && picture_in(b"").is_none());
+    }
+
+    #[test]
+    fn a_painted_frame_is_found_in_its_image() {
+        let pixels = [7u8; 3 * 2 * 4];
+        let one = [24u64, pixels.as_ptr() as u64, 24, 3 | 2 << 32, 0, 0, 0];
+        let mut image = [0u64; 0x80];
+        let first = IMAGE_FRAMES as usize / 8;
+        image[first] = 1;
+        image[first + 1..first + 8].copy_from_slice(&one);
+        let frame = |image: &[u64; 0x80], n| unsafe { frame_of(image.as_ptr() as u64, n) };
+        assert_eq!(frame(&image, 0).as_ref().map(size), Some((3, 2)));
+        assert!(frame(&image, 1).is_none());
+        image[first + 4] = 3 | 3 << 32;
+        assert!(frame(&image, 0).is_none(), "its size and pixels don't agree");
+        let two = [one, one].concat();
+        image[first..first + 3].copy_from_slice(&[2, two.as_ptr() as u64, 2]);
+        assert_eq!(frame(&image, 1).as_ref().map(size), Some((3, 2)));
+    }
+
+    #[test]
+    fn a_video_frame_becomes_an_image() {
+        #[link(name = "CoreVideo", kind = "framework")]
+        unsafe extern "C" { fn CVPixelBufferCreate(allocator: Ref, width: usize, height: usize, format: u32, options: Ref, out: *mut Ref) -> i32; }
+        for format in [*b"BGRA", *b"420v"] {
+            let mut buffer = std::ptr::null();
+            assert_eq!(unsafe { CVPixelBufferCreate(std::ptr::null(), 64, 32, u32::from_be_bytes(format), std::ptr::null(), &mut buffer) }, 0);
+            let buffer = Owned::new(buffer).unwrap();
+            assert_eq!(unsafe { video_frame(buffer.0) }.as_ref().map(size), Some((64, 32)));
+        }
+        let other = unsafe { Owned::new(CFDataCreate(std::ptr::null(), [0u8; 16].as_ptr(), 16)) }.unwrap();
+        assert!(unsafe { video_frame(other.0) }.is_none() && unsafe { video_frame(std::ptr::null()) }.is_none());
     }
 
     /// `cargo test -p vinny-loader -- --ignored image_zoom`
@@ -694,7 +776,7 @@ mod tests {
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for r in ranges() { assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0); }
-        for r in [MEDIA_BOX, PAINT_IMAGE] { vinny_hook::points::hookable(&m, m.text_base + r.0).unwrap(); }
+        for r in [MEDIA_BOX, PAINT_IMAGE, PAINT_SURFACE] { vinny_hook::points::hookable(&m, m.text_base + r.0).unwrap(); }
         let word = |at: u64| u32::from_le_bytes(file[at as usize..at as usize + 4].try_into().unwrap());
         // ldr s11, [x20, #zoom]: the viewer (x20) isn't zoomed in.
         assert_eq!(word(0x4a2c9c8), 0xbd40_028b | (VIEWER_ZOOM as u32 / 4) << 10);
@@ -702,6 +784,10 @@ mod tests {
         assert_eq!([0x49cc620u64, 0x49cc62c, 0x49cc630].map(word), [0xf940_0261 | (VIEWER_MEDIA as u32 / 8 + 1) << 10, 0xf940_0268 | (VIEWER_MEDIA as u32 / 8) << 10, 0x5280_0009 | (MEDIA as u32) << 5]);
         // add x0, x0, #0x4f0, then ldr x0, [x0, #8]: the index.
         assert_eq!([word(0x49cc618), word(0x8b49004)], [0x9100_0000 | (VIEWER_INDEX as u32 - 8) << 10, 0xf940_0400]);
+        // paint_image: ldr x26, [x25, #stream]! (x25 = the image); a stream's one frame, its size and number.
+        assert_eq!([0xaa00b0cu64, 0xaa00dac, 0xaa00db8, 0xaa00e84, 0xaa00dc4].map(word), [0xf841_8f3a, 0xf940_030a | (IMAGE_FRAMES as u32 / 8 + 1) << 10, 0xa940_9504, 0x9100_610e, 0xf940_0309 | (IMAGE_ID as u32 / 8) << 10]);
+        // ldr w8, [x2, #kind]; for 10 (3 past 7), ldr x5, [x2].
+        assert_eq!([0xa9dc06cu64, 0xa9dc090, 0xa9dc098].map(word), [0xb940_0048 | (SOURCE_KIND as u32 / 4) << 10, 0x7100_0d1f, 0xf940_0045]);
         // What the number's key is, before the system relocates it.
         assert_eq!(word(SCALE_KEY) as u64, SCALE_OF);
     }
