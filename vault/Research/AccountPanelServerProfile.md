@@ -12,7 +12,7 @@ Stable 2.0.102170. `crates/loader/src/account_panel.rs`, `crates/vinny/src/plugi
 ## What Vinny does
 - A hook on the update: a prioritized left click (kind 24, popout closed, a server on screen) opens the server profile instead.
 - A hook on `+0x72b8d2c`: the box with that id gets a layer of Vinny's over it, with a mouse-down listener (`press.rs`, the technique of BetterRoleContext). A right press there with a server on screen opens Vinny's menu (`menus::open_at`).
-- [G] That the layer covers exactly the box: not seen. If it has no size, a right click does nothing.
+- [L] The layer covers the avatar and name only: mute and the gear keep Discord's own menus.
 - A local NSEvent monitor only notes where a right press was; "View Account Profile" posts a left click there and lets that one through, so the popout is Discord's own.
 - [L] Seen with the first version: the menu, the checkbox, the server profile, the prioritized left click and "View Account Profile" work.
 - The checkbox's tick isn't redrawn while the menu stays open (right when reopened). No other Vinny menu has a `Line::Check`, so left so.
@@ -21,8 +21,4 @@ Stable 2.0.102170. `crates/loader/src/account_panel.rs`, `crates/vinny/src/plugi
 - With no server on screen there is no menu at all (Vencord shows it with the item greyed out).
 - The server profile opens as a popout at the mouse.
 
-## To check on screen (in a server)
-1. Right click the avatar or name: Vinny's menu. Right click mute, deafen, the gear: nothing of Vinny's. Again with the sidebar made wider.
-2. The left click on the avatar and name still does what it did.
-
-Seen on screen: the first version only (see [L]).
+Seen on screen 2026-12-28: the right click on the avatar and name, on mute and on the gear, and in a DM (nothing); the rest with the first version, see [L]. Not seen: a sidebar made wider.

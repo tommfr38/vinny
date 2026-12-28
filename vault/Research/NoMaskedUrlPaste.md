@@ -1,14 +1,9 @@
 # NoMaskedUrlPaste
 
-Stable 2.0.102170. **Not ported: nothing to patch.** No masked link was found on Phoenix's paste path, so a plugin would change nothing.
+Port of Vencord's: a link pasted over selected text replaces it. `crates/loader/src/no_masked_url_paste.rs`, stable 2.0.102170.
 
-## The paste path (read statically)
-- [V] `chat::ComposerPaste` is `+0x3c970c4`. Files and images go to the tray; a command option takes its own branch (`+0x7c1a924`, `ops/command_input.rs`). Otherwise the update closure (vtable `+0x19f6b298`) calls `RichTextState`'s paste `+0xa12707c` and nothing else.
-- [V] `+0xa12707c` asks the box's paste hook (`state+0x258`). Its only setter `+0xa12c668` has one caller, in leyline (`+0x97867c0`), not the composer. Without a hook it inserts the clipboard's text over the selection (`+0xa12f7bc`), stripping only the `mana-rich-text:` mark of the box's own copies.
-- [V] The insert (`+0xa12f7bc` and what it calls) has no URL check and writes no `](`.
-- [G] So a URL pasted over selected text replaces it with the bare URL. Vencord's patch removes a branch the web client has and Phoenix lacks.
+- [L] Phoenix does make masked links: a word selected and `https://example.com/vinny` pasted gives `[word](https://example.com/vinny)`. Reading the code alone had said it doesn't (this note's first version); the screen said otherwise.
+- [V] The message box's paste (`+0x3c970c4`, then `RichTextState`'s `+0xa12707c`) asks a callback of the box for a replacement (`blr` at `+0xa127220`). For the composer it ends in `+0xd73de2c (selected, len, pasted, len) -> Option<String>` (x8), which formats `[{}]({})` (`+0x164d51b0`). A first word of -1 is "none": the plain text is pasted.
+- Vinny answers "none" while the plugin is on. Three callers, all the same callback (`+0x621fbf8`, `+0x623f978`, `+0x623f98c`): every text box that makes masked links stops, as in Vencord.
 
-## To check on screen
-Type a word, select it, paste a URL. Expected: the bare URL.
-
-Seen on screen: not yet.
+Seen on screen 2026-12-28: off, a masked link; on, the bare link.

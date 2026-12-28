@@ -7,4 +7,4 @@ Port of Vencord's: streamer mode on while you stream. `crates/loader/src/streame
 - [G] Whether a stream you start from another device reaches this client (Vencord follows those too, if it gets them).
 - [G] With two accounts, the setting switched is that of the account on screen, not of the one streaming.
 
-Seen on screen: not yet. To check: Go Live in the test server, streamer mode goes on; stop, it goes off.
+Seen on screen 2026-12-28: going live in a voice channel switched streamer mode on, stopping switched it off; with the plugin off nothing changed.

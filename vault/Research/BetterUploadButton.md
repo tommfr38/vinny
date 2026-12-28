@@ -1,19 +1,17 @@
 # BetterUploadButton
 
-Stable 2.0.102170. Loader: `better_upload_button.rs`.
+Port of Vencord's: a click on the message box's "+" opens the file chooser, a right click its menu. `crates/loader/src/better_upload_button.rs`, stable 2.0.102170.
 
-## What Discord's "+" does (read statically, not clicked)
-- [V] The composer (`+0x3c98880`) wraps the "+" in a popover trigger (`+0x3c91158` → `+0x3ad3efc`, four mouse listeners). The element has no click listener, nothing on that path reads a click count, and only the left button opens the menu (`+0x3ad5568`, button byte: 2 left, 3 right).
-- [G] So Phoenix has no double click and no right click on it. Vencord's description of Discord (double click: file chooser) is the web client's. Not tried on screen.
-- [V] "Upload a File" (`+0x3b5452c`) calls `+0x70` of the table `+0x3acf264` gives, `(view, window, cx)`, then `+0x3bee4ac(view, cx)`. The menu (`+0x3c8efa0`) lists it only with a channel and `+0x7c1b234(store, channel)` byte +0x10 set.
+## The "+"
+- [L] A click runs gpui's click (`+0xaaec51c`), the button's listener (`+0x38ba6b4` → `+0x3ac0a08` → `+0x3ac3754` → `+0x3ac43b0` → `+0x3ac561c`, none of which looks at the event), then `+0x3b73b90 (closure, view, window, cx)`. A right click reaches nothing.
+- [V] That calls `+0x3c90178 (view, kind, window, cx)`: with a channel you can write in, kind 2 calls the file chooser (`+0x70` of the table `+0x3acf264` gives), any other the menu (`+0x58` of `+0x3acef88`'s).
+- [V] The composer (`+0x3c98880`) builds the button (0x6f8 bytes), gives it the click with `+0x37a23ec` (one caller; an `Rc<dyn Fn>` at `+0x6b0`) and puts it into a box with `+0x91d2c94 (&div, &button) -> div`.
+- [V] The menu (`+0x3c8efa0`) lists "Upload a File" only if `+0x7c1b234(store, channel)` byte +0x10 is set.
+- **Wrong before:** `+0x3ad3b48`, `+0x3b4cb8c` and `+0x3ad5568` are the TEXT FIELD's press, release and "released outside", not the "+". Hooked, a click into the text opened the file chooser. Found with lldb on the running app.
 
 ## Vinny
-- Left release over the "+": the chooser, no menu. Right press and release: told to Discord as left, so the menu opens. Control-click is a right click in gpui.
-- No permission or no chooser: left click opens the menu, as with the plugin off. Vencord disables both handlers in a disabled box instead.
+- Click: kind 2 where the menu would list "Upload a File", else Discord's own.
+- Right press: the button goes into a plain box of Vinny's with a mouse-down listener (`press.rs`), which runs the button's own click with Discord's kind. The listener holds a count of the click's `Rc` and gives it back when the box is dropped.
+- Where you can't upload, a click opens the menu, as with the plugin off. Vencord disables both there.
 
-## To check
-- [G] The chooser opens from a left click; uploading from it works.
-- [G] A press on the "+" then release outside, and keyboard activation, keep Discord's behaviour.
-- [G] A right click on the "+" doesn't also open a menu of the message box.
-
-Seen on screen: not yet.
+Seen on screen 2026-12-28: click, chooser, a file sent; right click, the menu; a click into the text, nothing; pressed on the "+" and let go elsewhere, nothing; off, the menu on a click and nothing on a right click. Not seen: a channel where you can't upload.

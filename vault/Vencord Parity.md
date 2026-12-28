@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-28:** 101 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 102nd plugin, AccountAge, isn't Vencord's; it runs too.)
+> **As of 2026-12-28:** 109 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 110th plugin, AccountAge, isn't Vencord's; it runs too.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -51,8 +51,8 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
-| ✅ Vinny | 101 | ported, in Vinny. All run |
-| 🔒 Blocked | 50 | needs a hook Vinny doesn't have yet |
+| ✅ Vinny | 109 | ported, in Vinny. All run |
+| 🔒 Blocked | 42 | needs a hook Vinny doesn't have yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -60,7 +60,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 
 | Plugin | Status | What it does (Vencord) | Notes |
 |---|---|---|---|
-| accountPanelServerProfile | 🔒 Blocked | Prioritize Server Profile when left clicking your account panel | needs a hook Vinny doesn't have yet |
+| accountPanelServerProfile | ✅ Vinny | Prioritize Server Profile when left clicking your account panel | ported, runs ([[Research/AccountPanelServerProfile]]) |
 | addAttachments | 🔒 Blocked | Allows you to add new attachments while editing messages | needs a hook Vinny doesn't have yet |
 | alwaysAnimate | 🔒 Blocked | Animates anything that can be animated | needs a hook Vinny doesn't have yet |
 | alwaysExpandRoles | ✅ Vinny | Always expands the role list in profile popouts | works natively since 2026-12-24, seen on screen; as in Vencord the button to collapse stays ([[Research/Easy Ports]]) |
@@ -76,7 +76,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | betterSearch | 🔒 Blocked | Allows you to use channel message search options that aren't normally available | needs a hook Vinny doesn't have yet |
 | betterSessions | ✅ Vinny | Check for new sessions in the background, and display notifications when they are detected | Discord's real login list, read when Discord fetches it (opening User Settings), seen list kept per account; `checkInterval` and the Devices page are missing (see the audit above) |
 | betterSettings | 🔒 Blocked | Disable the crossfade animation | needs a hook Vinny doesn't have yet |
-| betterUploadButton | 🔒 Blocked | Upload with a single click, open menu with right click | needs a hook Vinny doesn't have yet |
+| betterUploadButton | ✅ Vinny | Upload with a single click, open menu with right click | ported, runs ([[Research/BetterUploadButton]]) |
 | betterYoutubeEmbeds | 🔒 Blocked | Restore videos blocked from displaying in Discord, for example by UMG | needs a hook Vinny doesn't have yet |
 | biggerStreamPreview | ✅ Vinny | This plugin allows you to enlarge stream previews | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
 | blurNsfw | ✅ Vinny | Blur Amount (in pixels) | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
@@ -126,7 +126,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | implicitRelationships | 🔒 Blocked | Whether to sort implicit relationships by their affinity to you. | needs a hook Vinny doesn't have yet |
 | ircColors | ✅ Vinny | Lightness, in %. Change if the colors are too light or too dark | all six settings ([[Research/IrcColors]]) |
 | jumpToTop | ✅ Vinny | Adds a button to jump to the first message in a channel | runs since 2026-12-27: an arrow in the channel header ([[Research/Idle Counter Preview Jump]]) |
-| keepCurrentChannel | 🔒 Blocked | Attempt to navigate to the channel you were in before switching accounts or loading Discor | needs a hook Vinny doesn't have yet |
+| keepCurrentChannel | ✅ Vinny | Attempt to navigate to the channel you were in before switching accounts or loading Discor | ported, runs ([[Research/KeepCurrentChannel]]) |
 | loadingQuotes | ✅ Vinny | Replaces Discord's loading quotes | works natively since 2026-12-24, seen on screen; no "replaceEvents", Phoenix has no event quotes; Discord practically never shows its loading screen ([[Research/Easy Ports]]) |
 | memberCount | ✅ Vinny | Show member count on the server tooltip | ported, runs ([[Research/Profile and Server Plugins]]) |
 | mentionAvatars | ✅ Vinny | Whether the the @ symbol should be displayed on user mentions | all settings ([[Research/MentionAvatars]]) |
@@ -143,7 +143,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | noDeepLinks | 🔒 Blocked | Disables Discord's stupid deep linking feature which tries to force you to use their Deskt | no hook on `discord://` links opened from outside |
 | noDevtoolsWarning | ⛔ N/A | Disables the 'HOLD UP' banner in the console. As a side effect, also prevents Discord from | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | noF1 | ✅ Vinny | Disables F1 help bind. | works natively since 2026-12-24 ([[Research/Easy Ports]]) |
-| noMaskedUrlPaste | 🔒 Blocked | Pasting a link while having text selected will not paste as masked URL | needs a hook Vinny doesn't have yet |
+| noMaskedUrlPaste | ✅ Vinny | Pasting a link while having text selected will not paste as masked URL | ported, runs ([[Research/NoMaskedUrlPaste]]) |
 | noMiddleClickPaste | 🔒 Blocked | Disable Linux middle-click paste - Linux only | no input hook for middle-click (Linux primary-selection paste) in Sunbird |
 | noMosaic | 🔒 Blocked | Play videos without carousel modal | needs a hook Vinny doesn't have yet |
 | noOnboardingDelay | ✅ Vinny | Skips the slow and annoying onboarding delay | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
@@ -156,8 +156,8 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | noTypingAnimation | ✅ Vinny | Disables the CPU-intensive typing dots animation | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
 | noUnblockToJump | ✅ Vinny | Allows you to jump to messages of blocked or ignored users and likely spammers without unb | blocked, ignored and likely spammers ([[Research/NoUnblockToJump]]) |
 | oneko | 🔒 Blocked | cat follow mouse (real) | needs a hook Vinny doesn't have yet |
-| onePingPerDM | 🔒 Blocked | Select the type of DM for the plugin to affect | needs a hook Vinny doesn't have yet |
-| openInApp | 🔒 Blocked | Open Spotify links in the Spotify app | needs a hook Vinny doesn't have yet |
+| onePingPerDM | ✅ Vinny | Select the type of DM for the plugin to affect | ported, runs ([[Research/OnePingPerDM]]) |
+| openInApp | ✅ Vinny | Open Spotify links in the Spotify app | ported, runs ([[Research/OpenInApp]]) |
 | overrideForumDefaults | 🔒 Blocked | Which layout to use as default | needs a hook Vinny doesn't have yet |
 | pauseInvitesForever | 🔒 Blocked | Brings back the option to pause invites indefinitely that stupit Discord removed. | needs a hook Vinny doesn't have yet |
 | permissionFreeWill | 🔒 Blocked | Disables the client-side restrictions for channel permission management. | needs a hook Vinny doesn't have yet |
@@ -192,14 +192,14 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | showTimeoutDuration | ✅ Vinny | How to display the timeout duration | ported, runs ([[Research/Name Plugins]]) |
 | silentMessageToggle | ✅ Vinny | Whether to persist the state of the silent message toggle when changing channels | ported, runs ([[Research/Message Plugins]]) |
 | silentTyping | ✅ Vinny | Hide that you are typing | works natively (`ops.typing`); message bar keyboard button switches "Is enabled" |
-| sortFriendRequests | 🔒 Blocked | Show dates on friend requests | needs a hook Vinny doesn't have yet |
+| sortFriendRequests | 🔒 Blocked | Show dates on friend requests | written, not in Vinny: never seen sorting, for want of two pending requests (reverted in git, 2026-12-28) |
 | spotifyControls | 🔒 Blocked | Show controls on hover | needs a hook Vinny doesn't have yet |
 | spotifyCrack | 🔒 Blocked | Disable Spotify auto-pause | needs a hook Vinny doesn't have yet |
 | spotifyShareCommands | ✅ Vinny | Share your current Spotify track, album or artist via slash command (/track, /album, /arti | ported, runs ([[Research/Command Plugins]]) |
 | startupTimings | ⛔ N/A | Adds Startup Timings to the Settings menu | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | stickerPaste | ✅ Vinny | Makes picking a sticker in the sticker picker insert it into the chatbox instead of instan | every sticker waits above the box ([[Research/StickerPaste]]) |
-| streamerModeOnStream | 🔒 Blocked | Automatically enables streamer mode when you start streaming in Discord | needs a hook Vinny doesn't have yet |
-| superReactionTweaks | 🔒 Blocked | Reaction picker will default to Super Reactions | needs a hook Vinny doesn't have yet |
+| streamerModeOnStream | ✅ Vinny | Automatically enables streamer mode when you start streaming in Discord | ported, runs ([[Research/StreamerModeOnStream]]) |
+| superReactionTweaks | ✅ Vinny | Reaction picker will default to Super Reactions | ported, runs ([[Research/SuperReactionTweaks]]) |
 | textReplace | ✅ Vinny | Rules for replacing text using string matching. | works natively, with Vencord's rule editor and Rule Tester. Difference: a regex with look-around, a back-reference or `\p{…}` shows an error (Vinny's regex engine has none, and in return no pattern can hang Discord) |
 | themeAttributes | ⛔ N/A | Adds data attributes to various elements for theming purposes | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | translate | ✅ Vinny | Translate messages with Google Translate, DeepL or Kagi. | works natively with Google (2026-12-22), DeepL and Kagi (2026-12-23; not yet with a real key, [[Research/Translate DeepL and Kagi]]). A failed translation sends nothing (Vencord sends the text as it was) |

@@ -10,4 +10,6 @@ Port of Vencord's: back to the channel you were in, at start and after an accoun
 
 Differences from Vencord: switched on in a running Discord it only records, it doesn't move (Vencord restarts to enable). Favorites: Discord picks the channel there. Discord's own "go home after switching" isn't switched off; going back comes after it.
 
-Seen on screen: not yet. To check: quit in a server channel or DM, start (same place); switch accounts from a channel both can see (same place) and from one only the first can see (nothing happens). [G]: that start and switch put places through `+0x94a8a2c`, that the two opens work from outside Discord's own callers, that Discord doesn't move again after Vinny did.
+[L] `+0x94a917c` finds threads only; an ordinary channel needs `+0x94a7bc8`. Tried in Discord's order.
+
+Seen on screen 2026-12-28: a restart comes back to the channel; an account switch keeps a server's channel and a DM; off, each account has its own last place. Not seen: a channel the other account can't see, Favorites, a thread.
