@@ -105,5 +105,8 @@ Join a call with someone who talks at an even level, output volume 100%, own ear
 - Bug: a person's slider opened before the plugin went off still ended at 400, for more than 40 s and from another view,
   and moving it saved a boost of 794.3 [L]. The cause above is [V].
 
-Not seen yet: the fix, that is a slider opened before, after switching off (ends at 200) and on (ends at 400), for a
-person and for a stream; and a menu that stays open during the switch.
+The fix, the same day, in a call and without a restart: off, a slider that stood at 108 of 400 stands in the middle of
+its new 200; on again, 200 stands in the middle of 400. Nothing is left in `plugin-data/VolumeBooster.json` afterwards.
+
+**Not proven: that it is louder.** The other account was only present, not talking, and `ENGINE_SOURCE_GAIN` was never
+reached. Step 1 above needs a second person. A stream's slider wasn't seen either, nor a menu that stays open during the switch.

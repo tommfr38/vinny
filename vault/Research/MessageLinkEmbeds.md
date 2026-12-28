@@ -2,7 +2,7 @@
 
 2026-12-28, stable 2.0.102170, offsets from the image base. **[V]** read in the code, **[L]** seen live, **[G]** guess. Code: `crates/loader/src/message_link_embeds.rs`, `crates/vinny/src/plugins/message_link_embeds.rs`.
 
-**Seen on screen, 2026-12-28 [L]:** the text, a picture from a DM, the jump from the top line, the edit box, a preview beside a web embed. Two bugs were seen: a click on the picture opened the browser, and on a second account the previews were grey boxes. Both are fixed in the code; the fixes haven't been seen on screen.
+**Seen on screen, 2026-12-28 [L]:** the text, a picture from a DM, the jump from the top line, the edit box, a preview beside a web embed. Two bugs were seen: a click on the picture opened the browser, and on a second account the previews were grey boxes. Both are fixed and seen: the picture opens in Discord's viewer, and the second account has its own previews. An empty whitelist takes them away at once, off too. Previews cost no measurable processor time. Not seen: the list with ids in it, "Clear", links to channels you can't see, six links in one message, forwards.
 
 ## How it works
 1. A row's embeds are read twice: `+0x7b19a20 (&message, its Arc or 0, ..)` prepares their texts, `+0x6722a58 (&message, &prepared, ..)` makes their cards. It takes the smaller of the two numbers, so a row prepared without previews draws none [V].

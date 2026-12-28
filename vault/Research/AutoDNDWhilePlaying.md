@@ -32,5 +32,7 @@ Port of Vencord's `autoDndWhilePlaying.desktop`. Discord 2.0.102170, offsets fro
 4. Change the status by hand during a game: it stays.
 5. The plugin's settings, "Game rules": the registered games with their right names; "Block changes" for the running game puts the status back.
 
-## Seen on screen
-Not yet.
+## Seen on screen (2026-12-28)
+- With a small program of our own under the name of a game Discord knows (it goes by the program's name): idle became do not disturb within seconds, idle came back when it ended, also when Discord was quit during the game and started again after it.
+- "Block changes" on the running game gave the status back at once. The list had only Discord's registered games, which lack the one running now; it has both since.
+- Not seen: a status with an end, "Set status" on a game, switching accounts during a game.

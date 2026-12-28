@@ -27,4 +27,8 @@ Port of Vencord's `fakeProfileThemes`. Discord 2.0.102170, offsets from the imag
 4. The profile editor doesn't say there are unsaved changes.
 
 ## Seen on screen
-2026-12-28, an account without Nitro: the banner had the bio's colours in the popout, your own popout and beside a DM; the card stayed plain, because the Nitro byte was left alone. The fix (above) not yet.
+2026-12-28, an account without Nitro: the banner had the bio's colours in the popout, your own popout and beside a DM; the card stayed plain, because the Nitro byte was left alone. With the fix (above) the whole card has the two colours beside a DM and in the full profile, buttons and boxes follow, and the profile editor doesn't say there are unsaved changes. Off: gone at once. The pickers and "Copy 3y3" work.
+
+Not seen: "Nitro First" on an account that has both.
+
+The bio's box shows the invisible characters as small squares while you edit it, and one backspace deletes them all.

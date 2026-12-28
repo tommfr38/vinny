@@ -1,6 +1,6 @@
 # AlwaysAnimate
 
-Stable 2.0.102170. [V] read in the binary, [L] seen with lldb, [G] a guess. `crates/loader/src/always_animate.rs`. Seen on screen: not yet.
+Stable 2.0.102170. [V] read in the binary, [L] seen with lldb, [G] a guess. `crates/loader/src/always_animate.rs`. Seen on screen: 2026-12-28, see the end.
 
 Vencord's has no options. It sets every `canAnimate:` to true, and the same for a member's status emoji, a server's banner, gradient names (chat, member list) and name plates.
 
@@ -49,3 +49,8 @@ Not measured: it needs a list with many animated avatars on screen. Vinny's own 
 3. A server with an animated banner: it moves and goes on moving.
 4. A long member list scrolls as smoothly as with the plugin off.
 5. Off again: everything is still without the pointer.
+
+## Seen on screen (2026-12-28)
+- On: all animated avatars in the chat and the member list move without the pointer, and an animated server icon does. Off: only the avatar of the message under the pointer. [L]: an animated avatar has `+0x60` = 0 before Vinny, a server icon 0 or 1 by the pointer.
+- In a channel with a few animated avatars Discord took about 10% of a processor core with it on, 1% with it off.
+- Not seen: gradient names, decorations and server banners (nobody on screen had one). The owner's name plate doesn't move under the pointer either, so it proves nothing. The avatar in your own account panel stays still.

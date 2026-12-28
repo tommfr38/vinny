@@ -16,4 +16,6 @@ None known. As there: with another sound pack than Classic nothing changes, and 
 2. Your own outgoing call: the usual sound. Off, restart: the usual ring.
 3. NotificationVolume still changes its loudness.
 
-Seen on screen: not yet.
+Seen live (2026-12-28), as the name Discord gives its player: `call_ringing_beat` with the plugin on, `call_ringing_snow_halation` with `onlySnow`; off puts back Discord's three instructions. Nobody listened to it.
+
+For the next test: do not disturb, an open chat with the caller and the Winter Sound Pack each keep the secret ringtone away. A call that already rings when you switch accounts is silent until it changes.

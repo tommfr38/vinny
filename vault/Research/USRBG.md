@@ -39,5 +39,6 @@ Places that read the banner from the account's record and not from a view: `+0x1
 5. Plugin off: all as before without a restart.
 6. Your own profile editor doesn't say there are unsaved changes.
 
-## Seen on screen
-Not yet.
+## Seen on screen (2026-12-28)
+- 215,558 banners read. An account without a Nitro banner has its USRBG one in the popout, beside the DM, in the full profile and on its voice tile. An account with both: Nitro's by default, USRBG's after the setting is changed. Off: gone at once.
+- Not seen: an animated banner.

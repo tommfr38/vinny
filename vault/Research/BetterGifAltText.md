@@ -22,4 +22,4 @@ Port of Vencord's: a GIF's alt text is "GIF - happy dance gif" instead of "GIF".
 3. A GIF that can't load shows the text on its tile.
 4. No ALT button on GIFs; a picture with a real description keeps it.
 
-Seen on screen: not yet.
+Seen on screen (2026-12-28), read from the accessibility tree: a Tenor GIF's button is "GIF - rickroll roll rick ..." with the plugin on and "GIF" off. Not seen: a still tile, one that failed to load.
