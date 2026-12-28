@@ -55,6 +55,7 @@ mod timeout_left;
 mod quick_reactions;
 mod sound_volume;
 mod secret_ringtone;
+mod gif_alt_text;
 mod stream_preview;
 mod relative_time;
 mod status_shapes;
@@ -879,6 +880,10 @@ fn install_hooks() {
     match secret_ringtone::install(&m, slide) {
         Ok(()) => log("found where Discord picks the ringtone: SecretRingToneEnabler can choose the secret ones"),
         Err(e) => log(&format!("SecretRingToneEnabler does nothing: {e}")),
+    }
+    match gif_alt_text::install(&m, slide) {
+        Ok(()) => log("found where Discord labels a GIF: BetterGifAltText can name it"),
+        Err(e) => log(&format!("BetterGifAltText does nothing: {e}")),
     }
     match no_masked_url_paste::install(&m, slide) {
         Ok(()) => log("hooked the message box's paste: NoMaskedUrlPaste can keep links plain"),
