@@ -505,8 +505,7 @@ unsafe extern "C-unwind" fn tip(me: u64, window: u64, app: u64) -> Element { uns
 fn covered(window: u64) -> bool {
     crate::question::is_open_in(window) || crate::raw_dialog::draws_in(window) || crate::review_dialog::draws_in(window)
         || crate::server_info_dialog::draws_in(window) || crate::translate_dialog::draws_in(window) || crate::permissions_dialog::draws_in(window)
-        || crate::category_dialog::draws_in(window) || crate::tag_dialog::draws_in(window) || crate::timestamp_picker::draws_in(window) || crate::voice_messages::draws_in(window)
-        || crate::category_dialog::draws_in(window) || crate::tag_dialog::draws_in(window) || crate::expression_dialog::draws_in(window) || crate::timestamp_picker::draws_in(window)
+        || crate::category_dialog::draws_in(window) || crate::tag_dialog::draws_in(window) || crate::expression_dialog::draws_in(window) || crate::timestamp_picker::draws_in(window) || crate::voice_messages::draws_in(window)
 }
 
 /// The member list of `window` was drawn without tooltips: draws it again once nothing covers it.

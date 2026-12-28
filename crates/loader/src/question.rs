@@ -395,8 +395,7 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let server = ids.filter(|_| crate::server_info_dialog::draws_in(window)).map(|(app, _)| app);
     // VoiceMessages' window (`voice_messages.rs`).
     let voice = crate::voice_messages::draws_in(window);
-    if !voice && question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && tag.is_none() && reviews.is_none() && raw.is_none() && permissions.is_none() && server.is_none() { return element; }
-    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && tag.is_none() && expression.is_none() && reviews.is_none() && raw.is_none() && permissions.is_none() && server.is_none() { return element; }
+    if !voice && question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && tag.is_none() && expression.is_none() && reviews.is_none() && raw.is_none() && permissions.is_none() && server.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();
         ui::style(&mut screen).cover().flex_column();
