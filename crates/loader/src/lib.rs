@@ -152,6 +152,7 @@ mod no_masked_url_paste;
 mod super_reactions;
 mod account_panel;
 mod sort_friend_requests;
+mod auto_dnd;
 mod press;
 mod valid_reply;
 mod valid_user;
@@ -886,6 +887,10 @@ fn install_hooks() {
     match sort_friend_requests::install(&m, slide) {
         Ok(()) => log("hooked the friends page's Pending tab: SortFriendRequests can sort it"),
         Err(e) => log(&format!("SortFriendRequests does nothing: {e}")),
+    }
+    match auto_dnd::install(&m, slide) {
+        Ok(()) => log("found Discord's running games and status: AutoDNDWhilePlaying can use them"),
+        Err(e) => log(&format!("AutoDNDWhilePlaying does nothing: {e}")),
     }
     match super_reactions::install(&m, slide) {
         Ok(()) => log("hooked the emoji picker and super reaction effects: SuperReactionTweaks can change them"),
