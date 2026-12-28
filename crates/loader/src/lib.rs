@@ -157,6 +157,7 @@ mod super_reactions;
 mod account_panel;
 mod sort_friend_requests;
 mod auto_dnd;
+mod ignore_activities;
 mod fake_profile_themes;
 mod always_animate;
 mod volume_booster;
@@ -906,6 +907,10 @@ fn install_hooks() {
     match auto_dnd::install(&m, slide) {
         Ok(()) => log("found Discord's running games and status: AutoDNDWhilePlaying can use them"),
         Err(e) => log(&format!("AutoDNDWhilePlaying does nothing: {e}")),
+    }
+    match ignore_activities::install(&m, slide) {
+        Ok(()) => log("hooked your presence: IgnoreActivities can take activities out of it"),
+        Err(e) => log(&format!("IgnoreActivities does nothing: {e}")),
     }
     match always_animate::install(&m, slide) {
         Ok(()) => log("hooked avatars, names and decorations: AlwaysAnimate can keep them moving"),
