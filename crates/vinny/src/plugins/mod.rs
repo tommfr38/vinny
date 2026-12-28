@@ -96,6 +96,7 @@ pub mod voice_download;
 pub mod view_icons;
 pub mod who_reacted;
 pub mod volume_booster;
+pub mod voice_messages;
 
 use crate::core::Plugin;
 
@@ -189,6 +190,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(view_icons::ViewIcons),
         Box::new(who_reacted::WhoReacted),
         Box::new(volume_booster::VolumeBooster),
+        Box::new(voice_messages::VoiceMessages),
         Box::new(secret_ringtone::SecretRingTone),
         Box::new(better_gif_alt_text::BetterGifAltText),
         Box::new(message_link_embeds::MessageLinkEmbeds),

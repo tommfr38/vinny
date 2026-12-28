@@ -391,7 +391,9 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let permissions = ids.filter(|_| crate::permissions_dialog::draws_in(window)).map(|(app, _)| app);
     // ServerInfo's window (`server_info_dialog.rs`).
     let server = ids.filter(|_| crate::server_info_dialog::draws_in(window)).map(|(app, _)| app);
-    if question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && tag.is_none() && reviews.is_none() && raw.is_none() && permissions.is_none() && server.is_none() { return element; }
+    // VoiceMessages' window (`voice_messages.rs`).
+    let voice = crate::voice_messages::draws_in(window);
+    if !voice && question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && tag.is_none() && reviews.is_none() && raw.is_none() && permissions.is_none() && server.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();
         ui::style(&mut screen).cover().flex_column();
@@ -406,6 +408,7 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
         if let Some(app) = raw { frames |= crate::raw_dialog::draw(&mut screen, window, app); }
         if let Some(app) = permissions { frames |= crate::permissions_dialog::draw(&mut screen, window, app); }
         if let Some(app) = server { frames |= crate::server_info_dialog::draw(&mut screen, window, app); }
+        if voice { crate::voice_messages::draw(&mut screen, window); }
         if let Some((question, own, shown, still, _)) = question {
             ui::add_div(&mut screen, dialog(&question, own, shown));
             frames |= !still;

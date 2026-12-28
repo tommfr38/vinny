@@ -467,6 +467,16 @@ pub(crate) unsafe fn replying_to(pane: u64, cx: &[u64; 5]) -> Option<u64> {
     unsafe { std::mem::transmute::<usize, ReadReply>(at)(pane, cx).read() }.map(|r| r.message)
 }
 
+/// The same, and whether it pings its author.
+///
+/// # Safety
+/// As [`shown`].
+pub(crate) unsafe fn reply_of(pane: u64, cx: &[u64; 5]) -> Option<(u64, bool)> {
+    let at = REPLY_AT.load(Ordering::Relaxed) as usize;
+    if at == 0 { return None; }
+    unsafe { std::mem::transmute::<usize, ReadReply>(at)(pane, cx).read() }.map(|r| (r.message, r.flags[0] != 0))
+}
+
 // ------------------------------------------------------------------ 1. a message waits
 
 /// What the box shows. `None`: it can't be read here.

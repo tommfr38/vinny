@@ -214,6 +214,12 @@ fn keep_focus(window: u64, app: u64) {
     unsafe { dispatch_after_f(dispatch_time(0, 100_000_000), &raw const _dispatch_main_q, Box::into_raw(Box::new((id, window, app))) as *mut u8, back) }
 }
 
+/// Drops the pending reply.
+///
+/// # Safety
+/// As [`end`].
+pub(crate) unsafe fn drop_reply(pane: u64, cx: &[u64; 5]) { unsafe { end(pane, cx, false) } }
+
 /// Drops the pending reply, or closes the editor.
 ///
 /// # Safety
