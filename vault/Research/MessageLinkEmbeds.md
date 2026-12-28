@@ -2,7 +2,7 @@
 
 2026-12-28, stable 2.0.102170, offsets from the image base. **[V]** read in the code, **[L]** seen live, **[G]** guess. Code: `crates/loader/src/message_link_embeds.rs`, `crates/vinny/src/plugins/message_link_embeds.rs`.
 
-**Seen on screen: not yet.** Nothing here is [L]: a passive probe on the two functions had no hit in 30 s (no row was drawn).
+**Seen on screen, 2026-12-28 [L]:** the text, a picture from a DM, the jump from the top line, the edit box, a preview beside a web embed. Two bugs were seen: a click on the picture opened the browser, and on a second account the previews were grey boxes. Both are fixed in the code; the fixes haven't been seen on screen.
 
 ## How it works
 1. A row's embeds are read twice: `+0x7b19a20 (&message, its Arc or 0, ..)` prepares their texts, `+0x6722a58 (&message, &prepared, ..)` makes their cards. It takes the smaller of the two numbers, so a row prepared without previews draws none [V].
@@ -22,7 +22,9 @@
 
 - **The Arc.** A prepared row keeps the message's `Arc`, and is compared with the message at every draw. The preparer keeps the `Arc` in x1; without one it clones x0 (`+0x7b1a5e0`). A clone of the copy would never match, and the row would be prepared at every draw. So Vinny makes the `Arc` of the real message in that case, the way the preparer does.
 - **The X** ("Remove all embeds", action 0x8c) would remove the message's own embeds. `+0x6759998` is replaced and leaves it off a preview.
-- **A click on a preview's picture** is action 0x5c: `+0x3d3e858` looks for the picture among the media it knows, and if it says no, `+0x3d3e678` opens the address as a link. What it does for a picture that isn't in the message is [G].
+- **A click on a preview's picture** is action 0x5c, `+0x3d3e678 (host, message id, &media key, address, length, window, app)`. It asks `+0x3d3e858`, which looks for the picture in the message as Discord keeps it, where there is no preview. That says no, so the address opened in the browser [V]. `+0x3d3e678` is replaced: if the address is that of a picture in a preview of this message (compared without host and query, as Discord adds a size), Vinny asks `+0x3d3e858` first and on a no opens Discord's viewer (`image_viewer.rs`). Every other click goes to Discord. That the clicked address keeps its path is [G].
+- **Grey boxes.** Prepared rows have a byte for each embed that says why it is covered (`+0x1c0`, 0xff: it isn't). `+0xd340d80` takes the embed's flags (`+0x3a0`: 0x10, 0x40, 0x80) and `content_scan_version` (`+0x368`), `+0xd2a200c` decides: with a sensitive content filter on, an embed without a version is 3, "not scanned yet", and `+0x67236cc` covers the whole card. Vinny's JSON had no version [V]. The preview now has the version and those flags of the attachment or embed its picture is from; without a picture it counts as scanned. That the second account has such a filter on is [G].
+- **Accounts.** Previews are kept by (account, channel, message), and a row is prepared anew when its previews change, so also when the account does.
 - `+0x7b19a20` was already probed by `link_stickers.rs`; that probe calls this module after its own work.
 
 ## Settings
@@ -39,9 +41,7 @@
 - At most 1000 previews until Discord restarts.
 
 ## Unsure
-- [G] That Discord reads Vinny's JSON. If not, the log says "Discord can't read a preview" and nothing is drawn.
-- [G] That the list's own view of a message without embeds of its own leaves the accessory in.
-- [G] That a click on the top line jumps to the message inside Discord.
+- [G] A linked picture that Discord hasn't scanned stays covered, with the whole preview, for an account with the filter, until the cache is cleared.
 - [G] What forwards with a link show: their embeds come from the forwarded message, so probably nothing.
 
 ## To check on screen
