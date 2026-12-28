@@ -90,6 +90,7 @@ pub mod view_raw;
 pub mod voice_download;
 pub mod view_icons;
 pub mod who_reacted;
+pub mod volume_booster;
 
 use crate::core::Plugin;
 
@@ -181,6 +182,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(view_raw::ViewRaw),
         Box::new(view_icons::ViewIcons),
         Box::new(who_reacted::WhoReacted),
+        Box::new(volume_booster::VolumeBooster),
     ];
     plugins.extend(tweaks::all().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));
     plugins.extend(tweaks::sets().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));
