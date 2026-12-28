@@ -56,6 +56,7 @@ mod quick_reactions;
 mod sound_volume;
 mod secret_ringtone;
 mod gif_alt_text;
+mod message_link_embeds;
 mod stream_preview;
 mod relative_time;
 mod status_shapes;
@@ -904,6 +905,10 @@ fn install_hooks() {
     match valid_reply::install(&m, slide) {
         Ok(()) => log("hooked where a reply's original is looked up: ValidReply can fetch it"),
         Err(e) => log(&format!("ValidReply does nothing: {e}")),
+    }
+    match message_link_embeds::install(&m, slide) {
+        Ok(()) => log("hooked where Discord prepares and draws a message's embeds: MessageLinkEmbeds can add previews"),
+        Err(e) => log(&format!("MessageLinkEmbeds does nothing: {e}")),
     }
     match mention_avatars::install(&m, slide) {
         Ok(()) => log("hooked the pills of mentions: MentionAvatars can put pictures in them"),
