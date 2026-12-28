@@ -421,9 +421,13 @@ enum Ours {
 /// Whether a delivered `&Rc<dyn Any>` is one of a plugin button's messages.
 unsafe fn ours(message: *const u64) -> Ours {
     if message.is_null() { return Ours::No; }
+    // CopyFileContents' button, known by its message's address.
+    if crate::copy_file_contents::pressed(unsafe { message.read() }) { return Ours::Bounds; }
     let downcast: unsafe extern "C-unwind" fn(*const u64) -> *const u64 = unsafe { f(BUILD.downcast) };
     let data = unsafe { downcast(message) };
     if data.is_null() { return Ours::No; }
+    // A file card's Download button, for DirectFileDownload.
+    if unsafe { data.read() == crate::direct_download::MESSAGE && crate::direct_download::pressed(data) } { return Ours::Bounds; }
     let (kind_at, click) = unsafe {
         if data.read() != message::BAR { return Ours::No; }
         match data.add(1).read() {

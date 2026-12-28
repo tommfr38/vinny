@@ -9,10 +9,12 @@ pub mod call_timer;
 pub mod character_counter;
 pub mod clear_urls;
 pub mod copy_emoji_markdown;
+pub mod copy_file_contents;
 pub mod copy_user_urls;
 pub mod custom_idle;
 pub mod custom_rpc;
 pub mod dearrow;
+pub mod direct_file_download;
 pub mod fake_nitro;
 pub mod link_transform;
 pub mod loading_quotes;
@@ -39,6 +41,8 @@ pub mod pin_dms;
 pub mod plain_folder_icon;
 pub mod quick_mention;
 pub mod hide_media;
+pub mod image_link;
+pub mod image_filename;
 pub mod read_all_notifications;
 pub mod relationship_notifier;
 pub mod replace_google_search;
@@ -69,6 +73,7 @@ pub mod user_messages_pronouns;
 pub mod valid_user;
 pub mod vc_narrator;
 pub mod view_raw;
+pub mod voice_download;
 pub mod view_icons;
 pub mod who_reacted;
 
@@ -76,6 +81,11 @@ use crate::core::Plugin;
 
 pub fn all() -> Vec<Box<dyn Plugin>> {
     let mut plugins: Vec<Box<dyn Plugin>> = vec![
+        Box::new(voice_download::VoiceDownload),
+        Box::new(image_link::ImageLink),
+        Box::new(image_filename::ImageFilename),
+        Box::new(direct_file_download::DirectFileDownload),
+        Box::new(copy_file_contents::CopyFileContents),
         Box::new(account_age::AccountAge),
         Box::new(anonymise_file_names::AnonymiseFileNames),
         Box::new(better_sessions::BetterSessions::default()),

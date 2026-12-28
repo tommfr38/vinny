@@ -586,7 +586,7 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["IrcColors", "SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB", "PermissionsViewer", "NoBlockedMessages",
+const LIVE: &[&str] = &["IrcColors", "DirectFileDownload", "ImageLink", "ImageFilename", "CopyFileContents", "VoiceDownload", "SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "ShowHiddenChannels", "PinDMs", "ReviewDB", "PermissionsViewer", "NoBlockedMessages",
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "QuickReply", "CustomCommands", "ReplyTimestamp", "HideMedia", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
@@ -1184,7 +1184,7 @@ impl Host for NativeHost {
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         // The hooks go in after the plugins start; where one is refused the log says so.
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::irc_colors::settings(id).is_some() || crate::role_colors::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some() || vinny::plugins::vc_narrator::settings(id).is_some()) { return Err(NOT_YET.into()); }
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::irc_colors::settings(id).is_some() || crate::image_filename::settings(id).is_some() || crate::role_colors::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some() || vinny::plugins::vc_narrator::settings(id).is_some()) { return Err(NOT_YET.into()); }
         let h = self.grant();
         self.tweaks.insert(h.0, id.to_string());
         if !self.quiet { set_tweak(id, true); }
@@ -1725,6 +1725,10 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("view-raw", crate::raw_dialog::set),
     ("fetch-mentioned-users", crate::valid_user::set),
     ("hide-media", crate::hide_media::set),
+    ("direct-download", crate::direct_download::set),
+    ("image-link", crate::image_link::set),
+    ("voice-download", crate::voice_download::set),
+    ("copy-file-contents", crate::copy_file_contents::set),
     ("permissions-viewer", crate::member_permissions::set),
     ("server-info", crate::server_info::set),
     ("new-guild-settings", crate::new_guild_settings::set),
@@ -1796,6 +1800,7 @@ fn set_tweak(id: &str, on: bool) {
     if let Some(p) = sound_volume(id) { return crate::sound_volume::set(on.then_some(p)); }
     if let Some(s) = crate::show_name::settings(id) { return crate::show_name::set(on.then_some(s)); }
     if let Some(s) = crate::role_colors::settings(id) { return crate::role_colors::set(on.then_some(s)); }
+    if let Some(full) = crate::image_filename::settings(id) { return crate::image_filename::set(on.then_some(full)); }
     if let Some(s) = crate::irc_colors::settings(id) { return crate::irc_colors::set(on.then_some(s)); }
     if crate::name_line::set(id, on) { return; }
     if let Some(p) = crate::gif_provider::settings(id) { return crate::gif_provider::set(on.then_some(p)); }
@@ -2491,13 +2496,13 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "BetterFolders", "BetterGifPicker", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
-            "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "FavoriteEmojiFirst", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "IrcColors", "JumpToTop",
+        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "BetterFolders", "BetterGifPicker", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyFileContents", "CopyUserURLs",
+            "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DirectFileDownload", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "FavoriteEmojiFirst", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "ImageFilename", "ImageLink", "IrcColors", "JumpToTop",
             "LoadingQuotes", "MemberCount", "MentionAvatars", "MessageClickActions", "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes",
             "NoReplyMention", "NoServerEmojis", "NoTypingAnimation", "NoUnblockToJump", "NotificationVolume", "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch",
             "ReplyTimestamp", "RevealAllSpoilers", "ReverseImageSearch", "ReviewDB",
             "RoleColorEverywhere", "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "StickerPaste", "TextReplace",
-            "Translate", "TypingIndicator", "TypingTweaks", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "UserVoiceShow", "ValidUser", "VcNarrator", "ViewIcons", "ViewRaw", "VoiceChatDoubleClick", "WhoReacted", "iLoveSpam", "petpet"]);
+            "Translate", "TypingIndicator", "TypingTweaks", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "UserVoiceShow", "ValidUser", "VcNarrator", "ViewIcons", "ViewRaw", "VoiceChatDoubleClick", "VoiceDownload", "WhoReacted", "iLoveSpam", "petpet"]);
     }
 
     #[test]

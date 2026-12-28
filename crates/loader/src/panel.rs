@@ -561,13 +561,19 @@ unsafe fn fill(slot: *mut [u64; 2], rc: u64, vtable: u64) -> bool {
 /// bubble in it) visible. The layer only notices the mouse; clicks still
 /// reach the button. (Discord's group hover didn't fire here.)
 unsafe fn tooltip(text: &'static str) -> u64 {
+    unsafe { bubble_over(text, |strip| { strip.bottom_fraction(1.0).padding_bottom(8.0); }) }
+}
+
+/// The same with the bubble where `place` puts it (`image_filename.rs`: inside the top of a picture).
+pub(crate) unsafe fn bubble_over(text: &'static str, place: impl FnOnce(&ui::Style)) -> u64 {
     unsafe {
         let mut layer = new();
         style(&mut layer).cover().opacity(0.0);
         // A wide strip above the layer, so the bubble can be centred in it.
         let mut strip = new();
-        style(&mut strip).absolute().left(-120.0).right(-120.0).bottom_fraction(1.0).padding_bottom(8.0)
-            .flex_row().justify_center();
+        let at = style(&mut strip);
+        at.absolute().left(-120.0).right(-120.0).flex_row().justify_center();
+        place(&at);
         let mut bubble = new();
         style(&mut bubble).padding_sides(6.0, 10.0).radius(8.0)
             .background(themed("background-surface-highest", ui::Color(0.0, 0.0, 0.12, 1.0)))

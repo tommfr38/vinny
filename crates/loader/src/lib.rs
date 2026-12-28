@@ -16,6 +16,11 @@ mod message_text;
 mod blur_nsfw;
 mod deleted_media;
 mod deleted_remove;
+mod direct_download;
+mod image_link;
+mod image_filename;
+mod copy_file_contents;
+mod voice_download;
 mod account;
 mod ready;
 mod own_delete;
@@ -519,6 +524,9 @@ fn install_hooks() {
         Ok(()) => log("hooked the message hover toolbar: plugin buttons, and Discord's taken out on deleted messages"),
         Err(e) => log(&format!("hover toolbar: no plugin buttons, and deleted messages keep Discord's buttons: {e}")),
     }
+    if let Err(e) = image_link::install(&m, slide) { log(&format!("ImageLink: image links are hidden as before: {e}")); }
+    // After the hover toolbar: its delivers catch the file card's button.
+    if let Err(e) = direct_download::install(&m, slide) { log(&format!("DirectFileDownload: Download opens the browser as before: {e}")); }
     match account::install(&m, slide) {
         Ok(()) => log("hooked READY's user: Vinny learns your account itself, with any plugins on or off"),
         Err(e) => log(&format!("account: Vinny won't know your account (Ignore Self can't tell your messages apart): {e}")),
@@ -825,6 +833,7 @@ fn install_hooks() {
         Err(e) => log(&format!("UserVoiceShow: shows nothing: {e}")),
     }
     role_colors::install(&m, slide);
+    if let Err(e) = voice_download::install(&m, slide) { log(&format!("VoiceDownload: no icon on voice messages: {e}")); }
     match mention_avatars::install(&m, slide) {
         Ok(()) => log("hooked the pills of mentions: MentionAvatars can put pictures in them"),
         Err(e) => log(&format!("MentionAvatars: mentions stay as they are: {e}")),
@@ -987,6 +996,9 @@ fn install_hooks() {
                     log("hooked settings page content");
                     if let Err(e) = composer::install(&m, slide) { log(&format!("message bar button off: {e}")); }
                     if let Err(e) = panel::install(&m, slide) { log(&format!("account panel button off: {e}")); }
+                    // After the panel (its boxes) and MessageLogger (which checks the same tile as it was).
+                    if let Err(e) = copy_file_contents::install(&m, slide) { log(&format!("CopyFileContents: no copy button: {e}")); }
+                    if let Err(e) = image_filename::install(&m, slide) { log(&format!("ImageFilename: no names over pictures: {e}")); }
                     match rpc::install(&m, slide) {
                         Ok(()) => log("rpc: found Discord's activity check; Streaming is allowed only while CustomRPC is on"),
                         Err(e) => log(&format!("rpc: Streaming off: {e}")),
