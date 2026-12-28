@@ -10,6 +10,8 @@ Code: `crates/loader/src/commands.rs`, `friend_invites.rs`. Offsets without the 
 - [V] `+0xdee2a00(closure, x8 out)`: collects `closure[0]..closure[1]` into a `Vec` of 0xa0-byte items. Only caller `getBuiltInCommands` `+0xe04df2c`. Hooked: run twice (Discord's table, then Vinny's records), lists joined.
 - [S] Discord shows the record's description for a key it has no translation of.
 
+- [V] Byte 4 of an option's flags word is its type, with Discord's API numbers: 3 text, 4 whole number, 6 person. [G] 5, 7, 8, 10. 11 (a file) works: seen with petpet's `image`, 2026-12-28.
+
 ## Picking a command (command id)
 - [V] Byte 1 of the flags word (record +0x51) is the built-in's id. Used: 1-7, 0xa-0x12 (`/shrug` is 1, so flags 0x101 made every Vinny command `/shrug`).
 - [V] The converter `+0xe04d100(x8 out, x0, record, x2, x3)` makes the command's id string with `"-{}"` of that byte, unsigned (`u8` Display `+0xea8066c`). The only other thing it does with the id: compare with 0xf.

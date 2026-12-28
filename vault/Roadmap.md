@@ -50,7 +50,7 @@
 - [x] First live hooks in Phoenix: counting probes, alongside Sunbird (gateway.apply 30 calls / 30 s)
 - [x] Read gateway.apply's arguments (event batch layout) to deliver events to Vinny's plugins
 - [x] More points: composer, message row, server sidebar
-- [ ] Message rendering, server sidebar: unblock the 🔒 plugins (hooks are there, see "Plugins on own hooks"; 66 plugins still blocked)
+- [ ] Message rendering, server sidebar: unblock the 🔒 plugins (hooks are there, see "Plugins on own hooks"; 58 plugins still blocked)
 
 ## Independent of Sunbird (D13)
 - [x] Step 1: not a Sunbird plugin; install goes to Vinny's own folder
@@ -127,6 +127,8 @@
   - [x] Last: ValidUser, NewGuildSettings (2026-12-27; what wasn't seen is in their notes)
   - [x] CustomCommands, PreviewMessage, HideMedia, JumpToTop, CharacterCounter, ReplyTimestamp, QuickReply, CustomIdle ([[Research/Hide Media]], [[Research/QuickReply CustomCommands ReplyTimestamp]], [[Research/Idle Counter Preview Jump]]): built and seen on screen 2026-12-27; the parts Claude had not seen were tested by the owner the same day
   - [x] StickerPaste, TypingTweaks, IrcColors, RevealAllSpoilers, iLoveSpam, NoUnblockToJump, VoiceChatDoubleClick, AlwaysTrust ([[Research/Eight More Plugins]]): built and seen on screen 2026-12-27, but for the next line
+  - [x] BetterGifPicker, FavoriteEmojiFirst, MentionAvatars, NoServerEmojis, petpet, RoleColorEverywhere, UserVoiceShow, VcNarrator ([[Research/GIF Plugins - Favorites]], [[Research/Emoji Autocomplete]], [[Research/VcNarrator]], [[Research/UserVoiceShow]], [[Research/Petpet]], [[Research/MentionAvatars]], [[Research/RoleColorEverywhere]]): built and seen on screen 2026-12-28, but for the next line
+  - [ ] VcNarrator: listen whether it can be heard, with somebody else joining (the owner)
   - [ ] AlwaysTrust: click a link to a site not trusted yet, and a file Discord warns about (the owner)
   - [x] ReplyTimestamp in another Discord language; a GIF and a JPEG in PreviewMessage: seen by the owner (said 2026-12-27)
   - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
