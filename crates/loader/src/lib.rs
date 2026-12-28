@@ -166,6 +166,7 @@ mod expression_requests;
 mod expression_dialog;
 mod fake_profile_themes;
 mod always_animate;
+mod youtube_embeds;
 mod volume_booster;
 mod voice_audio;
 mod voice_messages;
@@ -932,6 +933,10 @@ fn install_hooks() {
     match always_animate::install(&m, slide) {
         Ok(()) => log("hooked avatars, names and decorations: AlwaysAnimate can keep them moving"),
         Err(e) => log(&format!("AlwaysAnimate does nothing: {e}")),
+    }
+    match youtube_embeds::install(&m, slide) {
+        Ok(()) => log("hooked the page of an embed's player: BetterYouTubeEmbeds can give it its scripts"),
+        Err(e) => log(&format!("BetterYouTubeEmbeds does nothing: {e}")),
     }
     match volume_booster::install(&m, slide) {
         Ok(()) => log("hooked the volumes of people and streams: VolumeBooster can raise them past 200%"),
