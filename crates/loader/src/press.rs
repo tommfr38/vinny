@@ -16,8 +16,6 @@ unsafe impl Sync for VTable {}
 unsafe extern "C" fn nothing_to_drop(_: *mut u8) {}
 impl VTable {
     pub(crate) const fn new(down: Down) -> VTable { VTable::with(down, nothing_to_drop, 8) }
-    /// For a listener of another kind, without data.
-    pub(crate) const fn plain(call: *const ()) -> VTable { VTable([nothing_to_drop as *const (), std::ptr::null(), 1 as *const (), call, call, call]) }
     /// For data of `size` bytes that `drop` is told about before it is freed.
     pub(crate) const fn with(down: Down, drop: unsafe extern "C" fn(*mut u8), size: usize) -> VTable {
         let down = down as *const ();
@@ -76,26 +74,11 @@ pub(crate) unsafe fn element(picture: *const Picture, down: &'static VTable) -> 
 ///
 /// # Safety
 /// After [`prepare`], while Discord draws; `data` is from the system's `malloc` and fits `table`.
-pub(crate) unsafe fn listen(div: &mut crate::ui::Div, data: *mut u64, table: &'static VTable) { unsafe { listen_in(div, MOUSE_DOWN, data, table) } }
-
-/// The same in another of the box's lists of mouse listeners.
-///
-/// # Safety
-/// As [`listen`]; `list` is where such a list is.
-pub(crate) unsafe fn listen_in(div: &mut crate::ui::Div, list: usize, data: *mut u64, table: &'static VTable) {
+pub(crate) unsafe fn listen(div: &mut crate::ui::Div, data: *mut u64, table: &'static VTable) {
     unsafe {
         let listen: unsafe extern "C-unwind" fn(*mut u8, *mut u64, *const VTable) = std::mem::transmute(LISTEN_AT.load(Ordering::Acquire) as usize);
-        listen(crate::ui::interactivity(div).add(list), data, table);
+        listen(crate::ui::interactivity(div).add(MOUSE_DOWN), data, table);
     }
-}
-
-/// Whether the mouse is on a listener's element.
-///
-/// # Safety
-/// From a [`Down`], with its arguments.
-pub(crate) unsafe fn hovered(hitbox: u64, window: u64) -> bool {
-    let hovered: unsafe extern "C-unwind" fn(u64, u64) -> bool = unsafe { std::mem::transmute(HOVERED_AT.load(Ordering::Acquire) as usize) };
-    unsafe { hovered(hitbox, window) }
 }
 
 /// Where a listener's call is a right press on its element.
@@ -103,6 +86,8 @@ pub(crate) unsafe fn hovered(hitbox: u64, window: u64) -> bool {
 /// # Safety
 /// From a [`Down`], with its arguments.
 pub(crate) unsafe fn right(event: u64, phase: u64, hitbox: u64, window: u64) -> Option<[f32; 2]> {
-    if phase as u8 != 0 || !unsafe { hovered(hitbox, window) } { return None; }
+    if phase as u8 != 0 { return None; }
+    let hovered: unsafe extern "C-unwind" fn(u64, u64) -> bool = unsafe { std::mem::transmute(HOVERED_AT.load(Ordering::Acquire) as usize) };
+    if !unsafe { hovered(hitbox, window) } { return None; }
     crate::message_click::event(event).filter(|e| e.button == RIGHT).map(|e| [e.x, e.y])
 }

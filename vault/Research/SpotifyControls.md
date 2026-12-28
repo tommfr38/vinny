@@ -1,5 +1,7 @@
 # SpotifyControls
 
+> **Not in Vinny.** Ported on 2026-12-28 (commit c6e5772), but Spotify wasn't running that night, so it was never seen working. The code was taken out again. To go on: revert the commit that took it out, play something on Spotify, then go through the list below.
+
 Stable 2.0.102170. Tags: [V] read in Discord's code, [L] seen in the running app, [G] guess.
 Code: `crates/vinny/src/plugins/spotify_controls.rs` (settings, what the player knows, requests),
 `crates/loader/src/spotify_controls.rs` (hooks, drawing, mouse, menus).

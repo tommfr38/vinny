@@ -161,7 +161,6 @@ mod better_upload_button;
 mod no_masked_url_paste;
 mod super_reactions;
 mod account_panel;
-mod spotify_controls;
 mod sort_friend_requests;
 mod auto_dnd;
 mod ignore_activities;
@@ -922,10 +921,6 @@ fn install_hooks() {
     match account_panel::install(&m, slide) {
         Ok(()) => log("hooked the account panel: AccountPanelServerProfile can change its clicks"),
         Err(e) => log(&format!("AccountPanelServerProfile does nothing: {e}")),
-    }
-    match spotify_controls::install(&m, slide) {
-        Ok(()) => log("hooked the account panel's drawing and Spotify's events: SpotifyControls can show a player"),
-        Err(e) => log(&format!("SpotifyControls does nothing: {e}")),
     }
     match sort_friend_requests::install(&m, slide) {
         Ok(()) => log("hooked the friends page's Pending tab: SortFriendRequests can sort it"),
