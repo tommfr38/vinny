@@ -296,12 +296,25 @@ extern "C" fn heard(to: *mut c_void, flags: *mut u32, time: *const c_void, _: u3
     0
 }
 
+/// What the voice processing plays: silence. Its one channel is one buffer.
+extern "C" fn silence(_: *mut c_void, flags: *mut u32, _: *const c_void, _: u32, _: u32, out: *mut Buffers) -> i32 {
+    // SAFETY: macOS gives a buffer of the size it says, and may give none.
+    unsafe {
+        if let Some(out) = out.as_ref().filter(|o| o.count > 0 && !o.data.is_null()) { std::ptr::write_bytes(out.data as *mut u8, 0, out.size as usize); }
+        if let Some(flags) = flags.as_mut() { *flags |= 1 << 4; } // kAudioUnitRenderAction_OutputIsSilence
+    }
+    0
+}
+
 impl Recorder {
     /// Opens the default microphone; `processed`: through macOS's voice processing, which takes
     /// out echo and noise. The caller has asked for macOS's permission.
     pub(crate) fn start(processed: bool) -> Result<Recorder, String> {
         if !processed { return Recorder::open(false); }
-        Recorder::open(true).or_else(|e| {
+        let asked = std::time::Instant::now();
+        Recorder::open(true).inspect(|_| {
+            crate::log(&format!("VoiceMessages: recording with noise suppression and echo cancellation, after {} ms", asked.elapsed().as_millis()));
+        }).or_else(|e| {
             crate::log(&format!("VoiceMessages: recording without noise suppression and echo cancellation: {e}"));
             Recorder::open(false)
         })
@@ -340,6 +353,12 @@ impl Recorder {
             r.rate = its.rate;
             let ours = pcm(its.rate, 1, true);
             ok(set(8, OUTPUT, MIC, (&raw const ours).cast(), size_of::<Format>()), NO)?;
+            if processed {
+                // It only starts if what it plays has the same format as what it records. It plays nothing.
+                ok(set(8, INPUT, SPEAKERS, (&raw const ours).cast(), size_of::<Format>()), NO)?;
+                let nothing = Listener { heard: silence, to: null() };
+                ok(set(23, INPUT, SPEAKERS, (&raw const nothing).cast(), size_of::<Listener>()), NO)?;
+            }
             // The memory is only taken as it is written to.
             let full = (its.rate as usize).saturating_mul(LONGEST);
             r.to = Arc::new(Heap { unit: Mutex::new(unit as usize), samples: Mutex::new(Vec::with_capacity(full)), full, failed: AtomicBool::new(false) });

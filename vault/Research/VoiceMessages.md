@@ -24,7 +24,8 @@ Port of Vencord's (by Ven, Vap and Nickyux): "Send Voice Message" in the menu of
 - macOS's own frameworks only. The microphone is an audio unit, opened by "Start recording" and closed by "Stop recording", closing the window, its Discord window going, or the plugin going off. macOS asks for the permission as it does for any app; its "no" stands.
 - A recording is only in memory, never in a file.
 - AudioConverter makes Opus but macOS can't write it into Ogg (`fmt?`), so Vinny writes the pages itself. Tested: macOS reads the file back with the same length and loudness.
-- [G] The microphone itself: written from Apple's documentation and never run, because the tests here must not record. If voice processing can't start, it records without and logs it.
+- The voice processing unit only starts if what it records and what it plays have the same format. Before, only the first was set, and macOS logged `client-side input and output formats do not match (err=-10875)` (AUVPAggregate.cpp), read in the system log. Vinny now sets both and plays silence. [G] That it starts then: its log line says "recording with noise suppression and echo cancellation, after N ms". If it can't start, it records without and logs that.
+- Setting that unit up takes macOS about 1.1 s (system log: created 34.17, refused 35.29). The refusal and the second try made it 1.8 s. The window says `STARTING` until the microphone runs, and the time counts from there. The microphone isn't opened ahead of the click.
 
 ## Differences from Vencord
 - One switch for noise suppression and echo cancellation (`noiseSuppression`): macOS's voice processing does both or neither. Vencord has two.
