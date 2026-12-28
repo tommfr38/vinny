@@ -68,13 +68,13 @@ The real trigger (a channel without Embed Links or Attach Files) was seen by Cla
 
 ## Differences from Vencord
 
-1. **Look.** The card's colours are fixed (black card, light text, light border), not the theme's. The buttons are Discord's own and follow the theme (the owner's theme draws OK green). The checkbox is drawn by Vinny in Discord's blurple, and sits on its own row above the buttons; Discord's ModalCheckbox sits in the action bar.
-2. **Keys.** Escape doesn't close it and Enter doesn't confirm (no key listener). Keys still go to the chat box behind it: no focus trap. Enter in the box while it is open asks nothing new.
+1. **Look.** The colours are the theme's since 2026-12-28, as in Discord's own dialogs; Vinny's other dialogs use the same ones. The buttons are Discord's own and follow the theme (the owner's theme draws OK green). The checkbox is drawn by Vinny in Discord's blurple, and sits on its own row above the buttons; Discord's ModalCheckbox sits in the action bar.
+2. **Keys.** Since 2026-12-28 Escape closes it, Enter confirms, and other keys don't reach the chat box behind it (a key monitor while it is open). Held keys do nothing. Tab doesn't move between the buttons.
 3. **Presses.** The ✕, the dim area and the checkbox act on mouse-down; the two buttons act on click, as Discord's do.
 4. **At once.** While the dialog is open, a sticker picked from an empty box shows above the box behind it (Vinny staged it). It is taken off when the dialog closes without sending.
 5. **Animation.** Vinny's fade (180 ms in, 120 ms out, rising 24 px), not Discord's modal animation.
 6. **One at a time.** A second question while one is open in the same window is ignored (the message is held, nothing sent); one open in another window gives way.
-7. **What is sent.** Send Anyway runs Discord's own submit or save at that moment, so it sends what the box (or the edit) holds then. Keys still reach the box while the dialog is open. Vencord sends the message as it was when Enter was pressed. If the edit was closed meanwhile, the save does nothing: SAVE checks for an open edit (`[pane+0x1840]+0x1ad0`) and returns, no panic.
+7. **What is sent.** Send Anyway runs Discord's own submit or save at that moment, so it sends what the box (or the edit) holds then. Vencord sends the message as it was when Enter was pressed. If the edit was closed meanwhile, the save does nothing: SAVE checks for an open edit (`[pane+0x1840]+0x1ad0`) and returns, no panic.
 
 ## Seen while testing, not from this work
 

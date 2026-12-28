@@ -223,6 +223,8 @@ unsafe fn show(question: Question, own: Option<Own>, waiting: Option<Waiting>, w
         *open = Some(Open { question, own, waiting, window, app, since: Instant::now(), going: None, drawn: false, at_once });
     }
     crate::log(&format!("question: {} asks \"{}\"", question.by, question.title));
+    NS_WINDOW.store(crate::overlay::key_window_number() as i64, Ordering::Relaxed);
+    crate::overlay::take_input(KEYS, false, taken);
     unsafe { notify(app, root) };
     true
 }
@@ -432,11 +434,15 @@ pub fn owns(action: u64) -> bool { action & 0xffff_ffff_0000_0000 == TAG }
 /// The dim area behind, and the card's look. Measured on Discord's own "Delete Message" dialog
 /// (stable 2.0.101652, gpui pixels): 480 wide, 24 in from its edges, a 20 px title, a 16 px line
 /// under it, a cross 18 px across, and two 40 px buttons side by side, 8 apart.
-pub(crate) const SHADE: ui::Color = ui::Color(0.0, 0.0, 0.0, 0.7);
-pub(crate) const PANEL: ui::Color = ui::Color(0.0, 0.0, 0.0, 1.0);
-pub(crate) const OUTLINE: ui::Color = ui::Color(0.0, 0.0, 1.0, 0.12);
-pub(crate) const TEXT: ui::Color = ui::Color(0.0, 0.0, 0.88, 1.0);
-pub(crate) const BRAND: ui::Color = ui::Color(0.653, 0.835, 0.649, 1.0);
+///
+/// The colours are the theme's, as Discord's dialogs have them; the fallbacks are what was
+/// measured in the darkest one.
+fn themed(name: &str, h: f32, s: f32, l: f32, a: f32) -> ui::Color { crate::composer::themed(name, ui::Color(h, s, l, a)) }
+pub(crate) fn scrim() -> ui::Color { themed("background-scrim", 0.0, 0.0, 0.0, 0.7) }
+pub(crate) fn surface() -> ui::Color { themed("modal-background", 0.0, 0.0, 0.0, 1.0) }
+pub(crate) fn outline() -> ui::Color { themed("border-subtle", 0.0, 0.0, 1.0, 0.12) }
+pub(crate) fn ink() -> ui::Color { themed("text-default", 0.0, 0.0, 0.88, 1.0) }
+pub(crate) fn brand() -> ui::Color { themed("control-primary-background-default", 0.653, 0.835, 0.649, 1.0) }
 pub(crate) const WIDTH: f32 = 480.0;
 pub(crate) const PADDING: f32 = 24.0;
 /// Each button's width: half of what is inside the card's border and padding, less the gap.
@@ -455,11 +461,11 @@ pub(crate) unsafe fn line(parent: &mut ui::Div, text: &'static str, set: impl Fn
 /// The open question, `shown` of the way in.
 unsafe fn dialog(q: &Question, own: Option<Own>, shown: f32) -> ui::Div {
     let mut shade = ui::div();
-    ui::style(&mut shade).cover().flex_row().center().justify_center().background(SHADE).opacity(shown).padding_top((1.0 - shown) * 2.0 * RISE);
+    ui::style(&mut shade).cover().flex_row().center().justify_center().background(scrim()).opacity(shown).padding_top((1.0 - shown) * 2.0 * RISE);
     ui::block_mouse(&mut shade);
     ui::on_press(&mut shade, AROUND);
     let mut card = ui::column(0.0);
-    ui::style(&mut card).width(WIDTH).padding(PADDING).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::style(&mut card).width(WIDTH).padding(PADDING).radius(8.0).border(1.0, outline()).background(surface()).text_color(ink());
     ui::block_mouse(&mut card);
     ui::on_press(&mut card, CARD);
 
@@ -470,7 +476,7 @@ unsafe fn dialog(q: &Question, own: Option<Own>, shown: f32) -> ui::Div {
     let mut cross = ui::div();
     ui::style(&mut cross).size(20.0, 20.0).center().justify_center();
     ui::on_press(&mut cross, CANCEL);
-    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, ink());
     ui::add_div(&mut top, cross);
     ui::add_div(&mut card, top);
     if let Some(subtitle) = q.subtitle {
@@ -488,10 +494,10 @@ unsafe fn dialog(q: &Question, own: Option<Own>, shown: f32) -> ui::Div {
         let mut tick = ui::div();
         ui::style(&mut tick).size(20.0, 20.0).radius(4.0).center().justify_center();
         if ticked {
-            ui::style(&mut tick).background(BRAND);
+            ui::style(&mut tick).background(brand());
             ui::add_icon(&mut tick, "icons/CheckmarkSmallBold.svg", 16.0, ui::Color(0.0, 0.0, 1.0, 1.0));
         } else {
-            ui::style(&mut tick).border(1.0, ui::Color(0.0, 0.0, 1.0, 0.4));
+            ui::style(&mut tick).border(1.0, themed("checkbox-border-default", 0.0, 0.0, 1.0, 0.4));
         }
         ui::add_div(&mut row, tick);
         line(&mut row, "Don't show again", |s| { s.text_size(14.0); });
@@ -514,6 +520,29 @@ unsafe fn dialog(q: &Question, own: Option<Own>, shown: f32) -> ui::Div {
 }
 
 // ------------------------------------------------------------------ presses
+
+/// The dialog's key monitor, and macOS's number of the window it is in.
+const KEYS: &str = "question";
+static NS_WINDOW: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// What a key does to the dialog, as in Discord's own: Enter confirms, Escape closes. The Enter
+/// that sent the message, still held, doesn't confirm.
+fn meant(key: crate::overlay::Key, repeat: bool) -> Option<u64> {
+    match key {
+        crate::overlay::Key::Enter if !repeat => Some(CONFIRM),
+        crate::overlay::Key::Escape if !repeat => Some(CANCEL),
+        _ => None,
+    }
+}
+
+/// Keys while the dialog is open: none reaches the message box behind it.
+fn taken(ns_window: isize, input: crate::overlay::Input) -> bool {
+    if ns_window == 0 || ns_window as i64 != NS_WINDOW.load(Ordering::Relaxed) || crate::overlay::composing() { return false; }
+    let Some((window, app)) = open().as_ref().filter(|o| o.going.is_none()).map(|o| (o.window, o.app)) else { return false };
+    let crate::overlay::Input::Key { key, repeat } = input else { return false };
+    if let Some(action) = meant(key, repeat) { crate::overlay::from_queue(window, app, 0, Box::new(move || clicked(action, window, app))); }
+    true
+}
 
 /// The dialog's presses: from a button's click or a box's press, with gpui's window and app.
 pub fn clicked(action: u64, window: u64, app: u64) {
@@ -545,6 +574,7 @@ pub fn clicked(action: u64, window: u64, app: u64) {
                 }
             };
             let Some((question, own, waiting, at_once)) = taken else { return };
+            crate::overlay::stop_input(KEYS);
             if let Some(root) = root_of(window, app) { unsafe { notify(app, root) }; }
             let confirmed = action == CONFIRM;
             if let Some(own) = own {
@@ -764,6 +794,15 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn enter_confirms_and_escape_closes() {
+        use crate::overlay::Key;
+        assert_eq!(meant(Key::Enter, false), Some(CONFIRM));
+        assert_eq!(meant(Key::Enter, true), None, "the Enter that sent the message, still held");
+        assert_eq!(meant(Key::Escape, false), Some(CANCEL));
+        assert_eq!(meant(Key::Char('a'), false), None);
+    }
 
     #[test]
     fn a_messages_question_is_never_hidden_by_another_dialog() {

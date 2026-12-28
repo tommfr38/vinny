@@ -60,6 +60,7 @@ const MOST_BYTES: u64 = 16 << 20;
 const SHOWN: Duration = Duration::from_secs(2);
 
 static ON: AtomicBool = AtomicBool::new(false);
+pub fn on() -> bool { ON.load(Ordering::Relaxed) }
 static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 static MESSAGES: AtomicU64 = AtomicU64::new(0);
 static LANGUAGE_WAS: AtomicU64 = AtomicU64::new(0);

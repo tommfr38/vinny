@@ -30,7 +30,7 @@ use crate::message_row::{self as row, f};
 use crate::name_extras::{self, Picture, Table};
 use crate::name_facts::MEMBER;
 use crate::overlay::lock;
-use crate::question::{OUTLINE, TEXT};
+use crate::question::{outline, ink};
 use crate::raw_data::{self, Json, Of};
 use crate::settings_page::Element;
 use crate::ui;
@@ -370,11 +370,11 @@ unsafe extern "C-unwind" fn draw_shield(what: *const Picture, _window: u64, _app
     let what = *what;
     let zoom = what.height / SHIELD.1;
     let mut button = ui::div();
-    ui::style(&mut button).size(what.width, what.height).flex_row().center().justify_center().radius(8.0 * zoom).border(1.0, themed("user-profile-border", OUTLINE));
-    if let Some(over) = ui::hover_style(&mut button) { over.background(themed("user-profile-background-hover", OUTLINE)); }
+    ui::style(&mut button).size(what.width, what.height).flex_row().center().justify_center().radius(8.0 * zoom).border(1.0, themed("user-profile-border", outline()));
+    if let Some(over) = ui::hover_style(&mut button) { over.background(themed("user-profile-background-hover", outline())); }
     // It doesn't block the mouse: Discord's box around it shows the tooltip while that is hovered.
     ui::on_press(&mut button, TAG | what.number());
-    ui::add_icon(&mut button, "icons/PrivacyAndSafety.svg", 16.0 * zoom, themed("interactive-icon-default", TEXT));
+    ui::add_icon(&mut button, "icons/PrivacyAndSafety.svg", 16.0 * zoom, themed("interactive-icon-default", ink()));
     ui::finish(button)
 }
 

@@ -250,6 +250,8 @@ extern "C" fn session_end(_: u64, regs: *const [u64; 9]) {
         CHANGES.fetch_add(1, Ordering::Relaxed);
         crate::log("BetterFolders: closed the folders of an account that logs out");
     });
+    // Last: closing the folders may still ask whose client it is.
+    let _ = std::panic::catch_unwind(|| crate::gateway::forget_client(unsafe { (*regs)[0] }));
 }
 
 /// Hooks what opens and closes folders if this is the build Vinny knows. Before

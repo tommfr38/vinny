@@ -566,6 +566,7 @@ unsafe fn tooltip(text: &'static str) -> u64 {
 
 /// The same with the bubble where `place` puts it (`image_filename.rs`: inside the top of a picture).
 pub(crate) unsafe fn bubble_over(text: &'static str, place: impl FnOnce(&ui::Style)) -> u64 {
+    watch_scrolling();
     unsafe {
         let mut layer = new();
         style(&mut layer).cover().opacity(0.0);
@@ -585,6 +586,38 @@ pub(crate) unsafe fn bubble_over(text: &'static str, place: impl FnOnce(&ui::Sty
         hovered(&mut layer, |s| { s.opacity(1.0); });
         layer
     }
+}
+
+/// How long after the last turn of the wheel the list has come to rest.
+const RESTED: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// gpui notices that the mouse left a box when the mouse moves, not when the box
+/// does: a bubble in the chat stayed on a picture scrolled away from under the
+/// mouse. So Discord's windows are drawn again once the scrolling rests, while a
+/// plugin with bubbles in the chat is on. Called in a draw; watches once.
+fn watch_scrolling() {
+    static WATCHING: std::sync::Once = std::sync::Once::new();
+    if cfg!(test) { return; }
+    WATCHING.call_once(|| dispatch2::DispatchQueue::main().exec_async(|| {
+        crate::overlay::take_wheel("chat-bubbles", |_, _| { scrolled(); false });
+    }));
+}
+
+fn scrolled() {
+    static TURNS: AtomicU64 = AtomicU64::new(0);
+    static WAITING: AtomicBool = AtomicBool::new(false);
+    if !crate::image_filename::on() && !crate::copy_file_contents::on() { return; }
+    TURNS.fetch_add(1, Ordering::Relaxed);
+    if WAITING.swap(true, Ordering::AcqRel) { return; }
+    std::thread::spawn(|| {
+        loop {
+            let turns = TURNS.load(Ordering::Relaxed);
+            std::thread::sleep(RESTED);
+            if turns == TURNS.load(Ordering::Relaxed) { break; }
+        }
+        WAITING.store(false, Ordering::Release);
+        if let Some((_, app)) = crate::question::windows().first() { crate::window_refresh::soon(*app); }
+    });
 }
 
 /// The `dyn Any` vtable of Vinny's click message: drop, size, align, type_id.

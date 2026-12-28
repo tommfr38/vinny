@@ -1,6 +1,7 @@
 //! MessageLogger: no "Remove" (trash) button on an attachment it marked
 //! deleted, as Vencord's patch on the attachment renderer
 //! (`canRemoveItem: arguments[0].canRemoveItem && !item?.originalItem?.deleted`).
+//! Nor on the only one left of a message without text, where Discord has none either.
 //! The Modify (pencil) and Download buttons stay as Discord shows them: Vencord
 //! touches only `canRemoveItem`.
 //!
@@ -92,7 +93,28 @@ fn without_remove(flags: [u8; FLAGS], attachment: u64, message: impl FnOnce() ->
 /// account on screen). Every attachment of a kept delete is marked; of an edit,
 /// the ones it took away.
 fn gone(message: u64, attachment: u64) -> bool {
-    crate::message_row::look(message).is_some_and(|l| l.gone.contains(&attachment))
+    let Some(look) = crate::message_row::look(message).filter(|l| !l.gone.is_empty()) else { return false };
+    if look.gone.contains(&attachment) { return true; }
+    // Asked for again at each draw: text added later makes it removable.
+    LAST_ONE.old();
+    LAST_ONE.get(message).flatten() == Some(attachment)
+}
+
+/// The attachment without which a message would be empty: Discord counts the
+/// deleted ones Vinny keeps, so it offers Remove, and the server then refuses
+/// ("Cannot send an empty message").
+static LAST_ONE: crate::asked::Asked<u64, Option<u64>> = crate::asked::Asked::new(|account, message| {
+    let gone = crate::message_row::look(message)?.gone;
+    last_one(&crate::message_text::json(Some(account), None, message)?, &gone)
+});
+
+fn last_one(json: &str, gone: &[u64]) -> Option<u64> {
+    let message: serde_json::Value = serde_json::from_str(json).ok()?;
+    let filled = |key| message.get(key).is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()) || v.as_array().is_some_and(|a| !a.is_empty()) || v.is_object());
+    if ["content", "sticker_items", "components", "poll"].into_iter().any(filled) { return None; }
+    let mut left = message.get("attachments")?.as_array()?.iter()
+        .filter_map(|a| a.get("id")?.as_str()?.parse().ok()).filter(|id| !gone.contains(id));
+    left.next().filter(|_| left.next().is_none())
 }
 
 fn word(at: u64) -> Option<u64> {
@@ -173,6 +195,16 @@ mod tests {
         assert_eq!(without_remove([1, 1, 1], A, || 0, a_gone), None);
         assert_eq!(without_remove([1, 1, 1], 0, || MESSAGE, |_, _| true), None, "no attachment id");
         assert_eq!(without_remove([1, 1, 1], A, || MESSAGE, |_, _| false), None, "nothing deleted: as Discord");
+    }
+
+    #[test]
+    fn the_last_attachment_of_a_message_without_text() {
+        let json = |text: &str, more: &str| format!(r#"{{"content":"{text}","sticker_items":[],"attachments":[{{"id":"1"}},{{"id":"2"}}{more}]}}"#);
+        assert_eq!(last_one(&json("", ""), &[1]), Some(2));
+        assert_eq!(last_one(&json("text", ""), &[1]), None, "the text is left");
+        assert_eq!(last_one(&json("", r#",{"id":"3"}"#), &[1]), None, "another one is left");
+        assert_eq!(last_one(&json("", ""), &[1, 2]), None);
+        assert_eq!(last_one("{}", &[1]), None);
     }
 
     #[test]

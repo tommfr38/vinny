@@ -85,10 +85,10 @@
   - [~] FakeNitro: "Upload and Send from Drive" for files over the limit (owner's design 2026-12-20): [[Research/FakeNitro Drive Upload]]. **Built and tested on screen 2026-12-20 on a paid account (1 GiB limit, refused at Enter):** Connect/Disconnect, Vinny's popup in place of Discord's alert (Okay changes nothing), upload with the 5 s wait, the chip, the message sent with text + link + small files, empty box → link alone, chat switch → held until Enter in that chat, chip ✕ stops it, FakeNitro off → Discord's alert. Free account (20 MiB, refused when added) tested too: picker, paste and drag, picture and video show in Discord, Close, FakeNitro alone, everything off → the upsell. Drive disconnected: seen by the owner (said 2026-12-27). One unreproduced miss after a drag (resend saw "another channel"; kept safe, Enter sent it). Known limits: after the press a stopped or failed upload leaves the big file out of the tray; "Okay" is English.
   - [x] Move Vinny to Discord 2.0.101989 (2026-12-22, [[Log/2026-12-22]])
   - [x] 2.0.101989: compact mode tested by the owner (said 2026-12-25) (Drive and "Hold on!" while editing pass, 2026-12-22) ([[Log/2026-12-22]])
-  - [ ] Questions: Escape and Enter in the "Hold on!" dialog, and its colours from the theme
+  - [x] Questions: Escape and Enter in the "Hold on!" dialog, and its colours from the theme (2026-12-28, seen on screen, [[Research/FakeNitro Hold On]])
   - [x] GameActivityToggle read and wrote the other signed-in account's "Share my activity" (two stores); now only the store read in the window's draw, and matching Discord writes nothing back (2026-12-18; [[Log/2026-12-18]])
   - [x] With two accounts signed in, Ignore Self used the last READY's id (the other account). Each event now gets its own client's account; MessageLogger keeps a log per account and draws for the account on screen (2026-12-18, [[Log/2026-12-18]])
-  - [ ] `gateway`'s client→account list never drops a client after a logout or account removal
+  - [x] `gateway`'s client→account list never dropped a client after a logout or account removal (2026-12-28; unit test only, a real logout would sign an account out)
   - [x] The first click on the sticker button after a launch opened no picker (seen 2026-12-18 on 2.0.101652): doesn't happen on 2.0.101989, 8 launches of 8 opened it (2026-12-22, [[Log/2026-12-22]])
   - [x] SendTimestamps: the message bar's calendar button and Timestamp Picker (2026-12-22)
   - [x] The first message of a new thread goes through the plugins (2026-12-22)
@@ -129,10 +129,12 @@
   - [x] StickerPaste, TypingTweaks, IrcColors, RevealAllSpoilers, iLoveSpam, NoUnblockToJump, VoiceChatDoubleClick, AlwaysTrust ([[Research/Eight More Plugins]]): built and seen on screen 2026-12-27, but for the next line
   - [x] BetterGifPicker, FavoriteEmojiFirst, MentionAvatars, NoServerEmojis, petpet, RoleColorEverywhere, UserVoiceShow, VcNarrator ([[Research/GIF Plugins - Favorites]], [[Research/Emoji Autocomplete]], [[Research/VcNarrator]], [[Research/UserVoiceShow]], [[Research/Petpet]], [[Research/MentionAvatars]], [[Research/RoleColorEverywhere]]): built and seen on screen 2026-12-28, but for the next line
   - [x] BetterRoleContext, BetterRoleDot, CopyFileContents, DirectFileDownload, ImageFilename, ImageLink, ValidReply, VoiceDownload ([[Research/BetterRoleContext]], [[Research/BetterRoleDot]], [[Research/CopyFileContents]], [[Research/DirectFileDownload]], [[Research/ImageFilename]], [[Research/ImageLink]], [[Research/ValidReply]], [[Research/VoiceDownload]]): built and seen on screen 2026-12-28, limits in each note
-  - [ ] VcNarrator: listen whether it can be heard, with somebody else joining (the owner)
-  - [ ] AlwaysTrust: click a link to a site not trusted yet, and a file Discord warns about (the owner)
-  - [ ] ImageFilename: the bubble stays after scrolling with the mouse still on the picture; no bubble on a rich embed's gallery ([[Research/ImageFilename]])
-  - [ ] Not seen yet: ImageFilename on tenor links, rich embeds and videos; ValidReply on a deleted original; BetterRoleContext with Developer Mode off; BetterRoleDot with Discord's role colours next to names or hidden; DirectFileDownload on a video
+  - [x] VcNarrator: heard, tested by the owner (said 2026-12-28)
+  - [x] AlwaysTrust: tested by the owner (said 2026-12-28)
+  - [x] ImageFilename: the bubble stayed after scrolling with the mouse still on the picture; no bubble on a rich embed's gallery; the wrong name after a picture before it was removed (2026-12-28, seen on screen, [[Research/ImageFilename]])
+  - [x] MessageLogger: "Remove" on the last attachment left of a message without text, which the server refuses (2026-12-28, seen on screen)
+  - [x] The Google Drive test (`drive::tests`, a real upload): run by the owner (said 2026-12-28)
+  - [x] Seen since (2026-12-28): ImageFilename on a tenor link, an embed's gallery and a video (none, as in Vencord); ValidReply on a deleted original; BetterRoleContext with Developer Mode off (a role pill's menu); BetterRoleDot with Discord's role colours next to names and hidden; DirectFileDownload on a video
   - [x] ReplyTimestamp in another Discord language; a GIF and a JPEG in PreviewMessage: seen by the owner (said 2026-12-27)
   - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
   - [x] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing: seen by the owner (said 2026-12-27)

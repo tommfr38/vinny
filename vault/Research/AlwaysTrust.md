@@ -1,6 +1,6 @@
 # AlwaysTrust
 
-Stable 2.0.102170. [V] read in the binary, [G] a guess. The hook loads and Discord runs with it on, alone and with the other plugins; **a click on a link was not tried by Claude** (it may not click web links): the owner's test.
+Stable 2.0.102170. [V] read in the binary, [G] a guess. The hook loads and Discord runs with it on, alone and with the other plugins; a click on a link was tested by the owner (said 2026-12-28; Claude may not click web links).
 Code: `crates/loader/src/always_trust.rs`.
 
 - `+0xb74dc0c(..; x8 = answer)` wraps `+0xb73b27c`. First word: 0x4c open, 0x4d "Leaving Discord" (URL +0x8, domain +0x20), 0x4f download, 0x50 from the blocked domains (`+0xbc79c70`), below 0x4b app links [V]. Meaning of 0x4e and 0x50's dialog [G].

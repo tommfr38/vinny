@@ -19,7 +19,7 @@ use crate::composer::{themed, tip_at};
 use crate::member_permissions::{on, read, say, toast, view_as, About, View};
 use crate::message_row::{self as row, colour_of, f, Range};
 use crate::overlay::{self, from_queue, lock, shown, stop_input, Input, Key};
-use crate::question::{fade_at, OUTLINE, PADDING, PANEL, RISE, SHADE, TEXT};
+use crate::question::{fade_at, outline, PADDING, surface, RISE, scrim, ink};
 use crate::settings_page::Element;
 use crate::translation_row::string;
 use crate::ui::{self, Color};
@@ -524,7 +524,7 @@ pub unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) -> bool {
     ui::style(&mut around).cover().opacity(seen);
     match &o.what {
         What::Window(full) => {
-            ui::style(&mut around).background(SHADE);
+            ui::style(&mut around).background(scrim());
             ui::add_div(&mut around, full_window(o, full, (1.0 - seen) * RISE, app));
             if let Some(menu) = &full.menu && let Some(m) = line_menu(o, menu) { ui::add_div(&mut around, m); }
         }
@@ -544,7 +544,7 @@ pub unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) -> bool {
 unsafe fn full_window(o: &Open, full: &Full, lower: f32, app: u64) -> ui::Div {
     let at = Card::of(o.size);
     let mut card = overlay::pressable(action(CARD));
-    ui::style(&mut card).absolute().left(at.left).top(at.top + lower).size(at.width, at.height()).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::style(&mut card).absolute().left(at.left).top(at.top + lower).size(at.width, at.height()).radius(8.0).border(1.0, outline()).background(surface()).text_color(ink());
     let mut title = put(PADDING, PADDING, at.inside() - 40.0, TITLE);
     ui::style(&mut title).bold().text_size(20.0).line_height(TITLE).one_line();
     ui::add_string(&mut title, string(&format!("{} Permissions", o.view.header)));
@@ -552,7 +552,7 @@ unsafe fn full_window(o: &Open, full: &Full, lower: f32, app: u64) -> ui::Div {
     let mut cross = overlay::pressable(action(CLOSE));
     ui::style(&mut cross).absolute().left(PADDING + at.inside() - 24.0).top(PADDING + 2.0).size(24.0, 24.0).flex_row().center().justify_center().radius(4.0);
     if let Some(over) = ui::hover_style(&mut cross) { over.background(normal()); }
-    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, ink());
     ui::add_div(&mut card, cross);
 
     if o.view.entries.is_empty() {
@@ -634,7 +634,7 @@ unsafe fn line(o: &Open, e: &Entry, i: usize, selected: bool, top: f32, app: u64
     if e.who == Who::Owner { ui::style(&mut words).keep_size(); } else { ui::style(&mut words).width_kept(room).one_line(); }
     ui::add_string(&mut words, string(name));
     ui::add_div(&mut whole, words);
-    if e.who == Who::Owner { ui::add_icon(&mut whole, "icons/Crown.svg", 18.0, TEXT); }
+    if e.who == Who::Owner { ui::add_icon(&mut whole, "icons/Crown.svg", 18.0, ink()); }
     whole
 }
 
@@ -690,7 +690,7 @@ unsafe fn permissions(list: &mut ui::Div, o: &Open, full: &Full, at: &Card) {
         ui::block_mouse(&mut info);
         let muted = themed("interactive-muted", Color(0.0, 0.0, 0.4, 1.0));
         if ui::group(&mut info, GROUP) {
-            ui::add_icon_hovered(&mut info, "icons/CircleInformation.svg", 24.0, muted, GROUP, themed("interactive-icon-active", TEXT));
+            ui::add_icon_hovered(&mut info, "icons/CircleInformation.svg", 24.0, muted, GROUP, themed("interactive-icon-active", ink()));
             let text = shown(&o.words.abouts[*which]);
             let height = tip_height(text);
             let top = (y + 22.0 - height / 2.0).min(at.view - height).max(0.0) - (y + 10.0);
@@ -724,13 +724,13 @@ unsafe fn line_menu(o: &Open, menu: &Menu) -> Option<ui::Div> {
     let (left, top) = kept_in(menu.at, (MENU_WIDTH, height), o.size);
     let mut b = overlay::pressable(action(CARD));
     ui::style(&mut b).absolute().left(left).top(top).size(MENU_WIDTH, height).radius(8.0).padding(8.0)
-        .border(1.0, themed("border-subtle", OUTLINE)).background(themed("background-surface-higher", Color(0.65, 0.05, 0.16, 1.0)));
+        .border(1.0, themed("border-subtle", outline())).background(themed("background-surface-higher", Color(0.65, 0.05, 0.16, 1.0)));
     for (words, icon, what) in items {
         let mut item = overlay::pressable(action(what));
         ui::style(&mut item).height(MENU_ITEM).flex_row().center().space_between().padding_sides(0.0, 8.0).radius(4.0).text_size(14.0).medium();
         if let Some(over) = ui::hover_style(&mut item) { over.background(subtle()); }
         ui::add_text(&mut item, shown(&words));
-        ui::add_icon(&mut item, icon, 18.0, TEXT);
+        ui::add_icon(&mut item, icon, 18.0, ink());
         ui::add_div(&mut b, item);
     }
     Some(b)
@@ -784,7 +784,7 @@ fn popout_part((x, y): (f32, f32), height: f32) -> Option<u64> {
 
 unsafe fn chip(words: &str, colour: u32) -> ui::Div {
     let mut b = ui::div();
-    ui::style(&mut b).height(CHIP).keep_size().flex_row().center().gap(6.0).padding_sides(0.0, 7.0).radius(8.0).border(1.0, themed("border-subtle", OUTLINE)).text_size(12.0).medium();
+    ui::style(&mut b).height(CHIP).keep_size().flex_row().center().gap(6.0).padding_sides(0.0, 7.0).radius(8.0).border(1.0, themed("border-subtle", outline())).text_size(12.0).medium();
     ui::add_div(&mut b, circle(role_colour(colour)));
     ui::add_string(&mut b, string(words));
     b
@@ -795,7 +795,7 @@ unsafe fn popout(o: &Open, at: (f32, f32)) -> ui::Div {
     let (all, (left, top), height) = popout_box(o, at);
     let mut card = overlay::pressable(action(CARD));
     ui::style(&mut card).absolute().left(left).top(top).width(POPOUT_WIDTH).flex_column().gap(8.0).padding(POPOUT_PADDING).radius(8.0)
-        .border(1.0, themed("border-subtle", OUTLINE)).background(themed("background-surface-high", Color(0.65, 0.05, 0.14, 1.0))).text_color(themed("text-default", TEXT));
+        .border(1.0, themed("border-subtle", outline())).background(themed("background-surface-high", Color(0.65, 0.05, 0.14, 1.0))).text_color(themed("text-default", ink()));
 
     let mut head = ui::div();
     ui::style(&mut head).height(24.0).flex_row().center().space_between();
@@ -810,7 +810,7 @@ unsafe fn popout(o: &Open, at: (f32, f32)) -> ui::Div {
         const GROUP: &str = "vinny-permissions-button";
         let mut b = overlay::pressable(action(what));
         ui::style(&mut b).size(24.0, 24.0).flex_row().center().justify_center();
-        ui::add_icon(&mut b, icon, 24.0, themed("text-default", TEXT));
+        ui::add_icon(&mut b, icon, 24.0, themed("text-default", ink()));
         if ui::group(&mut b, GROUP) { crate::composer::add_tip(&mut b, GROUP, tip, false); }
         ui::add_div(&mut buttons, b);
     }

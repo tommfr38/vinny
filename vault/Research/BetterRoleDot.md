@@ -20,4 +20,4 @@ Differences from Vencord: the copied colour is the one drawn (Discord's saturati
 
 A click on a dot in the member list also opens the member's profile, as Vencord's does (it doesn't stop the click).
 
-Seen on screen 2026-12-28: both styles in messages, replies, mentions and the member list, the copied colour, the profile option alone, off = as before. Not seen: Discord's own setting on "next to names" or hidden.
+Seen on screen 2026-12-28: both styles in messages, replies, mentions and the member list, the copied colour, the profile option alone, off = as before. With Discord's own setting on "next to names" and hidden, "both styles" still colours name and dot (seen in the settings' preview).

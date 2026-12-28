@@ -203,6 +203,9 @@ pub fn take_input_and_drags(owner: Owner, take: fn(isize, Input) -> bool) { watc
 /// [`take_input`] with the wheel, and with the mouse dragged and let go.
 pub fn take_all_input(owner: Owner, take: fn(isize, Input) -> bool) { watch(owner, KEY_DOWN | SCROLL_WHEEL | LEFT_DRAGGED | LEFT_UP, take) }
 
+/// Hands the wheel alone to `take`, until [`stop_input`]. Main thread.
+pub fn take_wheel(owner: Owner, take: fn(isize, Input) -> bool) { watch(owner, SCROLL_WHEEL, take) }
+
 /// Hands right clicks to `take` as they begin, and keys and the wheel, until [`stop_input`]. Main thread.
 pub fn take_right_presses(owner: Owner, take: fn(isize, Input) -> bool) { watch(owner, LEFT_DOWN | RIGHT_DOWN | KEY_DOWN | SCROLL_WHEEL, take) }
 

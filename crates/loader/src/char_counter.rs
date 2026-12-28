@@ -81,7 +81,7 @@ unsafe fn element(pane: u64, app: u64, text: &str, max: u64, effects: bool) -> c
     ui::style(&mut counter).absolute().bottom(4.0).right(11.0).flex_row().text_size(12.0).line_height(16.0).text_color(shade);
     if let Some(selection) = selection {
         let mut first = ui::div();
-        ui::style(&mut first).text_color(crate::composer::themed("brand-500", crate::question::BRAND));
+        ui::style(&mut first).text_color(crate::composer::themed("brand-500", crate::question::brand()));
         ui::add_text(&mut first, crate::message_row::kept(&selection));
         ui::add_div(&mut counter, first);
         ui::add_text(&mut counter, "/");

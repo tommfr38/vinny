@@ -474,6 +474,7 @@ Vencord grays embed images and iframes in **any** deleted message, so for embeds
 - **Forum:** `b +0x6558158` from a forum post with a deleted attachment. `(x1 - x0) / 0x230` must be the kept count, and `x0` must not be the post's `[message+0xa8]`.
 
 ### Addendum to agent 4's section (same day)
+- **Fixed 2026-12-28:** tried on screen, the server answers "Cannot send an empty message". `deleted_remove.rs` now leaves Remove off the last attachment left when the message has no text, sticker, component or poll, as Discord does by itself. Below is what was known before.
 - **Text-less message (not fixed by this module).** On a message with no text whose only attachments are A (deleted) and B, removing B sends `{"attachments": []}`. Discord's API refuses an edit that leaves a message empty [G, API behaviour, not tried]. Without the hook the request fails anyway, because A is listed.
   - Discord would normally offer "Delete Message" for the last attachment of a text-less message. Here its count still includes the kept A, so it offers Remove instead [G].
   - Where Phoenix makes that choice was looked for in 10 minutes and not found:

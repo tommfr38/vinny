@@ -187,6 +187,22 @@ fn learn_account(client: u64, json: &str) {
     }
 }
 
+/// `client` (a `&Client`) logs out: neither it nor its account is known any more.
+/// Another client at the same address later would else get the old one's account.
+pub fn forget_client(client: u64) {
+    let client = client_key(client);
+    let mut accounts = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(id) = forget(&mut accounts, client) else { return };
+    let _ = ME.compare_exchange(id, 0, Ordering::Relaxed, Ordering::Relaxed);
+    crate::log(&format!("gateway: a client logged out; {} client(s) known", accounts.len()));
+}
+
+/// Takes `client` off the list: its account, if it was there.
+fn forget(accounts: &mut Vec<(u64, u64)>, client: u64) -> Option<u64> {
+    let i = accounts.iter().position(|a| a.0 == client && client != 0)?;
+    Some(accounts.remove(i).1)
+}
+
 /// Puts (client, id) in the list; true if it is new or changed.
 fn remember(accounts: &mut Vec<(u64, u64)>, client: u64, id: u64) -> bool {
     match accounts.iter_mut().find(|a| a.0 == client) {
@@ -620,6 +636,17 @@ mod tests {
         assert_eq!(pick(&accounts, 0, 6), None, "no client on this thread");
         assert_eq!(pick(&[], 0xa0, 6), Some(6), "none known by client yet: the last READY's");
         assert_eq!(pick(&[], 0xa0, 0), None);
+    }
+
+    #[test]
+    fn a_client_that_logs_out_is_forgotten() {
+        let mut accounts = vec![(0xa0, 5), (0xb0, 6)];
+        assert_eq!(forget(&mut accounts, 0xc0), None);
+        assert_eq!(forget(&mut accounts, 0), None);
+        assert_eq!(forget(&mut accounts, 0xa0), Some(5));
+        assert_eq!(accounts, [(0xb0, 6)]);
+        assert_eq!(pick(&accounts, 0xa0, 5), None, "its late events are nobody's");
+        assert_eq!(on_screen(&accounts, 0xa0, 5), None, "nor is its window anybody's");
     }
 
     #[test]

@@ -69,7 +69,7 @@ Today's are guarded constants at the top of each module in `crates/loader/src`.
 Offsets above are from the Development build; stable's come from the same string finders or from `builds.rs`.
 
 ## Tests
-- `cargo test --workspace`: 1161 pass on 2026-12-27 (vinny 382, loader 760, hook 9, launcher 10), no warnings. Frozen-build checks: 125 pass (`accepts_the_built_release` needs `cargo xtask release --dry-run` first). **Never run the loader's whole `--ignored` set**: `drive::tests::live_upload_to_a_real_drive` uses the real Google Drive connected to Vinny. Add `--skip live`.
+- `cargo test --workspace`: 1214 pass on 2026-12-28 (vinny 391, loader 804, hook 9, launcher 10), no warnings. Frozen-build checks: 140 pass (`accepts_the_built_release` needs `cargo xtask release --dry-run` first). **Never run the loader's whole `--ignored` set**: `drive::tests::live_upload_to_a_real_drive` uses the real Google Drive connected to Vinny (the owner ran it, said 2026-12-28). Add `--skip live`.
 - `cargo test --release -p vinny-loader -- --ignored --skip drive::tests`: the frozen-build checks, every guard against the kept copy of stable 2.0.102170.
 - The latest numbers are in the newest `Log/` note; the macOS permission setup is in [[Claude Handoff 2026-12-13]].
 

@@ -189,7 +189,7 @@ unsafe fn words(parent: &mut ui::Div, text: &str, width: f32, size: f32, colour:
 /// # Safety
 /// From the root's draw of `window`, on Discord's UI thread.
 pub(crate) unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) {
-    use crate::question::{line, BRAND, OUTLINE, PADDING, PANEL, SHADE, TEXT, WIDTH};
+    use crate::question::{line, brand, outline, PADDING, surface, scrim, ink, WIDTH};
     // Reading them here also has gpui draw this again when what is typed changes.
     read_boxes(window, app);
     let Some((boxes, old, name, message, guide)) = lock(&DIALOG).as_ref().filter(|d| d.window == window && d.app == app).map(|d| (d.boxes, d.old.clone(), d.name.clone(), d.message.clone(), d.guide)) else { return };
@@ -199,19 +199,19 @@ pub(crate) unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) {
     let red = ui::Color(0.0, 0.8, 0.65, 1.0);
 
     let mut shade = pressable(AROUND);
-    ui::style(&mut shade).cover().flex_row().center().justify_center().background(SHADE);
+    ui::style(&mut shade).cover().flex_row().center().justify_center().background(scrim());
     let mut card = pressable(CARD);
-    ui::style(&mut card).flex_column().width(WIDTH).padding(PADDING).gap(12.0).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::style(&mut card).flex_column().width(WIDTH).padding(PADDING).gap(12.0).radius(8.0).border(1.0, outline()).background(surface()).text_color(ink());
 
     let mut top = ui::div();
     ui::style(&mut top).flex_row().center().space_between().width(inside);
     line(&mut top, if edit { "Edit Tag" } else { "Create New Tag" }, |s| { s.bold().text_size(20.0); });
     let mut cross = pressable(CLOSE);
     ui::style(&mut cross).size(24.0, 24.0).flex_row().center().justify_center();
-    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, ink());
     ui::add_div(&mut top, cross);
     ui::add_div(&mut card, top);
-    words(&mut card, if edit { "Edit your custom command." } else { "Create a new tag which will be registered as a slash command." }, inside, 14.0, TEXT);
+    words(&mut card, if edit { "Edit your custom command." } else { "Create a new tag which will be registered as a slash command." }, inside, 14.0, ink());
 
     for (title, i, placeholder) in [("Name", 0, "greet"), ("Response", 1, EXAMPLE)] {
         let mut section = ui::column(8.0);
@@ -228,14 +228,14 @@ pub(crate) unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) {
         line(&mut section, "Detected Arguments", |s| { s.medium().text_size(16.0); });
         for (arg, default) in detected.iter().take(12) {
             let default = default.as_ref().filter(|d| !d.is_empty()).map(|d| format!(" (default: {d})")).unwrap_or_default();
-            words(&mut section, &format!("\u{2014} {arg}{default}"), inside, 14.0, TEXT);
+            words(&mut section, &format!("\u{2014} {arg}{default}"), inside, 14.0, ink());
         }
         ui::add_div(&mut card, section);
     }
 
     let mut head = pressable(GUIDE);
     ui::style(&mut head).flex_row().center().gap(8.0).width(inside);
-    ui::add_icon(&mut head, "icons/CircleInformation.svg", 16.0, TEXT);
+    ui::add_icon(&mut head, "icons/CircleInformation.svg", 16.0, ink());
     line(&mut head, "View Arguments guide", |s| { s.text_size(14.0); });
     ui::add_div(&mut card, head);
     if guide {
@@ -245,18 +245,18 @@ pub(crate) unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) {
             "Example Command response: Hello {{user}}! I am feeling {{mood = great}}.",
             "Example usage: /greet user:@Clyde",
             "Example output: Hello @Clyde! I am feeling great.",
-        ] { words(&mut card, text, inside, 14.0, TEXT); }
+        ] { words(&mut card, text, inside, 14.0, ink()); }
     }
     if let Some(warning) = warning { words(&mut card, &warning, inside, 14.0, red); }
 
     let mut actions = ui::div();
     ui::style(&mut actions).flex_row().center().gap(12.0).width(inside);
     let mut cancel = pressable(CLOSE);
-    ui::style(&mut cancel).padding_sides(8.0, 16.0).radius(8.0).border(1.0, OUTLINE);
+    ui::style(&mut cancel).padding_sides(8.0, 16.0).radius(8.0).border(1.0, outline());
     line(&mut cancel, "Cancel", |s| { s.text_size(14.0); });
     ui::add_div(&mut actions, cancel);
     let mut around = ui::column(0.0);
-    ui::style(&mut around).radius(9.0).background(BRAND);
+    ui::style(&mut around).radius(9.0).background(brand());
     if !can { ui::style(&mut around).opacity(0.5); }
     ui::add_button(&mut around, ui::button("vinny-tag-confirm", if edit { "Save" } else { "Create" }, CONFIRM));
     ui::add_div(&mut actions, around);
@@ -271,22 +271,22 @@ pub(crate) unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) {
 /// # Safety
 /// From a draw, on Discord's UI thread.
 pub(crate) unsafe fn settings_list() -> ui::Div {
-    use crate::question::{line, OUTLINE};
+    use crate::question::{line, outline};
     let mut block = ui::column(8.0);
     ui::style(&mut block).width_fraction(1.0);
     line(&mut block, "Registered Tags", |s| { s.medium().text_size(16.0); });
     // shortcut: 100 tags at most are listed; the rest are reached by `/tags`.
     for (i, (name, _)) in (0u64..).zip(tags::tags().into_iter().take(100)) {
         let mut row = ui::div();
-        ui::style(&mut row).flex_row().center().gap(8.0).width_fraction(1.0).padding_sides(8.0, 12.0).radius(8.0).border(1.0, OUTLINE);
+        ui::style(&mut row).flex_row().center().gap(8.0).width_fraction(1.0).padding_sides(8.0, 12.0).radius(8.0).border(1.0, outline());
         let mut words = ui::column(0.0);
         ui::style(&mut words).width_fraction(1.0);
         ui::add_text(&mut words, crate::settings_page::transient(&name));
         ui::add_div(&mut row, words);
         for (action, icon) in [(EDIT, "icons/Pencil.svg"), (DELETE, "icons/Trash.svg")] {
             let mut b = pressable(action | i);
-            ui::style(&mut b).size(28.0, 28.0).flex_row().center().justify_center().radius(4.0).border(1.0, OUTLINE);
-            ui::add_icon(&mut b, icon, 20.0, crate::question::TEXT);
+            ui::style(&mut b).size(28.0, 28.0).flex_row().center().justify_center().radius(4.0).border(1.0, outline());
+            ui::add_icon(&mut b, icon, 20.0, crate::question::ink());
             ui::add_div(&mut row, b);
         }
         ui::add_div(&mut block, row);

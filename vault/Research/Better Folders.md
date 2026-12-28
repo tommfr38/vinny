@@ -46,7 +46,7 @@ Right-click menus and drag and drop in the second list: tested by the owner (sai
 > Not seen by Claude. Seen by the owner (said 2026-12-27).
 
 - A fullscreen video, calls, stages, and other zoom and density settings.
-- A real logout (it would sign an account out). Whether the hook's argument is the client there is only read in the code; if not, nothing closes.
+- A real logout (it would sign an account out). Since 2026-12-28 it also takes the client out of `gateway`'s account list, whether BetterFolders is on or not (unit test). Whether the hook's argument is the client there is only read in the code; if not, nothing closes.
 - Keyboard focus: the second list's hidden rows may still take it. An unread DM may show in its "NEW" bar.
 
 ## Differences from Vencord

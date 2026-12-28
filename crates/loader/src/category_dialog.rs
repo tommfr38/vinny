@@ -646,21 +646,21 @@ unsafe fn swatch(action: u64, rgb: u32, width: f32, height: f32, check: Option<f
 }
 
 unsafe fn dialog(form: &Form, boxes: &Boxes, title: &'static str, button: &'static str, window_height: Option<f32>, seen: f32) -> ui::Div {
-    use crate::question::{line, BRAND, OUTLINE, PADDING, PANEL, RISE, SHADE, TEXT, WIDTH};
+    use crate::question::{line, brand, outline, PADDING, surface, RISE, scrim, ink, WIDTH};
     let inside = WIDTH - 2.0 - 2.0 * PADDING;
-    let focus = themed("border-focus", BRAND);
+    let focus = themed("border-focus", brand());
     let ring = |stop: Stop| if form.ring && form.stop == stop { focus } else { NONE };
     let mut shade = pressable(AROUND);
-    ui::style(&mut shade).cover().flex_row().center().justify_center().background(SHADE).opacity(seen).padding_top((1.0 - seen) * 2.0 * RISE);
+    ui::style(&mut shade).cover().flex_row().center().justify_center().background(scrim()).opacity(seen).padding_top((1.0 - seen) * 2.0 * RISE);
     let mut card = pressable(CARD);
-    ui::style(&mut card).flex_column().width(WIDTH).padding(PADDING).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::style(&mut card).flex_column().width(WIDTH).padding(PADDING).radius(8.0).border(1.0, outline()).background(surface()).text_color(ink());
 
     let mut top = ui::div();
     ui::style(&mut top).flex_row().center().space_between().size(inside, TITLE);
     line(&mut top, title, |s| { s.bold().text_size(20.0); });
     let mut cross = pressable(CLOSE);
     ui::style(&mut cross).size(24.0, 24.0).flex_row().center().justify_center().radius(4.0).border(1.0, ring(Stop::Close));
-    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, ink());
     ui::add_div(&mut top, cross);
     ui::add_div(&mut card, top);
     space(&mut card, UNDER_TITLE);
@@ -711,10 +711,10 @@ unsafe fn dialog(form: &Form, boxes: &Boxes, title: &'static str, button: &'stat
 
 /// The custom colour picker: the square, the hue bar and the hex code.
 unsafe fn picker(form: &Form, boxes: &Boxes, top: f32) -> ui::Div {
-    use crate::question::{OUTLINE, PADDING, TEXT};
+    use crate::question::{outline, PADDING, ink};
     let mut popup = pressable(PICKER);
     ui::style(&mut popup).absolute().left(PADDING).top(top).flex_column().size(PICKER_WIDTH, PICKER_HEIGHT).padding(PICKER_PADDING).radius(8.0)
-        .border(1.0, themed("border-subtle", OUTLINE)).background(themed("background-surface-higher", POPUP_BACK)).text_color(themed("text-default", TEXT));
+        .border(1.0, themed("border-subtle", outline())).background(themed("background-surface-higher", POPUP_BACK)).text_color(themed("text-default", ink()));
 
     let hue = |x: f32| ui::Color(x, 1.0, 0.5, 1.0);
     let mut square = pressable(PICK_SQUARE);

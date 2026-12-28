@@ -24,6 +24,8 @@ const TILE: Range = (0x677c6d8, 0x677cca4, 0xf51f7748ad13c7f7);
 /// The embed builders. Each takes the media in a register and returns one box [V].
 /// A rich embed's picture: `(media, x1, w2, x3; d0)`.
 const RICH: Range = (0x6759e34, 0x675a08c, 0x34e4f1ee02ac380c);
+/// One tile of a rich embed's gallery: `(media, x1, x2)`.
+const GALLERY: Range = (0x675a2e8, 0x675a4c4, 0xd85c57db5abda570);
 /// A video or GIF embed: `(x0, x1, media, x3, w4, x5, x6; d0, d1)`.
 const PLAYER: Range = (0x6755474, 0x6757444, 0x7d3998b98a498f4e);
 /// The two ways into the chat's picture builder for a linked picture,
@@ -41,6 +43,7 @@ static MODE: AtomicU8 = AtomicU8::new(OFF);
 static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 static RICH_WAS: AtomicU64 = AtomicU64::new(0);
 static PLAYER_WAS: AtomicU64 = AtomicU64::new(0);
+static GALLERY_WAS: AtomicU64 = AtomicU64::new(0);
 static LINKED_WAS: AtomicU64 = AtomicU64::new(0);
 static LINKED_SCALED_WAS: AtomicU64 = AtomicU64::new(0);
 
@@ -49,6 +52,8 @@ pub fn settings(id: &str) -> Option<bool> { id.strip_prefix("image-filename:")?.
 
 /// `None`: off. `Some(showFullUrl)`: on.
 pub fn set(full: Option<bool>) { MODE.store(full.map_or(OFF, |full| if full { URL } else { NAME }), Ordering::Relaxed); }
+
+pub fn on() -> bool { MODE.load(Ordering::Relaxed) != OFF }
 
 /// Vencord's `getTitle`: the file's name, or the whole address (GIF sites, or
 /// asked for); nothing for what isn't a picture.
@@ -108,6 +113,16 @@ static URLS: Asked<(u64, u32), Option<String>> = Asked::new(|account, (message, 
     url_of(&crate::message_text::json(Some(account), None, message)?, place as usize)
 });
 
+/// A picture removed before this one moves it up a place, so what is known goes stale: once a
+/// second it is looked up again as it is drawn (being hovered draws it).
+fn url_at(message: u64, place: u32) -> Option<String> {
+    static ASKED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+    let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    if asked.is_none_or(|at| at.elapsed().as_secs() >= 1) { *asked = Some(std::time::Instant::now()); URLS.old(); }
+    drop(asked);
+    URLS.get((message, place)).flatten()
+}
+
 /// A text kept for Discord's boxes to point at. Past the most, no tooltip.
 fn kept(text: &str) -> Option<&'static str> {
     static KEPT: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
@@ -139,7 +154,7 @@ unsafe extern "C-unwind" fn tile(message: u64, place: u64, view: u64, a: u64, b:
     let mode = MODE.load(Ordering::Relaxed);
     if mode == OFF { return made; }
     catch_unwind(AssertUnwindSafe(|| {
-        let url = u32::try_from(place).ok().and_then(|place| URLS.get((message, place))).flatten();
+        let url = u32::try_from(place).ok().and_then(|place| url_at(message, place));
         named(made, url, mode)
     })).unwrap_or(made)
 }
@@ -156,6 +171,14 @@ type Rich = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64, u64, u64, 
 unsafe extern "C-unwind" fn rich(media: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, x: f64) -> u64 {
     let original: Rich = std::mem::transmute(RICH_WAS.load(Ordering::Relaxed) as usize);
     let made = original(media, a, b, c, d, e, f, g, x);
+    embedded(made, media, false)
+}
+
+type Gallery = unsafe extern "C-unwind" fn(u64, u64, u64) -> u64;
+
+unsafe extern "C-unwind" fn gallery(media: u64, a: u64, b: u64) -> u64 {
+    let original: Gallery = std::mem::transmute(GALLERY_WAS.load(Ordering::Relaxed) as usize);
+    let made = original(media, a, b);
     embedded(made, media, false)
 }
 
@@ -183,7 +206,7 @@ unsafe extern "C-unwind" fn linked_scaled(a: u64, b: u64, media: u64, c: u64, d:
     embedded(made, media, false)
 }
 
-const HOOKS: [Range; 5] = [TILE, RICH, PLAYER, LINKED, LINKED_SCALED];
+const HOOKS: [Range; 6] = [TILE, RICH, GALLERY, PLAYER, LINKED, LINKED_SCALED];
 
 /// After `panel::install`, whose boxes the tooltip is made of.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
@@ -191,7 +214,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     row::prepare(m, slide, &HOOKS)?;
     row::prepare(m, slide, &[ADDRESSES])?;
     let hooks = [(TILE, tile as *const () as usize, &ORIGINAL), (RICH, rich as *const () as usize, &RICH_WAS),
-        (PLAYER, player as *const () as usize, &PLAYER_WAS), (LINKED, linked as *const () as usize, &LINKED_WAS),
+        (GALLERY, gallery as *const () as usize, &GALLERY_WAS), (PLAYER, player as *const () as usize, &PLAYER_WAS), (LINKED, linked as *const () as usize, &LINKED_WAS),
         (LINKED_SCALED, linked_scaled as *const () as usize, &LINKED_SCALED_WAS)];
     for (range, ..) in &hooks { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
     for (range, to, was) in hooks {

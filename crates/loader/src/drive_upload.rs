@@ -695,14 +695,14 @@ pub unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) -> bool {
             chips.push((window, channel));
             let mut row = ui::div();
             ui::style(&mut row).flex_row().center().gap(10.0).padding_sides(8.0, 12.0).radius(8.0)
-                .border(1.0, crate::question::OUTLINE).background(crate::question::PANEL).text_color(crate::question::TEXT);
+                .border(1.0, crate::question::outline()).background(crate::question::surface()).text_color(crate::question::ink());
             ui::block_mouse(&mut row);
-            ui::add_icon(&mut row, "icons/Upload.svg", 16.0, crate::question::TEXT);
+            ui::add_icon(&mut row, "icons/Upload.svg", 16.0, crate::question::ink());
             crate::question::line(&mut row, text, |s| { s.text_size(13.0); });
             let mut cross = ui::div();
             ui::style(&mut cross).size(16.0, 16.0).center().justify_center();
             ui::on_press(&mut cross, CHIP | n as u64);
-            ui::add_icon(&mut cross, "icons/XSmall.svg", 16.0, crate::question::TEXT);
+            ui::add_icon(&mut cross, "icons/XSmall.svg", 16.0, crate::question::ink());
             ui::add_div(&mut row, cross);
             ui::add_div(&mut column, row);
         }
@@ -737,13 +737,13 @@ pub unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) -> bool {
 
 /// The popup: Vinny's card (as the Hold On dialog's) with Discord's words and buttons.
 unsafe fn dialog(title: &'static str, body: &'static str, dismiss: &'static str, state: State, shown: f32) -> ui::Div {
-    use crate::question::{line, HALF, OUTLINE, PADDING, PANEL, RISE, SHADE, TEXT, WIDTH};
+    use crate::question::{line, HALF, outline, PADDING, surface, RISE, scrim, ink, WIDTH};
     let mut shade = ui::div();
-    ui::style(&mut shade).cover().flex_row().center().justify_center().background(SHADE).opacity(shown).padding_top((1.0 - shown) * 2.0 * RISE);
+    ui::style(&mut shade).cover().flex_row().center().justify_center().background(scrim()).opacity(shown).padding_top((1.0 - shown) * 2.0 * RISE);
     ui::block_mouse(&mut shade);
     ui::on_press(&mut shade, AROUND);
     let mut card = ui::column(0.0);
-    ui::style(&mut card).width(WIDTH).padding(PADDING).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::style(&mut card).width(WIDTH).padding(PADDING).radius(8.0).border(1.0, outline()).background(surface()).text_color(ink());
     ui::block_mouse(&mut card);
     ui::on_press(&mut card, CARD);
     let mut top = ui::div();
@@ -752,7 +752,7 @@ unsafe fn dialog(title: &'static str, body: &'static str, dismiss: &'static str,
     let mut cross = ui::div();
     ui::style(&mut cross).size(20.0, 20.0).center().justify_center();
     ui::on_press(&mut cross, CLOSE);
-    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, ink());
     ui::add_div(&mut top, cross);
     ui::add_div(&mut card, top);
     line(&mut card, body, |s| { s.text_size(16.0).padding_top(16.0); });

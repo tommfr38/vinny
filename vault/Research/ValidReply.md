@@ -11,4 +11,4 @@ Code: `crates/loader/src/valid_reply.rs`, `crates/vinny/src/plugins/valid_reply.
 
 Differences from Vencord: hovering anywhere on the message fetches, not only the preview; places without the hover toolbar (search, pins) never fetch [G]. Nothing is written to Discord's store, so later edits and deletions of the original aren't seen. A failed fetch (2 retries) is asked again only at a later hover. Fetched records are kept until Discord quits (at most 1000).
 
-Seen on screen 2026-12-28: a real "Message could not be loaded" that loaded on hover, and back when switched off. Not seen: a deleted original (unit test only).
+Seen on screen 2026-12-28: a real "Message could not be loaded" that loaded on hover, and back when switched off. A deleted original ("Original message was deleted" on hover) too, made in a test build that pointed a reply at a message that doesn't exist.

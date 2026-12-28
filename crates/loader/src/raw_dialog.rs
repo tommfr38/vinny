@@ -30,7 +30,7 @@ use crate::composer::themed;
 use crate::menus::{icons, Line, Place, Rich};
 use crate::message_row::f;
 use crate::overlay::{self, from_queue, lock, shown, stop_input, word, Input, Key};
-use crate::question::{fade_at, OUTLINE, PADDING, PANEL, RISE, SHADE, TEXT};
+use crate::question::{fade_at, outline, PADDING, surface, RISE, scrim, ink};
 use crate::raw_data::{self, Of};
 use crate::translation_row::string;
 use crate::ui::{self, Color};
@@ -226,7 +226,7 @@ fn tokens(line: &str) -> Vec<(Span<usize>, Token)> {
 }
 
 fn colour(t: Token) -> Color {
-    let plain = themed("text-code", themed("text-default", TEXT));
+    let plain = themed("text-code", themed("text-default", ink()));
     match t {
         Token::Plain => plain,
         Token::Key => themed("text-code-property", plain),
@@ -595,10 +595,10 @@ pub unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) -> bool {
     if let Some(size) = overlay::window_size(d.ns_window) { d.fit(size); }
 
     let mut shade = overlay::pressable(action(CLOSE));
-    ui::style(&mut shade).cover().background(SHADE).opacity(seen);
+    ui::style(&mut shade).cover().background(scrim()).opacity(seen);
     let at = d.at;
     let mut card = overlay::pressable(action(CARD));
-    ui::style(&mut card).absolute().left(at.left).top(at.top + (1.0 - seen) * RISE).size(at.width, at.view + ABOVE + BELOW).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::style(&mut card).absolute().left(at.left).top(at.top + (1.0 - seen) * RISE).size(at.width, at.view + ABOVE + BELOW).radius(8.0).border(1.0, outline()).background(surface()).text_color(ink());
 
     let mut title = put(PADDING, PADDING, at.inside() - 40.0, TITLE);
     ui::style(&mut title).bold().text_size(20.0).line_height(TITLE).one_line();
@@ -606,8 +606,8 @@ pub unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) -> bool {
     ui::add_div(&mut card, title);
     let mut cross = overlay::pressable(action(CLOSE));
     ui::style(&mut cross).absolute().left(PADDING + at.inside() - 24.0).top(PADDING + 2.0).size(24.0, 24.0).flex_row().center().justify_center().radius(4.0);
-    if let Some(over) = ui::hover_style(&mut cross) { over.background(themed("background-modifier-hover", OUTLINE)); }
-    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
+    if let Some(over) = ui::hover_style(&mut cross) { over.background(themed("background-modifier-hover", outline())); }
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, ink());
     ui::add_div(&mut card, cross);
 
     ui::add_div(&mut card, list(d));
@@ -648,7 +648,7 @@ unsafe fn list(d: &Dialog) -> ui::Div {
         if bottom <= top { continue; }
         let mut code = overlay::pressable(action(BLOCK + i as u64));
         ui::style(&mut code).absolute().left(0.0).top(top).size(wide - BAR, bottom - top).radius(4.0)
-            .border(1.0, themed("border-subtle", OUTLINE)).background(themed("background-code", Color(0.0, 0.0, 0.08, 1.0)));
+            .border(1.0, themed("border-subtle", outline())).background(themed("background-code", Color(0.0, 0.0, 0.08, 1.0)));
         ui::add_div(&mut view, code);
         let text = &d.texts[i];
         // The data is JSON; a message's text has no language.

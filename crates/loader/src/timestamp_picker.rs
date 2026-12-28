@@ -603,16 +603,16 @@ const FIELD_HEIGHT: f32 = 38.0;
 const UNDER: f32 = 16.0;
 
 unsafe fn dialog(form: &Form, texts: [&'static str; 9], time: i64, seen: f32) -> ui::Div {
-    use crate::question::{line, HALF as HALF_WIDTH, OUTLINE, PADDING, PANEL, RISE, SHADE, TEXT, WIDTH};
+    use crate::question::{line, HALF as HALF_WIDTH, outline, PADDING, surface, RISE, scrim, ink, WIDTH};
     let inside = WIDTH - 2.0 - 2.0 * PADDING;
-    let brand = themed("control-primary-background-default", crate::question::BRAND);
+    let brand = themed("control-primary-background-default", crate::question::brand());
     let ring = |stop: Stop| if form.ring && form.popup.is_none() && form.stop == stop { themed("border-focus", brand) } else { NONE };
     let mut shade = ui::div();
-    ui::style(&mut shade).cover().flex_row().center().justify_center().background(SHADE).opacity(seen).padding_top((1.0 - seen) * 2.0 * RISE);
+    ui::style(&mut shade).cover().flex_row().center().justify_center().background(scrim()).opacity(seen).padding_top((1.0 - seen) * 2.0 * RISE);
     ui::block_mouse(&mut shade);
     ui::on_press(&mut shade, AROUND);
     let mut card = ui::column(0.0);
-    ui::style(&mut card).width(WIDTH).padding(PADDING).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::style(&mut card).width(WIDTH).padding(PADDING).radius(8.0).border(1.0, outline()).background(surface()).text_color(ink());
     ui::block_mouse(&mut card);
     ui::on_press(&mut card, CARD);
 
@@ -621,7 +621,7 @@ unsafe fn dialog(form: &Form, texts: [&'static str; 9], time: i64, seen: f32) ->
     line(&mut top, "Timestamp Picker", |s| { s.bold().text_size(20.0); });
     let mut cross = pressable(CLOSE);
     ui::style(&mut cross).size(24.0, 24.0).flex_row().center().justify_center().radius(4.0).border(1.0, ring(Stop::Close));
-    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, ink());
     ui::add_div(&mut top, cross);
     ui::add_div(&mut card, top);
     let mut space = ui::div();
@@ -629,7 +629,7 @@ unsafe fn dialog(form: &Form, texts: [&'static str; 9], time: i64, seen: f32) ->
     ui::add_div(&mut card, space);
 
     // The input: Vencord's `vc-st-date-picker`, 95% wide.
-    let text = themed("text-default", TEXT);
+    let text = themed("text-default", ink());
     let mut input = ui::div();
     ui::style(&mut input).flex_row().center().width(inside * 0.95).height(FIELD_HEIGHT).padding_sides(0.0, 8.0).radius(4.0)
         .background(themed("input-background-default", FIELD)).border(1.0, themed("input-background-default", FIELD)).text_color(text).text_size(16.0).medium();
@@ -682,7 +682,7 @@ unsafe fn dialog(form: &Form, texts: [&'static str; 9], time: i64, seen: f32) ->
             ui::style(&mut b).width(cell).min_height(38.0).flex_column().center().justify_center().padding_sides(6.0, 8.0).radius(8.0)
                 .border(1.0, ring(Stop::Format(i))).text_size(14.0).medium()
                 .background(if picked { brand } else { themed("control-secondary-background-default", GREY) })
-                .text_color(if picked { themed("control-primary-text-default", WHITE) } else { themed("control-secondary-text-default", TEXT) });
+                .text_color(if picked { themed("control-primary-text-default", WHITE) } else { themed("control-secondary-text-default", ink()) });
             // Word by word, so that a long one wraps and stays centred.
             let mut words = ui::div();
             ui::style(&mut words).flex_row().flex_wrap().justify_center();
@@ -717,14 +717,14 @@ unsafe fn dialog(form: &Form, texts: [&'static str; 9], time: i64, seen: f32) ->
 
 /// The calendar under the field: a month, and the hours and minutes beside it, as Chromium's.
 unsafe fn drop_down(form: &Form, p: Popup, brand: ui::Color) -> ui::Div {
-    use crate::question::{line, OUTLINE, PADDING, TEXT};
+    use crate::question::{line, outline, PADDING, ink};
     const CELL: f32 = 32.0;
     const TALL: f32 = 28.0 + 24.0 + 6.0 * CELL + 36.0;
     let now = now_wall();
     let picked = |on: bool, b: &mut ui::Div| if on { ui::style(b).background(brand).text_color(WHITE); } else if let Some(h) = ui::hover_style(b) { h.background(GREY); };
     let mut popup = pressable(POPUP);
     ui::style(&mut popup).absolute().left(PADDING).top(PADDING + TITLE + UNDER + FIELD_HEIGHT + 4.0).flex_row().gap(8.0).padding(12.0).radius(8.0)
-        .border(1.0, OUTLINE).background(themed("background-surface-higher", ui::Color(0.0, 0.0, 0.1, 1.0))).text_size(14.0);
+        .border(1.0, outline()).background(themed("background-surface-higher", ui::Color(0.0, 0.0, 0.1, 1.0))).text_size(14.0);
     let mut month = ui::column(0.0);
     ui::style(&mut month).size(7.0 * CELL, TALL);
     let mut head = ui::div();
@@ -733,7 +733,7 @@ unsafe fn drop_down(form: &Form, p: Popup, brand: ui::Color) -> ui::Div {
         let mut b = pressable(MONTH | n);
         ui::style(&mut b).size(28.0, 28.0).flex_row().center().justify_center().radius(4.0);
         if let Some(h) = ui::hover_style(&mut b) { h.background(GREY); }
-        ui::add_icon(&mut b, icon, 20.0, TEXT);
+        ui::add_icon(&mut b, icon, 20.0, ink());
         b
     };
     ui::add_div(&mut head, arrow(0, "icons/ChevronSmallLeft.svg"));
@@ -824,12 +824,12 @@ unsafe fn drop_down(form: &Form, p: Popup, brand: ui::Color) -> ui::Div {
 
 /// Vencord's toast after Copy.
 unsafe fn copied(seen: f32) -> ui::Div {
-    use crate::question::{line, OUTLINE, TEXT};
+    use crate::question::{line, outline, ink};
     let mut over = ui::div();
     ui::style(&mut over).absolute().left(0.0).right(0.0).top(24.0).flex_row().justify_center().opacity(seen);
     let mut pill = ui::div();
-    ui::style(&mut pill).flex_row().center().gap(8.0).padding_sides(10.0, 14.0).radius(8.0).border(1.0, OUTLINE)
-        .background(themed("background-surface-highest", ui::Color(0.0, 0.0, 0.12, 1.0))).text_color(themed("text-default", TEXT)).text_size(14.0).medium();
+    ui::style(&mut pill).flex_row().center().gap(8.0).padding_sides(10.0, 14.0).radius(8.0).border(1.0, outline())
+        .background(themed("background-surface-highest", ui::Color(0.0, 0.0, 0.12, 1.0))).text_color(themed("text-default", ink())).text_size(14.0).medium();
     ui::add_icon(&mut pill, "icons/CircleCheck.svg", 20.0, themed("status-positive", GREEN));
     line(&mut pill, "Copied to clipboard!", |_| {});
     ui::add_div(&mut over, pill);

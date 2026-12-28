@@ -15,7 +15,7 @@ use vinny::plugins::view_icons::Picture;
 
 use crate::composer::themed;
 use crate::overlay::{self, from_queue, lock, stop_input, word, Input, Key};
-use crate::question::{fade_at, OUTLINE, PADDING, PANEL, RISE, SHADE, TEXT};
+use crate::question::{fade_at, outline, PADDING, surface, RISE, scrim, ink};
 use crate::review_dialog::{session_of, FOCUSED, IN_WINDOW};
 use crate::server_info::{self as facts, Info, Person, Status};
 use crate::translation_row::string;
@@ -357,9 +357,9 @@ pub unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) -> bool {
     }
     let d = &*d;
     let mut shade = overlay::pressable(action(CLOSE));
-    ui::style(&mut shade).cover().flex_row().center().justify_center().background(SHADE).opacity(seen).padding_top(MARGIN + (1.0 - seen) * 2.0 * RISE).padding_bottom(MARGIN);
+    ui::style(&mut shade).cover().flex_row().center().justify_center().background(scrim()).opacity(seen).padding_top(MARGIN + (1.0 - seen) * 2.0 * RISE).padding_bottom(MARGIN);
     let mut card = overlay::pressable(action(CARD));
-    ui::style(&mut card).flex_column().width(WIDTH).padding(PADDING).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::style(&mut card).flex_column().width(WIDTH).padding(PADDING).radius(8.0).border(1.0, outline()).background(surface()).text_color(ink());
     if ui::can_scroll() { ui::style(&mut card).max_height_fraction(1.0); }
 
     let mut body = ui::div();
@@ -408,7 +408,7 @@ unsafe fn header(i: &Info, short: bool, app: u64) -> ui::Div {
 unsafe fn tabs(d: &Dialog) -> ui::Div {
     let mut bar = ui::div();
     ui::style(&mut bar).flex_row().gap(40.0).padding_sides(0.0, 12.0).width(INSIDE);
-    let line = themed("interactive-active", TEXT);
+    let line = themed("interactive-active", ink());
     for tab in 0..TABS.len() {
         let count = tab.checked_sub(1).and_then(|n| d.people[n].as_ref()).map(|p| p.len());
         let mut b = overlay::pressable(action(TAB) | tab as u64);
@@ -425,7 +425,7 @@ unsafe fn tabs(d: &Dialog) -> ui::Div {
     ui::style(&mut all).flex_column().width(INSIDE).keep_size();
     ui::add_div(&mut all, bar);
     let mut under = ui::div();
-    ui::style(&mut under).size(INSIDE, 1.0).background(themed("border-subtle", OUTLINE));
+    ui::style(&mut under).size(INSIDE, 1.0).background(themed("border-subtle", outline()));
     ui::add_div(&mut all, under);
     all
 }
@@ -523,7 +523,7 @@ unsafe fn person_row(p: &Person, press: u64, app: u64) -> ui::Div {
         Status::Offline => ("status-offline", Color(0.63, 0.05, 0.53, 1.0)),
     };
     let mut dot = ui::div();
-    ui::style(&mut dot).absolute().left(FACE - DOT - 1.0).top(FACE - DOT - 1.0).size(DOT + 4.0, DOT + 4.0).radius(DOT).border(2.0, PANEL).background(themed(token, plain));
+    ui::style(&mut dot).absolute().left(FACE - DOT - 1.0).top(FACE - DOT - 1.0).size(DOT + 4.0, DOT + 4.0).radius(DOT).border(2.0, surface()).background(themed(token, plain));
     ui::add_div(&mut picture, dot);
     ui::add_div(&mut row, picture);
     let mut words = ui::div();

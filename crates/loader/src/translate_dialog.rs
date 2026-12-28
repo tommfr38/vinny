@@ -574,15 +574,15 @@ fn opens_up(window: f32, list: usize, tight: bool) -> bool {
 }
 
 unsafe fn dialog(form: &Form, now: [Option<Language>; 4], auto: bool, tight: bool, seen: f32) -> ui::Div {
-    use crate::question::{line, BRAND, OUTLINE, PADDING, PANEL, RISE, SHADE, TEXT, WIDTH};
+    use crate::question::{line, brand, outline, PADDING, surface, RISE, scrim, ink, WIDTH};
     let inside = WIDTH - 2.0 - 2.0 * PADDING;
     let margin = margin(tight);
-    let focus = themed("border-focus", BRAND);
+    let focus = themed("border-focus", brand());
     let ring = |stop: Stop| if form.ring && form.menu.is_none() && form.stop == stop { focus } else { NONE };
     let mut shade = pressable(AROUND);
-    ui::style(&mut shade).cover().flex_row().center().justify_center().background(SHADE).opacity(seen).padding_top((1.0 - seen) * 2.0 * RISE);
+    ui::style(&mut shade).cover().flex_row().center().justify_center().background(scrim()).opacity(seen).padding_top((1.0 - seen) * 2.0 * RISE);
     let mut card = ui::column(0.0);
-    ui::style(&mut card).width(WIDTH).padding(PADDING).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::style(&mut card).width(WIDTH).padding(PADDING).radius(8.0).border(1.0, outline()).background(surface()).text_color(ink());
     ui::block_mouse(&mut card);
     ui::on_press(&mut card, CARD);
     let space = |card: &mut ui::Div, height: f32| unsafe { let mut s = ui::div(); ui::style(&mut s).size(1.0, height); ui::add_div(card, s); };
@@ -592,12 +592,12 @@ unsafe fn dialog(form: &Form, now: [Option<Language>; 4], auto: bool, tight: boo
     line(&mut top, "Translate", |s| { s.bold().text_size(20.0); });
     let mut cross = pressable(CLOSE);
     ui::style(&mut cross).size(24.0, 24.0).flex_row().center().justify_center().radius(4.0).border(1.0, ring(Stop::Close));
-    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, ink());
     ui::add_div(&mut top, cross);
     ui::add_div(&mut card, top);
     space(&mut card, margin);
 
-    let (text, subtle) = (themed("text-default", TEXT), themed("text-subtle", SUBTLE));
+    let (text, subtle) = (themed("text-default", ink()), themed("text-subtle", SUBTLE));
     for (i, (_, heading, _)) in LISTS.into_iter().enumerate() {
         let mut head = ui::div();
         ui::style(&mut head).flex_row().center().size(inside, HEADING).medium().text_size(16.0);
@@ -608,7 +608,7 @@ unsafe fn dialog(form: &Form, now: [Option<Language>; 4], auto: bool, tight: boo
         let menu = form.menu.as_ref().filter(|m| m.list == i);
         let mut field = pressable(FIELD | i as u64);
         let back = themed("input-background-default", FIELD_BACK);
-        let edge = if menu.is_some() || ring(Stop::List(i)).3 > 0.0 { focus } else { themed("input-border-default", OUTLINE) };
+        let edge = if menu.is_some() || ring(Stop::List(i)).3 > 0.0 { focus } else { themed("input-border-default", outline()) };
         ui::style(&mut field).flex_row().center().space_between().size(inside, FIELD_HEIGHT).padding_sides(0.0, 12.0).radius(8.0)
             .background(back).border(1.0, edge).text_color(text).text_size(16.0);
         let label = now[i].map_or("Select a language", |l| l.1);
@@ -633,7 +633,7 @@ unsafe fn dialog(form: &Form, now: [Option<Language>; 4], auto: bool, tight: boo
     }
 
     let mut divider = ui::div();
-    ui::style(&mut divider).size(inside, 1.0).background(themed("border-subtle", OUTLINE));
+    ui::style(&mut divider).size(inside, 1.0).background(themed("border-subtle", outline()));
     ui::add_div(&mut card, divider);
     space(&mut card, margin);
 
@@ -654,14 +654,14 @@ unsafe fn dialog(form: &Form, now: [Option<Language>; 4], auto: bool, tight: boo
 
 /// The open list: five languages, the chosen one ticked.
 unsafe fn menu(m: &Menu, now: Option<Language>, inside: f32, tight: bool) -> ui::Div {
-    use crate::question::{BRAND, OUTLINE, PADDING, TEXT};
+    use crate::question::{brand, outline, PADDING, ink};
     let found = m.found();
-    let (text, subtle) = (themed("text-default", TEXT), themed("text-subtle", SUBTLE));
+    let (text, subtle) = (themed("text-default", ink()), themed("text-subtle", SUBTLE));
     let field = field_top(m.list, tight);
     let top = if m.above { field - MENU_GAP - menu_height(found.len()) } else { field + FIELD_HEIGHT + MENU_GAP };
     let mut around = pressable(MENU);
     ui::style(&mut around).absolute().left(PADDING).top(top).size(inside, menu_height(found.len())).padding(MENU_EDGE - 1.0).radius(8.0)
-        .border(1.0, themed("border-subtle", OUTLINE)).background(themed("background-surface-higher", MENU_BACK)).text_color(text).text_size(16.0);
+        .border(1.0, themed("border-subtle", outline())).background(themed("background-surface-higher", MENU_BACK)).text_color(text).text_size(16.0);
     let wide = inside - 2.0 * MENU_EDGE;
     let mut view = ui::div();
     ui::style(&mut view).block().cut_off().size(wide, found.len().clamp(1, VISIBLE) as f32 * ROW);
@@ -682,7 +682,7 @@ unsafe fn menu(m: &Menu, now: Option<Language>, inside: f32, tight: bool) -> ui:
         let mut name = ui::div();
         ui::add_text(&mut name, l.1);
         ui::add_div(&mut b, name);
-        if now == Some(*l) { ui::add_icon(&mut b, "icons/CircleCheck.svg", 20.0, themed("text-brand", BRAND)); }
+        if now == Some(*l) { ui::add_icon(&mut b, "icons/CircleCheck.svg", 20.0, themed("text-brand", brand())); }
         ui::add_div(&mut view, b);
     }
     if found.len() > VISIBLE {

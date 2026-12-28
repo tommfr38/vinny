@@ -11,4 +11,4 @@ Code: `crates/loader/src/better_role_context.rs`, `crates/vinny/src/plugins/bett
 
 Differences from Vencord: Developer Mode is not switched on (Vencord turns it on for good). The header's click area is the title's line, not the whole row. Copying shows no toast, as in Vencord.
 
-Seen on screen 2026-12-28: a header's menu and a role pill's with every item clicked but the header's "Copy Role ID"; off = as before. Not seen: Developer Mode off.
+Seen on screen 2026-12-28: a header's menu and a role pill's with every item clicked but the header's "Copy Role ID"; off = as before. With Developer Mode off a role pill's menu has all its items. Not seen: a header's menu then, and its "Copy Role ID".

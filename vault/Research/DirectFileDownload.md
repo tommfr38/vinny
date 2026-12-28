@@ -33,4 +33,4 @@ Nothing is hooked there: the code read shows no browser.
 
 macOS asks once whether Vinny may use the Downloads folder. Until it is answered the save waits.
 
-Seen on screen 2026-12-28: Download of a zip's card (no popup, no browser), of a text file's menu in the chat and in the opened view; a second file gets "name (1)"; off on a card = Discord's popup again. Not seen: a video, the button of variant `0x87`.
+Seen on screen 2026-12-28: Download of a zip's card (no popup, no browser), of a text file's menu in the chat and in the opened view; a second file gets "name (1)"; off on a card = Discord's popup again. A video too. Not seen: the button of variant `0x87`.

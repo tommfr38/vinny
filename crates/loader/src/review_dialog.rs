@@ -1134,7 +1134,7 @@ const DANGER: Color = Color(0.0, 0.7, 0.6, 1.0);
 const HOVER: Color = Color(0.0, 0.0, 1.0, 0.06);
 const RAISED: Color = Color(0.0, 0.0, 0.1, 1.0);
 
-fn text_colour() -> Color { themed("text-default", crate::question::TEXT) }
+fn text_colour() -> Color { themed("text-default", crate::question::ink()) }
 fn muted() -> Color { themed("text-muted", MUTED) }
 fn positive() -> Color { themed("status-positive", POSITIVE) }
 fn danger() -> Color { themed("status-danger", DANGER) }
@@ -1181,7 +1181,7 @@ unsafe fn tip(parent: &mut ui::Div, group: &'static str, words: &str, under: boo
     style.absolute().left(-150.0).right(-150.0).flex_row().justify_center().opacity(0.0);
     if under { style.top(TOOL).padding_top(8.0); } else { style.bottom_fraction(1.0).padding_bottom(8.0); }
     text(&mut over, words, |s| {
-        s.padding_sides(8.0, 12.0).radius(8.0).background(themed("background-surface-higher", RAISED)).border(1.0, themed("border-subtle", crate::question::OUTLINE))
+        s.padding_sides(8.0, 12.0).radius(8.0).background(themed("background-surface-higher", RAISED)).border(1.0, themed("border-subtle", crate::question::outline()))
             .text_color(text_colour()).text_size(14.0).medium().line_height(18.0);
     });
     ui::add_div(parent, over);
@@ -1190,16 +1190,16 @@ unsafe fn tip(parent: &mut ui::Div, group: &'static str, words: &str, under: boo
 /// The dark area around a card.
 unsafe fn shade(seen: f32) -> ui::Div {
     let mut shade = overlay::pressable(action(AROUND));
-    ui::style(&mut shade).cover().flex_row().center().justify_center().background(crate::question::SHADE).opacity(seen)
+    ui::style(&mut shade).cover().flex_row().center().justify_center().background(crate::question::scrim()).opacity(seen)
         .padding_top(MARGIN + (1.0 - seen) * 2.0 * crate::question::RISE).padding_bottom(MARGIN);
     shade
 }
 
 /// A card with its title and cross.
 unsafe fn card(width: f32, title: &str) -> ui::Div {
-    use crate::question::{OUTLINE, PADDING, PANEL, TEXT};
+    use crate::question::{outline, PADDING, surface, ink};
     let mut card = overlay::pressable(action(CARD));
-    ui::style(&mut card).flex_column().width(width).padding(PADDING).radius(8.0).border(1.0, OUTLINE).background(PANEL).text_color(TEXT);
+    ui::style(&mut card).flex_column().width(width).padding(PADDING).radius(8.0).border(1.0, outline()).background(surface()).text_color(ink());
     // Never taller than the room the dark area's padding leaves: the list scrolls.
     if ui::can_scroll() { ui::style(&mut card).max_height_fraction(1.0); }
     let inside = width - 2.0 - 2.0 * PADDING;
@@ -1209,7 +1209,7 @@ unsafe fn card(width: f32, title: &str) -> ui::Div {
     let mut cross = overlay::pressable(action(CLOSE));
     ui::style(&mut cross).size(24.0, 24.0).flex_row().center().justify_center().radius(4.0);
     if let Some(over) = ui::hover_style(&mut cross) { over.background(themed("background-modifier-hover", HOVER)); }
-    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, TEXT);
+    ui::add_icon(&mut cross, "icons/XLarge.svg", 18.0, ink());
     ui::add_div(&mut top, cross);
     ui::add_div(&mut card, top);
     gap(&mut card, 1.0, 16.0);
@@ -1280,7 +1280,7 @@ unsafe fn comment_box(boxes: &Boxes, placeholder: &str, tall: u8, logged_in: boo
 }
 
 unsafe fn paginator(page: u64, last: u64) -> ui::Div {
-    use crate::question::BRAND;
+    use crate::question::brand;
     let mut row = ui::div();
     ui::style(&mut row).flex_row().center().justify_center().gap(4.0).width(INSIDE).padding_top(12.0);
     let step = |words: &'static str, icon: &'static str, what: u64, on: bool| {
@@ -1296,7 +1296,7 @@ unsafe fn paginator(page: u64, last: u64) -> ui::Div {
     for n in shown_pages(page, last) {
         let mut b = overlay::pressable(action(PAGE) | n & 0xffff);
         ui::style(&mut b).flex_row().center().justify_center().min_height(28.0).padding_sides(0.0, 10.0).radius(14.0).text_size(14.0).medium().text_color(text_colour());
-        if n == page { ui::style(&mut b).background(themed("brand-500", BRAND)).text_color(Color(0.0, 0.0, 1.0, 1.0)); }
+        if n == page { ui::style(&mut b).background(themed("brand-500", brand())).text_color(Color(0.0, 0.0, 1.0, 1.0)); }
         else if let Some(over) = ui::hover_style(&mut b) { over.background(themed("background-modifier-hover", HOVER)); }
         ui::add_string(&mut b, string(&n.to_string()));
         ui::add_div(&mut row, b);
@@ -1343,7 +1343,7 @@ unsafe fn review_row(r: &Reviews, n: usize, me: &Me, hide_date: bool, first: boo
     if review.kind == Kind::System {
         gap(&mut head, 4.0, 1.0);
         let mut tag = ui::div();
-        ui::style(&mut tag).padding_sides(0.0, 5.0).radius(4.0).background(themed("brand-500", crate::question::BRAND)).text_color(Color(0.0, 0.0, 1.0, 1.0)).text_size(10.0).line_height(15.0).medium();
+        ui::style(&mut tag).padding_sides(0.0, 5.0).radius(4.0).background(themed("brand-500", crate::question::brand())).text_color(Color(0.0, 0.0, 1.0, 1.0)).text_size(10.0).line_height(15.0).medium();
         ui::add_text(&mut tag, "System");
         ui::add_div(&mut head, tag);
     }
@@ -1410,7 +1410,7 @@ unsafe fn review_row(r: &Reviews, n: usize, me: &Me, hide_date: bool, first: boo
     let Some(shown) = ui::group_hover_style(&mut bar, name) else { return row };
     shown.opacity(1.0);
     ui::style(&mut bar).absolute().top(2.0).right(RIGHT + 4.0).flex_row().opacity(0.0).radius(8.0).padding(1.0)
-        .background(themed("background-surface-high", RAISED)).border(1.0, themed("border-subtle", crate::question::OUTLINE));
+        .background(themed("background-surface-high", RAISED)).border(1.0, themed("border-subtle", crate::question::outline()));
     for (_, what, thing, icon, words) in buttons.into_iter().filter(|b| b.0) {
         let mut b = touch(press(what, 0));
         ui::style(&mut b).size(TOOL, TOOL).radius(6.0).flex_row().center().justify_center();
@@ -1537,7 +1537,7 @@ unsafe fn beside(parent: &mut ui::Div, group: &'static str, words: &str) {
     shown.opacity(1.0);
     ui::style(&mut over).absolute().right(32.0).top(0.0).bottom(0.0).flex_row().center().opacity(0.0);
     text(&mut over, words, |s| {
-        s.padding_sides(4.0, 8.0).radius(8.0).background(themed("background-surface-higher", RAISED)).border(1.0, themed("border-subtle", crate::question::OUTLINE))
+        s.padding_sides(4.0, 8.0).radius(8.0).background(themed("background-surface-higher", RAISED)).border(1.0, themed("border-subtle", crate::question::outline()))
             .text_color(text_colour()).text_size(14.0).medium().line_height(18.0).keep_size();
     });
     ui::add_div(parent, over);
@@ -1595,7 +1595,7 @@ unsafe fn toast_pill(mood: Mood, words: &str, seen: f32) -> ui::Div {
     let mut over = ui::div();
     ui::style(&mut over).absolute().left(0.0).right(0.0).bottom(24.0).flex_row().justify_center().opacity(seen);
     let mut pill = ui::div();
-    ui::style(&mut pill).flex_row().center().gap(8.0).padding_sides(10.0, 14.0).radius(8.0).border(1.0, crate::question::OUTLINE)
+    ui::style(&mut pill).flex_row().center().gap(8.0).padding_sides(10.0, 14.0).radius(8.0).border(1.0, crate::question::outline())
         .background(themed("background-surface-highest", Color(0.0, 0.0, 0.12, 1.0))).text_color(text_colour()).text_size(14.0).medium();
     match mood {
         Mood::Good => ui::add_icon(&mut pill, "icons/CircleCheck.svg", 20.0, positive()),
