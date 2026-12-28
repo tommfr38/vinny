@@ -148,6 +148,7 @@ mod one_ping;
 mod keep_channel;
 mod streamer_on_stream;
 mod better_upload_button;
+mod no_masked_url_paste;
 mod super_reactions;
 mod account_panel;
 mod sort_friend_requests;
@@ -873,6 +874,10 @@ fn install_hooks() {
     match better_upload_button::install(&m, slide) {
         Ok(()) => log("hooked the message box's \"+\": BetterUploadButton can change its clicks"),
         Err(e) => log(&format!("BetterUploadButton does nothing: {e}")),
+    }
+    match no_masked_url_paste::install(&m, slide) {
+        Ok(()) => log("hooked the message box's paste: NoMaskedUrlPaste can keep links plain"),
+        Err(e) => log(&format!("NoMaskedUrlPaste does nothing: {e}")),
     }
     match account_panel::install(&m, slide) {
         Ok(()) => log("hooked the account panel: AccountPanelServerProfile can change its clicks"),

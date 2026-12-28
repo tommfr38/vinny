@@ -21,6 +21,7 @@ impl Plugin for Tweak {
 pub fn all() -> Vec<Tweak> {
     vec![
         Tweak { name: "BetterUploadButton", description: "Upload with a single click, open menu with right click", category: Category::Utility, vencord: "betterUploadButton", id: "better-upload-button" },
+        Tweak { name: "NoMaskedUrlPaste", description: "Pasting a link while having text selected will not paste as masked URL", category: Category::Utility, vencord: "noMaskedUrlPaste", id: "no-masked-url-paste" },
         Tweak { name: "PreviewMessage", description: "Lets you preview your message before sending it.", category: Category::Chat, vencord: "previewMessage", id: "preview-message" },
         Tweak { name: "JumpToTop", description: "Adds a button to jump to the first message in a channel", category: Category::Chat, vencord: "jumpToTop", id: "jump-to-top" },
         Tweak { name: "NoF1", description: "Disables F1 help bind.", category: Category::Utility, vencord: "noF1", id: "no-f1" },
