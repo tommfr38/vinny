@@ -636,6 +636,8 @@ pub(crate) enum Line {
     /// The same for a menu that has no view behind it, such as the media viewer's: it leaves out
     /// a click handler that asks for one.
     Viewless(Rich),
+    /// One with a checkbox, ticked or not.
+    ViewlessCheck(Rich, bool),
     /// The same in red.
     Red(Rich),
     /// An item that opens `lines` beside it.
@@ -750,6 +752,12 @@ unsafe fn line(f: &Fns, l: &Line) -> Option<Item> { unsafe {
             let entry_new: EntryNew = std::mem::transmute(f.entry_new as usize);
             let entry = entry_new(&string(label.as_ptr(), label.len()), 1, u32::from(*on));
             item.0[4..4 + ENTRY / 8].copy_from_slice(&entry.0);
+            Some(item)
+        }
+        Line::ViewlessCheck(r, on) => {
+            let mut item = line(f, &Line::Check(r.label.clone(), *on, r.act.clone()))?;
+            (item.0[1], item.0[3]) = (VIEWLESS, &ACT_VIEWLESS as *const VTable as u64);
+            name_entry(&mut item, 0x20, r.id, r.icon);
             Some(item)
         }
         Line::Rich(r) | Line::Viewless(r) | Line::Red(r) => {

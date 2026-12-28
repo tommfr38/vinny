@@ -63,6 +63,8 @@ pub fn set(on: bool) { ON.store(on, Ordering::Relaxed); }
 thread_local! {
     /// The viewer menu being made: where its sections go, and the image's address.
     static VIEWER: Cell<Option<(u64, String)>> = const { Cell::new(None) };
+    /// The same menu, for ImageZoom.
+    static ZOOM: Cell<Option<u64>> = const { Cell::new(None) };
 }
 
 fn word(at: u64) -> Option<u64> { safe_read(at, 8).map(|b| u64::from_le_bytes(b.try_into().expect("8 bytes"))) }
@@ -109,19 +111,28 @@ extern "C" fn before(_: u64, regs: *const [u64; 9]) {
             is_image(media).then(|| address(r[2])).flatten().map(|src| (r[8], src))
         });
         VIEWER.set(asked.flatten());
+        ZOOM.set(word(r[1]).and_then(|rc| rc.checked_add(COUNTS)).filter(|&media| is_image(media)).map(|_| r[8]));
         // After the image's address was read: ViewIcons, for a picture it opened.
         if let Some(media) = word(r[1]).and_then(|rc| rc.checked_add(COUNTS)) { unsafe { crate::image_viewer::link(media, r[2]) } }
     });
 }
 
 extern "C" fn after(_: u64, _: *const [u64; 9]) {
+    let _ = std::panic::catch_unwind(search_items);
     let _ = std::panic::catch_unwind(|| {
-        let Some((out, src)) = VIEWER.take() else { return };
-        let line = [line(&src, Line::Viewless)];
-        // At the end of the link's items, as Vencord; without them, a group of its own.
-        let add = |section: u64, place| if word(section).is_none_or(|cap| cap == u64::MAX) { 0 } else { unsafe { crate::menus::add(section, place, &line) } };
-        if add(out + 0x18, Place::GroupOf("copy-native-link")) == 0 { add(out, Place::End); }
+        let (Some(out), Some(lines)) = (ZOOM.take(), crate::image_zoom::menu()) else { return };
+        // At the end of the menu: after the link's items, if it has any.
+        let add = |section: u64| if word(section).is_none_or(|cap| cap == u64::MAX) { 0 } else { unsafe { crate::menus::add(section, Place::End, &lines) } };
+        if add(out + 0x18) == 0 { add(out); }
     });
+}
+
+fn search_items() {
+    let Some((out, src)) = VIEWER.take() else { return };
+    let line = [line(&src, Line::Viewless)];
+    // At the end of the link's items, as Vencord; without them, a group of its own.
+    let add = |section: u64, place| if word(section).is_none_or(|cap| cap == u64::MAX) { 0 } else { unsafe { crate::menus::add(section, place, &line) } };
+    if add(out + 0x18, Place::GroupOf("copy-native-link")) == 0 { add(out, Place::End); }
 }
 
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
