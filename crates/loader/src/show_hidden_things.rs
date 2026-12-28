@@ -28,11 +28,23 @@ const TIMEOUT: Range = (0xe16b468, 0xe16b4e0, 0x83c0a3c43cd35c7e);
 const TIMED_OUT: Range = (0xe1a4600, 0xe1a4654, 0xdf7f5ee5d7c02f17);
 const TIMEOUT_RELIED: [Range; 2] = [(0x67536d0, 0x6754888, 0x45973d28394ea071), (0x677574c, 0x6775844, 0xe7dd5e456f78c440)]; // its two callers
 
-/// `(cache, server, now) -> bool`: invites are paused, and you may manage the server.
-const PAUSED: Range = (0xde99a18, 0xde99bc0, 0xf8d68948399a8a56);
+/// `(cache, &server, context) -> bool`: invites are paused, and you may manage the server;
+/// the server list's own question.
+const PAUSED: Range = (0xa91d868, 0xa91d998, 0x50c60a4d72c6adeb);
 /// `(features, their count, incidents, now) -> bool`: invites are paused.
 const IS_PAUSED: Range = (0xe5b5194, 0xe5b51fc, 0x6897d9f48f3a6e4e);
-const PAUSED_RELIED: [Range; 1] = [(0xa91d868, 0xa91d998, 0x50c60a4d72c6adeb)]; // its only caller
+/// `(context, when)`: this answer is asked for again at that time. PAUSED does it itself for
+/// the end of a pause.
+const ASK_AGAIN: Range = (0xe214cd8, 0xe214d18, 0x409c50d497eedc71);
+const PAUSED_RELIED: [Range; 3] = [
+    (0xde99a18, 0xde99bc0, 0xf8d68948399a8a56), // the permission, and the server's record
+    (0x1bd05b0, 0x1bd062c, 0xabbdfbbfe01f083d), (0x1bd8440, 0x1bd84bc, 0x515ce2846c2c57f8), // its two callers
+];
+/// In the context: the time now, in ms.
+const NOW: u64 = 0x250;
+/// The server list keeps each answer until something about the server changes, so it wouldn't
+/// notice the switch. A paused server you can't manage is therefore asked about once a second.
+const RECHECK: u64 = 1000;
 /// The servers in Discord's cache, a hashbrown table; each entry (its first word is
 /// the server's id) lies before the control bytes. PAUSED reads it the same way.
 const SERVERS: u64 = 0xbde8;
@@ -107,14 +119,17 @@ unsafe fn server_end(cache: u64, server: u64) -> Option<u64> {
 }
 
 static PAUSED_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
-type Paused = unsafe extern "C-unwind" fn(u64, u64, u64) -> bool;
+type Paused = unsafe extern "C-unwind" fn(u64, *const u64, u64) -> bool;
 
-unsafe extern "C-unwind" fn paused(cache: u64, server: u64, now: u64) -> bool {
-    let real = std::mem::transmute::<usize, Paused>(PAUSED_ORIGINAL.load(Ordering::Relaxed))(cache, server, now);
-    if real || !PAUSED_ON.load(Ordering::Relaxed) { return real; }
-    let Some(end) = server_end(cache, server) else { return false };
+unsafe extern "C-unwind" fn paused(cache: u64, server: *const u64, context: u64) -> bool {
+    if std::mem::transmute::<usize, Paused>(PAUSED_ORIGINAL.load(Ordering::Relaxed))(cache, server, context) { return true; }
+    let now = ((context + NOW) as *const u64).read();
+    let Some(end) = server_end(cache, *server) else { return false };
     let at = |back: u64| ((end - back) as *const u64).read();
-    f::<unsafe extern "C-unwind" fn(u64, u64, u64, u64) -> bool>(IS_PAUSED)(at(FEATURES), at(FEATURE_COUNT), at(INCIDENTS), now)
+    if !f::<unsafe extern "C-unwind" fn(u64, u64, u64, u64) -> bool>(IS_PAUSED)(at(FEATURES), at(FEATURE_COUNT), at(INCIDENTS), now) { return false; }
+    // On or off: the answer has to follow the switch both ways.
+    f::<unsafe extern "C-unwind" fn(u64, u64)>(ASK_AGAIN)(context, now + RECHECK);
+    PAUSED_ON.load(Ordering::Relaxed)
 }
 
 /// Discord's image in memory.
@@ -199,7 +214,7 @@ pub fn install_timeouts(m: &MachO, slide: u64) -> Result<(), String> {
 }
 
 pub fn install_paused(m: &MachO, slide: u64) -> Result<(), String> {
-    check(m, slide, &[PAUSED], &[IS_PAUSED])?;
+    check(m, slide, &[PAUSED], &[IS_PAUSED, ASK_AGAIN])?;
     row::prepare(m, slide, &PAUSED_RELIED)?;
     unsafe { replace(m, slide, PAUSED, paused as *const () as usize, &PAUSED_ORIGINAL) }
 }
@@ -271,7 +286,7 @@ mod tests {
         let data = std::fs::read(path).unwrap();
         let m = vinny_hook::macho::MachO::parse(&data).unwrap();
         let hooked = [TIMEOUT, PAUSED, MODERATOR, AUDIT_LOG];
-        let wrong: Vec<_> = hooked.into_iter().chain([TIMED_OUT, IS_PAUSED, PERMISSIONS]).chain(TIMEOUT_RELIED).chain(PAUSED_RELIED).chain(VIEWS_RELIED).chain(AUDIT_RELIED)
+        let wrong: Vec<_> = hooked.into_iter().chain([TIMED_OUT, IS_PAUSED, ASK_AGAIN, PERMISSIONS]).chain(TIMEOUT_RELIED).chain(PAUSED_RELIED).chain(VIEWS_RELIED).chain(AUDIT_RELIED)
             .filter_map(|r| { let now = crate::settings_menu::section_hash(&m, r); (now != Some(r.2)).then(|| format!("({:#x}, {:#x}, {:#018x})", r.0, r.1, now.unwrap_or(0))) }).collect();
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         for at in hooked { vinny_hook::points::hookable(&m, m.text_base + at.0).unwrap(); }

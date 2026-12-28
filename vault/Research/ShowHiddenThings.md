@@ -1,6 +1,6 @@
 # ShowHiddenThings
 
-Stable 2.0.102170. [V] read in the binary, [L] seen live, [G] a guess. Nothing here is [L] yet.
+Stable 2.0.102170. [V] read in the binary, [L] seen live, [G] a guess. 
 
 Code: `crates/loader/src/show_hidden_things.rs`, `crates/vinny/src/plugins/show_hidden_things.rs`. The current Vencord source has exactly three options, all on by default: `showTimeouts`, `showInvitesPaused`, `showModView`. All three are ported. Permissions themselves are never changed.
 
@@ -12,8 +12,9 @@ Code: `crates/loader/src/show_hidden_things.rs`, `crates/vinny/src/plugins/show_
 
 ## Invites paused
 
-- `+0xde99a18` `(cache, server, now) -> bool`: Manage Server, and invites are paused [V]. Its only caller `+0xa91d868` feeds the server list's tooltips [V].
-- While on, a "no" is asked again from `+0xe5b5194` (the `INVITES_DISABLED` feature, or paused until a time), with the server's record from the cache table at `+0xbde8` [V]. Invite cards and settings ask that function themselves and don't change.
+- `+0xa91d868` `(cache, &server, context) -> bool`: Manage Server, and invites are paused (`+0xde99a18`) [V]. It feeds the server list's tooltip and badge only [V].
+- After a "no", Vinny looks at `+0xe5b5194` (the `INVITES_DISABLED` feature, or paused until a time), with the server's record from the cache table at `+0xbde8` [V]. Invite cards and settings ask that function themselves and don't change.
+- The server list keeps each server's answer until Discord updates that server, so drawing the windows again doesn't change it [L]. Discord's own way to have an answer asked for again is `+0xe214cd8` `(context, when)`; the same function uses it for the end of a pause [V]. Vinny uses it, for a paused server you can't manage only: asked again every second, so the switch shows within about a second [G]. This also runs while the plugin is off, with Discord's own answer; an unchanged answer should draw nothing [G].
 
 ## Mod View
 
@@ -40,7 +41,7 @@ Vinny holds the audit log request back where only this plugin opened Mod View an
 - The audit log is empty instead of asked for. What the web client does there wasn't checked [G].
 - Vencord also lets you open Mod View on yourself. Phoenix's menu seems not to exclude you [G].
 - Vencord also repairs the highest role shown in the panel, which the web takes from moderator data. Where Phoenix takes it from wasn't traced [G].
-- No restart needed. A server tooltip may be remembered until Discord next updates that server [G].
+- No restart needed.
 
 ## To check on screen
 
@@ -49,7 +50,7 @@ A = the account that owns the test server, B = the second account without rights
 1. On A, time out B for 60 seconds after B wrote a message; look at that message on B: the timeout icon is there. Plugin off: no icon on B.
 2. The same with ShowTimeoutDuration on too: icon and countdown. Each of the two alone: only its own effect (ShowTimeoutDuration alone shows nothing on B).
 3. When the 60 seconds are over: the icon goes by itself.
-4. On A, server settings, Invites, Pause Invites; on B hover the server's icon: "Invites paused for this server". Option off: only the name (if not, switch servers once). Resume invites on A: the line goes.
+4. On A, server settings, Invites, Pause Invites; on B hover the server's icon: "Invites paused for this server". Option off, no restart: badge and line are gone after about a second. On again: both are back. Resume invites on A: the line goes.
 5. Right-click A's name in the member list: "Open in Mod View" is there, and no Kick, Ban or Timeout. Option off: the entry is gone.
 6. Click it: the panel opens and stays open, with roles and dates, an empty moderator log, no loading circle that never ends, no error, no moderator buttons.
 7. Open A's profile, its "..." menu: "Open in Mod View" is there and opens the panel.
@@ -59,4 +60,4 @@ A = the account that owns the test server, B = the second account without rights
 11. The channel list on B has no new Members entry beyond what it had with the plugin off.
 12. On A, plugin on: Mod View on B shows the real audit log entries (the timeout from step 1).
 
-Seen on screen: not yet.
+Seen on screen 2026-12-28, second account: the paused invites tooltip and badge (gone with the option off after a restart; switching live did nothing then, changed since and not seen again yet), and the Mod View entry coming and going live. The rest: not yet.
