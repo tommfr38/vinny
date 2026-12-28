@@ -131,6 +131,8 @@
   - [x] BetterRoleContext, BetterRoleDot, CopyFileContents, DirectFileDownload, ImageFilename, ImageLink, ValidReply, VoiceDownload ([[Research/BetterRoleContext]], [[Research/BetterRoleDot]], [[Research/CopyFileContents]], [[Research/DirectFileDownload]], [[Research/ImageFilename]], [[Research/ImageLink]], [[Research/ValidReply]], [[Research/VoiceDownload]]): built and seen on screen 2026-12-28, limits in each note
   - [ ] VcNarrator: listen whether it can be heard, with somebody else joining (the owner)
   - [ ] AlwaysTrust: click a link to a site not trusted yet, and a file Discord warns about (the owner)
+  - [ ] ImageFilename: the bubble stays after scrolling with the mouse still on the picture; no bubble on a rich embed's gallery ([[Research/ImageFilename]])
+  - [ ] Not seen yet: ImageFilename on tenor links, rich embeds and videos; ValidReply on a deleted original; BetterRoleContext with Developer Mode off; BetterRoleDot with Discord's role colours next to names or hidden; DirectFileDownload on a video
   - [x] ReplyTimestamp in another Discord language; a GIF and a JPEG in PreviewMessage: seen by the owner (said 2026-12-27)
   - [x] Eight name plugins ([[Research/Name Plugins]]): built 2026-12-25, seen on screen but for two
   - [x] ForceOwnerCrown in a server where Discord hides the crown; TypingIndicator with somebody else typing: seen by the owner (said 2026-12-27)
