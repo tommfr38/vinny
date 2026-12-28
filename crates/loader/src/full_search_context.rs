@@ -43,7 +43,7 @@ const OPENS: Range = (0x7bf81c, 0x7bfb78, 0x1bbe9ddce1042715);
 /// `(&props (moved), &owner (moved), session, &its count's place or 0, app, scale) -> Vec<MenuItem>`
 /// (x8): the message menu in a chat (`menus.rs` hooks it).
 const FULL: Range = (0x3c3e64c, 0x3c40e1c, 0x33158fd6414d70b5);
-/// `(&props, &client) -> bool` and `(&props, &owner, session, app) -> Vec<MenuItem>` (x8): whether
+/// `(&props, &client) -> bool` and `(&props, &owner, &client, app) -> Vec<MenuItem>` (x8): whether
 /// the quick reactions show, and their row. Both borrow.
 const HAS_ROW: Range = (0x3c3df10, 0x3c3df9c, 0xe8c6fb10408e7b4b);
 const ROW: Range = (0x3c3d1f8, 0x3c3d2d8, 0x0cff2780f20b8d63);
@@ -91,11 +91,12 @@ const CALLED: [Range; 26] = [
     KEEP_REPLY, SET_REPLY, BOOKMARK, NEW_THREAD, OPEN_THREAD, BOOKMARKED, HAS_THREAD, LOCK, UNLOCK, SHORT,
 ];
 /// Relied on, not called.
-const RELIED_ON: [Range; 16] = [
+const RELIED_ON: [Range; 17] = [
     (0x3c838e0, 0x3c83f64, 0x8038cedf2efc0aa6), // the pane's own right-click: every field of the props
     (0x3cb3a58, 0x3cb3d98, 0x70c5815d8963f98e), // a copy of the props: which fields own what
     (0x3aa04c4, 0x3aa0610, 0x5cde2cc32b0fccf1), // their drop
     (0x3c68df0, 0x3c69338, 0x61f9b2718af76eff), // the workspace opens the full menu: the builder's other arguments
+    (0x3c3e138, 0x3c3e64c, 0x1ff2cab693bb0df6), // the menu itself: who is given the client (row) and who the session (builder)
     (0x3c40f78, 0x3c41284, 0x1ba7bfeec3bd6649), // the scale, and that the menu's view is the workspace's
     (0x3af9fdc, 0x3afa4c0, 0x4915f9030a270236), // the message action: the channel is the pane's
     (0x3ca4a40, 0x3ca4bb4, 0xec566de1d4d6bf29), // its reply: what a `Reply` holds
@@ -363,7 +364,7 @@ unsafe fn made(d: &Discord, app: u64, window: u64, mouse: [f32; 2], message: u64
     };
     // The quick reactions act on the open chat's messages.
     let row = if loaded && d.f::<unsafe extern "C-unwind" fn(*const Props, u64) -> bool>(HAS_ROW)(&props, client) {
-        d.f::<unsafe extern "C-unwind" fn(*const Props, *const Owner, *const Session, u64) -> Items>(ROW)(&props, &owner, &session, app).0
+        d.f::<unsafe extern "C-unwind" fn(*const Props, *const Owner, u64, u64) -> Items>(ROW)(&props, &owner, client, app).0
     } else { [0, 8, 0] };
     let scale = d.f::<unsafe extern "C-unwind" fn(u64) -> f32>(SCALE)(window);
     let full = d.f::<unsafe extern "C-unwind" fn(*const Props, *const Owner, *const Session, *const [u64; 3], u64, f32) -> Items>(FULL)(&props, &owner, &session, &[0; 3], app, scale).0;

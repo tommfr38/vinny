@@ -2,7 +2,7 @@
 
 Port of Vencord's `fullSearchContext` (Ven, Aria): a right-click on a message in the search results opens the full message menu. Discord stable 2.0.102170, arm64; offsets from vmaddr 0x100000000. [V] read in the code of the frozen build, [L] measured live, [G] a guess until seen. Code: `crates/loader/src/full_search_context.rs`, the merge in `menus.rs` (`replace`).
 
-**State: built and unit-tested. Nothing here has been seen or measured live yet.**
+**State: the first build crashed (see below), fixed since. The arguments of both builders were measured live and are as written here [L]. The full menu on a result has not been seen yet.**
 
 ## Where
 
@@ -13,6 +13,7 @@ Vencord's current source patches only the module with `search-result-`. Pins and
 - Discord has a builder of its own for a search result, `+0x78bea8` `(&message, guild?, guild, &link, &selected text, cx) -> Vec<MenuItem>` [V]. It moves the link and the selected text out of their places, so Vinny copies both before the call.
 - It is called from one closure, `+0x7bf81c` `(&env, &mut Workspace, vtable, app)`, which then opens the menu [V]. The mouse's place is `[[x0]+0x18]`.
 - The chat's builder is `+0x3c3e64c` (see [[Message Menu]]). Vinny calls it after the short one with what the chat pane's own right-click (`+0x3c838e0`) gives it: props of 0xd0 bytes, the owner (weak handles to the pane and its window, `+0x3be6358`), the session, the app and the window's scale [V]. It is called at its entry, where `menus.rs` hooks it, so the plugins' own entries come along once.
+- The quick reactions' row (`+0x3c3d1f8`) and the check before it (`+0x3c3df10`) take `&Client`; only the builder takes the session (`+0x3c3e194`..`+0x3c3e328`) [V]. The first build gave the row the session. Its first word is 1 there, the cache lock (`+0xbc73944`) read `[1+0x7d8]`, and Discord crashed on the first right-click on a loaded result (SIGSEGV at 0x7d9) [L].
 - The two menus become one. What isn't used is dropped once, with Discord's own drop.
 - If anything is missing (no chat, chat busy, message unreadable), the short menu stays as it was. The reason is logged once, without ids.
 - A search result is not in Discord's message cache. Vinny keeps its JSON for the last such menu only, in memory, so that Translate and ViewRaw have a text. It is gone when the plugin is switched off.
