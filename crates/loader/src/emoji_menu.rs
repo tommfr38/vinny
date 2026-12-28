@@ -6,8 +6,8 @@
 //! - [`CHAT_MENU`] (`discord-desktop-expressions`): a menu that starts with a Vec of rows of 0xe8
 //!   bytes, each with its own click handler, an `Rc<dyn Fn(&event, window, app)>`;
 //! - [`PICKER_MENU`] (`discord-desktop-expression-picker-view`, also its "refresh" form): a Vec of
-//!   rows of 0x4b0 bytes. A click gives the row's id to [`PICKER_CLICK`], which does nothing for
-//!   one it doesn't know.
+//!   rows of 0x4b0 bytes. A click gives the row's id to [`PICKER_CLICK`], for a sticker to
+//!   [`PICKER_STICKER_CLICK`]; both do nothing for one they don't know.
 //!
 //! Both also serve stickers, and both get their emoji from one function, [`ABOUT`], which says what
 //! can be copied. With Developer Mode off it says nothing of an emoji's id or name, so the emoji
@@ -40,6 +40,8 @@ const CHAT_MENU: Range = (0x62a7510, 0x62a7f28, 0x03407cfe8b785075);
 const PICKER_MENU: Range = (0x63ccf74, 0x63cd4ec, 0x78fc78b3a2c99d8d);
 /// `click(&what the menu is about, &the row's id, app)`.
 const PICKER_CLICK: Range = (0x62ebe54, 0x62ec2d0, 0xd67ef8e73d4efd2b);
+/// The same for a sticker's menu, which has a function of its own. No other function takes these ids.
+const PICKER_STICKER_CLICK: Range = (0x62ec3c8, 0x62ec7ec, 0x0dd928882d8de921);
 /// Called for a row of the chat picker's menu: a new one `(id, length, &label)`, its icon, its
 /// click handler (on the row's part at +0x38), and what adds it to the menu.
 const CHAT_ROW: Range = (0x9455f50, 0x9455f94, 0xa21e5b031314d1c6);
@@ -63,7 +65,7 @@ const WITNESSES: [Range; 6] = [
     (0xab26afc, 0xab26ba8, 0xf0d6b29959b29fda),
     (0x9db5bc0, 0x9db5d10, 0x81dcadee963c5e92),
 ];
-const HOOKED: [Range; 5] = [ABOUT, ABOUT_STICKER_ID, CHAT_MENU, PICKER_MENU, PICKER_CLICK];
+const HOOKED: [Range; 6] = [ABOUT, ABOUT_STICKER_ID, CHAT_MENU, PICKER_MENU, PICKER_CLICK, PICKER_STICKER_CLICK];
 const CALLED: [Range; 8] = [CHAT_ROW, CHAT_ICON, CHAT_CLICK, CHAT_ADD, PICKER_ROW, PICKER_GROW, DEFAULT_EMOJI, ALLOC];
 
 /// In an `Emoji`: whether it is a custom one and its id, its name (a `String`), the characters of a
@@ -264,8 +266,8 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     }
     for range in HOOKED { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
     BASE.store(m.text_base + slide, Ordering::Relaxed);
-    let hooks: [(Range, extern "C" fn(u64, *const [u64; 9]), extern "C" fn(u64, *const [u64; 9])); 5] =
-        [(ABOUT, about, nothing), (ABOUT_STICKER_ID, about_sticker, nothing), (CHAT_MENU, making, chat_made), (PICKER_MENU, making, picker_made), (PICKER_CLICK, picker_clicked, nothing)];
+    let hooks: [(Range, extern "C" fn(u64, *const [u64; 9]), extern "C" fn(u64, *const [u64; 9])); 6] =
+        [(ABOUT, about, nothing), (ABOUT_STICKER_ID, about_sticker, nothing), (CHAT_MENU, making, chat_made), (PICKER_MENU, making, picker_made), (PICKER_CLICK, picker_clicked, nothing), (PICKER_STICKER_CLICK, picker_clicked, nothing)];
     for (range, before, after) in hooks {
         std::mem::forget(unsafe { vinny_hook::inline::around((m.text_base + slide + range.0) as usize, 0, before, after)? });
     }
