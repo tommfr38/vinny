@@ -8,6 +8,9 @@
 //! [`KEEP_MOVING`]) Vinny changes the label, and fills the alt text with it as on the web client.
 //! The ALT button is decided earlier, so GIFs don't get one.
 //!
+//! What a screen reader gets for the whole tile, still or moving, is the name of the button over it,
+//! "GIF" too: [`BUTTON`] is given it, and Vinny gives it another [L].
+//!
 //! D15: no address or text is logged.
 
 use std::cell::Cell;
@@ -25,10 +28,18 @@ const MOVING: Range = (0x677e368, 0x6782a20, 0x49b4e3558267a228);
 /// `(&mut state) -> the state's place`: moves it there. Replaced.
 const KEEP_STILL: Range = (0x670b064, 0x670b0f8, 0x47aff7d2fdd21686);
 const KEEP_MOVING: Range = (0x670afd0, 0x670b064, 0x38b5a2c5686263d9);
-/// Relied on: whether a picture is a GIF; its GIF record, made with the picture; how a tile's
+/// `(&[words; 16], app) -> three words`: makes the button over a tile, still or moving, from places
+/// of things: [`BUTTON_NAME`] its name, [`BUTTON_PICTURE`] the picture. Replaced.
+const BUTTON: Range = (0x66da140, 0x66da488, 0xdcbeaed7ac0e36f7);
+const BUTTON_NAME: usize = 1;
+const BUTTON_PICTURE: usize = 2;
+/// `(&picture) -> bool`: whether a picture is a GIF, as Discord asks before it says "GIF".
+const IS_GIF: Range = (0xd24a8dc, 0xd24a90c, 0x84beebc66a07b713);
+/// Relied on: that the button's name is what a screen reader gets; its GIF record, made with the picture; how a tile's
 /// picture is drawn (still, moving) with the label and the alt text, and by what.
-const RELIED: [Range; 6] = [
-    (0xd24a8dc, 0xd24a90c, 0x84beebc66a07b713),
+const RELIED: [Range; 7] = [
+    IS_GIF,
+    (0x6697d34, 0x6697fe4, 0x1beba5bcd29ec3e7),
     (0xd23d324, 0xd23d688, 0x165c9088807afc84),
     (0xd202d94, 0xd203644, 0x45d117a9dec70426),
     (0x66da8cc, 0x66db2c8, 0xd1fdef05de3eb5dd),
@@ -52,6 +63,8 @@ const MOST: usize = 4096;
 
 static ON: AtomicBool = AtomicBool::new(false);
 static KEEP_WAS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+static BUTTON_WAS: AtomicU64 = AtomicU64::new(0);
+static IS_GIF_AT: AtomicU64 = AtomicU64::new(0);
 static TEXTS: Mutex<Option<HashMap<String, &'static str>>> = Mutex::new(None);
 thread_local! {
     /// The picture of the still tile being made.
@@ -70,14 +83,22 @@ fn text(address: &str) -> Option<&'static str> {
     Some(text)
 }
 
+/// The name for a GIF, from its address; `None`: no address known, or too many GIFs.
+///
+/// # Safety
+/// `picture` is a picture of Discord's, alive and this thread's.
+unsafe fn named(picture: *const u8) -> Option<&'static str> { unsafe {
+    let [cap, at, len] = picture.add(ADDRESS).cast::<[u64; 3]>().read_unaligned();
+    if cap == u64::MAX || at == 0 || len == 0 || len > LONGEST { return None; }
+    std::str::from_utf8(std::slice::from_raw_parts(at as *const u8, len as usize)).ok().and_then(text)
+} }
+
 /// # Safety
 /// `state` is a tile's state with `texts` in it, `picture` a picture of Discord's, both alive and
 /// this thread's.
 unsafe fn name(state: *mut u8, picture: *const u8, [alt, label]: [usize; 2]) { unsafe {
     if state.add(label).read() == NONE { return; }
-    let [cap, at, len] = picture.add(ADDRESS).cast::<[u64; 3]>().read_unaligned();
-    if cap == u64::MAX || at == 0 || len == 0 || len > LONGEST { return; }
-    let Some(text) = std::str::from_utf8(std::slice::from_raw_parts(at as *const u8, len as usize)).ok().and_then(text) else { return };
+    let Some(text) = named(picture) else { return };
     let put = |field: usize| {
         // Discord's own "GIF" is a fixed or a short text, or one it shares and keeps: nothing to free.
         state.add(field).write(FIXED);
@@ -103,11 +124,38 @@ unsafe extern "C-unwind" fn keep<const I: usize>(state: *mut u8) -> u64 {
     unsafe { std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*mut u8) -> u64>(KEEP_WAS[I].load(Ordering::Acquire) as usize)(state) }
 }
 
+type Given = [u64; 16];
+/// Too large for registers, so the caller says where (x8).
+#[repr(C)]
+struct Button([u64; 3]);
+type MakeButton = unsafe extern "C-unwind" fn(&Given, u64) -> Button;
+
+/// Discord's string for `text`, laid out as it reads one; it copies it and never frees a fixed one.
+fn fixed(text: &'static str) -> [u64; 3] { [FIXED as u64, text.as_ptr() as u64, text.len() as u64] }
+
+unsafe extern "C-unwind" fn button(given: &Given, app: u64) -> Button {
+    let text = ON.load(Ordering::Relaxed).then(|| catch_unwind(|| unsafe {
+        let picture = given[BUTTON_PICTURE] as *const u8;
+        let is_gif: unsafe extern "C-unwind" fn(*const u8) -> bool = std::mem::transmute(IS_GIF_AT.load(Ordering::Acquire) as usize);
+        if picture.is_null() || !is_gif(picture) { return None; }
+        named(picture)
+    }).ok().flatten()).flatten();
+    // SAFETY: Discord's own function; only the name's place differs, and that outlives the call.
+    unsafe {
+        let original: MakeButton = std::mem::transmute(BUTTON_WAS.load(Ordering::Acquire) as usize);
+        let Some(text) = text else { return original(given, app) };
+        let name = fixed(text);
+        let mut ours = *given;
+        ours[BUTTON_NAME] = name.as_ptr() as u64;
+        original(&ours, app)
+    }
+}
+
 fn check(m: &vinny_hook::macho::MachO) -> Result<(), String> {
-    for range in [STILL, MOVING, KEEP_STILL, KEEP_MOVING].into_iter().chain(RELIED) {
+    for range in [STILL, MOVING, KEEP_STILL, KEEP_MOVING, BUTTON].into_iter().chain(RELIED) {
         if crate::settings_menu::section_hash(m, range) != Some(range.2) { return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0)); }
     }
-    for r in [STILL, KEEP_STILL, KEEP_MOVING] { vinny_hook::points::hookable(m, m.text_base + r.0)?; }
+    for r in [STILL, KEEP_STILL, KEEP_MOVING, BUTTON] { vinny_hook::points::hookable(m, m.text_base + r.0)?; }
     Ok(())
 }
 
@@ -120,6 +168,10 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         KEEP_WAS[i].store(hook.original as u64, Ordering::Release);
         std::mem::forget(hook);
     }
+    IS_GIF_AT.store(at(IS_GIF) as u64, Ordering::Release);
+    let hook = unsafe { vinny_hook::inline::install(at(BUTTON), button as *const () as usize)? };
+    BUTTON_WAS.store(hook.original as u64, Ordering::Release);
+    std::mem::forget(hook);
     Ok(())
 }
 
@@ -154,6 +206,37 @@ mod tests {
         assert_eq!(named(&picture, 0, 3), (None, None), "no address known");
     }
 
+    /// What Discord's function would read: whether the app came through, and the button's name.
+    unsafe extern "C-unwind" fn shown(given: &Given, app: u64) -> Button {
+        let [tag, at, len] = unsafe { *(given[BUTTON_NAME] as *const [u64; 3]) };
+        assert_eq!((app, given[0], given[15], tag as u8), (7, 100, 115, FIXED));
+        Button([at, len, 0])
+    }
+    unsafe extern "C-unwind" fn first_byte(picture: *const u8) -> bool { unsafe { picture.read() == 1 } }
+
+    #[test]
+    fn a_gifs_button_is_named_only_while_on() {
+        BUTTON_WAS.store(shown as *const () as u64, Ordering::Release);
+        IS_GIF_AT.store(first_byte as *const () as u64, Ordering::Release);
+        let address = "https://tenor.com/view/happy-dance-gif-1";
+        let mut picture = vec![0u8; 0x2d8];
+        for (i, w) in [40, address.as_ptr() as u64, address.len() as u64].into_iter().enumerate() { picture[ADDRESS + i * 8..][..8].copy_from_slice(&w.to_le_bytes()); }
+        let theirs = fixed("GIF");
+        let name = |picture: &[u8]| {
+            let mut given: Given = std::array::from_fn(|i| 100 + i as u64);
+            (given[BUTTON_NAME], given[BUTTON_PICTURE]) = (theirs.as_ptr() as u64, picture.as_ptr() as u64);
+            let Button([at, len, _]) = unsafe { button(&given, 7) };
+            unsafe { std::str::from_utf8(std::slice::from_raw_parts(at as *const u8, len as usize)).unwrap() }.to_string()
+        };
+        picture[0] = 1;
+        assert_eq!(name(&picture), "GIF", "off");
+        ON.store(true, Ordering::Relaxed);
+        assert_eq!(name(&picture), "GIF - happy dance gif ");
+        picture[0] = 0;
+        assert_eq!(name(&picture), "GIF", "not a GIF: as Discord has it");
+        ON.store(false, Ordering::Relaxed);
+    }
+
     /// `cargo test -p vinny-loader -- --ignored gif_alt_text`.
     #[test]
     #[ignore]
@@ -161,7 +244,7 @@ mod tests {
         let home = std::env::var("HOME").unwrap();
         let data = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&data).unwrap();
-        let wrong: Vec<String> = [STILL, MOVING, KEEP_STILL, KEEP_MOVING].into_iter().chain(RELIED)
+        let wrong: Vec<String> = [STILL, MOVING, KEEP_STILL, KEEP_MOVING, BUTTON].into_iter().chain(RELIED)
             .filter_map(|r| crate::settings_menu::section_hash(&m, r).filter(|h| *h != r.2).map(|h| format!("({:#x}, {:#x}, {h:#x})", r.0, r.1))).collect();
         assert!(wrong.is_empty(), "{wrong:#?}");
         check(&m).unwrap();
@@ -170,6 +253,8 @@ mod tests {
             w >> 26 == 0b100101 && (*a as i64 + (((w << 6) as i32) >> 6) as i64 * 4) as u64 == to
         }).count();
         // The still one asks once whether it is a GIF, and each puts its state away in one place.
-        assert_eq!([calls(STILL, RELIED[0].0), calls(STILL, KEEP_STILL.0), calls(MOVING, KEEP_MOVING.0)], [1, 1, 1]);
+        assert_eq!([calls(STILL, IS_GIF.0), calls(STILL, KEEP_STILL.0), calls(MOVING, KEEP_MOVING.0)], [1, 1, 1]);
+        // Each way a tile is drawn makes its button here.
+        assert_eq!(calls(MOVING, BUTTON.0), 4);
     }
 }
