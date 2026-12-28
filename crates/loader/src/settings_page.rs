@@ -586,6 +586,7 @@ unsafe fn vinny_page() -> Element {
         ui::add_div(&mut actions, row);
     }
     ui::add_div(&mut page, actions);
+    note(&mut page, "Vinny is made mostly with AI (Anthropic's Claude). Most plugins are ports of Vencord's, by Vendicated and contributors.");
 
     ui::finish(page)
 }
