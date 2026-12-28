@@ -118,7 +118,11 @@ pub fn read(of: &Of, account: Option<u64>) -> Option<Json> {
             let locked = Locked::new(f(LOCK), f(UNLOCK), cache_of(client as u64)?, &HERE);
             of_record(locked.cache(), of)
         },
-    })??;
+    }).flatten().or_else(|| match of {
+        // A search result isn't in the cache: the menu open on one keeps it.
+        Of::Message { channel, id } => crate::full_search_context::json(*channel, *id),
+        _ => None,
+    })?;
     let mut json: Json = serde_json::from_str(&text).ok()?;
     match of {
         Of::Guild(_) => unlisted(&mut json),

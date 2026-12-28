@@ -165,6 +165,18 @@ unsafe fn json_of(discord: &Discord, cache: u64, channel: u64, id: u64, longest:
     let message = unsafe { (discord.find)(cache, channel, id) };
     // Not loaded, or not a message as Vinny knows them.
     if message == 0 || safe_read(message + MESSAGE_ID, 8).and_then(|b| word(&b, 0)) != Some(id) { return None; }
+    unsafe { written_out(discord, message, longest) }
+}
+
+/// The message at `message` as JSON, wherever Discord has it (a search result isn't in the cache).
+///
+/// # Safety
+/// `message` is a `&Message` of Discord's that nothing changes meanwhile.
+pub(crate) unsafe fn json_at(message: u64) -> Option<String> { unsafe { written_out(DISCORD.get()?, message, LONGEST) } }
+
+/// # Safety
+/// As [`json_at`].
+unsafe fn written_out(discord: &Discord, message: u64, longest: usize) -> Option<String> {
     let mut out = [FAILED, 0, 0];
     unsafe { (discord.json)(&mut out, message) };
     if out[0] == FAILED {
