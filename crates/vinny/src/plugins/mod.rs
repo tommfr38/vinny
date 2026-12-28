@@ -71,6 +71,7 @@ pub mod unindent;
 pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
 pub mod better_role_context;
+pub mod better_role_dot;
 pub mod valid_reply;
 pub mod valid_user;
 pub mod vc_narrator;
@@ -114,6 +115,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(valid_user::ValidUser),
         Box::new(valid_reply::ValidReply),
         Box::new(better_role_context::BetterRoleContext),
+        Box::new(better_role_dot::BetterRoleDot),
         Box::new(vc_narrator::VcNarrator),
         Box::new(dearrow::Dearrow),
         Box::new(blur_nsfw::BlurNsfw),

@@ -590,7 +590,7 @@ const LIVE: &[&str] = &["IrcColors", "DirectFileDownload", "ImageLink", "ImageFi
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "QuickReply", "CustomCommands", "ReplyTimestamp", "HideMedia", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers", "BetterGifPicker", "NoServerEmojis", "FavoriteEmojiFirst", "VcNarrator", "UserVoiceShow", "petpet", "MentionAvatars", "RoleColorEverywhere", "ValidReply", "BetterRoleContext"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers", "BetterGifPicker", "NoServerEmojis", "FavoriteEmojiFirst", "VcNarrator", "UserVoiceShow", "petpet", "MentionAvatars", "RoleColorEverywhere", "ValidReply", "BetterRoleContext", "BetterRoleDot"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1725,6 +1725,9 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("view-raw", crate::raw_dialog::set),
     ("fetch-mentioned-users", crate::valid_user::set),
     ("fetch-replied-message", crate::valid_reply::set),
+    ("better-role-dot", crate::better_role_dot::set),
+    ("better-role-dot-both", crate::better_role_dot::set_both),
+    ("better-role-dot-profile", crate::better_role_dot::set_profile),
     ("hide-media", crate::hide_media::set),
     ("direct-download", crate::direct_download::set),
     ("image-link", crate::image_link::set),
@@ -2498,7 +2501,7 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "BetterFolders", "BetterGifPicker", "BetterRoleContext", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyFileContents", "CopyUserURLs",
+        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "BetterFolders", "BetterGifPicker", "BetterRoleContext", "BetterRoleDot", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyFileContents", "CopyUserURLs",
             "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DirectFileDownload", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "FavoriteEmojiFirst", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "ImageFilename", "ImageLink", "IrcColors", "JumpToTop",
             "LoadingQuotes", "MemberCount", "MentionAvatars", "MessageClickActions", "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes",
             "NoReplyMention", "NoServerEmojis", "NoTypingAnimation", "NoUnblockToJump", "NotificationVolume", "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch",

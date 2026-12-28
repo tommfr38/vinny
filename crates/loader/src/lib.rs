@@ -142,6 +142,7 @@ mod permissions_dialog;
 mod server_info;
 mod server_info_dialog;
 mod better_role_context;
+mod better_role_dot;
 mod valid_reply;
 mod valid_user;
 mod review_api;
@@ -839,6 +840,10 @@ fn install_hooks() {
     match better_role_context::install(&m, slide) {
         Ok(()) => log("hooked roles' menus: BetterRoleContext can add to them"),
         Err(e) => log(&format!("BetterRoleContext does nothing: {e}")),
+    }
+    match better_role_dot::install(&m, slide) {
+        Ok(()) => log("hooked roles' dots and the role style: BetterRoleDot can change them"),
+        Err(e) => log(&format!("BetterRoleDot does nothing: {e}")),
     }
     match valid_reply::install(&m, slide) {
         Ok(()) => log("hooked where a reply's original is looked up: ValidReply can fetch it"),
