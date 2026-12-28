@@ -91,6 +91,7 @@ pub mod valid_user;
 pub mod vc_narrator;
 pub mod view_raw;
 pub mod voice_download;
+pub mod picture_in_picture;
 pub mod view_icons;
 pub mod who_reacted;
 pub mod volume_booster;
@@ -100,6 +101,7 @@ use crate::core::Plugin;
 pub fn all() -> Vec<Box<dyn Plugin>> {
     let mut plugins: Vec<Box<dyn Plugin>> = vec![
         Box::new(voice_download::VoiceDownload),
+        Box::new(picture_in_picture::PictureInPicture),
         Box::new(image_link::ImageLink),
         Box::new(image_filename::ImageFilename),
         Box::new(direct_file_download::DirectFileDownload),

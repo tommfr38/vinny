@@ -597,6 +597,9 @@ unsafe fn name(part: &mut ui::Div, name: &'static str) -> bool { unsafe {
     true
 } }
 
+/// [`add_tip`] for another plugin's box; nothing where this Discord isn't known.
+pub(crate) unsafe fn tip_below(part: &mut ui::Div, group: &'static str, tip: &str) { if HOOKED.load(Ordering::Relaxed) { unsafe { add_tip(part, group, tip) } } }
+
 /// The tooltip below a count. An ordinary child would lie under the rows, which are painted after it.
 /// The area the mouse is looked for in is deferred too: a group is only known while it is painted.
 unsafe fn add_tip(part: &mut ui::Div, group: &'static str, tip: &str) { unsafe {

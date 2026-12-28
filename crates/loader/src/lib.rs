@@ -21,6 +21,8 @@ mod image_link;
 mod image_filename;
 mod copy_file_contents;
 mod voice_download;
+mod picture_in_picture;
+mod picture_window;
 mod account;
 mod ready;
 mod own_delete;
@@ -859,6 +861,10 @@ fn install_hooks() {
     }
     role_colors::install(&m, slide);
     if let Err(e) = voice_download::install(&m, slide) { log(&format!("VoiceDownload: no icon on voice messages: {e}")); }
+    match picture_in_picture::install(&m, slide) {
+        Ok(()) => log("hooked videos' hover buttons and players: PictureInPicture can add its button"),
+        Err(e) => log(&format!("PictureInPicture: does nothing: {e}")),
+    }
     match better_role_context::install(&m, slide) {
         Ok(()) => log("hooked roles' menus: BetterRoleContext can add to them"),
         Err(e) => log(&format!("BetterRoleContext does nothing: {e}")),
