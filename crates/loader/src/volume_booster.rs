@@ -33,6 +33,9 @@ const OF_STREAM: Range = (0xe496948, 0xe496990, 0x4d01648afdd85207);
 const ON_SLIDER: Range = (0x926b7c0, 0x926b848, 0xb9a5a234e6628c56);
 /// `(session, name, length, muted, volume) -> commands` for the engine. Hooked.
 const AUDIO: Range = (0xcccae2c, 0xcccb078, 0xc7bc84f0fb06bc87);
+/// `(kept, &slider) -> slider or none`: the menu's sliders of the last 32 people are kept, each
+/// with the end it was made with. Without one the menu makes a new one in its place. Hooked.
+const KEPT: Range = (0x3f13df8, 0x3f13f40, 0xc123b6e52a162f74);
 /// `(session, name, length, gain) -> commands`: the source gain, kept for who joins later.
 const SOURCE: Range = (0xcccb630, 0xcccb814, 0xbe601a962dc397ca);
 /// `(&commands, &iterator)`: adds the iterator's, and frees it.
@@ -42,8 +45,9 @@ const APPLY_USER: Range = (0xbaf4034, 0xbaf42a0, 0x33eae968ab6a4b44);
 const APPLY_STREAM: Range = (0xbaf4444, 0xbaf4548, 0x89e0df4f81df0c05);
 /// Relied on: the two ways to the lookups; the slider's curve; the command from the client to the
 /// session, and where the session takes it and the source gain; what it repeats for who joins;
-/// and the slider in the menu, with what it does when it moves.
-const RELIED: [Range; 14] = [
+/// and the slider in the menu, with how a new one takes the old one's place and what it does when
+/// it moves.
+const RELIED: [Range; 16] = [
     LOCK, UNLOCK,
     (0xb817fe8, 0xb818060, 0x6241fd89b3b262ca),
     (0xbaf4ed8, 0xbaf4fd0, 0xd9f7d36a2b1cace0),
@@ -55,7 +59,9 @@ const RELIED: [Range; 14] = [
     (0xade1dbc, 0xade1e0c, 0x64a4953096ff7047),
     (0xccc9f98, 0xccca214, 0xc05d8b84ed1bbcac),
     (0xcd05278, 0xcd05330, 0x19abad359cb78c47),
-    (0x3f29b00, 0x3f29c00, 0xa450b18f0bad326d),
+    (0x3f29b00, 0x3f29ca4, 0xc681ba3dda512d30),
+    (0x3f13f40, 0x3f13ffc, 0x37e035ae7c5e15f1),
+    (0x3daced0, 0x3dacfd0, 0x5836f615a2adf2bc),
     (0x41c1da8, 0x41c1ea8, 0x45f3043c19b39dc4),
 ];
 /// The code with a slider's 200, and where in it: the menu's; and on a stream, where it is
@@ -97,7 +103,7 @@ static TENTHS: AtomicU32 = AtomicU32::new(0);
 static KNOWN: AtomicBool = AtomicBool::new(false);
 static BASE: AtomicU64 = AtomicU64::new(0);
 /// The originals, in the order of [`HOOKS`].
-static ORIGINALS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+static ORIGINALS: [AtomicU64; 7] = [const { AtomicU64::new(0) }; 7];
 /// The tenths the code of [`CEILINGS`] says now.
 static WRITTEN: Mutex<u32> = Mutex::new(10);
 static HERE: Location = Location::of(b"vinny/volume_booster.rs\0");
@@ -127,8 +133,11 @@ fn end(tenths: u32) -> f32 { DISCORDS * tenths.max(10) as f32 / 10.0 }
 /// `mov w8, #end`: every end has zeroes in its lower half.
 fn ceiling(tenths: u32) -> u32 { 0x52a0_0008 | (end(tenths).to_bits() >> 16) << 5 }
 
-/// What to store at Discord, and what is left to Vinny.
-fn split(volume: f32) -> (f32, Option<f32>) { if volume > DISCORDS { (DISCORDS, Some(volume)) } else { (volume, None) } }
+/// What to store at Discord, and what is left to Vinny: nothing while the plugin is off, also from
+/// a slider that is still open from before.
+fn split(volume: f32, tenths: u32) -> (f32, Option<f32>) {
+    if volume > DISCORDS { (DISCORDS, (tenths > 10).then(|| volume.min(volume_at(end(tenths))))) } else { (volume, None) }
+}
 
 fn note(list: &mut Vec<Boost>, account: u64, person: u64, stream: bool, volume: Option<f32>) -> bool {
     let at = list.iter().position(|b| (b.account, b.person, b.stream) == (account, person, stream));
@@ -187,7 +196,7 @@ type Set = unsafe extern "C-unwind" fn(u64, u64, u64, f32);
 unsafe fn set_either(stream: bool, client: u64, place: u64, person: u64, volume: f32) { unsafe {
     // Noted first: Discord applies the volume before it comes back.
     let volume = catch_unwind(AssertUnwindSafe(|| {
-        let (stored, more) = split(volume);
+        let (stored, more) = split(volume, tenths_now());
         if (more.is_some() || !held(&BOOSTS).is_empty()) && let Some(account) = account_of(client) {
             let changed = note(&mut held(&BOOSTS), account, person, stream, more);
             if changed { save(); }
@@ -220,6 +229,27 @@ unsafe extern "C-unwind" fn on_slider(volume: f32) -> f32 {
     if tenths > 10 && volume > DISCORDS { return slider_at(volume).min(end(tenths)); }
     unsafe { std::mem::transmute::<u64, unsafe extern "C-unwind" fn(f32) -> f32>(original(4))(volume) }
 }
+
+/// What a slider in the menu is kept by: the person, whether it is their stream's, and the place.
+type Slider = (u64, u8, u8);
+/// The sliders made since their end last changed.
+static FRESH: Mutex<Vec<Slider>> = Mutex::new(Vec::new());
+
+/// Whether the kept slider has today's end. If not, the one made next has.
+fn fresh(list: &mut Vec<Slider>, slider: Slider) -> bool {
+    let known = list.contains(&slider);
+    if !known { list.push(slider); }
+    known
+}
+
+/// An `Option` of Discord's: none if its first number is 0.
+#[repr(C)]
+struct Kept([u32; 8]);
+unsafe extern "C-unwind" fn kept(list: u64, slider: u64) -> Kept { unsafe {
+    let known = catch_unwind(AssertUnwindSafe(|| fresh(&mut held(&FRESH), (at(slider), at(slider + 8), at(slider + 9))))).unwrap_or(true);
+    if !known { return Kept([0; 8]); }
+    std::mem::transmute::<u64, unsafe extern "C-unwind" fn(u64, u64) -> Kept>(original(6))(list, slider)
+} }
 
 /// Discord's list of commands, and the iterator that takes one apart.
 #[repr(C)]
@@ -269,9 +299,10 @@ unsafe extern "C-unwind" fn audio(session: u64, name: *const u8, len: usize, mut
 } }
 
 /// What is hooked, in the order of [`ORIGINALS`].
-fn hooks() -> [(Range, usize); 6] {
+fn hooks() -> [(Range, usize); 7] {
     [(SET_USER, set_user as *const () as usize), (SET_STREAM, set_stream as *const () as usize), (OF_USER, of_user as *const () as usize),
-     (OF_STREAM, of_stream as *const () as usize), (ON_SLIDER, on_slider as *const () as usize), (AUDIO, audio as *const () as usize)]
+     (OF_STREAM, of_stream as *const () as usize), (ON_SLIDER, on_slider as *const () as usize), (AUDIO, audio as *const () as usize),
+     (KEPT, kept as *const () as usize)]
 }
 
 /// The plugin was switched on with this multiplier, in tenths, or off. A call that is on follows.
@@ -280,6 +311,8 @@ pub fn set(tenths: Option<u32>) {
     let before = TENTHS.swap(tenths, Ordering::Relaxed);
     if !KNOWN.load(Ordering::Relaxed) || before == tenths { return; }
     write_ceilings(tenths.max(10));
+    // Only now: a slider made a moment ago may still have the old end.
+    held(&FRESH).clear();
     let list = held(&BOOSTS).clone();
     for b in list {
         // Only through this account's own client; before Discord has one there is no call either.
@@ -328,6 +361,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     }
     KNOWN.store(true, Ordering::Relaxed);
     write_ceilings(TENTHS.load(Ordering::Relaxed).max(10));
+    held(&FRESH).clear();
     Ok(())
 }
 
@@ -355,9 +389,11 @@ mod tests {
 
     #[test]
     fn discord_never_stores_more_than_its_limit() {
-        assert_eq!(split(150.0), (150.0, None));
-        assert_eq!(split(200.0), (200.0, None));
-        assert_eq!(split(794.0), (200.0, Some(794.0)));
+        assert_eq!(split(150.0, 20), (150.0, None));
+        assert_eq!(split(200.0, 20), (200.0, None));
+        assert_eq!(split(794.0, 20), (200.0, Some(794.0)));
+        assert_eq!((split(794.0, 0), split(794.0, 10)), ((200.0, None), (200.0, None)), "a slider from before the plugin went off");
+        assert_eq!(split(794.0, 15), (200.0, Some(volume_at(300.0))));
         assert_eq!((source_gain(100.0), source_gain(200.0), source_gain(400.0)), (1.0, 1.0, 2.0));
         assert!(source_gain(1e9) < 3.98, "never more than the slider can ask for");
         assert_eq!(source_gain(f32::NAN), 1.0);
@@ -378,6 +414,14 @@ mod tests {
         assert_eq!(of(1, false, 200.0, 20), (600.0, false));
         assert_eq!(of(1, false, 150.0, 0), (150.0, true), "changed elsewhere");
         assert_eq!(of(1, false, 200.0, 20), (200.0, false), "and gone for good");
+    }
+
+    #[test]
+    fn a_kept_slider_is_made_again_once_for_each_end() {
+        let mut list = Vec::new();
+        assert_eq!([(7, 0, 1), (7, 0, 1), (7, 1, 1), (7, 0, 2), (7, 1, 1)].map(|s| fresh(&mut list, s)), [false, true, false, false, true]);
+        list.clear();
+        assert!(!fresh(&mut list, (7, 0, 1)), "another end");
     }
 
     /// A table as Discord keeps it, with one person.
