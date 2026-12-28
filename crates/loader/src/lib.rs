@@ -150,6 +150,7 @@ mod streamer_on_stream;
 mod better_upload_button;
 mod super_reactions;
 mod account_panel;
+mod press;
 mod valid_reply;
 mod valid_user;
 mod review_api;

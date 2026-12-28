@@ -204,15 +204,22 @@ pub(crate) unsafe fn own(number: u64, width: f32, height: f32, table: &'static T
     part_of(Node::new().with(KIT.flex_none).px(WIDTH, width).px(HEIGHT, height), Picture { file: number, width, height }, number, table).0
 }
 
+/// Adds to `node` a part that `table` draws for `number`, laid out as the node `style`. As [`build`].
+pub(crate) unsafe fn part_on(node: u64, style: u64, number: u64, table: &'static Table) -> u64 {
+    if !READY.load(Ordering::Relaxed) { return node; }
+    part_styled(Node(node), Picture { file: number, width: 0.0, height: 0.0 }, number, table, style).0
+}
+
 /// Adds `picture` to `node`. Without memory the box stays empty.
 unsafe fn part(node: Node, picture: Picture, id: u64) -> Node { part_of(node, picture, id, &TABLE) }
-unsafe fn part_of(node: Node, picture: Picture, id: u64, table: &'static Table) -> Node {
+unsafe fn part_of(node: Node, picture: Picture, id: u64, table: &'static Table) -> Node { part_styled(node, picture, id, table, Node::new().0) }
+unsafe fn part_styled(node: Node, picture: Picture, id: u64, table: &'static Table, style: u64) -> Node {
     let at = f::<unsafe extern "C-unwind" fn(usize, usize) -> *mut Boxed>(ALLOC)(size_of::<Boxed>(), 8);
     if at.is_null() { return node; }
     at.write(Boxed { strong: 1, weak: 1, picture });
     let name = format!("vinny-picture-{id}");
     let new: unsafe extern "C-unwind" fn(*const u8, usize, *mut Boxed, *const Table, u64) -> Part = f(PART);
-    let part = new(name.as_ptr(), name.len(), at, table, Node::new().0);
+    let part = new(name.as_ptr(), name.len(), at, table, style);
     Node(f::<unsafe extern "C-unwind" fn(u64, *const Part) -> u64>(ADD_PART)(node.0, &part))
 }
 

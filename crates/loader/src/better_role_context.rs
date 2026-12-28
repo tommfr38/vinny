@@ -47,8 +47,8 @@ const SETTINGS: Range = (0x7021af4, 0x7021c54, 0x43b0a2aceadadd98);
 /// role's members, in the server of that channel.
 const POPOUT: Range = (0x3c2dc54, 0x3c2e054, 0x18af46ef2bfa3f5e);
 /// gpui: adds a listener to a box's list; whether the mouse is on a hitbox (`message_click.rs`).
-const LISTEN: Range = (0xdc10738, 0xdc107b4, 0xd02d2da183d6b4ea);
-const HOVERED: Range = (0xa9ede7c, 0xa9edf3c, 0x863983e2a81cd66e);
+pub(crate) const LISTEN: Range = (0xdc10738, 0xdc107b4, 0xd02d2da183d6b4ea);
+pub(crate) const HOVERED: Range = (0xa9ede7c, 0xa9edf3c, 0x863983e2a81cd66e);
 /// Relied on: who calls `COPY_ID` (the menu), the pill's right click, the popout's caller and the
 /// click on a role mention, gpui turning listeners into the window's.
 const RELIED: [Range; 4] = [
@@ -60,8 +60,8 @@ const RELIED: [Range; 4] = [
 const GUARDS: [Range; 7] = [PILL, COPY_ID, OPEN_MENU, SETTINGS, POPOUT, LISTEN, HOVERED];
 
 /// gpui's `Interactivity::mouse_down_listeners`, and `MouseButton::Right` as this build stores it.
-const MOUSE_DOWN: usize = 0x198;
-const RIGHT: u8 = 3;
+pub(crate) const MOUSE_DOWN: usize = 0x198;
+pub(crate) const RIGHT: u8 = 3;
 /// How far a header's box reaches from the title's left edge, in pixels at normal zoom.
 const REACH: f32 = 200.0;
 const HEIGHT: f32 = 20.0;
