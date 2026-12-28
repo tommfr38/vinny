@@ -70,6 +70,7 @@ mod no_unblock_to_jump;
 mod reveal_spoilers;
 mod vc_double_click;
 mod always_trust;
+mod open_in_app;
 mod onboarding_delay;
 mod pending_counts;
 mod edit_last;
@@ -761,6 +762,10 @@ fn install_hooks() {
     match always_trust::install(&m, slide) {
         Ok(()) => log("hooked what a clicked link does: AlwaysTrust can leave the popups out"),
         Err(e) => log(&format!("AlwaysTrust: the popups stay: {e}")),
+    }
+    match open_in_app::install(&m, slide) {
+        Ok(()) => log("hooked Discord's opening of links: OpenInApp can open them in their apps"),
+        Err(e) => log(&format!("OpenInApp: links open in the browser: {e}")),
     }
     match gif_paste::install(&m, slide) {
         Ok(()) => log("hooked the GIF picker's picks: GifPaste can put them in the box"),

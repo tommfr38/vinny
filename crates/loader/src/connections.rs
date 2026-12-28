@@ -193,6 +193,8 @@ pub fn clicked(action: u64) {
 
 fn does(account: Account) -> Vec<Effect> {
     match account.address {
+        // As Vencord's: OpenInApp has its say, if it is on.
+        Some(address) if crate::open_in_app::open(&address) => vec![],
         Some(address) => vec![Effect::OpenUrl(address)],
         // Nothing to copy: what is on the clipboard stays.
         None if account.name.is_empty() => vec![],

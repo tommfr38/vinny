@@ -61,6 +61,7 @@ pub fn set_file(on: bool) { FILE.store(on, Ordering::Relaxed); }
 
 extern "C" fn asked(_: u64, regs: *const [u64; 9]) {
     let answer = unsafe { (*regs)[8] };
+    crate::open_in_app::fresh();
     ASKING.with_borrow_mut(|a| a.push(answer));
 }
 
@@ -68,7 +69,29 @@ extern "C" fn answered(_: u64, _: *const [u64; 9]) {
     let Some(at) = ASKING.with_borrow_mut(Vec::pop) else { return };
     let answer = at as *mut u64;
     unsafe {
-        if !DOMAIN.load(Ordering::Relaxed) || answer.read() != LEAVING || (at as *const u8).add(OTHER_SCHEME).read() != 0 { return; }
+        let asks = answer.read() == LEAVING;
+        // OpenInApp's links: no app needs a popup first, whoever else is on.
+        if (asks || answer.read() == OPEN) && link(answer).is_some_and(|l| crate::open_in_app::takes(l)) {
+            if asks { trust(answer); }
+            return;
+        }
+        if !DOMAIN.load(Ordering::Relaxed) || !asks || (at as *const u8).add(OTHER_SCHEME).read() != 0 { return; }
+        trust(answer);
+    }
+}
+
+/// The link in an "open it" or a "Leaving Discord" answer: a `String` at +0x8.
+unsafe fn link<'a>(answer: *const u64) -> Option<&'a str> {
+    unsafe {
+        let (text, len) = (answer.add(2).read(), answer.add(3).read());
+        if text < 0x1000 || len > 1 << 16 { return None; }
+        std::str::from_utf8(std::slice::from_raw_parts(text as *const u8, len as usize)).ok()
+    }
+}
+
+/// "Leaving Discord" becomes "open it".
+unsafe fn trust(answer: *mut u64) {
+    unsafe {
         // Nobody will read the domain now; Discord's strings are the system's to free.
         if answer.add(DOMAIN_CAPACITY).read() != 0 { free(answer.add(DOMAIN_TEXT).read() as *mut c_void); }
         answer.write(OPEN);
