@@ -427,7 +427,7 @@ struct Shown { record: &'static str, busy: bool, recording: bool, time: f64, lab
 
 fn shown(d: &Dialog) -> Shown {
     let recording = match &d.now { Now::Recording(_, since) => Some(since.elapsed().as_secs_f64()), _ => None };
-    let take = d.take.as_ref().filter(|_| recording.is_none());
+    let take = d.take.as_ref().filter(|_| !matches!(d.now, Now::Recording(..) | Now::Starting));
     let playing = take.and_then(|t| t.player.as_ref()).is_some_and(|p| p.playing());
     let at = take.map_or(0.0, |t| if playing { t.player.as_ref().map_or(0.0, |p| p.at()) } else { t.paused });
     let length = take.map_or(0.0, |t| t.clip.seconds());
@@ -436,7 +436,8 @@ fn shown(d: &Dialog) -> Shown {
         busy: matches!(d.now, Now::Starting | Now::Working),
         recording: recording.is_some(),
         time: recording.unwrap_or(if at > 0.0 { at } else { length }),
-        label: if recording.is_some() { "RECORDING" } else { "----" },
+        // macOS takes about a second to open the microphone: what is said before isn't recorded.
+        label: match d.now { Now::Recording(..) => "RECORDING", Now::Starting => "STARTING", _ => "----" },
         has: take.is_some(),
         playing,
         bars: take.map_or(vec![], |t| heights(&t.bars, 64)),
