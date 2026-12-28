@@ -152,7 +152,14 @@ pub(crate) unsafe fn send(account: u64, method: HttpMethod, path: String, fields
 /// A sticker to be made.
 pub(crate) struct Sticker { pub name: String, pub description: String, pub tags: String, pub file: Vec<u8>, pub file_name: &'static str, pub mime: &'static str }
 
-/// Name, description, tags, file, file name, type: `String`s; then an optional one that Vinny leaves out.
+impl Sticker {
+    /// In the order of an [`Upload`]. [`UPLOAD`] makes a form of them: "name", "tags" (`+0x18`) and
+    /// "description" (`+0x30`) are plain fields; "file" gets the file's name (`+0x48`), its type
+    /// (`+0x60`) and its bytes (`+0x78`), which `+0xcff157c` writes in that order.
+    fn parts(&self) -> [&[u8]; 6] { [self.name.as_bytes(), self.tags.as_bytes(), self.description.as_bytes(), self.file_name.as_bytes(), self.mime.as_bytes(), &self.file] }
+}
+
+/// The six of [`Sticker::parts`]; then an optional hash of the file as it was chosen, which Vinny leaves out.
 #[repr(C)] struct Upload([Text; 7]);
 
 /// Makes `s` a sticker of `server`. As [`send`].
@@ -161,7 +168,7 @@ pub(crate) struct Sticker { pub name: String, pub description: String, pub tags:
 /// On Discord's main queue.
 pub(crate) unsafe fn upload(account: u64, server: u64, s: &Sticker, then: Then) -> Result<(), &'static str> {
     let client = client(account)?;
-    let texts: Option<Vec<Text>> = [s.name.as_bytes(), s.description.as_bytes(), s.tags.as_bytes(), &s.file, s.file_name.as_bytes(), s.mime.as_bytes()].into_iter().map(|b| string(b)).collect();
+    let texts: Option<Vec<Text>> = s.parts().into_iter().map(|b| string(b)).collect();
     let Some(t) = texts else { crate::forget::release(client); return Err("no memory") };
     let upload = Upload([t[0], t[1], t[2], t[3], t[4], t[5], [u64::MAX, 0, 0]]);
     let boxed = in_runtime(|| f::<unsafe extern "C-unwind" fn(u64, u64, *const Upload) -> Boxed>(UPLOAD)(client + CLIENT_HTTP, server, &upload));
@@ -180,6 +187,8 @@ mod tests {
     #[test]
     fn an_upload_is_laid_out_as_discords() {
         assert_eq!((size_of::<Upload>(), size_of::<Value>(), size_of::<Was>()), (0xa8, 0x48, 0x50));
+        let s = Sticker { name: "name".into(), description: "description".into(), tags: "tags".into(), file: b"file".into(), file_name: "sticker.png", mime: "image/png" };
+        assert_eq!(s.parts(), [&b"name"[..], b"tags", b"description", b"sticker.png", b"image/png", b"file"]);
     }
 
     #[test]
@@ -191,6 +200,12 @@ mod tests {
         for r in USED { assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0); }
         let code = |at: u64| u32::from_le_bytes(file[at as usize..at as usize + 4].try_into().unwrap());
         // Renaming: `bl MAP`, `bl TEXT`, `bl INSERT`; an upload: `bl BOXES`.
+        // An upload: where each part is read (ldur/ldr q0, [x2, #offset]) and which place of the form's
+        // four fields (0x60 bytes each, the text at +0x18; a file's type at +0x30, its bytes at +0x48) it is
+        // written to: tags, description, file name, type, bytes.
+        assert_eq!([code(0xcfb8780), code(0xcfb8788), code(0xcfb8790), code(0xcfb8794)], [0x3cc1_8040, 0x3c87_82a0, 0x3dc0_0c40, 0x3c8d_82a0]);
+        assert_eq!([code(0xcfb879c), code(0xcfb87a0), code(0xcfb87b0), code(0xcfb87b4), code(0xcfb87b8), code(0xcfb87c0)], [0x9104_e2aa, 0x3cc4_8040, 0x3dc0_1840, 0x3d80_56a0, 0x9105_a2ac, 0x3cc7_8040]);
+        for (at, text) in [(0x15e295b2, &b"name"[..]), (0x15e29aa0, b"tags"), (0x15e295b6, b"description"), (0x10a2ebd4, b"file")] { assert_eq!(&file[at..at + text.len()], text); }
         let bl = |at: u64, to: u64| assert_eq!(code(at), 0x9400_0000 | ((to as i64 - at as i64) / 4) as u32 & 0x03ff_ffff, "+{at:#x}");
         bl(0xcfb851c, MAP.0); bl(0xcfb8564, TEXT.0); bl(0xcfb859c, INSERT.0); bl(0xcfb8b3c, BOXES.0);
     }

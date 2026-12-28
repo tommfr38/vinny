@@ -11,7 +11,7 @@ use std::io::Read;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use vinny::core::HttpMethod;
 use vinny::plugins::expression_manager::{self as plugin, Kind};
@@ -62,7 +62,8 @@ struct Loaded { name: String, description: String, tags: String, file: Vec<u8>, 
 struct Boxes { inputs: [ui::Entity; 2], ids: [u64; 2], nowhere: (ui::Entity, u64) }
 
 /// `state`: what is cloned, or why it can't be; None while it loads. `busy`: a request is out.
-struct Dialog { serial: u64, window: u64, app: u64, ns_window: isize, me: u64, boxes: Boxes, what: What, title: String, name: String, description: String, state: Option<Result<Loaded, String>>, busy: bool, before: u64 }
+/// `drawn`: it has covered the window. `pressed` and `picker`: that, and when, Vinny's click that closes the picker behind went out ([`close_picker`]).
+struct Dialog { serial: u64, window: u64, app: u64, ns_window: isize, me: u64, boxes: Boxes, what: What, title: String, name: String, description: String, state: Option<Result<Loaded, String>>, busy: bool, before: u64, drawn: bool, pressed: bool, picker: Option<Instant> }
 
 static DIALOG: Mutex<Option<Dialog>> = Mutex::new(None);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -81,12 +82,12 @@ unsafe fn boxes_of(ns_window: isize, window: u64, app: u64) -> Option<Boxes> {
     Some(boxes)
 }
 
-/// Opens the popup for the account `me`. From any thread.
-pub(crate) fn open(window: u64, app: u64, me: u64, what: What) {
-    from_queue(window, app, 0, Box::new(move || unsafe { begin(window, app, me, what) }));
+/// Opens the popup for the account `me`; `picker`: from the menu of a picker, which is closed. From any thread.
+pub(crate) fn open(window: u64, app: u64, picker: bool, me: u64, what: What) {
+    from_queue(window, app, 0, Box::new(move || unsafe { begin(window, app, picker, me, what) }));
 }
 
-unsafe fn begin(window: u64, app: u64, me: u64, what: What) {
+unsafe fn begin(window: u64, app: u64, picker: bool, me: u64, what: What) {
     if !crate::category_dialog::ready() || !crate::question::knows(window, app) { return say("not opened: Vinny can't draw over this window"); }
     let ns_window = overlay::key_window_number();
     if ns_window == 0 { return say("not opened: no Discord window has the keyboard"); }
@@ -112,13 +113,48 @@ unsafe fn begin(window: u64, app: u64, me: u64, what: What) {
             from_queue(window, app, 0, Box::new(move || unsafe { came(serial, loaded) }));
         });
     }
-    *lock(&DIALOG) = Some(Dialog { serial, window, app, ns_window, me, boxes, what, title, name, description, state: None, busy: false, before });
+    *lock(&DIALOG) = Some(Dialog { serial, window, app, ns_window, me, boxes, what, title, name, description, state: None, busy: false, before, drawn: false, pressed: false, picker: None });
     ACTIVE.store(true, Ordering::Relaxed);
     // Without a box the keys must still not reach the chat behind it.
     focus(if typed { boxes.ids[0] } else { boxes.nowhere.1 }, window, app);
     overlay::take_input(NAME, false, taken);
     crate::question::redraw(window, app);
+    if picker { close_picker(serial, window, app); }
 }
+
+/// Discord draws an open picker over the popup, and takes the first press outside the picker only
+/// to close it. So Vinny makes that press, once the popup covers the window: at the left, where
+/// the popup's shade is, so nothing behind can get it. Discord then gives the keyboard to the
+/// message box, a few frames later: the popup takes it back.
+fn close_picker(serial: u64, window: u64, app: u64) {
+    std::thread::spawn(move || for wait in [60, 60, 60, 100, 200, 300] {
+        std::thread::sleep(Duration::from_millis(wait));
+        from_queue(window, app, 0, Box::new(move || {
+            let mut open = lock(&DIALOG);
+            let Some(d) = open.as_mut().filter(|d| d.serial == serial) else { return };
+            // Before the popup is there, the press would reach the server list.
+            if !d.drawn { return; }
+            if !d.pressed {
+                (d.pressed, d.picker) = (true, Some(Instant::now()));
+                let number = d.ns_window;
+                drop(open);
+                if let Some((_, height)) = overlay::window_size(number) { overlay::post_click(number, (24.0, height / 2.0)); }
+                return;
+            }
+            let ours = if d.what.boxes() > 0 { d.boxes.ids[0] } else { d.boxes.nowhere.1 };
+            let Some(now) = word(window + FOCUSED) else { return };
+            if d.boxes.ids.contains(&now) || now == d.boxes.nowhere.1 { return; }
+            // What Discord chose now, not the picker's box, gets it back at the end.
+            d.before = now;
+            drop(open);
+            // SAFETY: on Discord's UI thread, outside any draw; the window is alive.
+            unsafe { focus(ours, window, app); crate::question::redraw(window, app); }
+        }));
+    });
+}
+
+/// Whether a press beside the popup is [`close_picker`]'s own, which arrives here if no picker took it.
+fn is_own_press(sent: &mut Option<Instant>) -> bool { sent.take().is_some_and(|at| at.elapsed() < Duration::from_millis(400)) }
 
 /// What is cloned has come, or not.
 unsafe fn came(serial: u64, loaded: Result<Loaded, String>) {
@@ -361,6 +397,7 @@ pub(crate) fn owns(action: u64) -> bool { action & 0xffff_ffff_0000_0000 == TAG 
 pub(crate) fn clicked(action: u64, window: u64, app: u64) {
     let done = catch_unwind(AssertUnwindSafe(|| unsafe {
         match action & !0xffff {
+            AROUND if lock(&DIALOG).as_mut().is_some_and(|d| is_own_press(&mut d.picker)) => return,
             CLOSE | AROUND => close(window, app),
             CONFIRM => confirm(window, app),
             SERVER => clone_into((action & 0xffff) as usize, window, app),
@@ -427,6 +464,7 @@ pub(crate) unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) {
         state: d.state.as_ref().map(|s| s.as_ref().map(|l| l.servers.iter().map(|s| (s.name.clone(), s.icon.clone(), s.id)).collect()).map_err(Clone::clone)),
     });
     let Some(Now { boxes, what, title, name, busy, state }) = now else { return };
+    if let Some(d) = lock(&DIALOG).as_mut() { d.drawn = true; }
     let kind = what.kind();
     let inside = WIDTH - 2.0 - 2.0 * PADDING;
     let red = ui::Color(0.0, 0.8, 0.65, 1.0);
@@ -514,6 +552,13 @@ pub(crate) unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_vinnys_own_press_leaves_the_popup_open() {
+        let mut sent = Some(Instant::now());
+        assert!(is_own_press(&mut sent) && !is_own_press(&mut sent), "once");
+        assert!(!is_own_press(&mut Instant::now().checked_sub(Duration::from_secs(1))));
+    }
 
     #[test]
     fn each_kind_of_popup() {
