@@ -155,6 +155,7 @@ mod account_panel;
 mod sort_friend_requests;
 mod auto_dnd;
 mod fake_profile_themes;
+mod always_animate;
 mod press;
 mod valid_reply;
 mod valid_user;
@@ -893,6 +894,10 @@ fn install_hooks() {
     match auto_dnd::install(&m, slide) {
         Ok(()) => log("found Discord's running games and status: AutoDNDWhilePlaying can use them"),
         Err(e) => log(&format!("AutoDNDWhilePlaying does nothing: {e}")),
+    }
+    match always_animate::install(&m, slide) {
+        Ok(()) => log("hooked avatars, names and decorations: AlwaysAnimate can keep them moving"),
+        Err(e) => log(&format!("AlwaysAnimate does nothing: {e}")),
     }
     match super_reactions::install(&m, slide) {
         Ok(()) => log("hooked the emoji picker and super reaction effects: SuperReactionTweaks can change them"),
