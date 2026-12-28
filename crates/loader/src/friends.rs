@@ -22,8 +22,6 @@ struct Account {
     ignored: HashSet<u64>,
     /// Who isn't offline, friends or not: a new friend's status can come before the friendship.
     online: HashSet<u64>,
-    /// When each relationship began (Unix seconds): for a request, when it was made.
-    since: HashMap<u64, i64>,
     /// READY_SUPPLEMENTAL has said who is online; before that a count would be wrong.
     known: bool,
 }
@@ -51,11 +49,6 @@ impl Account {
         }
     }
 
-    fn began(&mut self, r: &Value) {
-        let Some(who) = id(&r["id"]).or_else(|| id(&r["user_id"])) else { return };
-        if let Some(when) = r["since"].as_str().and_then(vinny::util::iso_to_unix) { self.since.insert(who, when); }
-    }
-
     fn event(&mut self, event: &str, d: &Value) {
         match event {
             "READY" => {
@@ -63,7 +56,7 @@ impl Account {
                 let of = |kind: u64| d["relationships"].as_array().into_iter().flatten().filter(|r| r["type"] == kind)
                     .filter_map(|r| id(&r["id"]).or_else(|| id(&r["user_id"]))).collect();
                 (self.friends, self.blocked) = (of(1), of(2));
-                for r in d["relationships"].as_array().into_iter().flatten() { self.ignores(r); self.began(r); }
+                for r in d["relationships"].as_array().into_iter().flatten() { self.ignores(r); }
             }
             "READY_SUPPLEMENTAL" => {
                 for p in d["merged_presences"]["friends"].as_array().into_iter().flatten() { self.presence(p); }
@@ -77,11 +70,10 @@ impl Account {
                 if d["type"] == 2 { self.blocked.insert(who); } else { self.blocked.remove(&who); }
                 self.ignored.remove(&who);
                 self.ignores(d);
-                self.began(d);
             },
             // Only what changed: without the mark it stays as it was.
             "RELATIONSHIP_UPDATE" => self.ignores(d),
-            "RELATIONSHIP_REMOVE" => if let Some(who) = id(&d["id"]) { self.friends.remove(&who); self.blocked.remove(&who); self.ignored.remove(&who); self.since.remove(&who); },
+            "RELATIONSHIP_REMOVE" => if let Some(who) = id(&d["id"]) { self.friends.remove(&who); self.blocked.remove(&who); self.ignored.remove(&who); },
             _ => {}
         }
     }
@@ -117,11 +109,6 @@ pub fn blocked(account: u64) -> HashSet<u64> {
 /// The friends of `account`, the people it has blocked and those it ignores.
 pub fn people(account: u64) -> [HashSet<u64>; 3] {
     ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|a| a.get(&account)).map(|a| [a.friends.clone(), a.blocked.clone(), a.ignored.clone()]).unwrap_or_default()
-}
-
-/// When each of `account`'s relationships began, as far as Discord has said.
-pub fn since(account: u64) -> HashMap<u64, i64> {
-    ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|a| a.get(&account)).map(|a| a.since.clone()).unwrap_or_default()
 }
 
 /// Whether `account` has blocked `who`, and whether it ignores them.
@@ -182,15 +169,5 @@ mod tests {
         assert!(!seen("PRESENCE_UPDATE", "not json", Some(a)) && !seen("PRESENCE_UPDATE", &presence(1, "online", ""), None));
         assert!(seen("READY", &format!(r#"{{"user":{{"id":"{a}"}},"relationships":[]}}"#), None), "a new connection starts over");
         assert_eq!(online(a), None);
-    }
-
-    #[test]
-    fn when_a_relationship_began_is_kept() {
-        let a = 7_700_001;
-        seen("READY", &format!(r#"{{"user":{{"id":"{a}"}},"relationships":[{{"id":"1","type":3,"since":"1970-01-01T00:01:00+00:00"}},{{"id":"2","type":4}}]}}"#), None);
-        seen("RELATIONSHIP_ADD", r#"{"id":"3","type":3,"since":"1970-01-01T00:02:00+00:00"}"#, Some(a));
-        assert_eq!(since(a), HashMap::from([(1, 60), (3, 120)]));
-        seen("RELATIONSHIP_REMOVE", r#"{"id":"1","type":3}"#, Some(a));
-        assert_eq!(since(a), HashMap::from([(3, 120)]));
     }
 }

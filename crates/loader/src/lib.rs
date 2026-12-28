@@ -151,7 +151,6 @@ mod better_upload_button;
 mod no_masked_url_paste;
 mod super_reactions;
 mod account_panel;
-mod sort_friend_requests;
 mod press;
 mod valid_reply;
 mod valid_user;
@@ -882,10 +881,6 @@ fn install_hooks() {
     match account_panel::install(&m, slide) {
         Ok(()) => log("hooked the account panel: AccountPanelServerProfile can change its clicks"),
         Err(e) => log(&format!("AccountPanelServerProfile does nothing: {e}")),
-    }
-    match sort_friend_requests::install(&m, slide) {
-        Ok(()) => log("hooked the friends page's Pending tab: SortFriendRequests can sort it"),
-        Err(e) => log(&format!("SortFriendRequests does nothing: {e}")),
     }
     match super_reactions::install(&m, slide) {
         Ok(()) => log("hooked the emoji picker and super reaction effects: SuperReactionTweaks can change them"),
