@@ -35,7 +35,7 @@ const A_USER: u64 = 1 << 63;
 const LEAF: Range = (0x42f6ee4, 0x42f7224, 0x48c635436b509430);
 
 /// What stands where a banner's hash would.
-const MARK: &str = "vinny-usrbg";
+static MARK: &str = "vinny-usrbg";
 const NONE: u64 = u64::MAX;
 
 /// In the profile view: whose server's banner it is (0: the account's own), and its hash, an `Option<String>`.
