@@ -614,6 +614,8 @@ const OWN_WITNESSES: [(u64, u64, u64); 4] = [
 const SUBMENU: u64 = 1;
 const SUBMENU_ENTRY: usize = 0x30;
 const NO_CLICK: u64 = 2;
+/// An item that draws itself: after the kind, an `Rc<dyn Fn>` ([`DROP_ITEM`] drops it as one).
+const DRAWN: u64 = 6;
 /// Which click handler an item has (its second word): 0 asks for the menu's view, this one doesn't.
 const VIEWLESS: u64 = 1;
 /// Set to 0 in the App, an event goes no further.
@@ -642,6 +644,9 @@ pub(crate) enum Line {
     Red(Rich),
     /// An item that opens `lines` beside it.
     Sub { id: &'static str, label: String, icon: Option<u16>, lines: Vec<Line> },
+    /// An item that draws itself: the `Rc` and vtable of its content's function, made when the
+    /// menu is.
+    Drawn(std::rc::Rc<dyn Fn() -> Option<[u64; 2]>>),
 }
 /// An item with an element id, and one of Discord's icons (by number).
 #[derive(Clone)]
@@ -770,6 +775,12 @@ unsafe fn line(f: &Fns, l: &Line) -> Option<Item> { unsafe {
         Line::Sub { id, label, icon, lines } => {
             let mut item = submenu(f, id, string(label.as_ptr(), label.len()), lines.clone())?;
             name_entry(&mut item, SUBMENU_ENTRY, id, *icon);
+            Some(item)
+        }
+        Line::Drawn(make) => {
+            let mut item = Item([0; ITEM / 8]);
+            item.0[0] = DRAWN;
+            item.0[1..3].copy_from_slice(&make()?);
             Some(item)
         }
     }
