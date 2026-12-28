@@ -20,11 +20,13 @@ type Range = (u64, u64, u64);
 
 /// `(&mut PlaceModel, channel, 0, 0, cx) -> found`: opens a DM.
 const OPEN_DM: Range = (0x94a749c, 0x94a7540, 0xfe0086c261c0a420);
-/// `(&mut PlaceModel, server, channel, cx) -> found`.
-const OPEN_CHANNEL: Range = (0x94a917c, 0x94a9248, 0x6ef600af1025ae0b);
+/// `(&mut PlaceModel, server, channel, 0, 0, cx) -> found`: a server's channel.
+const OPEN_CHANNEL: Range = (0x94a7bc8, 0x94a7ca4, 0xda3917295de5fb78);
+/// `(&mut PlaceModel, server, thread, cx) -> found`: Discord asks this one first.
+const OPEN_THREAD: Range = (0x94a917c, 0x94a9248, 0x6ef600af1025ae0b);
 /// `(&mut PlaceModel, _, cx)`.
 const OPEN_FAVORITES: Range = (0x94a8340, 0x94a840c, 0xd6fdeaf27ad61143);
-const GUARDS: [Range; 3] = [OPEN_DM, OPEN_CHANNEL, OPEN_FAVORITES];
+const GUARDS: [Range; 4] = [OPEN_DM, OPEN_THREAD, OPEN_FAVORITES, OPEN_CHANNEL];
 
 /// In a PlaceModel: its client.
 const MODEL_CLIENT: u64 = 0xe0;
@@ -88,7 +90,7 @@ struct State {
 
 static STATE: Mutex<State> = Mutex::new(State { on: false, saved: None, here: None, loaded: false, account: 0, going: None, ways: 0, models: Vec::new() });
 /// [`GUARDS`] in this process, 0 until installed.
-static AT: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+static AT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
 
 fn state() -> MutexGuard<'static, State> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -189,26 +191,29 @@ fn go(way: u32, left: u32) {
     };
     let arrived = match (to, model) {
         // Nothing to go to: Vencord stays where Discord is.
-        (None, _) | (Some(Record { server: Server::None | Server::Id(_), channel: None }), _) => true,
+        (None, _) | (Some(Record { server: Server::None | Server::Id(_), channel: None }), _) => Ok(()),
         (Some(to), Some((_, model, cx))) => open(model, cx, to),
-        (Some(_), None) => false,
+        (Some(_), None) => Err("the account on screen has put no place there yet"),
     };
-    if !arrived && left > 1 {
+    if arrived.is_err() && left > 1 {
         crate::send_wait::on_main_after(PAUSE, Box::new(move || go(way, left - 1)));
         return;
     }
     let mut s = state();
     if s.going == Some(way) { s.going = None; }
-    crate::log(if arrived { "KeepCurrentChannel: done" } else { "KeepCurrentChannel: the channel isn't there for this account; left as it is" });
+    match arrived {
+        Ok(()) => crate::log("KeepCurrentChannel: done"),
+        Err(e) => crate::log(&format!("KeepCurrentChannel: left as it is: {e}")),
+    }
 }
 
-/// Asks the model to go to `to`; false if it can't (yet).
-fn open(model: u64, cx: [u64; 5], to: Record) -> bool {
+/// Asks the model to go to `to`; why not, if it can't (yet).
+fn open(model: u64, cx: [u64; 5], to: Record) -> Result<(), &'static str> {
     let at = AT.each_ref().map(|a| a.load(Ordering::Relaxed) as usize);
-    if at.contains(&0) { return false; }
+    if at.contains(&0) { return Err("Vinny can't reach Discord's way to a channel"); }
     let app = cx[0];
     // SAFETY: the main queue; the model is the one the App still has under this id.
-    if unsafe { crate::question::entity(app, cx[1]) }.is_none_or(|(data, _)| data != model) { return false; }
+    if unsafe { crate::question::entity(app, cx[1]) }.is_none_or(|(data, _)| data != model) { return Err("the window's place is gone"); }
     let mut arrived = false;
     let updated = unsafe {
         crate::question::with_entity(app, [cx[1], cx[2], cx[3], cx[4]], &mut |model, cx| {
@@ -224,14 +229,16 @@ fn open(model: u64, cx: [u64; 5], to: Record) -> bool {
                     dm(model, channel, 0, 0, cx)
                 }
                 (Server::Id(server), Some(channel)) => {
-                    let in_server: unsafe extern "C-unwind" fn(u64, u64, u64, *const [u64; 5]) -> bool = std::mem::transmute(at[1]);
-                    in_server(model, server, channel, cx)
+                    let thread: unsafe extern "C-unwind" fn(u64, u64, u64, *const [u64; 5]) -> bool = std::mem::transmute(at[1]);
+                    let in_server: unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, *const [u64; 5]) -> bool = std::mem::transmute(at[3]);
+                    thread(model, server, channel, cx) || in_server(model, server, channel, 0, 0, cx)
                 }
                 _ => true,
             };
         })
     };
-    updated.is_ok() && arrived
+    updated?;
+    if arrived { Ok(()) } else { Err("the channel isn't there for this account") }
 }
 
 fn check(m: &vinny_hook::macho::MachO) -> Result<(), String> {
@@ -241,7 +248,7 @@ fn check(m: &vinny_hook::macho::MachO) -> Result<(), String> {
     }
 }
 
-/// Finds the three functions. Patches nothing: the probe is `server_folders.rs`'s.
+/// Finds the four functions. Patches nothing: the probe is `server_folders.rs`'s.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     check(m)?;
     if !crate::server_folders::installed() { return Err("Vinny isn't following where the window is".into()); }
