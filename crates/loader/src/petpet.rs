@@ -160,6 +160,20 @@ impl Picture {
     }
 }
 
+/// The first picture of `file` as a PNG that fits in `most` by `most` pixels (ExpressionManager's emoji).
+pub(crate) fn small_png(file: &[u8], most: u32) -> Option<Vec<u8>> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" { fn CGImageGetWidth(image: Ref) -> usize; fn CGImageGetHeight(image: Ref) -> usize; }
+    let picture = Picture::of(file)?;
+    // SAFETY: a `CGImage` that `picture` holds.
+    let (w, h) = unsafe { (CGImageGetWidth(picture.0) as f64, CGImageGetHeight(picture.0) as f64) };
+    let by = (f64::from(most) / w.max(h)).min(1.0);
+    let (width, height) = ((w * by).round().max(1.0), (h * by).round().max(1.0));
+    let nowhere = [0.0; 4];
+    let pixels = draw(&Drawing { width: width as _, height: height as _, avatar: [0.0, 0.0, width, height], hand: 0, hand_at: nowhere }, &picture, &picture)?;
+    vinny::plugins::expression_manager::png(width as u32, height as u32, &pixels)
+}
+
 /// A drawing's pixels: RGBA, not premultiplied, the top row first.
 fn draw(d: &Drawing, avatar: &Picture, hand: &Picture) -> Option<Vec<u8>> {
     const PREMULTIPLIED_LAST: u32 = 1;
@@ -216,6 +230,15 @@ mod tests {
         assert!(at(4, 2)[0] > 200 && at(7, 3)[2] > 200);
         assert_eq!((at(6, 0)[3], at(1, 3)[3]), (0, 0));
         assert!(Picture::of(b"text").is_none());
+    }
+
+    #[test]
+    fn a_large_picture_is_made_small() {
+        let big = vinny::plugins::expression_manager::png(300, 150, &[200u8; 300 * 150 * 4]).unwrap();
+        let small = small_png(&big, 128).unwrap();
+        // The header's width and height.
+        assert_eq!((&small[16..20], &small[20..24]), (&128u32.to_be_bytes()[..], &64u32.to_be_bytes()[..]));
+        assert!(small_png(b"text", 128).is_none());
     }
 
     #[test]

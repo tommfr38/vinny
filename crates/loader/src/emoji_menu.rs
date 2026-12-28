@@ -13,6 +13,9 @@
 //! can be copied. With Developer Mode off it says nothing of an emoji's id or name, so the emoji
 //! itself is read there. Vinny's row is made and added with Discord's own functions.
 //!
+//! ExpressionManager adds its rows here too, for a sticker as well: [`ABOUT_STICKER_ID`] is what
+//! the menus ask about one.
+//!
 //! D15: which emoji it is is never logged.
 
 use std::cell::{Cell, RefCell};
@@ -29,6 +32,8 @@ type Range = (u64, u64, u64);
 
 /// `about(&client, &Emoji) -> About` (x8): only the menus call it.
 const ABOUT: Range = (0xb4d9980, 0xb4d9a78, 0xb6d83ce85e73262c);
+/// The same of a sticker: `(_, sticker id) -> About` (x8).
+const ABOUT_STICKER_ID: Range = (0xb4dacb8, 0xb4dae34, 0x34a4732fe5f85e25);
 /// `menu(&About, &image link, favourite: Rc<dyn Fn>) -> Menu` (x8).
 const CHAT_MENU: Range = (0x62a7510, 0x62a7f28, 0x03407cfe8b785075);
 /// `rows(&About, has an image link) -> Vec<Row>` (x8).
@@ -58,7 +63,7 @@ const WITNESSES: [Range; 6] = [
     (0xab26afc, 0xab26ba8, 0xf0d6b29959b29fda),
     (0x9db5bc0, 0x9db5d10, 0x81dcadee963c5e92),
 ];
-const HOOKED: [Range; 4] = [ABOUT, CHAT_MENU, PICKER_MENU, PICKER_CLICK];
+const HOOKED: [Range; 5] = [ABOUT, ABOUT_STICKER_ID, CHAT_MENU, PICKER_MENU, PICKER_CLICK];
 const CALLED: [Range; 8] = [CHAT_ROW, CHAT_ICON, CHAT_CLICK, CHAT_ADD, PICKER_ROW, PICKER_GROW, DEFAULT_EMOJI, ALLOC];
 
 /// In an `Emoji`: whether it is a custom one and its id, its name (a `String`), the characters of a
@@ -90,24 +95,33 @@ const PICKER_ICON: usize = 0x496;
 
 type NewChatRow = unsafe extern "C-unwind" fn(*const u8, usize, *const [u64; 3]) -> ChatRow;
 type SetIcon = unsafe extern "C-unwind" fn(*const ChatRow, *const [u64; 7]) -> ChatRow;
-type SetClick = unsafe extern "C-unwind" fn(*const ChatPart, *const RcText, *const VTable) -> ChatPart;
+type SetClick = unsafe extern "C-unwind" fn(*const ChatPart, *const RcAct, *const VTable) -> ChatPart;
 type AddRow = unsafe extern "C-unwind" fn(*const ChatMenu, *const ChatRow) -> ChatMenu;
 type NewPickerRow = unsafe extern "C-unwind" fn(*const u8, usize, *const [u64; 3]) -> PickerRow;
 type Grow = unsafe extern "C-unwind" fn(*mut [u64; 3]);
 type DefaultEmoji = unsafe extern "C-unwind" fn(*const u8, usize) -> u64;
-type Alloc = unsafe extern "C-unwind" fn(usize, usize) -> *mut RcText;
+type Alloc = unsafe extern "C-unwind" fn(usize, usize) -> *mut RcAct;
 
-/// The click handler Discord holds: an `Rc`'s counts, then what is copied (Vinny's own memory).
-#[repr(C)] struct RcText { strong: u64, weak: u64, text: String }
+/// A row of Vinny's: its element id, label, icon (Discord's number), and what a click does.
+#[derive(Clone)]
+pub(crate) struct Row { pub id: &'static str, pub label: &'static str, pub icon: u16, pub act: Click }
+
+/// Given gpui's window and app where the menu says them ([`CHAT_MENU`]'s does).
+pub(crate) type Click = std::rc::Rc<dyn Fn(Option<(u64, u64)>)>;
+
+/// The click handler Discord holds: an `Rc`'s counts, then what a click does (Vinny's own memory).
+#[repr(C)] struct RcAct { strong: u64, weak: u64, act: Click }
 #[repr(C)] struct VTable([*const (); 6]);
 unsafe impl Sync for VTable {}
 static CLICK: VTable = VTable([
-    drop_text as *const (), std::mem::size_of::<String>() as *const (), std::mem::align_of::<String>() as *const (),
+    drop_act as *const (), std::mem::size_of::<Click>() as *const (), std::mem::align_of::<Click>() as *const (),
     clicked as *const (), clicked as *const (), clicked as *const (),
 ]);
-unsafe extern "C" fn drop_text(text: *mut String) { let _ = std::panic::catch_unwind(|| unsafe { std::ptr::drop_in_place(text) }); }
-unsafe extern "C-unwind" fn clicked(text: *const String, _event: u64, _window: u64, _app: u64) {
-    let _ = std::panic::catch_unwind(|| copy(unsafe { &*text }.clone()));
+unsafe extern "C" fn drop_act(act: *mut Click) { let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { std::ptr::drop_in_place(act) })); }
+unsafe extern "C-unwind" fn clicked(act: *const Click, _event: u64, window: u64, app: u64) {
+    // The menu, and this handler with it, can go while it runs.
+    let act = unsafe { (*act).clone() };
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act(Some((window, app)))));
 }
 
 fn copy(text: String) { crate::native::effects(vec![Effect::Copy(text), Effect::Toast(COPIED.into())]); }
@@ -124,12 +138,12 @@ unsafe fn f<F: Copy>(range: Range) -> F {
 }
 
 thread_local! {
-    /// What to copy of the emoji whose menu is about to be made.
-    static ABOUT_TO: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// The menu being made: where it goes, and what its row copies.
-    static MAKING: Cell<Option<(u64, String)>> = const { Cell::new(None) };
-    /// What the row in the last menu of [`PICKER_MENU`] copies. One menu is open at a time.
-    static PICKER_TEXT: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// Vinny's rows for the emoji or sticker (true) whose menu is about to be made.
+    static ABOUT_TO: RefCell<Option<(bool, Vec<Row>)>> = const { RefCell::new(None) };
+    /// The menu being made: where it goes, and its rows.
+    static MAKING: Cell<Option<(u64, Vec<Row>)>> = const { Cell::new(None) };
+    /// The rows in the last menu of [`PICKER_MENU`]. One menu is open at a time.
+    static PICKER_ROWS: RefCell<Vec<Row>> = const { RefCell::new(Vec::new()) };
 }
 
 fn word(at: u64) -> Option<u64> { safe_read(at, 8).map(|b| u64::from_le_bytes(b.try_into().expect("8 bytes"))) }
@@ -159,14 +173,28 @@ fn default_name(characters: &str) -> Option<String> {
     text(word(first)?, word(first + 8)?)
 }
 
+/// A custom emoji's id and name.
+fn custom(emoji: u64) -> Option<(u64, String)> {
+    if word(emoji + EMOJI_TEXT)? != 0 || word(emoji + EMOJI_CUSTOM)? & 1 == 0 { return None; }
+    Some((word(emoji + EMOJI_ID)?, text(word(emoji + EMOJI_NAME + 8)?, word(emoji + EMOJI_NAME + 16)?)?))
+}
+
 extern "C" fn about(_: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
         let emoji = unsafe { (*regs)[1] };
-        let text = ON.load(Ordering::Relaxed).then(|| {
+        let mut rows = vec![];
+        if ON.load(Ordering::Relaxed) {
             let unicode = crate::native::named_setting("CopyEmojiMarkdown", "copyUnicode").unwrap_or(true);
-            markdown(emoji, unicode, default_name)
-        });
-        ABOUT_TO.set(text.flatten());
+            if let Some(text) = markdown(emoji, unicode, default_name) { rows.push(Row { id: ID, label: LABEL, icon: COPY, act: std::rc::Rc::new(move |_| copy(text.clone())) }); }
+        }
+        if crate::expression_manager::on() && let Some((id, name)) = custom(emoji) { rows.extend(crate::expression_manager::emoji_rows(id, &name)); }
+        ABOUT_TO.set(Some((false, rows)));
+    });
+}
+extern "C" fn about_sticker(_: u64, regs: *const [u64; 9]) {
+    let _ = std::panic::catch_unwind(|| {
+        let rows = if crate::expression_manager::on() { crate::expression_manager::sticker_rows(unsafe { (*regs)[1] }) } else { vec![] };
+        ABOUT_TO.set(Some((true, rows)));
     });
 }
 extern "C" fn nothing(_: u64, _: *const [u64; 9]) {}
@@ -176,23 +204,23 @@ extern "C" fn making(_: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
         let r = unsafe { &*regs };
         // Taken in any case: a sticker's menu must not find the last emoji.
-        let text = ABOUT_TO.take();
-        let emoji = safe_read(r[0] + ABOUT_STICKER, 1).is_some_and(|b| b[0] == 0);
-        MAKING.set(text.filter(|_| emoji).map(|t| (r[8], t)));
+        let rows = ABOUT_TO.take();
+        let sticker = safe_read(r[0] + ABOUT_STICKER, 1).map(|b| b[0] != 0);
+        MAKING.set(rows.filter(|(of_sticker, _)| Some(*of_sticker) == sticker).map(|(_, rows)| (r[8], rows)));
     });
 }
 
 extern "C" fn chat_made(_: u64, _: *const [u64; 9]) {
-    let _ = std::panic::catch_unwind(|| if let Some((out, text)) = MAKING.take() { unsafe { add_to_chat(out as *mut ChatMenu, text) } });
+    let _ = std::panic::catch_unwind(|| if let Some((out, rows)) = MAKING.take() { for row in &rows { unsafe { add_to_chat(out as *mut ChatMenu, row) } } });
 }
 
-unsafe fn add_to_chat(menu: *mut ChatMenu, text: String) { unsafe {
-    let rc = f::<Alloc>(ALLOC)(std::mem::size_of::<RcText>(), std::mem::align_of::<RcText>());
+unsafe fn add_to_chat(menu: *mut ChatMenu, made: &Row) { unsafe {
+    let rc = f::<Alloc>(ALLOC)(std::mem::size_of::<RcAct>(), std::mem::align_of::<RcAct>());
     if rc.is_null() { return; }
-    rc.write(RcText { strong: 1, weak: 1, text });
+    rc.write(RcAct { strong: 1, weak: 1, act: made.act.clone() });
     // Each takes over what it is given.
-    let row = f::<NewChatRow>(CHAT_ROW)(ID.as_ptr(), ID.len(), &label());
-    let mut row = f::<SetIcon>(CHAT_ICON)(&row, &[ICON, COPY as u64, 0, 0, 0, 0, 0]);
+    let row = f::<NewChatRow>(CHAT_ROW)(made.id.as_ptr(), made.id.len(), &label(made.label));
+    let mut row = f::<SetIcon>(CHAT_ICON)(&row, &[ICON, made.icon as u64, 0, 0, 0, 0, 0]);
     let part = (&raw mut row).byte_add(CHAT_PART).cast::<ChatPart>();
     let clickable = f::<SetClick>(CHAT_CLICK)(part, rc, &CLICK);
     part.write(clickable);
@@ -202,15 +230,15 @@ unsafe fn add_to_chat(menu: *mut ChatMenu, text: String) { unsafe {
 
 extern "C" fn picker_made(_: u64, _: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
-        let made = MAKING.take();
-        let text = made.map(|(out, text)| { unsafe { add_to_picker(out as *mut [u64; 3], f(PICKER_ROW), f(PICKER_GROW)) }; text });
-        PICKER_TEXT.set(text);
+        let (out, rows) = MAKING.take().unwrap_or_default();
+        for row in &rows { unsafe { add_to_picker(out as *mut [u64; 3], row, f(PICKER_ROW), f(PICKER_GROW)) } }
+        PICKER_ROWS.set(rows);
     });
 }
 
-unsafe fn add_to_picker(rows: *mut [u64; 3], new: NewPickerRow, grow: Grow) { unsafe {
-    let mut row = new(ID.as_ptr(), ID.len(), &label());
-    (&raw mut row).byte_add(PICKER_ICON).cast::<u16>().write(COPY);
+unsafe fn add_to_picker(rows: *mut [u64; 3], made: &Row, new: NewPickerRow, grow: Grow) { unsafe {
+    let mut row = new(made.id.as_ptr(), made.id.len(), &label(made.label));
+    (&raw mut row).byte_add(PICKER_ICON).cast::<u16>().write(made.icon);
     let [room, _, len] = *rows;
     if len == room { grow(rows); }
     ((*rows)[1] as *mut PickerRow).add(len as usize).write(row);
@@ -218,13 +246,13 @@ unsafe fn add_to_picker(rows: *mut [u64; 3], new: NewPickerRow, grow: Grow) { un
 }}
 
 /// The label, a static `SharedString`.
-fn label() -> [u64; 3] { [0x18, LABEL.as_ptr() as u64, LABEL.len() as u64] }
+fn label(text: &'static str) -> [u64; 3] { [0x18, text.as_ptr() as u64, text.len() as u64] }
 
 /// A row of the picker's menu was clicked: x1 is its id.
 extern "C" fn picker_clicked(_: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
-        if crate::menus::shared_string(unsafe { (*regs)[1] }).as_deref() != Some(ID) { return; }
-        if let Some(text) = PICKER_TEXT.with_borrow(Clone::clone) { copy(text); }
+        let Some(id) = crate::menus::shared_string(unsafe { (*regs)[1] }) else { return };
+        if let Some(act) = PICKER_ROWS.with_borrow(|rows| rows.iter().find(|r| r.id == id).map(|r| r.act.clone())) { act(None); }
     });
 }
 
@@ -236,8 +264,8 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     }
     for range in HOOKED { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
     BASE.store(m.text_base + slide, Ordering::Relaxed);
-    let hooks: [(Range, extern "C" fn(u64, *const [u64; 9]), extern "C" fn(u64, *const [u64; 9])); 4] =
-        [(ABOUT, about, nothing), (CHAT_MENU, making, chat_made), (PICKER_MENU, making, picker_made), (PICKER_CLICK, picker_clicked, nothing)];
+    let hooks: [(Range, extern "C" fn(u64, *const [u64; 9]), extern "C" fn(u64, *const [u64; 9])); 5] =
+        [(ABOUT, about, nothing), (ABOUT_STICKER_ID, about_sticker, nothing), (CHAT_MENU, making, chat_made), (PICKER_MENU, making, picker_made), (PICKER_CLICK, picker_clicked, nothing)];
     for (range, before, after) in hooks {
         std::mem::forget(unsafe { vinny_hook::inline::around((m.text_base + slide + range.0) as usize, 0, before, after)? });
     }
@@ -283,7 +311,7 @@ mod tests {
         let mut room: Vec<PickerRow> = Vec::with_capacity(2);
         let mut rows = [2, room.as_mut_ptr() as u64, 1];
         unsafe {
-            add_to_picker(&mut rows, new, grow);
+            add_to_picker(&mut rows, &Row { id: ID, label: LABEL, icon: COPY, act: std::rc::Rc::new(|_| ()) }, new, grow);
             room.as_mut_ptr().write(PickerRow([7; 0x4b0 / 8]));
             room.set_len(2);
         }
@@ -292,18 +320,27 @@ mod tests {
     }
 
     #[test]
-    fn a_menu_of_a_sticker_gets_nothing_and_forgets_the_emoji() {
-        let about = |sticker: u64| { let mut a = [0u64; 13]; a[ABOUT_STICKER as usize / 8] = sticker; a };
-        let ask = |sticker| {
-            let a = about(sticker);
+    fn a_menu_gets_only_the_rows_of_what_it_is_about() {
+        let ask = |sticker: u64| {
+            let mut a = [0u64; 13];
+            a[ABOUT_STICKER as usize / 8] = sticker;
             making(0, &[a.as_ptr() as u64, 0, 0, 0, 0, 0, 0, 0, 9]);
-            MAKING.take()
+            MAKING.take().map(|(out, rows)| (out, rows.len()))
         };
-        ABOUT_TO.set(Some("a".into()));
-        assert_eq!(ask(0), Some((9, "a".into())));
-        ABOUT_TO.set(Some("a".into()));
+        let row = || Row { id: ID, label: LABEL, icon: COPY, act: std::rc::Rc::new(|_| ()) };
+        ABOUT_TO.set(Some((false, vec![row()])));
+        assert_eq!(ask(0), Some((9, 1)));
+        ABOUT_TO.set(Some((false, vec![row()])));
         assert_eq!(ask(1), None);
         assert_eq!(ask(0), None);
+        ABOUT_TO.set(Some((true, vec![row(), row()])));
+        assert_eq!(ask(1), Some((9, 2)));
+    }
+
+    #[test]
+    fn a_custom_emoji_is_known_by_id_and_name() {
+        assert_eq!(custom(emoji(Some(22), "cat", "", true).as_ptr() as u64), Some((22, "cat".into())));
+        assert_eq!(custom(emoji(None, "smile", "😀", false).as_ptr() as u64), None);
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards, and what the code there shows.

@@ -19,10 +19,10 @@ pub fn set_search(on: bool) { SEARCH.store(on, Ordering::Relaxed); }
 
 /// What a message menu's props say, read before its builder uses them up.
 #[derive(Default)]
-pub struct Props { selected: Option<String>, image: Option<String>, embeds: Option<crate::suppress_embeds::Found> }
+pub struct Props { selected: Option<String>, image: Option<String>, embeds: Option<crate::suppress_embeds::Found>, expression: Option<crate::expression_manager::Clicked> }
 
 pub fn props(at: u64) -> Props {
-    Props { selected: SEARCH.load(Ordering::Relaxed).then(|| crate::menus::selected(at)).flatten().filter(|t| !t.is_empty()), image: crate::picture_menu::clicked(at), embeds: crate::suppress_embeds::found(at) }
+    Props { selected: SEARCH.load(Ordering::Relaxed).then(|| crate::menus::selected(at)).flatten().filter(|t| !t.is_empty()), image: crate::picture_menu::clicked(at), embeds: crate::suppress_embeds::found(at), expression: crate::expression_manager::clicked(at) }
 }
 
 /// Lines by place: those before ReviewDB's in the alphabet, and those after.
@@ -40,6 +40,7 @@ pub fn lines(s: &MenuSubject, props: Props) -> Lines {
     if USER_URLS.load(Ordering::Relaxed) && s.kind == MenuKind::User && let Some(id) = s.user_id {
         out.early.push((Place::End, vec![item("vc-copy-user-url", "Copy User URL", Some(icons::LINK), vec![Effect::Copy(copy_user_urls::user_url(id))])]));
     }
+    out.early.extend(props.expression.map(|c| crate::expression_manager::lines(s, c)).unwrap_or_default());
     out.early.extend(crate::member_permissions::lines(s));
     if let Some(text) = props.selected {
         let set = |key| crate::native::text_setting("ReplaceGoogleSearch", key);

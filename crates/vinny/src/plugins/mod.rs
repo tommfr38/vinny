@@ -4,6 +4,7 @@ pub mod account_panel_server_profile;
 pub mod sort_friend_requests;
 pub mod auto_dnd_while_playing;
 pub mod ignore_activities;
+pub mod expression_manager;
 pub mod fake_profile_themes;
 pub mod usrbg;
 pub mod always_animate;
@@ -131,6 +132,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(sort_friend_requests::SortFriendRequests),
         Box::new(auto_dnd_while_playing::AutoDndWhilePlaying),
         Box::new(ignore_activities::IgnoreActivities),
+        Box::new(expression_manager::ExpressionManager),
         Box::new(fake_profile_themes::FakeProfileThemes),
         Box::new(usrbg::Usrbg),
         Box::new(always_animate::AlwaysAnimate),

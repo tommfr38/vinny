@@ -85,6 +85,9 @@ pub fn clicked(props: u64) -> Option<String> {
     image(props)
 }
 
+/// The same whether ReverseImageSearch runs or not (ExpressionManager's "Upload as Emoji").
+pub fn any(props: u64) -> Option<String> { if KNOWN.load(Ordering::Relaxed) { image(props) } else { None } }
+
 fn image(props: u64) -> Option<String> {
     let media = word(props.checked_add(PROPS_MEDIA)?)?;
     if media < 0x1000 || !is_image(media) { return None; }
