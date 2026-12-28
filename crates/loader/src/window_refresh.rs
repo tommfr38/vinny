@@ -151,6 +151,9 @@ fn live(slots: &[(u64, u32)]) -> Vec<u64> {
 /// any update (a block on the main queue).
 pub fn is_idle(app: u64, window: u64) -> bool { window != 0 && windows(app).is_some_and(|w| w.contains(&window)) && ready(window) }
 
+/// Whether `window` is still one of `app`'s windows; yes where that can't be told now.
+pub fn is_open(app: u64, window: u64) -> bool { windows(app).is_none_or(|w| w.contains(&window)) }
+
 /// [`is_idle`] for every window of `app`.
 pub fn all_idle(app: u64) -> bool { windows(app).is_some_and(|w| w.into_iter().all(ready)) }
 

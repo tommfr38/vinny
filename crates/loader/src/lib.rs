@@ -171,6 +171,7 @@ mod expression_dialog;
 mod fake_profile_themes;
 mod always_animate;
 mod youtube_embeds;
+mod player_clicks;
 mod volume_booster;
 mod voice_audio;
 mod voice_messages;
@@ -941,6 +942,10 @@ fn install_hooks() {
     match always_animate::install(&m, slide) {
         Ok(()) => log("hooked avatars, names and decorations: AlwaysAnimate can keep them moving"),
         Err(e) => log(&format!("AlwaysAnimate does nothing: {e}")),
+    }
+    match player_clicks::install(&m, slide) {
+        Ok(()) => log("hooked where Discord looks for a web page under a click: Vinny's windows over a player keep theirs"),
+        Err(e) => log(&format!("clicks on a Vinny window over an embed's player go to the player: {e}")),
     }
     match youtube_embeds::install(&m, slide) {
         Ok(()) => log("hooked the page of an embed's player: BetterYouTubeEmbeds can give it its scripts"),

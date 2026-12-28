@@ -395,6 +395,11 @@ unsafe extern "C-unwind" fn root(state: u64, cx: u64, window: u64) -> Element {
     let server = ids.filter(|_| crate::server_info_dialog::draws_in(window)).map(|(app, _)| app);
     // VoiceMessages' window (`voice_messages.rs`).
     let voice = crate::voice_messages::draws_in(window);
+    if let Some((app, _)) = ids {
+        // The Drive's chip alone is no window: a player beside it stays usable.
+        let open = voice || question.is_some() || crate::drive_upload::popup_in(window) || [picker, translate, category, tag, expression, reviews, raw, permissions, server].iter().any(Option::is_some);
+        crate::player_clicks::drawn(window, app, open);
+    }
     if !voice && question.is_none() && drive.is_none() && picker.is_none() && translate.is_none() && category.is_none() && tag.is_none() && expression.is_none() && reviews.is_none() && raw.is_none() && permissions.is_none() && server.is_none() { return element; }
     unsafe {
         let mut screen = ui::div();

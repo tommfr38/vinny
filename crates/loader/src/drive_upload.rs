@@ -672,6 +672,9 @@ pub fn draws_in(window: u64) -> bool {
     lock(&DIALOG).as_ref().is_some_and(|d| d.window == window) || lock(&QUEUE).entries.iter().any(|e| e.place.window == window)
 }
 
+/// Whether its popup, not only the chip, is over `window`.
+pub fn popup_in(window: u64) -> bool { DIALOG_OPEN.load(Ordering::Relaxed) && lock(&DIALOG).as_ref().is_some_and(|d| d.window == window) }
+
 /// Draws the chip and the popup over `screen`. True: draw the next frame too (a fade, or the
 /// popup waiting on Google).
 ///
