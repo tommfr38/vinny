@@ -19,6 +19,7 @@ mod deleted_remove;
 mod direct_download;
 mod image_link;
 mod image_filename;
+mod image_quality;
 mod copy_file_contents;
 mod voice_download;
 mod account;
@@ -546,6 +547,7 @@ fn install_hooks() {
         Err(e) => log(&format!("hover toolbar: no plugin buttons, and deleted messages keep Discord's buttons: {e}")),
     }
     if let Err(e) = image_link::install(&m, slide) { log(&format!("ImageLink: image links are hidden as before: {e}")); }
+    if let Err(e) = image_quality::install(&m, slide) { log(&format!("FixImagesQuality: pictures are loaded as before: {e}")); }
     // After the hover toolbar: its delivers catch the file card's button.
     if let Err(e) = direct_download::install(&m, slide) { log(&format!("DirectFileDownload: Download opens the browser as before: {e}")); }
     match account::install(&m, slide) {
