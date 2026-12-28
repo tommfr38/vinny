@@ -36,6 +36,8 @@ const HOOKS: [Range; 4] = [VIEW, THEME, BANNER, COLOURS];
 const PROFILE: Range = (0xe135968, 0xe135af8, 0x402784fcc2615630);
 /// Relied on, not called: the editor's bio and pronouns, which says where a bio is.
 const BIO_OF: Range = (0xe04401c, 0xe0442d8, 0x29266bd36f805659);
+/// Relied on, not called: a profile's card, which looks at [`VIEW_NITRO`].
+const CARD: Range = (0xcf953c, 0xcfe9b8, 0xc20f73b919a7bb70);
 /// In a profile: the part for the server asked for (first word 2: none), and the `Arc` of the
 /// account's own. In a part: the bio, an `Option<String>`.
 const SERVER_PART: u64 = 0x290;
@@ -48,8 +50,10 @@ const SELF: u64 = 0x3898;
 /// In what [`VIEW`] fills: the theme colours' tag, and light (0), dark (1) or neither.
 const VIEW_COLOURS: u64 = 0x3c8;
 const VIEW_LIGHTNESS: u64 = 0x3e0;
-/// Its owner's Nitro: none (0), Classic (1), Nitro (2), Basic (3). Only the tint asks for it.
+/// Its owner's Nitro: none (0), Classic (1), Nitro (2), Basic (3). The tint asks for it, and the
+/// card: +0xcfa840 paints the theme colours only where it is 2.
 const VIEW_NITRO: u64 = 0x3e1;
+const NITRO: u8 = 2;
 /// The user of a popout's view.
 const POPOUT_USER: u64 = 0x2630;
 /// None, in each of these.
@@ -167,6 +171,7 @@ extern "C" fn after(which: u64, _: *const [u64; 9]) { unsafe {
     if themed && FAKE.load(Ordering::Relaxed) != FAKE_FIRST { return; }
     ((out + VIEW_COLOURS) as *mut [u32; 4]).write_unaligned(colours(fake));
     ((out + VIEW_LIGHTNESS) as *mut u8).write(lightness(fake[0]));
+    ((out + VIEW_NITRO) as *mut u8).write(NITRO);
     GIVEN.set((user, Some(fake)));
 } }
 
@@ -176,8 +181,8 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     for (i, range) in HOOKS.iter().enumerate() {
         std::mem::forget(unsafe { vinny_hook::inline::around((m.text_base + slide + range.0) as usize, i as u64, before, after)? });
     }
-    // FakeProfileThemes needs two more; without them the rest works as before.
-    match [PROFILE, BIO_OF].into_iter().find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
+    // FakeProfileThemes needs three more; without them the rest works as before.
+    match [PROFILE, BIO_OF, CARD].into_iter().find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
         Some(range) => crate::log(&format!("FakeProfileThemes does nothing: this Discord's code at +{:#x} isn't what Vinny knows", range.0)),
         None => PROFILE_AT.store(m.text_base + slide + PROFILE.0, Ordering::Relaxed),
     }
@@ -286,6 +291,8 @@ mod tests {
             OUT.with(|o| o[0].set(at));
             after(0, std::ptr::null());
             FAKE.store(0, Ordering::Relaxed);
+            // The card is painted in the colours only for Nitro.
+            assert_eq!(unsafe { *((at + VIEW_NITRO) as *const u8) } == NITRO, GIVEN.get().1.is_some());
             (unsafe { *((at + VIEW_COLOURS) as *const [u32; 4]) }, GIVEN.get().1.is_some())
         };
         let fake = ([1, 0xffffff, 1, 0x10], true);
@@ -312,7 +319,7 @@ mod tests {
         let home = std::env::var("HOME").unwrap();
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
-        for range in [PROFILE, BIO_OF] { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
+        for range in [PROFILE, BIO_OF, CARD] { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in HOOKS {
             assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0);
             vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0));
