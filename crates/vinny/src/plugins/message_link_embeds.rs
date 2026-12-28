@@ -69,14 +69,20 @@ fn no_content(attachments: usize, embeds: usize) -> String {
     }
 }
 
-/// The first picture of a message, as an embed's `image` (Vencord's `getImages`, without its GIF links).
-fn picture(message: &Value) -> Option<Value> {
+/// What Discord's scan for sensitive media found, in an attachment's flags and in an embed's.
+const SENSITIVE: u64 = 0x10 | 0x40 | 0x80;
+/// Newer than any scan Discord may ask for.
+const SCANNED: i32 = i32::MAX;
+
+/// The first picture of a message, as an embed's `image` (Vencord's `getImages`, without its GIF
+/// links), and the attachment or embed it is from.
+fn picture(message: &Value) -> Option<(Value, &Value)> {
     let list = |key: &str| message[key].as_array().into_iter().flatten();
     let attached = list("attachments").find(|a| a["content_type"].as_str().is_some_and(|t| t.starts_with("image/")));
-    let of = attached.or_else(|| list("embeds").filter(|e| e["type"] == "image").map(|e| if e["image"].is_object() { &e["image"] } else { &e["thumbnail"] }).next())?;
+    let (of, from) = attached.map(|a| (a, a)).or_else(|| list("embeds").find(|e| e["type"] == "image").map(|e| (if e["image"].is_object() { &e["image"] } else { &e["thumbnail"] }, e)))?;
     of["url"].as_str()?;
     let known = ["url", "proxy_url", "width", "height"].into_iter().filter(|k| !of[k].is_null());
-    Some(Value::Object(known.map(|k| (k.to_string(), of[k].clone())).collect()))
+    Some((Value::Object(known.map(|k| (k.to_string(), of[k].clone())).collect()), from))
 }
 
 fn avatar(author: &Value) -> Option<String> {
@@ -109,7 +115,16 @@ fn embed(message: &Value, link: &str, top: &Top) -> Value {
     picture_of("author", top.icon.clone());
     picture_of("footer", avatar(author));
     if !description.is_empty() { embed["description"] = description.into(); }
-    if let Some(picture) = picture(message) { embed["image"] = picture; }
+    // An account with a sensitive content filter gets a grey box in place of an embed that isn't
+    // marked as scanned. The mark is the picture's own; without a picture nothing is to be scanned.
+    match picture(message) {
+        Some((picture, from)) => {
+            embed["image"] = picture;
+            embed["flags"] = (from["flags"].as_u64().unwrap_or(0) & SENSITIVE).into();
+            if !from["content_scan_version"].is_null() { embed["content_scan_version"] = from["content_scan_version"].clone(); }
+        }
+        None => embed["content_scan_version"] = SCANNED.into(),
+    }
     embed
 }
 
@@ -204,6 +219,20 @@ mod tests {
         assert_eq!((e["footer"]["text"].as_str(), e["footer"]["icon_url"].as_str()), (Some("one"), Some("https://cdn.discordapp.com/avatars/5/ab.webp?size=64")));
         assert_eq!((e["description"].as_str(), e.get("image")), (Some("[no content, 1 attachment and 2 embeds]"), None));
         assert_eq!(carrier(&json!({"message": "Missing Access"}), C, M, None, &dm), None);
+    }
+
+    #[test]
+    fn a_preview_is_marked_as_scanned_as_its_picture_is() {
+        let top = Top { place: Place::Dm, name: "two".into(), icon: None };
+        let of = |attachments: Value, embeds: Value| {
+            let e = preview(json!({"author": {"id": "5", "username": "one"}, "content": "", "attachments": attachments, "embeds": embeds}), &top);
+            (e["content_scan_version"].as_i64(), e["flags"].as_u64())
+        };
+        let file = |more: Value| { let mut a = json!({"content_type": "image/png", "url": "u", "flags": 0x71}); a.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); json!([a]) };
+        assert_eq!(of(file(json!({"content_scan_version": 4})), json!([])), (Some(4), Some(0x50)));
+        assert_eq!(of(file(json!({})), json!([])), (None, Some(0x50)), "not scanned: Discord decides");
+        assert_eq!(of(json!([]), json!([{"type": "image", "thumbnail": {"url": "u"}, "content_scan_version": 2}])), (Some(2), Some(0)));
+        assert_eq!(of(json!([{"url": "t"}]), json!([])), (Some(i64::from(SCANNED)), None), "no picture");
     }
 
     #[test]

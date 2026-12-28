@@ -49,10 +49,16 @@ const REMOVE: Range = (0x6759998, 0x6759e34, 0xf60de7131d2d70b6);
 const PARSE: Range = (0xe88a328, 0xe88a3b8, 0xf62b98e8eeadb6d8);
 /// `(x8 out record, &message)`: Discord's clone of a message.
 const CLONE: Range = (0xe8c88f8, 0xe8c9f80, 0x96e52889bbd4fb67);
+/// `(host, message id, &media key, address, its length, window, app)`: a click on an embed's
+/// picture. Asks [`KNOWN`], and if that says no opens the address in the browser. Replaced.
+const CLICK: Range = (0x3d3e678, 0x3d3e858, 0xf70323021d97ba83);
+/// The same with 0 for the address, `-> bool`: opens Discord's viewer if the picture is in the
+/// message as Discord keeps it, which has no previews.
+const KNOWN: Range = (0x3d3e858, 0x3d3edd4, 0x353c2c73f4820d78);
 const ALLOC: Range = (0x5063058, 0x50630c8, 0x4b093a0992eee73d);
 /// Relied on: the only caller of `CARDS`; the loop that calls `ITEM`, then `REMOVE`.
 const RELIED: [Range; 2] = [(0x39fd434, 0x39fd584, 0x9ba9ee47af44e6e6), (0x64a0de8, 0x64a0f94, 0xaf12cc3dbfede266)];
-const GUARDED: [Range; 9] = [PREPARER, CARDS, ITEM, REMOVE, PARSE, CLONE, ALLOC, RELIED[0], RELIED[1]];
+const GUARDED: [Range; 11] = [PREPARER, CARDS, ITEM, REMOVE, CLICK, KNOWN, PARSE, CLONE, ALLOC, RELIED[0], RELIED[1]];
 
 /// A message's record, in words, and where things are in it.
 const RECORD: usize = 0x2b0 / 8;
@@ -68,6 +74,11 @@ const FLAGS: usize = 0x210 / 8;
 const SUPPRESSED: u64 = 4;
 /// An embed, in words.
 const EMBED: usize = 0x3a8 / 8;
+/// In an embed: its picture. In that: the address, the one through Discord's proxy, and the width
+/// and height, each after whether it is known.
+const IMAGE: u64 = 0x60;
+const PROXY: u64 = 0x18;
+const SIZE: u64 = 0x78;
 /// In a card's record: which of the message's embeds it is.
 const CARD_PLACE: u64 = 0x958;
 /// `PARSE` failed.
@@ -164,6 +175,8 @@ static ON: AtomicBool = AtomicBool::new(false);
 static SHOWN: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
 static REMOVE_WAS: AtomicU64 = AtomicU64::new(0);
+static CLICK_WAS: AtomicU64 = AtomicU64::new(0);
+static KNOWN_AT: AtomicU64 = AtomicU64::new(0);
 static HERE: Location = Location::of(b"vinny/message_link_embeds.rs\0");
 
 fn lock() -> MutexGuard<'static, Option<State>> { STATE.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -233,8 +246,8 @@ const AT_ONCE: usize = 16;
 
 thread_local! {
     static COPIES: RefCell<(usize, Vec<Copy>)> = const { RefCell::new((0, Vec::new())) };
-    /// How many embeds of their own the messages drawn with previews have.
-    static OWN: RefCell<HashMap<u64, u64>> = RefCell::new(HashMap::new());
+    /// How many embeds of their own the messages drawn with previews have, and the previews.
+    static OWN: RefCell<HashMap<u64, (u64, Vec<u64>)>> = RefCell::new(HashMap::new());
     /// The item [`ITEM`] was last asked for is a preview.
     static PREVIEW: Cell<bool> = const { Cell::new(false) };
 }
@@ -311,7 +324,7 @@ extern "C" fn cards(_: u64, regs: *const [u64; 9]) {
         OWN.with_borrow_mut(|o| match made {
             Some((copy, own)) => {
                 if o.len() >= MOST_NOTED { o.clear(); }
-                o.insert(id, own);
+                o.insert(id, (own, previews));
                 (*regs)[0] = lend(copy);
             }
             None => { o.remove(&id); }
@@ -325,7 +338,7 @@ extern "C" fn item(_: u64, regs: *const [u64; 9]) {
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         // SAFETY: as `cards`; the item is on Discord's stack.
         let (id, item) = ((*regs)[0], (*regs)[1] as *const u64);
-        let Some(own) = OWN.with_borrow(|o| o.get(&id).copied()) else { return };
+        let Some(own) = OWN.with_borrow(|o| o.get(&id).map(|o| o.0)) else { return };
         if item.cast::<u8>().read() == 0 { PREVIEW.set(((item.add(1).read() + CARD_PLACE) as *const u64).read() >= own); }
     }));
 }
@@ -334,6 +347,48 @@ extern "C" fn item(_: u64, regs: *const [u64; 9]) {
 unsafe extern "C-unwind" fn remove(id: u64, place: u64, element: u64, env: u64) -> u64 {
     if PREVIEW.replace(false) { return element; }
     std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64, u64, u64, u64) -> u64>(REMOVE_WAS.load(Ordering::Acquire) as usize)(id, place, element, env)
+}
+
+/// A picture's place without host, size and signature: Discord adds a size to the address it draws.
+fn path(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.find('/').map_or("", |at| &rest[at..]).split(['?', '#']).next().unwrap_or("")
+}
+
+#[derive(Debug, PartialEq)]
+struct Picture { shown: String, original: String, width: u32, height: u32 }
+
+/// The picture of the preview at `embed`, if that is what `clicked` shows.
+///
+/// # Safety
+/// `embed` is one of [`embed`]'s.
+unsafe fn picture(embed: u64, clicked: &str) -> Option<Picture> {
+    let original = crate::view_icons::string(embed + IMAGE)?;
+    let shown = crate::view_icons::string(embed + IMAGE + PROXY).filter(|p| !p.is_empty()).unwrap_or_else(|| original.clone());
+    let clicked = path(clicked);
+    if clicked.len() < 2 || ![path(&original), path(&shown)].contains(&clicked) { return None; }
+    let [1, width, 1, height] = ((embed + IMAGE + SIZE) as *const [u32; 4]).read() else { return None };
+    (width != 0 && height != 0).then_some(Picture { shown, original, width, height })
+}
+
+type Click = unsafe extern "C-unwind" fn(u64, u64, u64, *const u8, usize, u64, u64);
+type Known = unsafe extern "C-unwind" fn(u64, u64, u64, *const u8, usize, u64, u64) -> bool;
+
+/// In place of [`CLICK`]: Discord doesn't know a preview's picture, so Vinny opens the viewer on it.
+unsafe extern "C-unwind" fn click(host: u64, message: u64, media: u64, url: *const u8, length: usize, window: u64, app: u64) {
+    let preview = if !ON.load(Ordering::Relaxed) || url.is_null() || length as u64 > LONGEST { None } else {
+        catch_unwind(|| {
+            let url = std::str::from_utf8(std::slice::from_raw_parts(url, length)).ok()?;
+            OWN.with_borrow(|o| o.get(&message)?.1.iter().find_map(|e| picture(*e, url)))
+        }).ok().flatten()
+    };
+    if let Some(p) = preview {
+        // The message may have the same picture itself.
+        if std::mem::transmute::<usize, Known>(KNOWN_AT.load(Ordering::Acquire) as usize)(host, message, media, std::ptr::null(), length, window, app) { return; }
+        if crate::image_viewer::open(window, app, &p.shown, &p.original, p.width, Some(p.height)) { return; }
+        crate::log("MessageLinkEmbeds: Discord's media viewer didn't open");
+    }
+    std::mem::transmute::<usize, Click>(CLICK_WAS.load(Ordering::Acquire) as usize)(host, message, media, url, length, window, app)
 }
 
 // ------------------------------------------------------------------ the linked message
@@ -445,7 +500,7 @@ fn check(m: &vinny_hook::macho::MachO) -> Result<(), String> {
     if let Some(r) = GUARDED.into_iter().chain([LOCK, UNLOCK, CHANNEL, PERMISSIONS, USER]).find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
         return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", r.0));
     }
-    [CARDS, ITEM, REMOVE].into_iter().try_for_each(|r| vinny_hook::points::hookable(m, m.text_base + r.0))
+    [CARDS, ITEM, REMOVE, CLICK].into_iter().try_for_each(|r| vinny_hook::points::hookable(m, m.text_base + r.0))
 }
 
 /// After `link_stickers.rs`, `valid_reply.rs` and `friend_invites.rs`.
@@ -456,8 +511,12 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     crate::message_row::prepare(m, slide, &[])?;
     let at = |r: Range| (m.text_base + slide + r.0) as usize;
     // SAFETY: the hashes say these are the functions the arguments were read from; the replaced
-    // one takes four, none on the stack.
+    // ones take four and seven, none on the stack.
     unsafe {
+        KNOWN_AT.store(at(KNOWN) as u64, Ordering::Release);
+        let hook = vinny_hook::inline::install(at(CLICK), click as *const () as usize)?;
+        CLICK_WAS.store(hook.original as u64, Ordering::Release);
+        std::mem::forget(hook);
         let hook = vinny_hook::inline::install(at(REMOVE), remove as *const () as usize)?;
         REMOVE_WAS.store(hook.original as u64, Ordering::Release);
         std::mem::forget(hook);
@@ -492,6 +551,19 @@ mod tests {
         s.settings = None;
         s.found.insert((1, 5, 7), Found::Ready(None, 88));
         assert!(s.previews(1, 9, 2, &LINK).is_empty(), "off");
+    }
+
+    #[test]
+    fn each_account_has_its_own_preview_in_the_same_row() {
+        let mut s = on(&[]);
+        let draw = |s: &mut State, account| { let now = s.previews(account, 9, 2, &LINK); (now.clone(), s.outdated(1, 9, now)) };
+        draw(&mut s, 1);
+        s.settle((1, 5, 7), Found::Ready(None, 88));
+        assert_eq!(draw(&mut s, 1), (vec![88], true));
+        assert_eq!(draw(&mut s, 4), (vec![], true), "not the other account's, and the row is prepared without it");
+        assert_eq!(s.jobs.iter().map(|j| j.key).collect::<Vec<_>>(), [(1, 5, 7), (4, 5, 7)], "its own is asked for");
+        s.settle((4, 5, 7), Found::Ready(None, 99));
+        assert_eq!([draw(&mut s, 4), draw(&mut s, 4), draw(&mut s, 1)], [(vec![99], true), (vec![99], false), (vec![88], true)]);
     }
 
     #[test]
@@ -543,6 +615,29 @@ mod tests {
     }
 
     #[test]
+    fn only_a_previews_picture_is_known_by_its_address() {
+        let (url, proxy) = ("https://cdn.example.com/a/1/cat.png?ex=1", "https://media.example.net/a/1/cat.png?ex=1");
+        let mut embed = [0u64; EMBED];
+        let at = IMAGE as usize / 8;
+        let text = |t: &str| [t.len() as u64, t.as_ptr() as u64, t.len() as u64];
+        embed[at..at + 3].copy_from_slice(&text(url));
+        embed[at + 3..at + 6].copy_from_slice(&text(proxy));
+        let size = at + SIZE as usize / 8;
+        (embed[size], embed[size + 1]) = (640 << 32 | 1, 480 << 32 | 1);
+        let of = |embed: &[u64; EMBED], clicked| unsafe { picture(embed.as_ptr() as u64, clicked) };
+        let whole = Some(Picture { shown: proxy.into(), original: url.into(), width: 640, height: 480 });
+        assert_eq!(of(&embed, "https://media.example.net/a/1/cat.png?ex=1&format=webp&width=320&height=240"), whole);
+        assert_eq!(of(&embed, url), whole);
+        for other in ["https://cdn.example.com/a/2/cat.png", "https://cdn.example.com/", "https://cdn.example.com", ""] { assert_eq!(of(&embed, other), None, "{other}"); }
+        embed[at + 3] = u64::MAX;
+        assert_eq!(of(&embed, url).unwrap().shown, url, "no proxy");
+        embed[size] = 0;
+        assert_eq!(of(&embed, url), None, "no size");
+        embed[at] = u64::MAX;
+        assert_eq!(of(&embed, url), None, "no picture");
+    }
+
+    #[test]
     #[ignore = "needs the frozen 2.0.102170 build"]
     fn guards_match_the_frozen_build() {
         let home = std::env::var("HOME").unwrap();
@@ -556,6 +651,7 @@ mod tests {
         let call = |from: usize, to: u64| code(from) >> 26 == 0b100101 && (from as i64 + (((code(from) << 6) as i32) >> 6) as i64 * 4) as u64 == to;
         assert!([0x64a0ed4, 0x64a0f04, 0x64a0f20].into_iter().all(|a| call(a, ITEM.0)) && call(0x64a0f40, REMOVE.0), "the X comes right after its item");
         assert_eq!((code(0x7b1a5cc) >> 24, call(0x7b1a5e0, CLONE.0)), (0xb5, true), "a clone only without an Arc");
+        assert!(call(0x3d2aedc, CLICK.0) && call(0x3d3e6ac, KNOWN.0));
         assert_eq!(code(0x6722ad8), 0xa940_0000 | 20 << 10 | 20 << 5 | 27 | (EMBEDS as u32) << 15, "ldp x27, x20, [x20, #0xc0]");
     }
 }
