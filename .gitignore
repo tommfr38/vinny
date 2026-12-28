@@ -13,3 +13,6 @@ vault/Private.md
 # Vinny's Google OAuth client (FakeNitro's Drive upload), baked in at build time
 vinny-google-client.json
 client_secret*.json
+
+# The website (private)
+/site/
