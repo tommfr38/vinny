@@ -250,6 +250,8 @@ pub fn screen_seen(key: u64) {
     SCREEN.store(key, Ordering::Relaxed);
     let accounts = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
     if accounts.iter().any(|a| a.0 == key) { screen_known(key); }
+    drop(accounts);
+    crate::keep_channel::screen(key);
 }
 
 /// Logs, once per client, that the window's client is one the gateway knows
