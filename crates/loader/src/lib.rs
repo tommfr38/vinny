@@ -144,6 +144,9 @@ mod server_info;
 mod server_info_dialog;
 mod better_role_context;
 mod better_role_dot;
+mod one_ping;
+mod keep_channel;
+mod streamer_on_stream;
 mod valid_reply;
 mod valid_user;
 mod review_api;
@@ -849,6 +852,18 @@ fn install_hooks() {
     match better_role_dot::install(&m, slide) {
         Ok(()) => log("hooked roles' dots and the role style: BetterRoleDot can change them"),
         Err(e) => log(&format!("BetterRoleDot does nothing: {e}")),
+    }
+    match one_ping::install(&m, slide) {
+        Ok(()) => log("hooked what decides a message's sound and notification: OnePingPerDM can hold them back"),
+        Err(e) => log(&format!("OnePingPerDM does nothing: {e}")),
+    }
+    match streamer_on_stream::install(&m, slide) {
+        Ok(()) => log("found Discord's streamer mode switch: StreamerModeOnStream can use it"),
+        Err(e) => log(&format!("StreamerModeOnStream does nothing: {e}")),
+    }
+    match keep_channel::install(&m, slide) {
+        Ok(()) => log("found Discord's way to a channel: KeepCurrentChannel can go back to yours"),
+        Err(e) => log(&format!("KeepCurrentChannel does nothing: {e}")),
     }
     match valid_reply::install(&m, slide) {
         Ok(()) => log("hooked where a reply's original is looked up: ValidReply can fetch it"),

@@ -209,10 +209,14 @@ fn another(last: &mut Vec<(u64, u64)>, model: u64, fresh: bool, server: u64) -> 
 
 fn first_word(at: u64) -> Option<u64> { safe_read(at, 8).and_then(|b| word(&b, 0)) }
 
+/// Whether the probes are in (`keep_channel.rs` hears places through `place`).
+pub fn installed() -> bool { DISCORD.get().is_some() }
+
 /// Before [`PLACE`].
 extern "C" fn place(_: u64, regs: *const [u64; 9]) {
     let _ = std::panic::catch_unwind(|| {
         let [model, place, cx, ..] = unsafe { *regs };
+        crate::keep_channel::placed(model, place, cx);
         let Some(d) = DISCORD.get() else { return };
         let (Some(kind), Some(before)) = (safe_read(place, 0x20).map(|b| b[0]), safe_read(model + MODEL_PLACE, 1).map(|b| b[0])) else { return };
         if let Some(app) = first_word(cx) { APP.store(app, Ordering::Relaxed); }

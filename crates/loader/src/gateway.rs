@@ -250,6 +250,8 @@ pub fn screen_seen(key: u64) {
     SCREEN.store(key, Ordering::Relaxed);
     let accounts = ACCOUNTS.lock().unwrap_or_else(|e| e.into_inner());
     if accounts.iter().any(|a| a.0 == key) { screen_known(key); }
+    drop(accounts);
+    crate::keep_channel::screen(key);
 }
 
 /// Logs, once per client, that the window's client is one the gateway knows
@@ -468,6 +470,7 @@ pub fn dispatch(regs: &[u64; 9]) {
     }
     if let Some(name) = words(event).and_then(|w| name_of(&w)) {
         crate::narrator::before(CLIENT.with(|c| c.get()), &name, || words(event).and_then(|w| json_of(&w)));
+        crate::streamer_on_stream::before(CLIENT.with(|c| c.get()), &name, || words(event).and_then(|w| json_of(&w)));
     }
     if crate::native::server_names_wanted() && let Some(name) = words(event).and_then(|w| name_of(&w)) {
         crate::server_names::before(CLIENT.with(|c| c.get()), &name, || words(event).and_then(|w| json_of(&w)));
