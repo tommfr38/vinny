@@ -847,6 +847,7 @@ unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::server_info_dialog::owns(*this) { return crate::server_info_dialog::clicked(*this, a1, a2, a3); }
     if crate::review_dialog::owns(*this) { return crate::review_dialog::clicked(*this, a2, a3); }
     if crate::review_card::owns(*this) { return crate::review_card::clicked(*this, a2, a3); }
+    if crate::fake_profile_themes::owns(*this) { return crate::settings_page::colours_clicked(*this, [a1, a2, a3]); }
     if crate::auto_dnd::owns(*this) { return crate::auto_dnd::clicked(*this, [a1, a2, a3]); }
     if crate::connections::owns(*this) { return crate::connections::clicked(*this); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
@@ -905,6 +906,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::server_info_dialog::owns(*data) { return crate::server_info_dialog::clicked(*data, event, window, app); }
         if crate::review_dialog::owns(*data) { return crate::review_dialog::clicked(*data, window, app); }
         if crate::review_card::owns(*data) { return crate::review_card::clicked(*data, window, app); }
+        if crate::fake_profile_themes::owns(*data) { return crate::settings_page::colours_clicked(*data, [event, window, app]); }
         if crate::auto_dnd::owns(*data) { return crate::auto_dnd::clicked(*data, [event, window, app]); }
         if crate::connections::owns(*data) { return crate::connections::clicked(*data); }
         if crate::voice_download::owns(*data) { return crate::voice_download::clicked(*data, app); }

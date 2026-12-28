@@ -153,6 +153,7 @@ mod super_reactions;
 mod account_panel;
 mod sort_friend_requests;
 mod auto_dnd;
+mod fake_profile_themes;
 mod press;
 mod valid_reply;
 mod valid_user;
@@ -1015,8 +1016,8 @@ fn install_hooks() {
         Err(e) => log(&format!("ReviewDB, ShowConnections: nothing is added to profiles: {e}")),
     }
     match profile_themes::install(&m, slide) {
-        Ok(()) => log("hooked profile themes: NoProfileThemes can leave them out"),
-        Err(e) => log(&format!("NoProfileThemes: profiles keep their themes: {e}")),
+        Ok(()) => log("hooked profile themes: NoProfileThemes and FakeProfileThemes can change them"),
+        Err(e) => log(&format!("NoProfileThemes, FakeProfileThemes: profiles keep their themes: {e}")),
     }
     match review_dialog::install(&m, slide) {
         Ok(()) => log("review dialog: found what it needs"),

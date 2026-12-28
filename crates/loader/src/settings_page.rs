@@ -1556,6 +1556,7 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     }
     // Vencord's CustomCommands lists its tags in its settings.
     if plugin.name == "CustomCommands" { ui::add_div(&mut settings, crate::tag_dialog::settings_list()); }
+    if plugin.name == "FakeProfileThemes" { ui::add_div(&mut settings, crate::fake_profile_themes::settings_block(colour_boxes(), app)); }
     if plugin.name == "AutoDNDWhilePlaying" { ui::add_div(&mut settings, game_rules(plugin.name, app)); }
     ui::add_div(&mut body, settings);
     if scrolls {
@@ -1684,7 +1685,8 @@ struct Editor { slots: Vec<RuleBoxes>, open: usize, too_many: bool }
 
 static EDITORS: Mutex<std::collections::BTreeMap<(&'static str, &'static str), Editor>> = Mutex::new(std::collections::BTreeMap::new());
 
-/// The Rule Tester's box, or the box that searches AutoDNDWhilePlaying's games, by plugin.
+/// The Rule Tester's box, the box that searches AutoDNDWhilePlaying's games (both by plugin), and
+/// FakeProfileThemes' two.
 static TESTERS: Mutex<std::collections::BTreeMap<&'static str, Field>> = Mutex::new(std::collections::BTreeMap::new());
 
 /// How many rules count: up to the last with anything in it.
@@ -1965,6 +1967,14 @@ unsafe fn game_rules(plugin: &'static str, app: Option<u64>) -> ui::Div {
     })
 }
 
+/// FakeProfileThemes' two boxes.
+fn colour_boxes() -> Option<[ui::Entity; 2]> {
+    let testers = TESTERS.lock().unwrap_or_else(|e| e.into_inner());
+    let [a, b] = crate::fake_profile_themes::BOXES.map(|name| testers.get(name).filter(|f| f.filled).map(|f| f.input));
+    Some([a?, b?])
+}
+pub(crate) fn colours_clicked(action: u64, args: [u64; 3]) { crate::fake_profile_themes::clicked(action, args, colour_boxes()); }
+
 /// In a tab's keys: the "Reset everything" row.
 const RESET_ROW: &str = "@reset";
 
@@ -2092,6 +2102,13 @@ fn make_fields(n: usize, args: [u64; 3]) {
         let mut testers = TESTERS.lock().unwrap_or_else(|e| e.into_inner());
         let field = testers.entry(p.name).or_insert_with(|| Field { input: unsafe { ui::new_input(app, window) }, filled: false });
         field.filled = unsafe { ui::set_field_text(&field.input, app, window, "") };
+    }
+    if p.name == "FakeProfileThemes" {
+        let mut testers = TESTERS.lock().unwrap_or_else(|e| e.into_inner());
+        for (i, name) in crate::fake_profile_themes::BOXES.into_iter().enumerate() {
+            let field = testers.entry(name).or_insert_with(|| Field { input: unsafe { ui::new_input(app, window) }, filled: false });
+            field.filled = unsafe { ui::set_field_text(&field.input, app, window, &crate::fake_profile_themes::start_with(i)) };
+        }
     }
 }
 
