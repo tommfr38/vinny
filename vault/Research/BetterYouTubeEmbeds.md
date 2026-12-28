@@ -1,6 +1,6 @@
 # BetterYouTubeEmbeds
 
-Stable 2.0.102170. [V] read in the binary, [L] seen with lldb, [G] a guess. `crates/loader/src/youtube_embeds.rs`, scripts in `crates/vinny/src/plugins/better_youtube_embeds.rs`. Nothing here is [L] yet: the click probe below is still to be run.
+Stable 2.0.102170. [V] read in the binary, [L] seen with lldb, [G] a guess. `crates/loader/src/youtube_embeds.rs`, scripts in `crates/vinny/src/plugins/better_youtube_embeds.rs`.
 
 ## How Discord plays a YouTube embed
 
@@ -29,6 +29,17 @@ Both first test the page's address with Vencord's own patterns and do nothing an
 - On youtube-nocookie.com Vencord reloads once if the video is still refused, and tells a second time by the referrer. Vinny opens the same address again instead of reloading, because WebKit may keep the old referrer on a reload ([G]) and would then reload forever.
 - Discord's page only talks to `https://www.youtube.com`. After the change of host its "pause" and "is playing" messages don't reach the player ([V] for the page's text, [G] for the effect). In Vencord the same change of host happens; what Discord's client does there wasn't checked.
 
+## Windows over a player
+
+Older than this plugin, and there without it: a click on one of Vinny's windows went to the player under it. `crates/loader/src/player_clicks.rs`, always on.
+
+- [V] A page lies under Discord's own view. That view's `hitTest:` (`+0x8518db4`) answers "nothing here" when `+0x8518d34 (view, x, y)` finds a visible page at the point (`+0x82dbbc4`), so macOS gives the page the click.
+- [V] Discord keeps rectangles that cover a player: a list per page (`+0x8516b80` writes it when the player is painted, `+0x8518af0` reads it), and its click monitor (`+0x83be4f4`) takes a press inside one back from the page. That its dialogs are kept off the player by this list is [G]: who adds a dialog's rectangle wasn't traced.
+- Vinny's windows aren't in that list. While one is open, `+0x8518d34` says "no page" and Discord's view takes the click. With none open it is Discord's own answer.
+- Limits: a player in another Discord window can't be clicked either while a Vinny window is open. FakeNitro's small chip of waiting files and the jump-to-top button are not windows: over a player their clicks still go to it.
+
+To check: with a loaded player in the chat, open "Record Voice Message" over it and click "Send", the empty card and the dark area where the player is beneath: the window answers, the player and the browser don't. Close it: the player's play button works again.
+
 ## Click probe
 
 `betteryoutubeembeds_player.py` (counts, lengths, flags). While it is attached, press play on one YouTube embed.
@@ -54,4 +65,4 @@ Videos: (A) an ordinary video of a large channel that shows ads in a browser wit
 - A YouTube Short and a link with a start time (`&t=60`): play, the second from its minute.
 - A TikTok and a Spotify embed: play as without the plugin.
 
-Seen on screen: not yet.
+Seen on screen, 2026-12-28: a blocked video says "Video unavailable" with the plugin off and plays with it on; each option alone does its own part. The clicks on windows over a player: not yet.
