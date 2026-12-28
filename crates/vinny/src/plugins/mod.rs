@@ -6,6 +6,7 @@ pub mod auto_dnd_while_playing;
 pub mod fake_profile_themes;
 pub mod usrbg;
 pub mod always_animate;
+pub mod better_youtube_embeds;
 pub mod account_age;
 pub mod anonymise_file_names;
 pub mod better_folders;
@@ -189,6 +190,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(secret_ringtone::SecretRingTone),
         Box::new(better_gif_alt_text::BetterGifAltText),
         Box::new(message_link_embeds::MessageLinkEmbeds),
+        Box::new(better_youtube_embeds::BetterYouTubeEmbeds),
     ];
     plugins.extend(tweaks::all().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));
     plugins.extend(tweaks::sets().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));
