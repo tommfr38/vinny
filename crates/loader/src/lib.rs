@@ -54,6 +54,7 @@ mod name_facts;
 mod show_name;
 mod irc_colors;
 mod timeout_left;
+mod show_hidden_things;
 mod quick_reactions;
 mod sound_volume;
 mod secret_ringtone;
@@ -1046,6 +1047,9 @@ fn install_hooks() {
         Ok(()) => log("hooked the timeout icon: ShowTimeoutDuration can add the time left"),
         Err(e) => log(&format!("ShowTimeoutDuration: timeout icons stay as Discord has them: {e}")),
     }
+    if let Err(e) = show_hidden_things::install_timeouts(&m, slide) { log(&format!("ShowHiddenThings: timeout icons only where Discord has them: {e}")); }
+    if let Err(e) = show_hidden_things::install_paused(&m, slide) { log(&format!("ShowHiddenThings: no word on paused invites: {e}")); }
+    if let Err(e) = show_hidden_things::install_mod_view(&m, slide) { log(&format!("ShowHiddenThings: Mod View only where Discord has it: {e}")); }
     // After the cached messages.
     match mutual_groups::install(&m, slide) {
         Ok(()) => log("hooked the tabs of full profiles: MutualGroupDMs can add its own"),

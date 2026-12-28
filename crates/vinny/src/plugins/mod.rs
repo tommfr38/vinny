@@ -68,6 +68,7 @@ pub mod server_list_indicators;
 pub mod show_connections;
 pub mod shiki_codeblocks;
 pub mod show_hidden_channels;
+pub mod show_hidden_things;
 pub mod show_me_your_name;
 pub mod irc_colors;
 pub mod show_timeout_duration;
@@ -129,6 +130,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(member_count::MemberCount),
         Box::new(message_latency::MessageLatency),
         Box::new(show_timeout_duration::ShowTimeoutDuration),
+        Box::new(show_hidden_things::ShowHiddenThings),
         Box::new(typing_indicator::TypingIndicator),
         Box::new(super_reaction_tweaks::SuperReactionTweaks),
         Box::new(account_panel_server_profile::AccountPanelServerProfile),
