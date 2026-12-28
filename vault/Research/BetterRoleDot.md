@@ -1,8 +1,19 @@
-# BetterRoleDot (not ported)
+# BetterRoleDot
 
-Stable 2.0.102170. [V] read in the binary, [G] a guess. No plugin yet; this is where the reading stopped.
+Stable 2.0.102170. [V] read in the binary, [G] a guess. Not seen on screen yet.
 
-- [V] Discord's dot is a gpui view `RoleDot` (`discord-desktop-kit/src/role_dot.rs`). Six copies of its draw: `+0x2153afc`, `+0x24d5fe8`, `+0x607aed8`, `+0x66ba768`, `+0x6833c6c`, `+0x7667080`, each `(x0 = &RoleDot, x8 = element)`.
-- [G] In the view, `+0x40` is the colour (hsla, 16 bytes), `+0x50` the size.
-- [G] Click to copy: replace the six, put the element in a box with a mouse-down listener (as `better_role_context.rs` does), check the element's size first.
-- Not looked at: where the role colour setting ("dot") is read, needed for `bothStyles`; the dot of a profile's role pill (`copyRoleColorInProfilePopout`, pill `+0x73cbc18`).
+Code: `crates/loader/src/better_role_dot.rs`, `crates/vinny/src/plugins/better_role_dot.rs`.
+
+## The dot's click
+- [V] Every `RoleDot` that becomes an element does so in `+0x99bce1c (x0 = &dot, x8 = element)`: the six views of `leyline::hosted::role_dot` and Discord's role marker (`discord-desktop-kit/src/role_marker.rs`) among its callers. Colour (hsla) at `+0x50`, size at `+0x60` (`+0x811a078`).
+- Vinny puts the element into a box with a mouse-down listener and the pointing hand. Left button copies `#rrggbb`, toast "Copied to clipboard!".
+
+## Name and dot
+- [V] The role style is byte 8 of the 16-byte display settings (`+0x84c74d0`): 0 in names, 1 next to names, 2 hidden.
+- [V] It is looked at in `+0x90d53a4` (dot), `+0x90d5598` (name), `+0x90d5648` / `+0x90d56c8` (their gradients), `+0x90d53f8` (one of the two) and in two copies `+0x911df4c` (dot), `+0x911dff8` (name). Vinny hands each a copy of the settings with the style it needs; `+0x90d53f8` is asked twice.
+- [G] No other function compares that byte (all direct callers of the colour conversion `+0x90d5094` were checked).
+
+## Profile
+- [V] A role pill's mark is made by `+0x522b2e0` (slot `+0x38` of the module's table, called from the pill builder `+0xcc31d0` through `+0xe398d0`): a `RoleDot` in the "next to names" style, else a plain circle. With the option on (and "both styles" off, as Vencord) the style read while it is made is "next to names".
+
+Differences from Vencord: the copied colour is the one drawn (Discord's saturation and contrast settings change it) [G], not the role's stored one. No restart. The profile option leaves the pill's left padding as in your own style (4 px more than in the "next to names" style). [G] A profile view that builds its pills another way than `+0xcc31d0` keeps plain circles.
