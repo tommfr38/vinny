@@ -17,11 +17,11 @@ Code: `crates/loader/src/copy_file_contents.rs`, `crates/vinny/src/plugins/copy_
 
 - `+0x678afcc` builds it; x0 = the view. view+0x100 is the loaded file: text ptr +0x18, len +0x20, bytes left +0x28 [V].
 - At `+0x678bb48`, after the footer's spacer, x0 is the footer box [V]. A probe there adds the button before the language picker.
-- The click is taken in a box's release listener `+0x9c0b980` `(&data, &event, phase, window, app)`, message at data+0x80, so the view never sees a foreign message. That data+0x80 is the box's message is [G]; if wrong, the button does nothing.
+- A click goes to the view's own handler `+0x66bb0b8` `(&closure, &Rc<dyn Any>, window, app)` [V, by lldb]. It expects its own message type (`+0x65e0a00`) and panics on any other, which ends Discord (exit code 101, "Well, this is awkward", no crash report). Vinny wraps it and takes its own message by address. The builder's first guess, gpui's release listener `+0x9c0b980`, is never called for this box: the click crashed Discord on 12-28.
 - The text is copied from the view at the click.
 
 ## Differences from Vencord
 
 - The icon stays the copy icon: "Copied!" is in the tooltip and a toast; too large is the icon dimmed, not a crossed circle.
 
-Seen on screen: copying and the tooltips in the chat. Not seen: the button's place in the footer, the opened view.
+@@SEEN

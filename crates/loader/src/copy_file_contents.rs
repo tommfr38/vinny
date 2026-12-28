@@ -10,8 +10,8 @@
 //! A button's click message is one of Discord's own `MessagesMsg`, the file card's
 //! download variant with two strings of Vinny's, so every place a chat button works
 //! takes it; `hover_bar.rs`'s delivers hand it to [`pressed`] by its address. It is
-//! never freed. The opened view's click is taken one step earlier, in gpui's
-//! release listener of a box, so that its view never gets the message.
+//! never freed. The opened view's own handler ([`HANDLER`]) is wrapped: it panics,
+//! and Discord ends, on a message that isn't its own.
 //!
 //! In the chat the file is fetched whole off the UI thread, from the attachment's
 //! address in the message, and only from Discord's two file hosts. The opened view
@@ -44,9 +44,9 @@ const OPENED: Range = (0x678afcc, 0x678c478, 0xeec88dbef8b98e1c);
 /// Right after the footer's spacer is added: x0 is the footer box. The four
 /// instructions there are moves, a store and an address [V].
 const FOOTER: u64 = 0x678bb48;
-/// A box's release listener, `(&data, &event, phase, window, app)`; the box's
-/// message is at data+0x80 [V].
-const RELEASE: Range = (0x9c0b980, 0x9c0bd10, 0x01c3b214ed61743e);
+/// `(&closure, &Rc<dyn Any> message, window, app)`: the opened view's messages, a
+/// click on a button in it among them [V].
+const HANDLER: Range = (0x66bb0b8, 0x66bb20c, 0xcd0b93505fc9ccb4);
 /// The opened view's button, in place of a message and a place.
 const VIEW_FILE: File = (0, u64::MAX);
 /// Not called: what makes the file card's message, whose type this one has.
@@ -63,7 +63,7 @@ static ON: AtomicBool = AtomicBool::new(false);
 static ORIGINAL: AtomicU64 = AtomicU64::new(0);
 static MESSAGES: AtomicU64 = AtomicU64::new(0);
 static LANGUAGE_WAS: AtomicU64 = AtomicU64::new(0);
-static RELEASE_WAS: AtomicU64 = AtomicU64::new(0);
+static HANDLER_WAS: AtomicU64 = AtomicU64::new(0);
 /// The opened view's text, as its last draw had it: (ptr, len).
 static TEXT: Mutex<(u64, u64)> = Mutex::new((0, 0));
 
@@ -213,23 +213,13 @@ extern "C" fn view_footer(_: u64, registers: *const [u64; 9]) {
     });
 }
 
-type Release = unsafe extern "C-unwind" fn(*mut u8, u64, u64, u64, *mut u8);
+type Handler = unsafe extern "C-unwind" fn(u64, *const u64, u64, u64);
 
-/// The opened view's button: its click stops here. Discord's listener calls the
-/// view's handler only with a press pending (+0xbe not 2) on a box that takes
-/// clicks (+0xa1 not 2), in the bubble phase (0).
-unsafe extern "C-unwind" fn release(data: *mut u8, event: u64, phase: u64, window: u64, app: *mut u8) {
-    let original: Release = std::mem::transmute(RELEASE_WAS.load(Ordering::Relaxed) as usize);
-    let ours = phase as u32 == 0 && {
-        let rc = data.add(0x80).cast::<u64>().read();
-        CLICKS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|c| c.1 == VIEW_FILE && c.0 == rc)
-    };
-    if !ours || data.add(0xbe).read() == 2 || data.add(0xa1).read() == 2 { return original(data, event, phase, window, app); }
-    data.add(0xbe).write(2);
-    // stop_propagation.
-    app.add(0x5f0).write(0);
-    let rc = data.add(0x80).cast::<u64>().read();
-    let _ = catch_unwind(|| pressed(rc));
+/// The opened view's messages: a click on Vinny's button stops here.
+unsafe extern "C-unwind" fn handler(closure: u64, message: *const u64, window: u64, app: u64) {
+    if catch_unwind(|| pressed(message.read())).unwrap_or(true) { return; }
+    let original: Handler = std::mem::transmute(HANDLER_WAS.load(Ordering::Relaxed) as usize);
+    original(closure, message, window, app)
 }
 
 type Preview = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64, u64, u64) -> u64;
@@ -249,7 +239,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     if !panel::ready() || !ui::enabled() { return Err("Vinny's boxes aren't available".into()); }
     if !crate::hover_bar::HOOKED.load(Ordering::Relaxed) { return Err("the hover toolbar isn't hooked".into()); }
     if !crate::cached_messages::found() { return Err("Discord's loaded messages can't be read".into()); }
-    row::prepare(m, slide, &[PREVIEW, LANGUAGE, OPENED, RELEASE])?;
+    row::prepare(m, slide, &[PREVIEW, LANGUAGE, OPENED, HANDLER])?;
     row::prepare(m, slide, &RELIED)?;
     let vtable = m.text_base + slide + VTABLE;
     let shape = safe_read(vtable + 8, 16);
@@ -257,13 +247,13 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         return Err("Discord's message type isn't what Vinny knows".into());
     }
     MESSAGES.store(vtable, Ordering::Relaxed);
-    for at in [PREVIEW.0, LANGUAGE.0, OPENED.0, FOOTER, RELEASE.0] {
+    for at in [PREVIEW.0, LANGUAGE.0, OPENED.0, FOOTER, HANDLER.0] {
         vinny_hook::points::hookable(m, m.text_base + at)?;
     }
     let at = |offset: u64| (m.text_base + slide + offset) as usize;
     unsafe {
         for (from, to, was) in [(PREVIEW.0, preview as *const () as usize, &ORIGINAL), (LANGUAGE.0, language as *const () as usize, &LANGUAGE_WAS),
-            (RELEASE.0, release as *const () as usize, &RELEASE_WAS)] {
+            (HANDLER.0, handler as *const () as usize, &HANDLER_WAS)] {
             let hook = vinny_hook::inline::install(at(from), to)?;
             was.store(hook.original as u64, Ordering::Relaxed);
             std::mem::forget(hook);
@@ -308,10 +298,10 @@ mod tests {
         let path = format!("{}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord", std::env::var("HOME").unwrap());
         let data = std::fs::read(path).unwrap();
         let m = vinny_hook::macho::MachO::parse(&data).unwrap();
-        for range in [PREVIEW, LANGUAGE, OPENED, RELEASE].into_iter().chain(RELIED) {
+        for range in [PREVIEW, LANGUAGE, OPENED, HANDLER].into_iter().chain(RELIED) {
             assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0);
         }
-        for at in [PREVIEW.0, LANGUAGE.0, OPENED.0, FOOTER, RELEASE.0] {
+        for at in [PREVIEW.0, LANGUAGE.0, OPENED.0, FOOTER, HANDLER.0] {
             vinny_hook::points::hookable(&m, m.text_base + at).unwrap();
         }
     }
