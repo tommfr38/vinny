@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-28:** 109 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 110th plugin, AccountAge, isn't Vencord's; it runs too.)
+> **As of 2026-12-28:** 110 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 111th plugin, AccountAge, isn't Vencord's; it runs too.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -51,8 +51,8 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
-| ✅ Vinny | 109 | ported, in Vinny. All run |
-| 🔒 Blocked | 42 | needs a hook Vinny doesn't have yet |
+| ✅ Vinny | 110 | ported, in Vinny. All run |
+| 🔒 Blocked | 41 | needs a hook Vinny doesn't have yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -192,7 +192,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | showTimeoutDuration | ✅ Vinny | How to display the timeout duration | ported, runs ([[Research/Name Plugins]]) |
 | silentMessageToggle | ✅ Vinny | Whether to persist the state of the silent message toggle when changing channels | ported, runs ([[Research/Message Plugins]]) |
 | silentTyping | ✅ Vinny | Hide that you are typing | works natively (`ops.typing`); message bar keyboard button switches "Is enabled" |
-| sortFriendRequests | 🔒 Blocked | Show dates on friend requests | written, not in Vinny: never seen sorting, for want of two pending requests (reverted in git, 2026-12-28) |
+| sortFriendRequests | ✅ Vinny | Show dates on friend requests | ported without "Show dates", runs ([[Research/SortFriendRequests]]) |
 | spotifyControls | 🔒 Blocked | Show controls on hover | needs a hook Vinny doesn't have yet |
 | spotifyCrack | 🔒 Blocked | Disable Spotify auto-pause | needs a hook Vinny doesn't have yet |
 | spotifyShareCommands | ✅ Vinny | Share your current Spotify track, album or artist via slash command (/track, /album, /arti | ported, runs ([[Research/Command Plugins]]) |

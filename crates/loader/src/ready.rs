@@ -86,7 +86,7 @@ const READY: Keep = Obj(&[
     // Your own name: with two accounts signed in, a plugin can say which one it means.
     ("user", Obj(&[("id", Id), ("username", Text), ("global_name", Text), ("premium_type", Num)])),
     ("users", List(&USER)),
-    ("relationships", List(&Obj(&[("id", Id), ("user_id", Id), ("type", Num), ("user_ignored", Flag), ("user", USER)]))),
+    ("relationships", List(&Obj(&[("id", Id), ("user_id", Id), ("type", Num), ("since", Text), ("user_ignored", Flag), ("user", USER)]))),
     ("private_channels", List(&Obj(&[("id", Id), ("type", Num), ("name", Text), ("recipient_ids", List(&Id)), ("recipients", List(&Obj(&[("id", Id)])))]))),
     ("guilds", List(&GUILD)),
     // The members of each server, in the order of `guilds`; only yours stay.
@@ -302,7 +302,7 @@ mod tests {
             "connected_accounts": [{"type": "spotify", "access_token": "S3CRET", "id": "S3CRET"}],
             "users": [{"id": "42", "username": "amy", "global_name": "Amy", "avatar": "S3CRET"}, {"id": "43", "username": "bo", "email": "S3CRET"}],
             "relationships": [
-                {"id": "42", "user_id": "42", "type": 1, "nickname": "S3CRET", "since": "S3CRET"},
+                {"id": "42", "user_id": "42", "type": 1, "nickname": "S3CRET", "since": "2026-01-02T03:04:05+00:00"},
                 {"id": "43", "type": 2, "user_ignored": false},
                 {"id": "44", "type": 1, "user": {"id": "44", "username": "cy", "phone": "S3CRET"}}
             ],
@@ -334,7 +334,7 @@ mod tests {
         assert_eq!(reduced("READY", &ready()), json!({
             "user": {"id": "1", "username": "me", "global_name": "Me", "premium_type": 2},
             "relationships": [
-                {"id": "42", "user_id": "42", "type": 1, "user": {"id": "42", "username": "amy", "global_name": "Amy"}},
+                {"id": "42", "user_id": "42", "type": 1, "since": "2026-01-02T03:04:05+00:00", "user": {"id": "42", "username": "amy", "global_name": "Amy"}},
                 {"id": "43", "type": 2, "user_ignored": false, "user": {"id": "43", "username": "bo"}},
                 {"id": "44", "type": 1, "user": {"id": "44", "username": "cy"}},
             ],

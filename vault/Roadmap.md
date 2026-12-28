@@ -130,7 +130,8 @@
   - [x] BetterGifPicker, FavoriteEmojiFirst, MentionAvatars, NoServerEmojis, petpet, RoleColorEverywhere, UserVoiceShow, VcNarrator ([[Research/GIF Plugins - Favorites]], [[Research/Emoji Autocomplete]], [[Research/VcNarrator]], [[Research/UserVoiceShow]], [[Research/Petpet]], [[Research/MentionAvatars]], [[Research/RoleColorEverywhere]]): built and seen on screen 2026-12-28, but for the next line
   - [x] BetterRoleContext, BetterRoleDot, CopyFileContents, DirectFileDownload, ImageFilename, ImageLink, ValidReply, VoiceDownload ([[Research/BetterRoleContext]], [[Research/BetterRoleDot]], [[Research/CopyFileContents]], [[Research/DirectFileDownload]], [[Research/ImageFilename]], [[Research/ImageLink]], [[Research/ValidReply]], [[Research/VoiceDownload]]): built and seen on screen 2026-12-28, limits in each note
   - [x] AccountPanelServerProfile, BetterUploadButton, KeepCurrentChannel, NoMaskedUrlPaste, OnePingPerDM, OpenInApp, StreamerModeOnStream, SuperReactionTweaks (one note each in `Research/`): built and seen on screen 2026-12-28
-  - [ ] SortFriendRequests: written and reverted (git, 2026-12-28); needs two pending requests on screen, or made-up ones through `inject.rs`
+  - [x] SortFriendRequests: seen on screen with made-up requests (2026-12-28, [[Research/SortFriendRequests]])
+  - [ ] SortFriendRequests: "Show dates"; whether Discord gives real sent requests a date
   - [x] VcNarrator: heard, tested by the owner (said 2026-12-28)
   - [x] AlwaysTrust: tested by the owner (said 2026-12-28)
   - [x] ImageFilename: the bubble stayed after scrolling with the mouse still on the picture; no bubble on a rich embed's gallery; the wrong name after a picture before it was removed (2026-12-28, seen on screen, [[Research/ImageFilename]])
