@@ -575,7 +575,7 @@ pub(crate) unsafe fn bubble_over(text: &'static str, place: impl FnOnce(&ui::Sty
         at.absolute().left(-120.0).right(-120.0).flex_row().justify_center();
         place(&at);
         let mut bubble = new();
-        style(&mut bubble).padding_sides(6.0, 10.0).radius(8.0)
+        style(&mut bubble).can_shrink().padding_sides(6.0, 10.0).radius(8.0)
             .background(themed("background-surface-highest", ui::Color(0.0, 0.0, 0.12, 1.0)))
             .border(1.0, themed("border-subtle", ui::Color(0.0, 0.0, 1.0, 0.08)))
             .text_color(themed("text-strong", ui::Color(0.0, 0.0, 0.98, 1.0))).text_size(14.0).medium();

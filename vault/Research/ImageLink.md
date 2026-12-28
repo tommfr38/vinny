@@ -10,6 +10,6 @@ Code: `crates/loader/src/image_link.rs`, `crates/vinny/src/plugins/image_link.rs
 ## Differences from Vencord
 
 - The reply quote's own "Click to see attachment" check (`+0xd6e2c18`) is left as it is, as Vencord's patch leaves the web's.
-- Rows already prepared may keep their old look until drawn afresh, for example after switching channels [G].
+- Rows already prepared may keep their old look until drawn afresh, for example after switching channels [V].
 
-Not seen on screen: all of it.
+Seen on screen 2026-12-28 on a linked png: on, and off. After switching off, a message on screen keeps its link until the channel is opened again (Vencord needs a restart).

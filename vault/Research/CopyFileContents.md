@@ -24,4 +24,4 @@ Code: `crates/loader/src/copy_file_contents.rs`, `crates/vinny/src/plugins/copy_
 
 - The icon stays the copy icon: "Copied!" is in the tooltip and a toast; too large is the icon dimmed, not a crossed circle.
 
-@@SEEN
+Seen on screen 2026-12-28: the button in the footer and in the opened view, "Copied!", "File too large to copy" on a 143 KB file, the copied text, off = gone at once.

@@ -1,6 +1,6 @@
 # BetterRoleDot
 
-Stable 2.0.102170. [V] read in the binary, [G] a guess. Not seen on screen yet.
+Stable 2.0.102170. [V] read in the binary, [G] a guess.
 
 Code: `crates/loader/src/better_role_dot.rs`, `crates/vinny/src/plugins/better_role_dot.rs`.
 
@@ -17,3 +17,7 @@ Code: `crates/loader/src/better_role_dot.rs`, `crates/vinny/src/plugins/better_r
 - [V] A role pill's mark is made by `+0x522b2e0` (slot `+0x38` of the module's table, called from the pill builder `+0xcc31d0` through `+0xe398d0`): a `RoleDot` in the "next to names" style, else a plain circle. With the option on (and "both styles" off, as Vencord) the style read while it is made is "next to names".
 
 Differences from Vencord: the copied colour is the one drawn (Discord's saturation and contrast settings change it) [G], not the role's stored one. No restart. The profile option leaves the pill's left padding as in your own style (4 px more than in the "next to names" style). [G] A profile view that builds its pills another way than `+0xcc31d0` keeps plain circles.
+
+A click on a dot in the member list also opens the member's profile, as Vencord's does (it doesn't stop the click).
+
+Seen on screen 2026-12-28: both styles in messages, replies, mentions and the member list, the copied colour, the profile option alone, off = as before. Not seen: Discord's own setting on "next to names" or hidden.

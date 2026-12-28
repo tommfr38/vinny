@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-28:** 93 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 94th plugin, AccountAge, isn't Vencord's; it runs too.)
+> **As of 2026-12-28:** 101 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 102nd plugin, AccountAge, isn't Vencord's; it runs too.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -51,8 +51,8 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
-| ✅ Vinny | 93 | ported, in Vinny. All run |
-| 🔒 Blocked | 58 | needs a hook Vinny doesn't have yet |
+| ✅ Vinny | 101 | ported, in Vinny. All run |
+| 🔒 Blocked | 50 | needs a hook Vinny doesn't have yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -71,8 +71,8 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | betterFolders | ✅ Vinny | Display servers from folder on dedicated sidebar | works on Vinny's own hooks since 2026-12-24, all nine settings ([[Research/Better Folders]]) |
 | betterGifAltText | 🔒 Blocked | Change GIF alt text from simply being 'GIF' to containing the gif tags / filename | needs a hook Vinny doesn't have yet |
 | betterGifPicker | ✅ Vinny | Makes the gif picker open the favourite category by default | no settings ([[Research/GIF Plugins - Favorites]]) |
-| betterRoleContext | 🔒 Blocked | File format to use when viewing role icons | needs a hook Vinny doesn't have yet |
-| betterRoleDot | 🔒 Blocked | Show both role dot and coloured names | needs a hook Vinny doesn't have yet |
+| betterRoleContext | ✅ Vinny | File format to use when viewing role icons | all items and the icon format; Developer Mode isn't switched on ([[Research/BetterRoleContext]]) |
+| betterRoleDot | ✅ Vinny | Show both role dot and coloured names | both settings ([[Research/BetterRoleDot]]) |
 | betterSearch | 🔒 Blocked | Allows you to use channel message search options that aren't normally available | needs a hook Vinny doesn't have yet |
 | betterSessions | ✅ Vinny | Check for new sessions in the background, and display notifications when they are detected | Discord's real login list, read when Discord fetches it (opening User Settings), seen list kept per account; `checkInterval` and the Devices page are missing (see the audit above) |
 | betterSettings | 🔒 Blocked | Disable the crossfade animation | needs a hook Vinny doesn't have yet |
@@ -88,7 +88,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | consoleJanitor | ⛔ N/A | Disables Discords loggers | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | consoleShortcuts | ⛔ N/A | Adds shorter Aliases for many things on the window. Run `shortcutList` for a list. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | copyEmojiMarkdown | ✅ Vinny | Copy the raw unicode character instead of :name: for default emojis (👽) | works on Vinny's own hooks since 2026-12-25, seen on screen; default emoji get the item too; [[Research/Menu Plugins - Pictures and Emoji]] |
-| copyFileContents | 🔒 Blocked | Adds a button to text file attachments to copy their contents | needs a hook Vinny doesn't have yet |
+| copyFileContents | ✅ Vinny | Adds a button to text file attachments to copy their contents | in the chat and in the opened view ([[Research/CopyFileContents]]) |
 | copyUserURLs | ✅ Vinny | Adds a 'Copy User URL' option to the user context menu. | works on Vinny's own hooks since 2026-12-25, seen on screen; [[Research/Menu Plugins]] |
 | crashHandler | ⛔ N/A | Whether to attempt to prevent Discord crashes. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | customCommands | ✅ Vinny | Whether the response should only be visible to you | runs since 2026-12-27: `/tags create, list, delete`, a slash command per tag, and the tags in the plugin's settings ([[Research/QuickReply CustomCommands ReplyTimestamp]]) |
@@ -97,7 +97,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | dearrow | ✅ Vinny | Hides the Dearrow button from YouTube embeds | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
 | decor | 🔒 Blocked | Create and use your own custom avatar decorations, or pick your favorite from the presets. | needs a hook Vinny doesn't have yet |
 | devCompanion | ⛔ N/A | Whether to notify when Dev Companion has automatically connected. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
-| directFileDownload | 🔒 Blocked | Directly download files from Discord instead of opening them in the browser | plugins can't write files outside their own storage; OpenUrl would open the browser, which is what this avoids |
+| directFileDownload | ✅ Vinny | Directly download files from Discord instead of opening them in the browser | file cards and the text preview's menus ([[Research/DirectFileDownload]]) |
 | disableCallIdle | ✅ Vinny | Disables automatically getting kicked from a DM voice call after 3 minutes and being moved | works natively since 2026-12-24, seen on screen, the AFK move too; not the 5 hour limit ([[Research/Easy Ports]]) |
 | dontRoundMyTimestamps | ✅ Vinny | Always rounds relative timestamps down, so 7.6y becomes 7y instead of 8y | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
 | editUsers | 🔒 Blocked | Customize how users appear in your Discord client. | needs a hook Vinny doesn't have yet |
@@ -120,8 +120,8 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | hideAttachments | ✅ Vinny | Hide attachments and embeds for individual messages via hover button | runs since 2026-12-27: named HideMedia, as in Vencord's list; a hover button hides one message's media, also inside a forward ([[Research/Hide Media]]) |
 | ignoreActivities | 🔒 Blocked | Change the mode of the filter list | needs a hook Vinny doesn't have yet |
 | iLoveSpam | ✅ Vinny | Do not hide messages from 'likely spammers' | the chat's rows and the question before a jump; notifications and the Members page are left alone ([[Research/ILoveSpam]]) |
-| imageFilename | 🔒 Blocked | Show the full URL of the image instead of just the file name. Always enabled for GIFs beca | needs a hook Vinny doesn't have yet |
-| imageLink | 🔒 Blocked | Never hide image links in messages, even if it's the only content | needs a hook Vinny doesn't have yet |
+| imageFilename | ✅ Vinny | Show the full URL of the image instead of just the file name. Always enabled for GIFs beca | attachments, linked pictures, GIFs; not galleries in rich embeds ([[Research/ImageFilename]]) |
+| imageLink | ✅ Vinny | Never hide image links in messages, even if it's the only content | all ([[Research/ImageLink]]) |
 | imageZoom | 🔒 Blocked | Whether to save zoom and lens size values | needs a hook Vinny doesn't have yet |
 | implicitRelationships | 🔒 Blocked | Whether to sort implicit relationships by their affinity to you. | needs a hook Vinny doesn't have yet |
 | ircColors | ✅ Vinny | Lightness, in %. Change if the colors are too light or too dark | all six settings ([[Research/IrcColors]]) |
@@ -211,14 +211,14 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | userMessagesPronouns | ✅ Vinny | Adds pronouns to chat user messages | ported, runs ([[Research/Name Plugins]]) |
 | userVoiceShow | ✅ Vinny | Show a user's Voice Channel indicator in their profile next to the name | all settings ([[Research/UserVoiceShow]]) |
 | usrbg | 🔒 Blocked | Banner to use if both Nitro and USRBG banners are present | needs a hook Vinny doesn't have yet |
-| validReply | 🔒 Blocked |  | needs a hook Vinny doesn't have yet |
+| validReply | ✅ Vinny | Loads replies that could not be loaded | hovering anywhere on the message ([[Research/ValidReply]]) |
 | validUser | ✅ Vinny | Active Developer | runs since 2026-12-27, on hovering the message; Discord refuses most lookups by id, so in practice it fixes members of the same server ([[Research/ValidUser]]) |
 | vcDoubleClick | ✅ Vinny | Join voice chats via double click instead of single click | voice and stage channels; the invite patch isn't needed as far as seen ([[Research/VoiceChatDoubleClick]]) |
 | vcNarrator | ✅ Vinny | Announces when users join, leave, or move voice channels via narrator | all settings ([[Research/VcNarrator]]) |
 | vencordToolbox | ⛔ N/A | Show the plugins menu in the toolbox | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | viewIcons | ✅ Vinny | Choose the image format to use for non-animated images. Animated images will always use .w | works on Vinny's own hooks since 2026-12-25, seen on screen; differences: [[Research/Menu Plugins - Icons]] |
 | viewRaw | ✅ Vinny | Change the button to view the raw content/data of any message. | works on Vinny's own hooks since 2026-12-25, seen on screen; Discord's own key names, only what is loaded; [[Research/Menu Plugins - Raw]] |
-| voiceDownload | 🔒 Blocked | Adds a download to voice messages. (Opens a new browser tab) | needs a hook Vinny doesn't have yet |
+| voiceDownload | ✅ Vinny | Adds a download to voice messages. (Opens a new browser tab) | icon beside the player ([[Research/VoiceDownload]]) |
 | voiceMessages | 🔒 Blocked | Allows you to send voice messages like on mobile. To do so, right click the upload button  | needs a hook Vinny doesn't have yet |
 | volumeBooster | 🔒 Blocked | Volume Multiplier | needs a hook Vinny doesn't have yet |
 | webContextMenus | ⛔ N/A | Add back the Discord context menus for images, links and the chat input bar | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |

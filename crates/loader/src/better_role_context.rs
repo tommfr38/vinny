@@ -7,8 +7,8 @@
 //! its items, and Vinny's are put around Discord's.
 //!
 //! Member list: a header has no click of its own. Behind its title ([`header_text`], called by
-//! `role_colors.rs`, which hooks the header) goes a box that takes no room and reaches back over the
-//! title; a right click on it opens a menu of Vinny's.
+//! `role_colors.rs`, which hooks the header) goes a layer that takes no room, with a box over the
+//! title in it; a right click on it opens a menu of Vinny's.
 //!
 //! "Edit Role" opens the page Discord's "Open in Server Settings" of a role mention opens
 //! ([`SETTINGS`]), "View Role Members" Discord's own role popout ([`POPOUT`]), the one a role
@@ -29,7 +29,7 @@ use vinny::core::Effect;
 use vinny::plugins::better_role_context::{icon_url, may_edit_roles};
 
 use crate::menus::{icons, Act, Line, Place, Rich};
-use crate::message_row::{self as row, Node, Range, KIT};
+use crate::message_row::{self as row, Node, Range};
 use crate::name_extras::{Picture, Table};
 use crate::raw_data::{Json, Of};
 
@@ -62,9 +62,9 @@ const GUARDS: [Range; 7] = [PILL, COPY_ID, OPEN_MENU, SETTINGS, POPOUT, LISTEN, 
 /// gpui's `Interactivity::mouse_down_listeners`, and `MouseButton::Right` as this build stores it.
 const MOUSE_DOWN: usize = 0x198;
 const RIGHT: u8 = 3;
-/// How far a header's box reaches back over the title, in pixels at normal zoom.
+/// How far a header's box reaches from the title's left edge, in pixels at normal zoom.
 const REACH: f32 = 200.0;
-const HEIGHT: f32 = 16.0;
+const HEIGHT: f32 = 20.0;
 /// shortcut: one entry for each role that had a header; clear it if anyone ever sees this many.
 const MOST_ROLES: usize = 4096;
 
@@ -214,7 +214,7 @@ pub(crate) fn in_header(role: Option<u64>) { HEADER_OF.set(role.filter(|_| on())
 /// The node of a header's title, while that header is made.
 pub(crate) fn header_text(node: u64) -> u64 {
     let Some(role) = HEADER_OF.get() else { return node };
-    if LISTEN_AT.load(Ordering::Relaxed) == 0 { return node; }
+    if LISTEN_AT.load(Ordering::Relaxed) == 0 || !crate::panel::ready() || !crate::ui::enabled() { return node; }
     let number = {
         let mut all = HEADERS.lock().unwrap_or_else(|e| e.into_inner());
         match all.iter().position(|r| *r == role) {
@@ -229,7 +229,10 @@ pub(crate) fn header_text(node: u64) -> u64 {
         let reach = REACH * zoom;
         let over = crate::name_extras::own(number as u64, reach, HEIGHT * zoom, &TABLE);
         if over == 0 { return node; }
-        Node(node).child(Node(over).px(KIT.margin_left, -reach)).0
+        // Out of the layout: as a child in it, the box would lie under the title and move it.
+        let mut layer = crate::panel::new();
+        crate::panel::style(&mut layer).cover();
+        Node(node).child(Node(crate::panel::child(layer, over))).0
     }
 }
 

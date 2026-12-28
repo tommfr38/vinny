@@ -1,9 +1,13 @@
 //! DirectFileDownload (port of Vencord's): an attachment's Download saves the file to
 //! `~/Downloads` instead of opening the browser. `vault/Research/DirectFileDownload.md`.
 //!
-//! Three places, all Phoenix's own Download:
+//! Four places, all Phoenix's own Download:
 //! - a file card's button sends a `MessagesMsg` (variant 0x87, two strings), which
 //!   `hover_bar.rs`'s delivers hand to [`pressed`];
+//! - the Download among a card's hover buttons, a closure ([`TILE`]) that saves
+//!   pictures and videos itself and opens any other file as a clicked link ([`LINK`]):
+//!   during the closure that link is saved. Discord's "Potentially Dangerous Download"
+//!   popup comes from the link, so it doesn't show, as with Vencord;
 //! - the "Download" of the text preview's menu, in the chat and in the opened view:
 //!   both handlers `(&closure, &id, cx)` are replaced.
 //!
@@ -13,6 +17,7 @@
 //! Nothing is hooked unless every function still has the code measured here.
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use std::cell::Cell;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -25,6 +30,10 @@ use crate::message_row::Range;
 const INLINE: Range = (0x66d394c, 0x66d3b58, 0x173aa8eb9f07c505);
 /// The same in the opened view: it hands the strings at +0x38 and +0x50 to its download [V].
 const OPENED: Range = (0x3d6d790, 0x3d6d954, 0xfbc586249a77d0c2);
+/// A card's Download was clicked: `(&closure, _, window, app) -> work (x8)` [V].
+const TILE: Range = (0x3ba604c, 0x3ba6108, 0xbaed6403171acaca);
+/// `(address, len, window, app)`: what a clicked link does [V].
+const LINK: Range = (0x723ba7c, 0x723badc, 0x04484da6069243c0);
 /// A `SharedString`'s text: `(&string) -> (ptr, len)`.
 const AS_STR: Range = (0xab87f04, 0xab87f40, 0x3358b26630209de8);
 /// Not called: what makes and sends the file card's message.
@@ -37,6 +46,12 @@ static ON: AtomicBool = AtomicBool::new(false);
 static HOOKED: AtomicBool = AtomicBool::new(false);
 static INLINE_WAS: AtomicU64 = AtomicU64::new(0);
 static OPENED_WAS: AtomicU64 = AtomicU64::new(0);
+static LINK_WAS: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// Inside [`TILE`].
+    static CLICKED: Cell<bool> = const { Cell::new(false) };
+}
 
 /// More than Discord lets anyone upload.
 const MOST_BYTES: u64 = 1 << 30;
@@ -193,17 +208,32 @@ unsafe fn select(was: &AtomicU64, urls: &[usize], closure: *const u8, id: *const
 unsafe extern "C-unwind" fn inline(closure: *const u8, id: *const [u64; 3], cx: u64) { select(&INLINE_WAS, &[0], closure, id, cx) }
 unsafe extern "C-unwind" fn opened(closure: *const u8, id: *const [u64; 3], cx: u64) { select(&OPENED_WAS, &[0x38, 0x50], closure, id, cx) }
 
+extern "C" fn clicked(_: u64, _: *const [u64; 9]) { CLICKED.set(true); }
+extern "C" fn done(_: u64, _: *const [u64; 9]) { CLICKED.set(false); }
+
+unsafe extern "C-unwind" fn link(from: *const u8, len: usize, window: u64, app: u64) {
+    let original: unsafe extern "C-unwind" fn(*const u8, usize, u64, u64) = std::mem::transmute(LINK_WAS.load(Ordering::Relaxed) as usize);
+    let url = (CLICKED.get() && on() && len <= 4096).then(|| std::slice::from_raw_parts(from, len))
+        .and_then(|text| std::str::from_utf8(text).ok()).filter(|url| allowed(url));
+    match url {
+        Some(url) => save(url.to_string()),
+        None => original(from, len, window, app),
+    }
+}
+
 /// After `hover_bar::install`, whose delivers catch the file card's button.
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     if !crate::hover_bar::HOOKED.load(Ordering::Relaxed) { return Err("the hover toolbar isn't hooked".into()); }
-    row::prepare(m, slide, &[INLINE, OPENED, AS_STR])?;
+    row::prepare(m, slide, &[INLINE, OPENED, AS_STR, TILE, LINK])?;
     row::prepare(m, slide, &RELIED)?;
-    for range in [INLINE, OPENED] { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
-    for (range, replacement, was) in [(INLINE, inline as *const () as usize, &INLINE_WAS), (OPENED, opened as *const () as usize, &OPENED_WAS)] {
+    for range in [INLINE, OPENED, TILE, LINK] { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
+    for (range, replacement, was) in [(INLINE, inline as *const () as usize, &INLINE_WAS), (OPENED, opened as *const () as usize, &OPENED_WAS),
+        (LINK, link as *const () as usize, &LINK_WAS)] {
         let hook = unsafe { vinny_hook::inline::install((m.text_base + slide + range.0) as usize, replacement)? };
         was.store(hook.original as u64, Ordering::Relaxed);
         std::mem::forget(hook);
     }
+    std::mem::forget(unsafe { vinny_hook::inline::around((m.text_base + slide + TILE.0) as usize, 0, clicked, done)? });
     HOOKED.store(true, Ordering::Relaxed);
     Ok(())
 }
@@ -255,9 +285,9 @@ mod tests {
         let path = format!("{}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord", std::env::var("HOME").unwrap());
         let data = std::fs::read(path).unwrap();
         let m = vinny_hook::macho::MachO::parse(&data).unwrap();
-        for range in [INLINE, OPENED, AS_STR].into_iter().chain(RELIED) {
+        for range in [INLINE, OPENED, AS_STR, TILE, LINK].into_iter().chain(RELIED) {
             assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0);
         }
-        for range in [INLINE, OPENED] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap(); }
+        for range in [INLINE, OPENED, TILE, LINK] { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap(); }
     }
 }

@@ -123,7 +123,11 @@ fn kept(text: &str) -> Option<&'static str> {
 unsafe fn named(tile: u64, url: Option<String>, mode: u8) -> u64 {
     let Some(url) = url else { return tile };
     let Some(text) = title(&url, mode == URL).and_then(kept) else { return tile };
-    let tip = crate::panel::bubble_over(text, |strip| { strip.top(8.0); });
+    let tip = crate::panel::bubble_over(text, |strip| {
+        strip.top(8.0);
+        // An address is wider than most pictures, whose frame cuts it off: in lines, inside it.
+        if text.len() > 40 { strip.left(8.0).right(8.0); }
+    });
     crate::panel::child(tile, tip)
 }
 
