@@ -1590,6 +1590,7 @@ fn action_button(plugin: &str, key: &str) -> Option<crate::drive::Button> {
         ("ReviewDB", key) => crate::review_dialog::settings_button(key),
         ("USRBG", _) => Some(crate::drive::Button { label: "Open", enabled: true, danger: false, line: None }),
         ("VcNarrator", _) => Some(crate::drive::Button { label: "Play", enabled: true, danger: false, line: None }),
+        ("MessageLinkEmbeds", _) => Some(crate::drive::Button { label: "Clear", enabled: true, danger: false, line: None }),
         _ => None,
     }
 }
@@ -2131,6 +2132,7 @@ fn setting_action(action: u64, args: [u64; 3]) -> bool {
             },
             ("VcNarrator", key) => crate::narrator::play(key),
             ("USRBG", _) => native::effects(vec![vinny::core::Effect::OpenUrl(vinny::plugins::usrbg::GET_YOURS.into())]),
+            ("MessageLinkEmbeds", _) => crate::message_link_embeds::clear(),
             ("ReviewDB", key) => match click_context(args) {
                 Some((app, window)) => crate::review_dialog::settings_pressed(key, window, app),
                 None => crate::log("settings: ReviewDB's button did nothing (the window isn't known)"),

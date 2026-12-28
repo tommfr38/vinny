@@ -110,6 +110,9 @@ static KEPT_WAS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
 fn state<R>(with: impl FnOnce(&mut State) -> R) -> R { with(STATE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(State::default)) }
 
+/// Whether [`KEPT`] is hooked: `message_link_embeds.rs` has rows prepared anew there too.
+pub(crate) fn keeps_rows() -> bool { KEPT_WAS.iter().all(|k| k.load(Ordering::Acquire) != 0) }
+
 pub fn set(on: bool) {
     if ON.swap(on, Ordering::Relaxed) != on { redraw(); }
 }
@@ -156,7 +159,8 @@ unsafe extern "C-unwind" fn kept<const N: usize>(slot: u64, a: u64, b: u64, c: u
     let record = [b, c][N] as *const u8;
     // SAFETY: the record `KEPT` reads the id of.
     let reply = unsafe { record.add(ID).cast::<u64>().read_unaligned() };
-    if state(|s| s.outdated(ON.load(Ordering::Relaxed), slot, reply)) { return 0; }
+    // Both are asked: each notes what the row is prepared with.
+    if state(|s| s.outdated(ON.load(Ordering::Relaxed), slot, reply)) | crate::message_link_embeds::outdated(slot, record as u64) { return 0; }
     // SAFETY: `KEPT`'s own arguments, handed on.
     unsafe { std::mem::transmute::<usize, Kept>(KEPT_WAS[N].load(Ordering::Acquire) as usize)(slot, a, b, c, d, e, f) }
 }
@@ -216,7 +220,7 @@ fn request(account: u64, key: Key, reply: u64, tries: u32) {
 }
 
 /// The one message of the reply's body: `Ok` when it is `id`, `Err(true)` when it is another.
-fn the_message(body: &str, id: u64) -> Result<String, bool> {
+pub(crate) fn the_message(body: &str, id: u64) -> Result<String, bool> {
     let first = serde_json::from_str::<Vec<serde_json::Value>>(body).ok().and_then(|list| list.into_iter().next()).ok_or(false)?;
     let found: u64 = first["id"].as_str().and_then(|s| s.parse().ok()).ok_or(false)?;
     if found == id { Ok(first.to_string()) } else { Err(true) }

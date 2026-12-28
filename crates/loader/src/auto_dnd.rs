@@ -318,7 +318,12 @@ pub(crate) unsafe fn settings_list(search: impl FnOnce(&mut ui::Div) -> String) 
     if !saved.is_empty() { ui::add_button(&mut block, ui::secondary(ui::button("vinny-game-rules-reset", "Reset all", RESET))); }
 
     let store = crate::panel::store_on_screen();
-    let seen = if BASE.load(Ordering::Relaxed) == 0 || store == 0 { Vec::new() } else { list(store, SEEN) };
+    let seen = if BASE.load(Ordering::Relaxed) == 0 || store == 0 { Vec::new() } else {
+        // Discord's registered games don't have the ones running now.
+        let mut all = list(store, SEEN);
+        all.extend(list(store, RUNNING));
+        all
+    };
     // shortcut: 200 games at most are listed; the search finds the rest.
     let rows: Vec<_> = games::rows(&seen, &saved, &query).into_iter().take(200).collect();
     if rows.is_empty() {

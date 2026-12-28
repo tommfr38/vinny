@@ -151,14 +151,14 @@ const TABLE: u64 = 0x28;
 const ENTRY: usize = 0xc0;
 const LAST_MESSAGE: usize = 0x20;
 const CHANNEL_ID: usize = 0x58;
-const CHANNEL_NAME: usize = 0x60;
-const PRIVATE: usize = 0x90;
-const TYPE: usize = 0xbc;
-const GROUP_DM: u16 = 3;
+pub(crate) const CHANNEL_NAME: usize = 0x60;
+pub(crate) const PRIVATE: usize = 0x90;
+pub(crate) const TYPE: usize = 0xbc;
+pub(crate) const GROUP_DM: u16 = 3;
 /// In the private part: the recipients' ids, the icon, and the recipients as records if there are no ids.
-const RECIPIENTS: usize = 0x18;
-const ICON: usize = 0x40;
-const RECORDS: usize = 0x58;
+pub(crate) const RECIPIENTS: usize = 0x18;
+pub(crate) const ICON: usize = 0x40;
+pub(crate) const RECORDS: usize = 0x58;
 const RECORD: u64 = 0x90;
 const USER_ID: u64 = 0x28;
 const USER_BOT: u64 = 0x82;
@@ -238,7 +238,7 @@ fn raw_groups(channels: &[u8]) -> Vec<Raw> {
     }).collect()
 }
 
-fn people(ids: u64, count: u64, records: u64) -> Option<Vec<(u64, u64)>> {
+pub(crate) fn people(ids: u64, count: u64, records: u64) -> Option<Vec<(u64, u64)>> {
     if count > MOST_MEMBERS { return None; }
     if count != 0 { return Some(id_list(ids, count).ok()?.into_iter().map(|id| (id, 0)).collect()); }
     if records == 0 { return Some(vec![]); }

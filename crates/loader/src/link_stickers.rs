@@ -317,6 +317,8 @@ unsafe fn take_attachments(d: &Discord, message: u64, drop: &[usize]) -> Option<
 
 extern "C" fn preparing(_id: u64, regs: *const [u64; 9]) {
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe { prepare(regs) }));
+    // After the stickers: the copy it hands on has them.
+    unsafe { crate::message_link_embeds::preparing(regs as *mut [u64; 9]) };
 }
 
 unsafe fn prepare(regs: *const [u64; 9]) {
