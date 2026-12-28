@@ -774,6 +774,24 @@ pub(crate) unsafe fn add_round_picture(parent: &mut Div, address: [u64; 3], size
 /// [`add_round_picture`] with corners of `radius`.
 pub(crate) unsafe fn add_picture(parent: &mut Div, address: [u64; 3], size: f32, left: f32, radius: f32, app: u64) { add_picture_at(parent, address, (size, size), (left, 0.0), radius, app) }
 
+/// A picture from an address behind what `parent` holds next, over all of it and cut to its shape.
+/// (gpui's `Img`: its fit at +0x538, a byte its maker +0x9e25c00 sets to 1, contain; 2 is cover.)
+pub(crate) unsafe fn add_background_picture(parent: &mut Div, address: &'static str, radius: f32, app: u64) {
+    let new: unsafe extern "C-unwind" fn(*const u8, usize, u64) -> Picture = f(a().img_new);
+    let into_any: unsafe extern "C-unwind" fn(*const Picture) -> Element = f(a().img_into_any);
+    const NAME: &str = "vinny";
+    const FIT: usize = 0x538;
+    let mut image = new(NAME.as_ptr(), NAME.len(), app);
+    if image.0[source()] == BUILT_IN {
+        image.0[source()] = FROM_ADDRESS;
+        // A `SharedString` that is never freed.
+        image.0[source() + 1..source() + 4].copy_from_slice(&[0x18, address.as_ptr() as u64, address.len() as u64]);
+        (image.0.as_mut_ptr() as *mut u8).add(FIT).write(2);
+    }
+    picture_style(&image).absolute().top(0.0).left(0.0).width_fraction(1.0).height_fraction(1.0).radius(radius);
+    add_element(parent, into_any(&image));
+}
+
 /// The same, `size` wide and high, `at` from its box's left and top.
 pub(crate) unsafe fn add_picture_at(parent: &mut Div, address: [u64; 3], size: (f32, f32), at: (f32, f32), radius: f32, app: u64) {
     let new: unsafe extern "C-unwind" fn(*const u8, usize, u64) -> Picture = f(a().img_new);

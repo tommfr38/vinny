@@ -25,19 +25,23 @@ pub fn action(bar: usize) -> u64 { TAG | (bar as u64 & 0xffff) }
 // ------------------------------------------------------------------ the pictures
 
 #[derive(Clone)]
-enum Picture { Bytes(Arc<Vec<u8>>), Path(PathBuf) }
+enum Picture { Bytes(Arc<Vec<u8>>), Path(PathBuf), Banner(u64) }
 
 impl Picture {
     fn read(&self) -> Option<Arc<Vec<u8>>> {
-        match self { Picture::Bytes(b) => Some(b.clone()), Picture::Path(p) => std::fs::read(p).ok().map(Arc::new) }
+        match self { Picture::Bytes(b) => Some(b.clone()), Picture::Path(p) => std::fs::read(p).ok().map(Arc::new), Picture::Banner(user) => crate::usrbg::picture(*user).map(Arc::new) }
     }
 }
 
-/// Served: (the secret part of the address, the picture). The newest few stay.
+/// Served: (the secret part of the address, the picture). The newest few previews stay, and every
+/// banner of USRBG's: that is only a user, whose picture is got when it is asked for.
 // shortcut: a preview older than the last 32 pictures loses them; Vencord keeps them until dismissed.
 static SERVED: Mutex<Vec<(String, Picture)>> = Mutex::new(Vec::new());
 const KEPT: usize = 32;
 static PORT: OnceLock<u16> = OnceLock::new();
+
+/// The address of a user's USRBG banner.
+pub(crate) fn serve_banner(user: u64) -> Option<String> { serve(Picture::Banner(user)) }
 
 /// The address of `picture`, served from now.
 fn serve(picture: Picture) -> Option<String> {
@@ -47,7 +51,10 @@ fn serve(picture: Picture) -> Option<String> {
             let listener = TcpListener::bind("127.0.0.1:0").ok()?;
             let port = listener.local_addr().ok()?.port();
             std::thread::Builder::new().name("vinny-preview".into()).spawn(move || {
-                for stream in listener.incoming().flatten() { let _ = catch_unwind(AssertUnwindSafe(|| answer(stream))); }
+                // Each on its own: a banner comes from the web first.
+                for stream in listener.incoming().flatten() {
+                    let _ = std::thread::Builder::new().name("vinny-picture".into()).spawn(move || { let _ = catch_unwind(AssertUnwindSafe(|| answer(stream))); });
+                }
             }).ok()?;
             *PORT.get_or_init(|| port)
         }
@@ -57,8 +64,8 @@ fn serve(picture: Picture) -> Option<String> {
     let secret: String = random.iter().map(|b| format!("{b:02x}")).collect();
     let mut all = SERVED.lock().unwrap_or_else(|e| e.into_inner());
     all.push((secret.clone(), picture));
-    let extra = all.len().saturating_sub(KEPT);
-    all.drain(..extra);
+    let preview = |s: &(String, Picture)| !matches!(s.1, Picture::Banner(_));
+    if all.iter().filter(|s| preview(s)).count() > KEPT && let Some(oldest) = all.iter().position(preview) { all.remove(oldest); }
     Some(format!("http://127.0.0.1:{port}/{secret}"))
 }
 
@@ -75,7 +82,7 @@ fn answer(mut stream: TcpStream) {
         let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
     };
-    let kind = size_of(&bytes).map_or("application/octet-stream", |s| s.2);
+    let kind = size_of(&bytes).map_or(if bytes.get(8..12) == Some(b"WEBP") { "image/webp" } else { "application/octet-stream" }, |s| s.2);
     let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len());
     let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&bytes));
 }

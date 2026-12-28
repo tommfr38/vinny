@@ -4,6 +4,7 @@ pub mod account_panel_server_profile;
 pub mod sort_friend_requests;
 pub mod auto_dnd_while_playing;
 pub mod fake_profile_themes;
+pub mod usrbg;
 pub mod account_age;
 pub mod anonymise_file_names;
 pub mod better_folders;
@@ -120,6 +121,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(sort_friend_requests::SortFriendRequests),
         Box::new(auto_dnd_while_playing::AutoDndWhilePlaying),
         Box::new(fake_profile_themes::FakeProfileThemes),
+        Box::new(usrbg::Usrbg),
         Box::new(typing_tweaks::TypingTweaks),
         Box::new(read_all_notifications::ReadAllNotifications),
         Box::new(replace_google_search::ReplaceGoogleSearch),

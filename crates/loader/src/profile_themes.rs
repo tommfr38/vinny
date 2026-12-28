@@ -128,12 +128,14 @@ extern "C" fn before(which: u64, args: *const [u64; 9]) { unsafe {
         2 => {
             let user = *((args[0] + POPOUT_USER) as *const u64);
             let (whose, given) = GIVEN.get();
+            crate::usrbg::popout_before(args[0], user);
             FOR_BANNER.set(given.filter(|_| whose == user));
             return OTHERS.set(ON.load(Ordering::Relaxed) && user != ME.get());
         }
         _ => OTHERS.get() || FOR_BANNER.get().is_some(),
     };
-    let out = if (hidden && (ON.load(Ordering::Relaxed) || which == 3)) || (which == 0 && FAKE.load(Ordering::Relaxed) != 0) { args[8] } else { 0 };
+    // Every view is looked at after it is made: USRBG changes some, with the other two plugins off.
+    let out = if (hidden && (ON.load(Ordering::Relaxed) || which == 3)) || which == 0 { args[8] } else { 0 };
     if which == 0 { GIVEN.set((args[1], None)); }
     OUT.with(|o| o[slot(which)].set(out));
 } }
@@ -142,7 +144,7 @@ fn slot(which: u64) -> usize { if which == 3 { 2 } else { which as usize } }
 
 /// After it.
 extern "C" fn after(which: u64, _: *const [u64; 9]) { unsafe {
-    if which == 2 { FOR_BANNER.set(None); return OTHERS.set(false); }
+    if which == 2 { crate::usrbg::popout_after(); FOR_BANNER.set(None); return OTHERS.set(false); }
     let out = OUT.with(|o| o[slot(which)].replace(0));
     if out == 0 { return; }
     let colours = |[primary, accent]: Colours| [1, primary, 1, accent];
@@ -154,6 +156,7 @@ extern "C" fn after(which: u64, _: *const [u64; 9]) { unsafe {
     }
     if *(out as *const u64) == NONE as u64 { return; }
     let (user, _) = GIVEN.get();
+    crate::usrbg::in_view(out, user);
     if ON.load(Ordering::Relaxed) && user != ME.get() {
         ((out + VIEW_COLOURS) as *mut u32).write(NONE as u32);
         ((out + VIEW_LIGHTNESS) as *mut u8).write(NONE);
