@@ -1,7 +1,7 @@
 # VolumeBooster
 
 Raises the end of the volume sliders of people and streams (Vencord's volumeBooster, by Nuckyz and sadan).
-Stable 2.0.102170. Marks: [V] read in the code, [L] seen live, [G] guess. Nothing here is [L] yet.
+Stable 2.0.102170. Marks: [V] read in the code, [L] seen live, [G] guess.
 
 Code: `crates/loader/src/volume_booster.rs`, `crates/vinny/src/plugins/volume_booster.rs`.
 
@@ -42,6 +42,9 @@ Vencord's multipliers from 2.5 on would end past 433, so they are left out. With
 
 - Sliders: the menu's, `+0x416d3fc` (its end, 200, at `+0x416d47c`), on change `+0x41c1da8`. On a stream: dragged
   `+0x3f3150c` (`+0x3f315d0`), drawn `+0x3f31658` (`+0x3f31814`), a step `+0x3f32f28` (`+0x3f33074`).
+- The menu keeps the sliders of the last 32 people, by person, stream or not, and place, each with the end it was made
+  with: looked up at `+0x3f13df8`, a new one put in the old one's place at `+0x3f13f40`. The slider on a stream keeps
+  no end: it reads it each time.
 - Curve: slider to volume `+0x911a2e8`, no upper end; back `+0x926b7c0`, 200 at most.
 - Store, sync, apply: person `+0xbaf4fd0`, stream `+0xbaf61e4` `(&client, place, person, volume)`, held to 0..200.
 - Read: person `+0xe496870`, stream `+0xe496948` `(settings, person)`: for the sliders, for RPC, for the voice sessions
@@ -53,9 +56,11 @@ Vencord's multipliers from 2.5 on would end past 433, so they are left out. With
 
 ## What Vinny does
 
-1. The four 200s in the sliders' code become 200 times the multiplier while the plugin is on.
+1. The four 200s in the sliders' code become 200 times the multiplier while the plugin is on. When that changes, the
+   menu's kept sliders count as not there once, so Discord makes them again with the new end.
 2. The two setters: a volume above 200 is stored by Discord as 200, so nothing above its own limit is synced. The rest
-   is kept in `plugin-data/VolumeBooster.json`, by account and person, a stream apart.
+   is kept in `plugin-data/VolumeBooster.json`, by account and person, a stream apart. While the plugin is off nothing
+   is kept anew, also not from a slider that was open before; moving a slider then ends the boost.
 3. The two lookups give the larger volume back, but only while Discord's own value is still its limit (199.9 or more:
    Discord's own slider ends at 199.53).
 4. The session: volume above 200, then the source gain `volume / 200`, written into the session's table and into the
@@ -90,4 +95,15 @@ Join a call with someone who talks at an even level, output volume 100%, own ear
 5. Probe `d_vol.py` during 1: `STORE_USER` never above 200, `SESSION_VOLUME` 398 at 300,
    `ENGINE_USER_GAIN` 2, `ENGINE_SOURCE_GAIN` 1.99.
 
-Seen on screen: not yet.
+## Seen on screen
+
+2026-12-28, before the menu's kept sliders were handled:
+
+- The slider goes to 400; what Discord stores never went above 200; `SESSION_VOLUME` 794 at 400 and 342 at 278; the
+  volume is still there after a restart [L].
+- Plugin off: all four ends in the code are 200 again [L].
+- Bug: a person's slider opened before the plugin went off still ended at 400, for more than 40 s and from another view,
+  and moving it saved a boost of 794.3 [L]. The cause above is [V].
+
+Not seen yet: the fix, that is a slider opened before, after switching off (ends at 200) and on (ends at 400), for a
+person and for a stream; and a menu that stays open during the switch.
