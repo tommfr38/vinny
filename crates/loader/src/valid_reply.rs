@@ -5,6 +5,8 @@
 //! it has none there, Vinny notes what the reply answers. A hover (the toolbar's draw, as
 //! `valid_user.rs`) asks for that message as Vencord does, has Discord make its own record of the
 //! answer ([`PARSE`]), and [`FIND`] hands that record out. Nothing of Discord's is written to.
+//! A row keeps what Discord prepared of its message ([`KEPT`]): once an answer is there, it is
+//! prepared anew, once.
 //! If the answer is another message, the original is gone: [`STATE_OF`] says so for that reply.
 //!
 //! D15: no id, path or text is logged.
@@ -12,7 +14,7 @@
 #![allow(improper_ctypes_definitions)]
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -26,13 +28,16 @@ const FIND: Range = (0xe0a6bdc, 0xe0a6e04, 0x9d6161fcad70410b);
 const STATE_OF: Range = (0xd6e0f74, 0xd6e0fec, 0x2e6a20b507d6e42c);
 /// `(x8 out record, json, length)`: a message as Discord keeps it, from the server's JSON.
 const PARSE: Range = (0xe88a328, 0xe88a3b8, 0xf62b98e8eeadb6d8);
+/// `(row's slot, x1, &message, ..) -> what was prepared`, or 0: then it is prepared anew and put
+/// there. The second (another kind of row) has one more argument before the message. Replaced.
+const KEPT: [Range; 2] = [(0x3802310, 0x3802b68, 0x4d104e7ebac46c43), (0x6621600, 0x6621e98, 0x14129e6db24011a3)];
 /// Relied on: what `PARSE` calls, what makes a hydrated reply from `FIND`'s answer.
 const RELIED: [Range; 3] = [
     (0xe834fe8, 0xe835198, 0xb4303f5e07fbb71f),
     (0xe8c8774, 0xe8c88c4, 0x16b572eacd718c68),
     (0xe0a6e04, 0xe0a6ec4, 0xfd5051a4821e2802),
 ];
-const GUARDED: [Range; 3] = [FIND, STATE_OF, PARSE];
+const GUARDED: [Range; 5] = [FIND, STATE_OF, PARSE, KEPT[0], KEPT[1]];
 
 /// A message's record: its size, and where things are in it.
 const RECORD: usize = 0x2b0;
@@ -65,6 +70,8 @@ struct State {
     /// Replies whose original isn't loaded, to what they answer.
     noted: HashMap<u64, Key>,
     answers: HashMap<Key, Answer>,
+    /// Rows (slot, reply) last prepared with the answer.
+    shown: HashSet<(u64, u64)>,
 }
 
 impl State {
@@ -81,6 +88,16 @@ impl State {
         self.answers.insert(key, Answer::Asked);
         Some(key)
     }
+
+    /// Whether the row at `slot` was prepared without the answer to `reply` and there is one now, or
+    /// the other way round (`on`: the plugin). Says so once.
+    fn outdated(&mut self, on: bool, slot: u64, reply: u64) -> bool {
+        let answer = || matches!(self.answers.get(self.noted.get(&reply)?), Some(Answer::Found(_) | Answer::Gone)).then_some(());
+        if on && answer().is_some() {
+            if self.shown.len() >= MOST_NOTED { self.shown.clear(); }
+            self.shown.insert((slot, reply))
+        } else { self.shown.remove(&(slot, reply)) }
+    }
 }
 
 static ON: AtomicBool = AtomicBool::new(false);
@@ -89,6 +106,7 @@ static STATE: Mutex<Option<State>> = Mutex::new(None);
 static LAST: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
 static FIND_WAS: AtomicU64 = AtomicU64::new(0);
 static PARSE_AT: AtomicU64 = AtomicU64::new(0);
+static KEPT_WAS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
 fn state<R>(with: impl FnOnce(&mut State) -> R) -> R { with(STATE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(State::default)) }
 
@@ -129,6 +147,18 @@ unsafe extern "C-unwind" fn find(cache: u64, record: *const u8) -> u64 {
         return found;
     }
     match state(|s| s.note(reply, key)) { Some(Answer::Found(ours)) => ours, _ => 0 }
+}
+
+/// Words 0 to 6 are [`KEPT`]'s arguments; the shorter one ignores the last.
+type Kept = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64, u64) -> u64;
+
+unsafe extern "C-unwind" fn kept<const N: usize>(slot: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> u64 {
+    let record = [b, c][N] as *const u8;
+    // SAFETY: the record `KEPT` reads the id of.
+    let reply = unsafe { record.add(ID).cast::<u64>().read_unaligned() };
+    if state(|s| s.outdated(ON.load(Ordering::Relaxed), slot, reply)) { return 0; }
+    // SAFETY: `KEPT`'s own arguments, handed on.
+    unsafe { std::mem::transmute::<usize, Kept>(KEPT_WAS[N].load(Ordering::Acquire) as usize)(slot, a, b, c, d, e, f) }
 }
 
 thread_local! {
@@ -220,7 +250,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         return Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", r.0));
     }
     if !crate::friend_invites::found() { return Err("no requests can be made".into()); }
-    for r in [FIND, STATE_OF] { vinny_hook::points::hookable(m, m.text_base + r.0)?; }
+    for r in [FIND, STATE_OF, KEPT[0], KEPT[1]] { vinny_hook::points::hookable(m, m.text_base + r.0)?; }
     let at = |r: Range| (m.text_base + slide + r.0) as usize;
     PARSE_AT.store(at(PARSE) as u64, Ordering::Release);
     // SAFETY: the hashes say these are the functions the arguments were read from; neither takes
@@ -229,6 +259,11 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         let hook = vinny_hook::inline::install(at(FIND), find as *const () as usize)?;
         FIND_WAS.store(hook.original as u64, Ordering::Release);
         std::mem::forget(hook);
+        for (i, ours) in [kept::<0> as *const (), kept::<1> as *const ()].into_iter().enumerate() {
+            let hook = vinny_hook::inline::install(at(KEPT[i]), ours as usize)?;
+            KEPT_WAS[i].store(hook.original as u64, Ordering::Release);
+            std::mem::forget(hook);
+        }
         std::mem::forget(vinny_hook::inline::around(at(STATE_OF), 0, state_asked, state_told)?);
     }
     Ok(())
@@ -275,6 +310,16 @@ mod tests {
     }
 
     #[test]
+    fn a_row_is_prepared_anew_once_for_an_answer_and_once_when_switched_off() {
+        let mut s = State::default();
+        s.note(1, (5, 77));
+        assert!(!s.outdated(true, 9, 1), "no answer yet");
+        s.answers.insert((5, 77), Answer::Found(8));
+        assert_eq!((s.outdated(true, 9, 1), s.outdated(true, 9, 1), s.outdated(true, 10, 1)), (true, false, true));
+        assert_eq!((s.outdated(false, 9, 1), s.outdated(false, 9, 1), s.outdated(true, 9, 2)), (true, false, false));
+    }
+
+    #[test]
     fn another_message_means_the_original_is_gone() {
         assert_eq!(the_message(r#"[{"id":"7","content":"a"}]"#, 7), Ok(r#"{"content":"a","id":"7"}"#.into()));
         assert_eq!(the_message(r#"[{"id":"8"}]"#, 7), Err(true));
@@ -289,6 +334,6 @@ mod tests {
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
         for r in GUARDED.into_iter().chain(RELIED) { assert_eq!(crate::settings_menu::section_hash(&m, r), Some(r.2), "+{:#x}", r.0); }
-        for r in [FIND, STATE_OF] { vinny_hook::points::hookable(&m, m.text_base + r.0).unwrap(); }
+        for r in [FIND, STATE_OF, KEPT[0], KEPT[1]] { vinny_hook::points::hookable(&m, m.text_base + r.0).unwrap(); }
     }
 }
