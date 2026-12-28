@@ -590,7 +590,7 @@ const LIVE: &[&str] = &["IrcColors", "DirectFileDownload", "ImageLink", "ImageFi
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "QuickReply", "CustomCommands", "ReplyTimestamp", "HideMedia", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers", "BetterGifPicker", "NoServerEmojis", "FavoriteEmojiFirst", "VcNarrator", "UserVoiceShow", "petpet", "MentionAvatars", "RoleColorEverywhere", "ValidReply", "BetterRoleContext", "BetterRoleDot"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers", "BetterGifPicker", "NoServerEmojis", "FavoriteEmojiFirst", "VcNarrator", "UserVoiceShow", "petpet", "MentionAvatars", "RoleColorEverywhere", "ValidReply", "BetterRoleContext", "BetterRoleDot", "SuperReactionTweaks"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1184,7 +1184,7 @@ impl Host for NativeHost {
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         // The hooks go in after the plugins start; where one is refused the log says so.
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::irc_colors::settings(id).is_some() || crate::image_filename::settings(id).is_some() || crate::better_role_context::format(id).is_some() || crate::role_colors::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some() || vinny::plugins::vc_narrator::settings(id).is_some()) { return Err(NOT_YET.into()); }
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::irc_colors::settings(id).is_some() || crate::image_filename::settings(id).is_some() || crate::better_role_context::format(id).is_some() || crate::role_colors::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::super_reactions::limit(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some() || vinny::plugins::vc_narrator::settings(id).is_some()) { return Err(NOT_YET.into()); }
         let h = self.grant();
         self.tweaks.insert(h.0, id.to_string());
         if !self.quiet { set_tweak(id, true); }
@@ -1325,6 +1325,7 @@ impl Vinny {
         if matches!(event, "READY" | "RELATIONSHIP_ADD" | "RELATIONSHIP_REMOVE") { crate::who_reacted::blocked_changed(); }
         crate::typing_list::seen(event, json, me);
         crate::member_count::seen(event, json, me);
+        crate::super_reactions::seen(event, json, me);
         if crate::ready::is_ready(event) {
             // READY starts that account over; READY_SUPPLEMENTAL adds to it.
             // Each signed-in account keeps its own.
@@ -1727,6 +1728,7 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("fetch-replied-message", crate::valid_reply::set),
     ("better-role-dot", crate::better_role_dot::set),
     ("better-upload-button", crate::better_upload_button::set),
+    ("super-react-default", crate::super_reactions::set_default),
     ("better-role-dot-both", crate::better_role_dot::set_both),
     ("better-role-dot-profile", crate::better_role_dot::set_profile),
     ("hide-media", crate::hide_media::set),
@@ -1817,6 +1819,7 @@ fn set_tweak(id: &str, on: bool) {
     if let Some(s) = crate::char_counter::settings(id) { return crate::char_counter::set(on.then_some(s)); }
     if let Some(s) = vinny::plugins::vc_narrator::settings(id) { return crate::narrator::set(on.then_some(s)); }
     if let Some(s) = crate::custom_idle::settings(id) { return crate::custom_idle::set(on.then_some(s)); }
+    if let Some(n) = crate::super_reactions::limit(id) { return crate::super_reactions::set_limit(on.then_some(n)); }
     if let Some(days) = new_accounts(id) { return crate::account_age::set_new_days(if on { days } else { 0 }); }
     if let Some((_, set)) = TWEAKS.iter().find(|(t, _)| *t == id) { set(on); }
 }
@@ -2507,7 +2510,7 @@ mod tests {
             "LoadingQuotes", "MemberCount", "MentionAvatars", "MessageClickActions", "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes",
             "NoReplyMention", "NoServerEmojis", "NoTypingAnimation", "NoUnblockToJump", "NotificationVolume", "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch",
             "ReplyTimestamp", "RevealAllSpoilers", "ReverseImageSearch", "ReviewDB",
-            "RoleColorEverywhere", "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "StickerPaste", "TextReplace",
+            "RoleColorEverywhere", "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "StickerPaste", "SuperReactionTweaks", "TextReplace",
             "Translate", "TypingIndicator", "TypingTweaks", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "UserVoiceShow", "ValidReply", "ValidUser", "VcNarrator", "ViewIcons", "ViewRaw", "VoiceChatDoubleClick", "VoiceDownload", "WhoReacted", "iLoveSpam", "petpet"]);
     }
 

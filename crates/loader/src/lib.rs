@@ -144,6 +144,7 @@ mod server_info_dialog;
 mod better_role_context;
 mod better_role_dot;
 mod better_upload_button;
+mod super_reactions;
 mod valid_reply;
 mod valid_user;
 mod review_api;
@@ -849,6 +850,10 @@ fn install_hooks() {
     match better_upload_button::install(&m, slide) {
         Ok(()) => log("hooked the message box's \"+\": BetterUploadButton can change its clicks"),
         Err(e) => log(&format!("BetterUploadButton does nothing: {e}")),
+    }
+    match super_reactions::install(&m, slide) {
+        Ok(()) => log("hooked the emoji picker and super reaction effects: SuperReactionTweaks can change them"),
+        Err(e) => log(&format!("SuperReactionTweaks does nothing: {e}")),
     }
     match valid_reply::install(&m, slide) {
         Ok(()) => log("hooked where a reply's original is looked up: ValidReply can fetch it"),

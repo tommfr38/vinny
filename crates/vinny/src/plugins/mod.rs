@@ -62,6 +62,7 @@ pub mod silent_typing;
 pub mod spotify_share_commands;
 pub mod sticker_gif;
 pub mod text_replace;
+pub mod super_reaction_tweaks;
 pub mod tweaks;
 pub mod translate;
 pub mod translate_languages;
@@ -106,6 +107,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(message_latency::MessageLatency),
         Box::new(show_timeout_duration::ShowTimeoutDuration),
         Box::new(typing_indicator::TypingIndicator),
+        Box::new(super_reaction_tweaks::SuperReactionTweaks),
         Box::new(typing_tweaks::TypingTweaks),
         Box::new(read_all_notifications::ReadAllNotifications),
         Box::new(replace_google_search::ReplaceGoogleSearch),
