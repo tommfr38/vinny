@@ -143,6 +143,7 @@ mod server_info;
 mod server_info_dialog;
 mod better_role_context;
 mod better_role_dot;
+mod better_upload_button;
 mod valid_reply;
 mod valid_user;
 mod review_api;
@@ -844,6 +845,10 @@ fn install_hooks() {
     match better_role_dot::install(&m, slide) {
         Ok(()) => log("hooked roles' dots and the role style: BetterRoleDot can change them"),
         Err(e) => log(&format!("BetterRoleDot does nothing: {e}")),
+    }
+    match better_upload_button::install(&m, slide) {
+        Ok(()) => log("hooked the message box's \"+\": BetterUploadButton can change its clicks"),
+        Err(e) => log(&format!("BetterUploadButton does nothing: {e}")),
     }
     match valid_reply::install(&m, slide) {
         Ok(()) => log("hooked where a reply's original is looked up: ValidReply can fetch it"),
