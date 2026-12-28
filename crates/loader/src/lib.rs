@@ -125,6 +125,7 @@ mod asked;
 mod petpet;
 mod role_colors;
 mod user_voice_show;
+mod usrbg;
 mod profile_badges;
 mod typing;
 mod composer;
@@ -152,6 +153,8 @@ mod no_masked_url_paste;
 mod super_reactions;
 mod account_panel;
 mod sort_friend_requests;
+mod auto_dnd;
+mod fake_profile_themes;
 mod press;
 mod valid_reply;
 mod valid_user;
@@ -887,6 +890,10 @@ fn install_hooks() {
         Ok(()) => log("hooked the friends page's Pending tab: SortFriendRequests can sort it"),
         Err(e) => log(&format!("SortFriendRequests does nothing: {e}")),
     }
+    match auto_dnd::install(&m, slide) {
+        Ok(()) => log("found Discord's running games and status: AutoDNDWhilePlaying can use them"),
+        Err(e) => log(&format!("AutoDNDWhilePlaying does nothing: {e}")),
+    }
     match super_reactions::install(&m, slide) {
         Ok(()) => log("hooked the emoji picker and super reaction effects: SuperReactionTweaks can change them"),
         Err(e) => log(&format!("SuperReactionTweaks does nothing: {e}")),
@@ -1010,8 +1017,12 @@ fn install_hooks() {
         Err(e) => log(&format!("ReviewDB, ShowConnections: nothing is added to profiles: {e}")),
     }
     match profile_themes::install(&m, slide) {
-        Ok(()) => log("hooked profile themes: NoProfileThemes can leave them out"),
-        Err(e) => log(&format!("NoProfileThemes: profiles keep their themes: {e}")),
+        Ok(()) => log("hooked profile themes: NoProfileThemes and FakeProfileThemes can change them"),
+        Err(e) => log(&format!("NoProfileThemes, FakeProfileThemes: profiles keep their themes: {e}")),
+    }
+    match usrbg::install(&m, slide) {
+        Ok(()) => log("hooked banner addresses and voice tiles: USRBG can show its banners"),
+        Err(e) => log(&format!("USRBG: not all of it works: {e}")),
     }
     match review_dialog::install(&m, slide) {
         Ok(()) => log("review dialog: found what it needs"),

@@ -205,6 +205,8 @@ static PAIR: AtomicU64 = AtomicU64::new(0);
 /// The store of the account on screen (an `Arc`), as last read in a window's
 /// root draw. Each one seen is kept alive.
 static STORE: AtomicU64 = AtomicU64::new(0);
+/// Every one that was on screen.
+static KEPT: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
 
 unsafe fn f<F: Copy>(at: Range) -> F {
     let at = (BASE.load(Ordering::Relaxed) + at.0) as usize;
@@ -231,6 +233,7 @@ extern "C" fn store_seen(_: u64, regs: *const [u64; 9]) {
     let strong = unsafe { &*(store as *const AtomicU64) };
     strong.fetch_add(1, Ordering::Relaxed);
     STORE.store(store, Ordering::Release);
+    { let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner()); if !kept.contains(&store) { kept.push(store); } }
     static SEEN: AtomicU64 = AtomicU64::new(0);
     let n = SEEN.fetch_add(1, Ordering::Relaxed) + 1;
     if n <= 20 { crate::log(&format!("account panel: the account on screen has settings store #{} ({n})", store_number(store))); }
@@ -273,6 +276,10 @@ fn store_number(store: u64) -> usize {
     let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
     known.iter().position(|&s| s == store).unwrap_or_else(|| { known.push(store); known.len() - 1 }) + 1
 }
+
+/// The store of the account on screen (0: not known yet), and every one seen: `Arc`s kept alive.
+pub(crate) fn store_on_screen() -> u64 { STORE.load(Ordering::Acquire) }
+pub(crate) fn stores() -> Vec<u64> { KEPT.lock().unwrap_or_else(|e| e.into_inner()).clone() }
 
 /// Whether your activity is shared now; `None` before the store is known.
 fn sharing() -> Option<bool> { sharing_in(STORE.load(Ordering::Acquire)) }

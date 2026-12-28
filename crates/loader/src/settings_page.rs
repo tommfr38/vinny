@@ -1556,6 +1556,8 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     }
     // Vencord's CustomCommands lists its tags in its settings.
     if plugin.name == "CustomCommands" { ui::add_div(&mut settings, crate::tag_dialog::settings_list()); }
+    if plugin.name == "FakeProfileThemes" { ui::add_div(&mut settings, crate::fake_profile_themes::settings_block(colour_boxes(), app)); }
+    if plugin.name == "AutoDNDWhilePlaying" { ui::add_div(&mut settings, game_rules(plugin.name, app)); }
     ui::add_div(&mut body, settings);
     if scrolls {
         body = ui::scrolling(keep(&scroll_name(plugin.name, open_tab)), body, if tabs.is_some() { TALLEST_TAB } else { 0.0 });
@@ -1586,6 +1588,7 @@ fn action_button(plugin: &str, key: &str) -> Option<crate::drive::Button> {
         ("FakeNitro", vinny::plugins::fake_nitro::DRIVE_KEY) => Some(crate::drive::button()),
         ("Translate", "manageTranslateSettings") => Some(crate::translate_dialog::settings_button()),
         ("ReviewDB", key) => crate::review_dialog::settings_button(key),
+        ("USRBG", _) => Some(crate::drive::Button { label: "Open", enabled: true, danger: false, line: None }),
         ("VcNarrator", _) => Some(crate::drive::Button { label: "Play", enabled: true, danger: false, line: None }),
         _ => None,
     }
@@ -1683,7 +1686,8 @@ struct Editor { slots: Vec<RuleBoxes>, open: usize, too_many: bool }
 
 static EDITORS: Mutex<std::collections::BTreeMap<(&'static str, &'static str), Editor>> = Mutex::new(std::collections::BTreeMap::new());
 
-/// The Rule Tester's box, by plugin.
+/// The Rule Tester's box, the box that searches AutoDNDWhilePlaying's games (both by plugin), and
+/// FakeProfileThemes' two.
 static TESTERS: Mutex<std::collections::BTreeMap<&'static str, Field>> = Mutex::new(std::collections::BTreeMap::new());
 
 /// How many rules count: up to the last with anything in it.
@@ -1952,6 +1956,26 @@ unsafe fn rule_tester(plugin: &'static str, app: Option<u64>) -> ui::Div {
     block
 }
 
+/// AutoDNDWhilePlaying's games, with their search box.
+unsafe fn game_rules(plugin: &'static str, app: Option<u64>) -> ui::Div {
+    let field = TESTERS.lock().unwrap_or_else(|e| e.into_inner()).get(plugin).copied().filter(|f| f.filled);
+    crate::auto_dnd::settings_list(|block| match (field, app) {
+        (Some(field), Some(app)) => {
+            ui::add_field(block, &field.input, "Search registered games...");
+            ui::field_text(&field.input, app)
+        }
+        _ => String::new(),
+    })
+}
+
+/// FakeProfileThemes' two boxes.
+fn colour_boxes() -> Option<[ui::Entity; 2]> {
+    let testers = TESTERS.lock().unwrap_or_else(|e| e.into_inner());
+    let [a, b] = crate::fake_profile_themes::BOXES.map(|name| testers.get(name).filter(|f| f.filled).map(|f| f.input));
+    Some([a?, b?])
+}
+pub(crate) fn colours_clicked(action: u64, args: [u64; 3]) { crate::fake_profile_themes::clicked(action, args, colour_boxes()); }
+
 /// In a tab's keys: the "Reset everything" row.
 const RESET_ROW: &str = "@reset";
 
@@ -2075,10 +2099,17 @@ fn make_fields(n: usize, args: [u64; 3]) {
     if unfilled > 0 { crate::log(&format!("settings: {unfilled} text box(es) of {} couldn't be filled", p.name)); }
     drop(fields);
     for s in p.settings.iter().filter(|s| s.kind == native::Kind::Rules) { fill_editor(p.name, s.key, app, window); }
-    if p.name == "TextReplace" && p.settings.iter().any(|s| s.kind == native::Kind::Rules) {
+    if (p.name == "TextReplace" && p.settings.iter().any(|s| s.kind == native::Kind::Rules)) || p.name == "AutoDNDWhilePlaying" {
         let mut testers = TESTERS.lock().unwrap_or_else(|e| e.into_inner());
         let field = testers.entry(p.name).or_insert_with(|| Field { input: unsafe { ui::new_input(app, window) }, filled: false });
         field.filled = unsafe { ui::set_field_text(&field.input, app, window, "") };
+    }
+    if p.name == "FakeProfileThemes" {
+        let mut testers = TESTERS.lock().unwrap_or_else(|e| e.into_inner());
+        for (i, name) in crate::fake_profile_themes::BOXES.into_iter().enumerate() {
+            let field = testers.entry(name).or_insert_with(|| Field { input: unsafe { ui::new_input(app, window) }, filled: false });
+            field.filled = unsafe { ui::set_field_text(&field.input, app, window, &crate::fake_profile_themes::start_with(i)) };
+        }
     }
 }
 
@@ -2099,6 +2130,7 @@ fn setting_action(action: u64, args: [u64; 3]) -> bool {
                 None => crate::log("settings: Translate's languages didn't open (the window isn't known)"),
             },
             ("VcNarrator", key) => crate::narrator::play(key),
+            ("USRBG", _) => native::effects(vec![vinny::core::Effect::OpenUrl(vinny::plugins::usrbg::GET_YOURS.into())]),
             ("ReviewDB", key) => match click_context(args) {
                 Some((app, window)) => crate::review_dialog::settings_pressed(key, window, app),
                 None => crate::log("settings: ReviewDB's button did nothing (the window isn't known)"),

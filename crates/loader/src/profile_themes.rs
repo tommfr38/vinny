@@ -9,10 +9,17 @@
 //! theme colours is tinted with its avatar's. Two places take the colours past it: some
 //! ask [`THEME`] for them, and the popout's banner ([`BANNER`]) reads them with [`COLOURS`].
 //!
+//! FakeProfileThemes uses the same places the other way round: [`VIEW`] gets the colours hidden in
+//! the profile's bio, and the banner is given the same ones. What [`THEME`] says stays Discord's: the
+//! profile editor compares your changes with it. With both plugins on, others have no theme at all,
+//! as in Vencord. Research: `vault/Research/FakeProfileThemes.md`.
+//!
 //! No name or id is logged (D15).
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+
+use vinny::plugins::fake_profile_themes::{decode, Colours};
 
 use crate::message_row::Range;
 
@@ -25,6 +32,15 @@ const BANNER: Range = (0xcb88fc, 0xcbc2ac, 0x7e4c6c845480cea2);
 /// `(a part of a loaded profile, out)`: its theme colours.
 const COLOURS: Range = (0xe687838, 0xe687884, 0x250a81f0eabd2c2a);
 const HOOKS: [Range; 4] = [VIEW, THEME, BANNER, COLOURS];
+/// `(cache, user, server?) -> &profile` or null: what [`VIEW`] is made of. Called.
+const PROFILE: Range = (0xe135968, 0xe135af8, 0x402784fcc2615630);
+/// Relied on, not called: the editor's bio and pronouns, which says where a bio is.
+const BIO_OF: Range = (0xe04401c, 0xe0442d8, 0x29266bd36f805659);
+/// In a profile: the part for the server asked for (first word 2: none), and the `Arc` of the
+/// account's own. In a part: the bio, an `Option<String>`.
+const SERVER_PART: u64 = 0x290;
+const OWN_PART: u64 = 0x480;
+const BIO: u64 = 0x58;
 
 /// In the cache: 2 while nobody is logged in, and your id.
 const NOBODY: u64 = 0x3870;
@@ -40,6 +56,12 @@ const POPOUT_USER: u64 = 0x2630;
 const NONE: u8 = 2;
 
 static ON: AtomicBool = AtomicBool::new(false);
+/// FakeProfileThemes: off, on, or on with the bio's colours before Nitro's.
+static FAKE: AtomicU8 = AtomicU8::new(0);
+const NITRO_FIRST: u8 = 1;
+const FAKE_FIRST: u8 = 2;
+/// [`PROFILE`], once this Discord is known.
+static PROFILE_AT: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     /// You, by the cache asked last. The banner is drawn after its profile was asked for.
@@ -48,10 +70,40 @@ thread_local! {
     static OUT: [Cell<u64>; 3] = const { [const { Cell::new(0) }; 3] };
     /// The banner being drawn is somebody else's.
     static OTHERS: Cell<bool> = const { Cell::new(false) };
+    /// The colours in the bio of the profile [`VIEW`] is making; then the user and the ones it was given.
+    static HIDDEN: Cell<Option<Colours>> = const { Cell::new(None) };
+    static GIVEN: Cell<(u64, Option<Colours>)> = const { Cell::new((0, None)) };
+    /// What the banner being drawn is to have.
+    static FOR_BANNER: Cell<Option<Colours>> = const { Cell::new(None) };
 }
 
 pub fn set(on: bool) {
     if ON.swap(on, Ordering::Relaxed) != on { crate::window_refresh::soon(crate::message_row::any_app().unwrap_or(0)); }
+}
+
+pub fn set_fake(on: bool, nitro_first: bool) {
+    let to = match (on, nitro_first) { (false, _) => 0, (_, true) => NITRO_FIRST, _ => FAKE_FIRST };
+    if FAKE.swap(to, Ordering::Relaxed) != to { crate::window_refresh::soon(crate::message_row::any_app().unwrap_or(0)); }
+}
+
+/// The colours in the bio a profile shows: the server's own if it has one, else the account's.
+/// `profile`: what [`PROFILE`] returned.
+unsafe fn in_bio(profile: u64) -> Option<Colours> { unsafe {
+    if profile == 0 || *(profile as *const u64) == NONE as u64 { return None; }
+    let of = |part: u64| {
+        let [room, ptr, len] = *((part + BIO) as *const [u64; 3]);
+        (room != u64::MAX && ptr != 0 && (1..0x10000).contains(&len)).then(|| std::slice::from_raw_parts(ptr as *const u8, len as usize))
+    };
+    let server = profile + SERVER_PART;
+    let own = *((profile + OWN_PART) as *const u64);
+    let bio = (*(server as *const u64) != NONE as u64).then(|| of(server)).flatten().or_else(|| if own == 0 { None } else { of(own + 0x10) })?;
+    decode(std::str::from_utf8(bio).ok()?)
+} }
+
+/// Discord's own rule for a theme's text: light (0) or dark (1), by its first colour.
+fn lightness(colour: u32) -> u8 {
+    let [_, r, g, b] = colour.to_be_bytes().map(f64::from);
+    (1.0 - (0.299 * r + 0.587 * g + 0.114 * b) / 255.0 > 0.5).into()
 }
 
 /// Before a call of `HOOKS[which]`.
@@ -61,12 +113,30 @@ extern "C" fn before(which: u64, args: *const [u64; 9]) { unsafe {
         0 | 1 => {
             let me = if *((args[0] + NOBODY) as *const u64) == NONE as u64 { 0 } else { *((args[0] + SELF) as *const u64) };
             ME.set(me);
+            if which == 0 {
+                let ask = PROFILE_AT.load(Ordering::Relaxed);
+                let hidden = if FAKE.load(Ordering::Relaxed) == 0 || ask == 0 { None } else {
+                    // SAFETY: checked by `install`; it only looks in the cache this call was given.
+                    let profile: unsafe extern "C-unwind" fn(u64, u64, u64, u64) -> u64 = std::mem::transmute(ask as usize);
+                    in_bio(profile(args[0], args[1], args[2], args[3]))
+                };
+                if args[1] == me { crate::fake_profile_themes::seen_mine(hidden); }
+                HIDDEN.set(hidden);
+            }
             args[1] != me
         }
-        2 => return OTHERS.set(ON.load(Ordering::Relaxed) && *((args[0] + POPOUT_USER) as *const u64) != ME.get()),
-        _ => OTHERS.get(),
+        2 => {
+            let user = *((args[0] + POPOUT_USER) as *const u64);
+            let (whose, given) = GIVEN.get();
+            crate::usrbg::popout_before(args[0], user);
+            FOR_BANNER.set(given.filter(|_| whose == user));
+            return OTHERS.set(ON.load(Ordering::Relaxed) && user != ME.get());
+        }
+        _ => OTHERS.get() || FOR_BANNER.get().is_some(),
     };
-    let out = if hidden && ON.load(Ordering::Relaxed) { args[8] } else { 0 };
+    // Every view is looked at after it is made: USRBG changes some, with the other two plugins off.
+    let out = if (hidden && (ON.load(Ordering::Relaxed) || which == 3)) || which == 0 { args[8] } else { 0 };
+    if which == 0 { GIVEN.set((args[1], None)); }
     OUT.with(|o| o[slot(which)].set(out));
 } }
 
@@ -74,14 +144,30 @@ fn slot(which: u64) -> usize { if which == 3 { 2 } else { which as usize } }
 
 /// After it.
 extern "C" fn after(which: u64, _: *const [u64; 9]) { unsafe {
-    if which == 2 { return OTHERS.set(false); }
+    if which == 2 { crate::usrbg::popout_after(); FOR_BANNER.set(None); return OTHERS.set(false); }
     let out = OUT.with(|o| o[slot(which)].replace(0));
     if out == 0 { return; }
-    if which != 0 { return (out as *mut u32).write(NONE as u32); }
+    let colours = |[primary, accent]: Colours| [1, primary, 1, accent];
+    if which != 0 {
+        return match FOR_BANNER.get().filter(|_| which == 3) {
+            Some(fake) => (out as *mut [u32; 4]).write_unaligned(colours(fake)),
+            None => (out as *mut u32).write(NONE as u32),
+        };
+    }
     if *(out as *const u64) == NONE as u64 { return; }
-    ((out + VIEW_COLOURS) as *mut u32).write(NONE as u32);
-    ((out + VIEW_LIGHTNESS) as *mut u8).write(NONE);
-    ((out + VIEW_NITRO) as *mut u8).write(0);
+    let (user, _) = GIVEN.get();
+    crate::usrbg::in_view(out, user);
+    if ON.load(Ordering::Relaxed) && user != ME.get() {
+        ((out + VIEW_COLOURS) as *mut u32).write(NONE as u32);
+        ((out + VIEW_LIGHTNESS) as *mut u8).write(NONE);
+        return ((out + VIEW_NITRO) as *mut u8).write(0);
+    }
+    let Some(fake) = HIDDEN.take() else { return };
+    let themed = *((out + VIEW_COLOURS) as *const u32) != NONE as u32;
+    if themed && FAKE.load(Ordering::Relaxed) != FAKE_FIRST { return; }
+    ((out + VIEW_COLOURS) as *mut [u32; 4]).write_unaligned(colours(fake));
+    ((out + VIEW_LIGHTNESS) as *mut u8).write(lightness(fake[0]));
+    GIVEN.set((user, Some(fake)));
 } }
 
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
@@ -90,6 +176,11 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     for (i, range) in HOOKS.iter().enumerate() {
         std::mem::forget(unsafe { vinny_hook::inline::around((m.text_base + slide + range.0) as usize, i as u64, before, after)? });
     }
+    // FakeProfileThemes needs two more; without them the rest works as before.
+    match [PROFILE, BIO_OF].into_iter().find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
+        Some(range) => crate::log(&format!("FakeProfileThemes does nothing: this Discord's code at +{:#x} isn't what Vinny knows", range.0)),
+        None => PROFILE_AT.store(m.text_base + slide + PROFILE.0, Ordering::Relaxed),
+    }
     Ok(())
 }
 
@@ -97,9 +188,12 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// One test: they share the switch.
+    /// The two tests share the switches.
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn only_other_peoples_themes_go() {
+        let _alone = ALONE.lock();
         const ME_ID: u64 = 7;
         let mut cache = vec![0u64; 0x3900 / 8];
         cache[SELF as usize / 8] = ME_ID;
@@ -154,6 +248,63 @@ mod tests {
         ON.store(false, Ordering::Relaxed);
     }
 
+    /// A profile with this bio for the server and this one of its own.
+    fn profile(server: Option<&'static str>, own: Option<&'static str>) -> u64 {
+        let part = |bio: Option<&'static str>| {
+            let mut p = vec![0u64; 0x100 / 8];
+            p[BIO as usize / 8..][..3].copy_from_slice(&bio.map_or([u64::MAX, 7, 7], |b| [1, b.as_ptr() as u64, b.len() as u64]));
+            p
+        };
+        let mut arc = vec![1, 1];
+        arc.extend(part(own));
+        let mut p = vec![0u64; 0x4a8 / 8];
+        let at = SERVER_PART as usize / 8;
+        p[at..at + 0x100 / 8].copy_from_slice(&part(server));
+        if server.is_none() { p[at] = 2; }
+        p[OWN_PART as usize / 8] = Box::leak(arc.into_boxed_slice()).as_ptr() as u64;
+        Box::leak(p.into_boxed_slice()).as_ptr() as u64
+    }
+
+    #[test]
+    fn a_bios_colours_become_the_theme() {
+        let _alone = ALONE.lock();
+        let hidden: &'static str = Box::leak(vinny::plugins::fake_profile_themes::encode([0xffffff, 0x10]).into_boxed_str());
+        let own = |p| unsafe { in_bio(p) };
+        assert_eq!(own(profile(None, Some(hidden))), Some([0xffffff, 0x10]));
+        assert_eq!(own(profile(Some("hello"), Some(hidden))), None, "the server's bio is the one shown");
+        assert_eq!(own(profile(Some(""), Some(hidden))), Some([0xffffff, 0x10]));
+        assert_eq!((own(profile(None, None)), own(0)), (None, None));
+        assert_eq!((lightness(0xffffff), lightness(0)), (0, 1));
+
+        let run = |mode: u8, themed: bool| {
+            FAKE.store(mode, Ordering::Relaxed);
+            let mut out = vec![1u64; 0x3e8 / 8];
+            let at = out.as_mut_ptr() as u64;
+            if !themed { unsafe { ((at + VIEW_COLOURS) as *mut u32).write(2) }; }
+            HIDDEN.set(Some([0xffffff, 0x10]));
+            GIVEN.set((9, None));
+            OUT.with(|o| o[0].set(at));
+            after(0, std::ptr::null());
+            FAKE.store(0, Ordering::Relaxed);
+            (unsafe { *((at + VIEW_COLOURS) as *const [u32; 4]) }, GIVEN.get().1.is_some())
+        };
+        let fake = ([1, 0xffffff, 1, 0x10], true);
+        assert_eq!((run(NITRO_FIRST, false), run(FAKE_FIRST, true)), (fake, fake));
+        assert_eq!(run(NITRO_FIRST, true), ([1, 0, 1, 0], false), "Nitro's stay");
+        // The banner of the same user gets the same ones.
+        GIVEN.set((9, Some([3, 4])));
+        let mut popout = vec![0u64; 0x2640 / 8];
+        for (user, wanted) in [(9, [1, 3, 1, 4]), (8, [7; 4])] {
+            popout[POPOUT_USER as usize / 8] = user;
+            before(2, &[popout.as_ptr() as u64, 0, 0, 0, 0, 0, 0, 0, 0]);
+            let mut out = [7u32; 4];
+            before(3, &[0, 0, 0, 0, 0, 0, 0, 0, out.as_mut_ptr() as u64]);
+            after(3, std::ptr::null());
+            after(2, std::ptr::null());
+            assert_eq!(out, wanted);
+        }
+    }
+
     /// `cargo test -p vinny-loader -- --ignored profile_themes::`: the guards against the frozen copy.
     #[test]
     #[ignore]
@@ -161,6 +312,7 @@ mod tests {
         let home = std::env::var("HOME").unwrap();
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
+        for range in [PROFILE, BIO_OF] { assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0); }
         for range in HOOKS {
             assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0);
             vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0));

@@ -47,7 +47,7 @@ type Focus = unsafe extern "C-unwind" fn(u64, *const u64, u64);
 static FOCUS_AT: AtomicU64 = AtomicU64::new(0);
 
 /// Vencord's `SWATCHES`: two rows of ten.
-const SWATCHES: [u32; 20] = [
+pub(crate) const SWATCHES: [u32; 20] = [
     1752220, 3066993, 3447003, 10181046, 15277667, 15844367, 15105570, 15158332, 9807270, 6323595,
     1146986, 2067276, 2123412, 7419530, 11342935, 12745742, 11027200, 10038562, 9936031, 5533306,
 ];
@@ -83,10 +83,10 @@ impl Hsv {
     }
 }
 
-fn hex(rgb: u32) -> String { format!("#{rgb:06X}") }
+pub(crate) fn hex(rgb: u32) -> String { format!("#{rgb:06X}") }
 
 /// A hex code as typed: six digits, with or without the "#".
-fn parse(text: &str) -> Option<u32> {
+pub(crate) fn parse(text: &str) -> Option<u32> {
     let digits = text.trim();
     let digits = digits.strip_prefix('#').unwrap_or(digits);
     // `from_str_radix` alone would take "+12345" too.
@@ -99,7 +99,7 @@ fn white_on(rgb: u32) -> bool {
     1.0 - (0.299 * r + 0.587 * g + 0.114 * b) / 255.0 > 0.2
 }
 
-fn colour(rgb: u32) -> ui::Color {
+pub(crate) fn colour(rgb: u32) -> ui::Color {
     let c = Hsla::from_rgba(rgb << 8 | 0xff);
     ui::Color(c.h, c.s, c.l, c.a)
 }
@@ -638,7 +638,7 @@ unsafe fn field(parent: &mut ui::Div, input: &ui::Entity, width: f32) {
 }
 
 /// A swatch, with the check mark if it is the chosen one.
-unsafe fn swatch(action: u64, rgb: u32, width: f32, height: f32, check: Option<f32>, ring: ui::Color) -> ui::Div {
+pub(crate) unsafe fn swatch(action: u64, rgb: u32, width: f32, height: f32, check: Option<f32>, ring: ui::Color) -> ui::Div {
     let mut b = pressable(action);
     ui::style(&mut b).flex_row().center().justify_center().size(width, height).radius(SWATCH_RADIUS).background(colour(rgb)).border(2.0, ring);
     if let Some(size) = check { ui::add_icon(&mut b, "icons/CheckmarkLarge.svg", size, if white_on(rgb) { WHITE } else { BLACK }); }
