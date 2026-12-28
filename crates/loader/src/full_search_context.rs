@@ -11,7 +11,7 @@
 //! loaded. So:
 //! * the result is loaded in the open chat: the full menu as it is;
 //! * it isn't (another channel, or far up): what the short menu has too does what it does there
-//!   ([`fate`]); Reply, Copy Text, Create Thread and Bookmark are carried out here with the
+//!   ([`fate`]); Reply, Copy Text and Bookmark are carried out here with the
 //!   result's own channel; the rest is left out, since it would do nothing or hit another channel.
 //!
 //! Nothing is requested but by a click. D15: no text, id or name is logged.
@@ -73,25 +73,19 @@ const FREE: Range = (0x50630c8, 0x5063114, 0x7679fd45eb4f62b3);
 const KEEP_REPLY: Range = (0xbc61850, 0xbc61c28, 0xbde08277b5849d7e);
 /// `(pane, &reply, cx)`: the same for the channel the pane shows, and the pane draws it.
 const SET_REPLY: Range = (0x3c77ea0, 0x3c78140, 0x0d04bb7b19adb560);
-/// What the message action (`message_actions.rs`) calls with its pane's channel, for Bookmark
-/// `(&{pane, window, cx}, channel, message, already)`; for Create Thread `(…, channel, message,
-/// from where, length)`, or `(…, thread)` if the message has one.
+/// `(&{pane, window, cx}, channel, message, already)`: what the message action (`message_actions.rs`)
+/// calls for Bookmark, with its pane's channel.
 const BOOKMARK: Range = (0x3c8ef18, 0x3c8efa0, 0x9ad77e8074867e6a);
-const NEW_THREAD: Range = (0x3c8ec38, 0x3c8ec9c, 0xb7eb8e175553652c);
-const OPEN_THREAD: Range = (0x3c8eb10, 0x3c8eb80, 0x31c9372c581102ee);
-/// `(saved, message) -> bool` and `(channels, &message) -> bool`: whether it is bookmarked, and
-/// whether it has a thread. In the cache, under its lock.
+/// `(saved, message) -> bool`: whether it is bookmarked. `saved` is the start of what the cache's
+/// lock guards ([`Locked::cache`], not 0x10 past it), under that lock.
 const BOOKMARKED: Range = (0xe10ee9c, 0xe10efa4, 0x3ed3957a82323a3d);
-const HAS_THREAD: Range = (0xe0e9008, 0xe0e9470, 0xb3eb415ec9c22c1d);
-const SAVED: u64 = 0x10;
-const CHANNELS: u64 = 0x3b00;
 
-const CALLED: [Range; 26] = [
+const CALLED: [Range; 23] = [
     FULL, HAS_ROW, ROW, PANES, PANE, HANDLE_GONE, OWNER, STORE, CLIENT_REF, NOW, SCALE, COPY, MESSAGE_GONE, IN_LIST, ALLOC, FREE,
-    KEEP_REPLY, SET_REPLY, BOOKMARK, NEW_THREAD, OPEN_THREAD, BOOKMARKED, HAS_THREAD, LOCK, UNLOCK, SHORT,
+    KEEP_REPLY, SET_REPLY, BOOKMARK, BOOKMARKED, LOCK, UNLOCK, SHORT,
 ];
 /// Relied on, not called.
-const RELIED_ON: [Range; 17] = [
+const RELIED_ON: [Range; 19] = [
     (0x3c838e0, 0x3c83f64, 0x8038cedf2efc0aa6), // the pane's own right-click: every field of the props
     (0x3cb3a58, 0x3cb3d98, 0x70c5815d8963f98e), // a copy of the props: which fields own what
     (0x3aa04c4, 0x3aa0610, 0x5cde2cc32b0fccf1), // their drop
@@ -100,6 +94,8 @@ const RELIED_ON: [Range; 17] = [
     (0x3c40f78, 0x3c41284, 0x1ba7bfeec3bd6649), // the scale, and that the menu's view is the workspace's
     (0x3af9fdc, 0x3afa4c0, 0x4915f9030a270236), // the message action: the channel is the pane's
     (0x3ca4a40, 0x3ca4bb4, 0xec566de1d4d6bf29), // its reply: what a `Reply` holds
+    (0x3a00c0c, 0x3a00c10, 0x28bd888937c247a2), // its bookmark, by the pane's table
+    (0x3c92418, 0x3c924dc, 0x1a2072622792c0b8), // which takes the channel and the message it is given
     (0x3bdb2d0, 0x3bdb600, 0x42961e301a93dd17), // the items' element ids
     (0x3c271b4, 0x3c27380, 0x8adfa31977fc3c74), // Apps: keeps `Props::apps`
     (0x7747f0, 0x774880, 0x4f440e9240d17b97), // the short menu's items: Pin, with its handler
@@ -280,9 +276,6 @@ unsafe fn widen(d: &Discord, asked: &Asked) -> Result<(), &'static str> {
     let said: Value = serde_json::from_str(&text).map_err(|_| "the message can't be read")?;
     let author = said["author"]["id"].as_str().and_then(|a| a.parse().ok()).ok_or("the message has no author")?;
     let result = Result_ { channel, id, author, me, private: in_server & 1 == 0 };
-    // Before the kept one: whether Discord has it itself.
-    *kept() = None;
-    let cached = crate::message_text::json(Some(me), Some(channel), id).is_some();
     *kept() = Some((channel, id, text));
 
     let handle = d.f::<unsafe extern "C-unwind" fn(u64, u8) -> Handle>(PANE)(d.f::<unsafe extern "C-unwind" fn(u64) -> u64>(PANES)(workspace), MAIN);
@@ -293,7 +286,7 @@ unsafe fn widen(d: &Discord, asked: &Asked) -> Result<(), &'static str> {
 
     let act = |f: Act| Fate::Click(f);
     let copy_text = said["content"].as_str().filter(|t| !t.is_empty()).map(str::to_string);
-    let fates = |id: Option<&str>| match fate(id, loaded, chat.is_some(), cached) {
+    let fates = |id: Option<&str>| match fate(id, loaded, chat.is_some()) {
         What::Keep => Fate::Keep,
         What::Out => Fate::Out,
         What::As(vtable) => Fate::As(d.base + vtable),
@@ -302,8 +295,8 @@ unsafe fn widen(d: &Discord, asked: &Asked) -> Result<(), &'static str> {
             Some(text) => { let text = text.clone(); act(Rc::new(move |_, _| crate::native::effects(vec![Effect::Copy(text.clone())]))) }
             None => Fate::Out,
         },
-        What::InChat(which) => match chat {
-            Some(chat) => act(Rc::new(move |window, app| say("click", unsafe { in_chat(window, app, &chat, &result, which) }))),
+        What::Bookmark => match chat {
+            Some(chat) => act(Rc::new(move |window, app| say("bookmark", unsafe { bookmark(window, app, &chat, &result) }))),
             None => Fate::Out,
         },
     };
@@ -380,13 +373,11 @@ unsafe fn given(alloc: unsafe extern "C-unwind" fn(usize, usize) -> *mut u8, tex
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum InChat { Bookmark, Thread }
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum What { Keep, Out, As(u64), Reply, CopyText, InChat(InChat) }
+enum What { Keep, Out, As(u64), Reply, CopyText, Bookmark }
 
 /// What becomes of the full menu's item with this element id. `loaded`: the open chat has the
-/// message; `chat`: some channel is open; `cached`: Discord's cache has it.
-fn fate(id: Option<&str>, loaded: bool, chat: bool, cached: bool) -> What {
+/// message; `chat`: some channel is open.
+fn fate(id: Option<&str>, loaded: bool, chat: bool) -> What {
     if loaded { return What::Keep; }
     match id {
         Some("pin") => What::As(PIN),
@@ -396,10 +387,7 @@ fn fate(id: Option<&str>, loaded: bool, chat: bool, cached: bool) -> What {
         Some("copy-id") => What::As(COPY_ID),
         Some("reply") => What::Reply,
         Some("copy-text") => What::CopyText,
-        Some("bookmark") if chat => What::InChat(InChat::Bookmark),
-        Some("thread") if chat => What::InChat(InChat::Thread),
-        // Names the channel and the message, and looks the message up in the cache.
-        Some("report") if cached => What::Keep,
+        Some("bookmark") if chat => What::Bookmark,
         // What was clicked or selected, not the message.
         Some("search-google" | "copy-native-link" | "open-native-link" | "copy-native-contact" | "native-send-sms") => What::Keep,
         None | Some("add-reaction" | "reactions" | "edit" | "forward" | "bookmark" | "thread" | "translate" | "revert-translation" | "guild-official-set"
@@ -427,35 +415,26 @@ unsafe fn start_reply(app: u64, r: &Result_, chat: Option<&Waiting>) -> Result<(
     crate::forget::with_client(r.me, r.channel, |client| unsafe { d.f::<unsafe extern "C-unwind" fn(*const u64, u64, *const Reply)>(KEEP_REPLY)(client, r.channel, &reply) }).ok_or("the account can't be read")
 }
 
-/// What the message action does for `which`, but for the result's own channel.
+/// What the message action does for Bookmark, but with the result's own channel.
 ///
 /// # Safety
 /// As [`start_reply`], with gpui's window.
-unsafe fn in_chat(window: u64, app: u64, chat: &Waiting, r: &Result_, which: InChat) -> Result<(), &'static str> {
+unsafe fn bookmark(window: u64, app: u64, chat: &Waiting, r: &Result_) -> Result<(), &'static str> {
     static HERE: Location = Location::of(b"vinny/full_search_context.rs\0");
     let d = DISCORD.get().ok_or("Discord isn't known")?;
     if crate::gateway::screen_account() != Some(r.me) { return Err("the window shows another account now"); }
     let already = crate::forget::with_client(r.me, r.channel, |client| {
         let cache = crate::cached_messages::cache_of(client as u64)?;
-        // SAFETY: from a click, nobody has the lock; both only read.
+        // SAFETY: from a click, nobody has the lock; it only reads.
         unsafe {
             let locked = Locked::new(d.f::<Lock>(LOCK), d.f::<Unlock>(UNLOCK), cache, &HERE);
-            Some(match which {
-                InChat::Bookmark => d.f::<unsafe extern "C-unwind" fn(u64, u64) -> bool>(BOOKMARKED)(locked.cache() + SAVED, r.id),
-                InChat::Thread => d.f::<unsafe extern "C-unwind" fn(u64, *const u64) -> bool>(HAS_THREAD)(locked.cache() + CHANNELS, &r.id),
-            })
+            Some(d.f::<unsafe extern "C-unwind" fn(u64, u64) -> bool>(BOOKMARKED)(locked.cache(), r.id))
         }
     }).flatten().ok_or("Discord's cache can't be read")?;
     question::with_pane(app, chat, &mut |pane, cx| {
         let place = [pane, window, cx.as_ptr() as u64];
         // SAFETY: the pane is leased and `cx` is its Context, as the message action has them.
-        unsafe {
-            match (which, already) {
-                (InChat::Bookmark, already) => d.f::<unsafe extern "C-unwind" fn(*const [u64; 3], u64, u64, bool)>(BOOKMARK)(&place, r.channel, r.id, already),
-                (InChat::Thread, true) => d.f::<unsafe extern "C-unwind" fn(*const [u64; 3], u64)>(OPEN_THREAD)(&place, r.id),
-                (InChat::Thread, false) => d.f::<unsafe extern "C-unwind" fn(*const [u64; 3], u64, u64, *const u8, usize)>(NEW_THREAD)(&place, r.channel, r.id, b"Message".as_ptr(), 7),
-            }
-        }
+        unsafe { d.f::<unsafe extern "C-unwind" fn(*const [u64; 3], u64, u64, bool)>(BOOKMARK)(&place, r.channel, r.id, already) }
     })
 }
 
@@ -483,13 +462,12 @@ mod tests {
 
     #[test]
     fn a_loaded_result_has_the_whole_menu_and_another_only_what_works() {
-        for id in [None, Some("edit"), Some("apps"), Some("pin"), Some("vc-view-message-raw")] { assert_eq!(fate(id, true, true, true), What::Keep); }
-        assert_eq!(fate(Some("pin"), false, true, false), What::As(PIN));
-        assert_eq!(fate(Some("delete"), false, false, false), What::As(DELETE));
-        for id in [None, Some("edit"), Some("forward"), Some("add-reaction"), Some("share-link")] { assert_eq!(fate(id, false, true, true), What::Out); }
-        assert_eq!((fate(Some("thread"), false, true, false), fate(Some("thread"), false, false, false)), (What::InChat(InChat::Thread), What::Out));
-        assert_eq!((fate(Some("report"), false, true, true), fate(Some("report"), false, true, false)), (What::Keep, What::Out));
-        for id in ["vinny-menu-3", "vc-view-message-raw", "unsuppress-embeds", "search-google"] { assert_eq!(fate(Some(id), false, false, false), What::Keep); }
+        for id in [None, Some("edit"), Some("apps"), Some("pin"), Some("vc-view-message-raw")] { assert_eq!(fate(id, true, true), What::Keep); }
+        assert_eq!(fate(Some("pin"), false, true), What::As(PIN));
+        assert_eq!(fate(Some("delete"), false, false), What::As(DELETE));
+        for id in [None, Some("edit"), Some("forward"), Some("add-reaction"), Some("share-link"), Some("thread"), Some("report")] { assert_eq!(fate(id, false, true), What::Out); }
+        assert_eq!((fate(Some("bookmark"), false, true), fate(Some("bookmark"), false, false)), (What::Bookmark, What::Out));
+        for id in ["vinny-menu-3", "vc-view-message-raw", "unsuppress-embeds", "search-google"] { assert_eq!(fate(Some(id), false, false), What::Keep); }
     }
 
     #[test]
