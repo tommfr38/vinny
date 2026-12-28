@@ -52,6 +52,7 @@ pub mod hide_media;
 pub mod image_link;
 pub mod image_filename;
 pub mod image_zoom;
+pub mod fix_images_quality;
 pub mod read_all_notifications;
 pub mod relationship_notifier;
 pub mod replace_google_search;
@@ -107,6 +108,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(voice_download::VoiceDownload),
         Box::new(image_link::ImageLink),
         Box::new(image_filename::ImageFilename),
+        Box::new(fix_images_quality::FixImagesQuality),
         Box::new(direct_file_download::DirectFileDownload),
         Box::new(copy_file_contents::CopyFileContents),
         Box::new(account_age::AccountAge),
