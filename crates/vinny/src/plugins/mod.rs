@@ -50,6 +50,7 @@ pub mod relationship_notifier;
 pub mod replace_google_search;
 pub mod reverse_image_search;
 pub mod review_db;
+pub mod secret_ringtone;
 pub mod send_timestamps;
 pub mod server_info;
 pub mod server_list_indicators;
@@ -173,6 +174,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(view_raw::ViewRaw),
         Box::new(view_icons::ViewIcons),
         Box::new(who_reacted::WhoReacted),
+        Box::new(secret_ringtone::SecretRingTone),
     ];
     plugins.extend(tweaks::all().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));
     plugins.extend(tweaks::sets().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));

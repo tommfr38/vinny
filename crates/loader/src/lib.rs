@@ -54,6 +54,7 @@ mod irc_colors;
 mod timeout_left;
 mod quick_reactions;
 mod sound_volume;
+mod secret_ringtone;
 mod stream_preview;
 mod relative_time;
 mod status_shapes;
@@ -874,6 +875,10 @@ fn install_hooks() {
     match better_upload_button::install(&m, slide) {
         Ok(()) => log("hooked the message box's \"+\": BetterUploadButton can change its clicks"),
         Err(e) => log(&format!("BetterUploadButton does nothing: {e}")),
+    }
+    match secret_ringtone::install(&m, slide) {
+        Ok(()) => log("found where Discord picks the ringtone: SecretRingToneEnabler can choose the secret ones"),
+        Err(e) => log(&format!("SecretRingToneEnabler does nothing: {e}")),
     }
     match no_masked_url_paste::install(&m, slide) {
         Ok(()) => log("hooked the message box's paste: NoMaskedUrlPaste can keep links plain"),
