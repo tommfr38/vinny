@@ -56,4 +56,8 @@ The second account's view of your profile is what counts; your own profile shows
 14. Plugin off while something is hidden: it comes back in both within a few seconds.
 15. Resize the settings window: the row's name is cut off, the eye stays whole.
 
-## Seen on screen: not yet.
+## Seen on screen, 2026-12-28/29
+
+Each of the five switches hides only its own kind; importing CustomRPC's id, and "already added" the second time; Whitelist shows it although "Ignore Playing" is on; Blacklist hides it; the eye on a registered game hides it, stays pressed over a restart, and shows the game again when pressed once more.
+
+Not seen: real music from Spotify (12). The kinds were made with CustomRPC.

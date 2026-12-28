@@ -51,4 +51,6 @@ Send a large photo and an animated GIF file in the test server, and pick a GIF f
 12. A linked picture from another site (embed): a lens.
 13. Plugin off: a click on the picture zooms as before, and the menu's group is gone.
 
-Seen on screen 2026-12-28: the lens on a still picture, following the mouse, zoom by the wheel and saved, size with shift (the flag set by the debugger), Square Lens in the menu. A GIF file's lens stood still and a Tenor GIF had none; both changed since, not seen again yet.
+Seen on screen 2026-12-28: the lens on a still picture, following the mouse, zoom by the wheel and saved, size with shift (the flag set by the debugger), Square Lens in the menu. A GIF file's lens stood still and a Tenor GIF had none; both fixed and seen again, moving (2026-12-29).
+
+Not seen: "Invert Scroll" off, Escape while holding, the viewer's zoom button and arrows, a video, an embed's picture, and Discord's zoom at 125%.

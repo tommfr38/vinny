@@ -64,4 +64,6 @@ They are called on the UI thread, with the window idle, and only while gpui stil
 
 ## Seen on screen
 
-Not yet.
+2026-12-28/29: the button, the window playing on above Discord, moving and closing it, loop on and off, and the plugin switched off while it is open.
+
+Not seen: above other apps in full screen, quitting Discord with it open (8), and a video never played before (9).

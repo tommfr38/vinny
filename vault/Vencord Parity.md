@@ -2,7 +2,7 @@
 
 Every one of Vencord's 168 plugins (from github.com/Vendicated/Vencord `src/plugins`, Dec 2026) and where it stands in Vinny.
 
-> **As of 2026-12-28:** 118 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 119th plugin, AccountAge, isn't Vencord's; it runs too.)
+> **As of 2026-12-29:** 127 ported, all of them run on Vinny's own hooks. `vinny plugins` lists them; how they reach Discord: [[Handoff Plugins]]. (Vinny's 128th plugin, AccountAge, isn't Vencord's; it runs too.)
 
 ## Feature audit: the plugins on Vinny's own hooks (2026-12-18)
 
@@ -51,8 +51,8 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | Status | Count | Meaning |
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
-| ✅ Vinny | 118 | ported, in Vinny. All run |
-| 🔒 Blocked | 33 | needs a hook Vinny doesn't have yet |
+| ✅ Vinny | 127 | ported, in Vinny. All run |
+| 🔒 Blocked | 24 | needs a hook Vinny doesn't have yet |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -77,7 +77,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | betterSessions | ✅ Vinny | Check for new sessions in the background, and display notifications when they are detected | Discord's real login list, read when Discord fetches it (opening User Settings), seen list kept per account; `checkInterval` and the Devices page are missing (see the audit above) |
 | betterSettings | 🔒 Blocked | Disable the crossfade animation | needs a hook Vinny doesn't have yet |
 | betterUploadButton | ✅ Vinny | Upload with a single click, open menu with right click | ported, runs ([[Research/BetterUploadButton]]) |
-| betterYoutubeEmbeds | 🔒 Blocked | Restore videos blocked from displaying in Discord, for example by UMG | needs a hook Vinny doesn't have yet |
+| betterYoutubeEmbeds | ✅ Vinny | Restore videos blocked from displaying in Discord, for example by UMG | seen on screen 2026-12-29: [[Research/BetterYouTubeEmbeds]] |
 | biggerStreamPreview | ✅ Vinny | This plugin allows you to enlarge stream previews | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
 | blurNsfw | ✅ Vinny | Blur Amount (in pixels) | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
 | callTimer | ✅ Vinny | The timer format. This can be any valid moment.js format | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
@@ -102,27 +102,27 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | dontRoundMyTimestamps | ✅ Vinny | Always rounds relative timestamps down, so 7.6y becomes 7y instead of 8y | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
 | editUsers | 🔒 Blocked | Customize how users appear in your Discord client. | needs a hook Vinny doesn't have yet |
 | experiments | 🔒 Blocked | Enable Access to Experiments & other dev-only features in Discord! | Sunbird unlocks staff features itself (locator `locate::staff`) but gives plugins no switch for it; no tweak id found |
-| expressionManager | 🔒 Blocked | Clone Emotes & Stickers. Adds context menu options to quickly clone, edit, or delete them. | needs a hook Vinny doesn't have yet |
+| expressionManager | ✅ Vinny | Clone Emotes & Stickers. Adds context menu options to quickly clone, edit, or delete them. | seen on screen 2026-12-29: [[Research/ExpressionManager]] |
 | f8break | ⛔ N/A | Pause the client when you press F8 with DevTools (+ breakpoints) open. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | fakeNitro | ✅ Vinny | Allows sending fake emojis and stickers (also bypasses missing permission to use custom emojis and stickers) | emoji work natively (sends and edits), and since 2026-12-18 Discord's picker, edit-box picker, autocomplete and typed `:name:` offer emoji you can't use (Vencord's two patches on Discord's emoji checks, `emoji_unlock.rs`), seen with Nitro simulated off; reactions, the status picker and the poll picker stay locked. Like Vencord, switching FakeNitro or its bypass needs a restart. Phoenix's poll picker leaves its "what for" unset (so Discord asks as for chat); with the bypass on, Vinny sets it to POLLS as the web client asks, so it stays locked as in Vencord. The Forward dialog's message box picker is lifted (it asks as chat) but its text skips the send hook, so a picked emoji isn't made a link; Vencord's pre-send listener also misses the forward dialog, so it most likely does the same ([[Log/2026-12-18]]). Vencord's `fork_and_knife` patch (keep the voice-channel effect picker locked) has nothing to act on: Phoenix can't send voice-channel effects (no endpoint in the binary, no button in calls) ([[Log/2026-12-18]], [[Research/FakeNitro Picker UI]]). Since 2026-12-18 the **sticker bypass** too (`enableStickerBypass`, `stickerSize`): Discord's sticker picker offers every sticker (Vencord's two patches), a sticker you can't send goes as a link to its picture (Vencord's rule, first sticker only), and an animated (APNG) one as a GIF file made byte for byte as gifenc makes it, sent with the text in one message through Discord's own files route. Seen on screen with only FakeNitro on, each bypass on its own, and FakeNitro off ([[Log/2026-12-18]]). A sticker picked from an empty box goes at once, as in Vencord (since 2026-12-18 afternoon: Vinny does Discord's own Enter right after the pick). Differences: an animated sticker picked before its GIF is made waits above the box for Enter (Vencord waits for the GIF and sends), and Enter before it is ready holds the message; a sticker from the autocomplete suggestions still waits for Enter; the GIF's pixels are Vinny's compositing, not Chromium's canvas; stickers sent from forum posts, new threads or drag and drop aren't changed; "your own server's sticker" is the destination channel's server (Vencord: the server selected); the picture is fetched with Vinny's own HTTP client; `stickerSize` waits for a restart (Vencord reads it each send); the message's emoji-uses list is dropped when it becomes one with files; no real animated server sticker was at hand (seen with a research switch: 160 and 64 px, DM and server, one Enter and held). Since 2026-12-18 the two **"Hold on!" dialogs** (embed links, for sends and edits, with "Don't show again" saved at once; attach files, Cancel + OK), drawn by Vinny over the window with Discord's buttons; Send Anyway sends through Discord's own submit or save. Seen only through a research switch (no allowed channel lacks either permission). Differences: fixed card colours, the checkbox on its own row, no Escape or Enter, no focus trap, an at-once sticker shows above the box while asked ([[Research/FakeNitro Hold On]]). Since 2026-12-18 night **`transformEmojis`** and **`transformCompoundSentence`**: an emoji link is drawn as the emoji, its picture hidden, in the chat, search and reply quotes, with Vencord's rules ([[Research/FakeNitro Transform]]). Since 2026-12-19 **`transformStickers`**: a sticker link is drawn as the sticker, and someone else's GIF sticker of a sticker the store knows is drawn as that sticker, the GIF hidden. Your own GIF stickers stay GIFs, and GIF stickers stay GIFs until the sticker picker has opened once (see the research note); a pasted link to a GIF sticker is unit-tested only. Not looked at: search, pins and reply quotes of a sticker link. Not ported, on purpose (owner 2026-12-20): stream quality (Anthropic's safeguards stopped the work; it unlocks a paid feature) and Nitro client themes (Vinny's own themes cover it). Full list: [[Research/FakeNitro Picker Vencord]] section 5, [[Research/FakeNitro Stickers Vencord]] |
 | fakeProfileThemes | ✅ Vinny | Default color source if both are present | ported, runs ([[Research/FakeProfileThemes]]) |
 | favEmojiFirst | ✅ Vinny | Puts your favorite emoji first in the emoji autocomplete. | as FavoriteEmojiFirst ([[Research/Emoji Autocomplete]]) |
 | fixCodeblockGap | ⛔ N/A | Removes the gap between codeblocks and text below it | Phoenix has no such gap: it drops the line break after a code block itself (code and screen, 2026-12-24, [[Research/Easy Ports - Chat]]) |
-| fixImagesQuality | 🔒 Blocked | Also load the original image in Chat. WARNING: Read the caveats above | needs a hook Vinny doesn't have yet |
+| fixImagesQuality | ✅ Vinny | Also load the original image in Chat. WARNING: Read the caveats above | seen on screen 2026-12-29: [[Research/FixImagesQuality]] |
 | fixSpotifyEmbeds | 🔒 Blocked | The volume % to set for spotify embeds. Anything above 10% is veeeery loud | needs a hook Vinny doesn't have yet |
 | forceOwnerCrown | ✅ Vinny | Force the owner crown next to usernames even if the server is large. | ported, runs ([[Research/Name Plugins]]) |
 | friendInvites | ✅ Vinny | Create and manage friend invite links via slash commands (/create friend invite, /view fri | ported, runs ([[Research/Command Plugins]]) |
-| fullSearchContext | 🔒 Blocked | Makes the message context menu in message search results have all options you'd expect | needs a hook Vinny doesn't have yet |
+| fullSearchContext | ✅ Vinny | Makes the message context menu in message search results have all options you'd expect | seen on screen 2026-12-29: [[Research/FullSearchContext]] |
 | gameActivityToggle | ✅ Vinny | Button next to mute that turns activity sharing on and off | ported |
 | gifPaste | ✅ Vinny | Makes picking a gif in the gif picker insert a link into the chatbox instead of instantly  | ported, runs ([[Research/Message Plugins]]) |
 | gifProviderSwitcher | ✅ Vinny | The provider to use. You can also change this directly in the GIF picker | ported, runs ([[Research/GIF Plugins - Provider]]) |
 | greetStickerPicker | 🔒 Blocked | Choose the greet mode | needs a hook Vinny doesn't have yet |
 | hideAttachments | ✅ Vinny | Hide attachments and embeds for individual messages via hover button | runs since 2026-12-27: named HideMedia, as in Vencord's list; a hover button hides one message's media, also inside a forward ([[Research/Hide Media]]) |
-| ignoreActivities | 🔒 Blocked | Change the mode of the filter list | needs a hook Vinny doesn't have yet |
+| ignoreActivities | ✅ Vinny | Change the mode of the filter list | seen on screen 2026-12-29: [[Research/IgnoreActivities]] |
 | iLoveSpam | ✅ Vinny | Do not hide messages from 'likely spammers' | the chat's rows and the question before a jump; notifications and the Members page are left alone ([[Research/ILoveSpam]]) |
 | imageFilename | ✅ Vinny | Show the full URL of the image instead of just the file name. Always enabled for GIFs beca | attachments, linked pictures, GIFs; not galleries in rich embeds ([[Research/ImageFilename]]) |
 | imageLink | ✅ Vinny | Never hide image links in messages, even if it's the only content | all ([[Research/ImageLink]]) |
-| imageZoom | 🔒 Blocked | Whether to save zoom and lens size values | needs a hook Vinny doesn't have yet |
+| imageZoom | ✅ Vinny | Whether to save zoom and lens size values | seen on screen 2026-12-29: [[Research/ImageZoom]] |
 | implicitRelationships | 🔒 Blocked | Whether to sort implicit relationships by their affinity to you. | needs a hook Vinny doesn't have yet |
 | ircColors | ✅ Vinny | Lightness, in %. Change if the colors are too light or too dark | all six settings ([[Research/IrcColors]]) |
 | jumpToTop | ✅ Vinny | Adds a button to jump to the first message in a channel | runs since 2026-12-27: an arrow in the channel header ([[Research/Idle Counter Preview Jump]]) |
@@ -163,7 +163,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | permissionFreeWill | 🔒 Blocked | Disables the client-side restrictions for channel permission management. | needs a hook Vinny doesn't have yet |
 | permissionsViewer | ✅ Vinny | The sort method used for defining which role grants an user a certain permission | ported, runs ([[Research/Profile and Server Plugins]]) |
 | petpet | ✅ Vinny | Adds a /petpet slash command to create headpet gifs from any image | all six options ([[Research/Petpet]]) |
-| pictureInPicture | 🔒 Blocked | Whether to make the PiP video loop or not | needs a hook Vinny doesn't have yet |
+| pictureInPicture | ✅ Vinny | Whether to make the PiP video loop or not | seen on screen 2026-12-29: [[Research/PictureInPicture]] |
 | pinDms | ✅ Vinny | Allows you to pin private channels to the top of your DM list | works natively since 2026-12-24, seen on screen; differences in [[Research/Pin DMs]] |
 | plainFolderIcon | ✅ Vinny | Dont show the small guild icons in folders | works natively, no restart needed; a folder without a colour keeps Discord's neutral tile ([[Research/Folder Icon]]) |
 | platformIndicators | ✅ Vinny | In the member list | ported, runs ([[Research/Name Plugins]]) |
@@ -187,13 +187,13 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | showAllMessageButtons | ✅ Vinny | Always show all message buttons no matter if you are holding the shift key or not. | works natively since 2026-12-24, seen on screen ([[Research/Easy Ports]]) |
 | showConnections | ✅ Vinny | Icon size (px) | ported, runs ([[Research/Profile and Server Plugins]]) |
 | showHiddenChannels | ✅ Vinny | List channels you can't view, without names (Discord doesn't send them) | works on Vinny's own hooks since 2026-12-24 ([[Research/Show Hidden Channels]]) |
-| showHiddenThings | 🔒 Blocked | Displays various hidden & moderator-only things regardless of permissions. | needs a hook Vinny doesn't have yet |
+| showHiddenThings | ✅ Vinny | Displays various hidden & moderator-only things regardless of permissions. | seen on screen 2026-12-29: [[Research/ShowHiddenThings]] |
 | showMeYourName | ✅ Vinny | How to display usernames and nicks | ported, runs ([[Research/Name Plugins]]) |
 | showTimeoutDuration | ✅ Vinny | How to display the timeout duration | ported, runs ([[Research/Name Plugins]]) |
 | silentMessageToggle | ✅ Vinny | Whether to persist the state of the silent message toggle when changing channels | ported, runs ([[Research/Message Plugins]]) |
 | silentTyping | ✅ Vinny | Hide that you are typing | works natively (`ops.typing`); message bar keyboard button switches "Is enabled" |
 | sortFriendRequests | ✅ Vinny | Show dates on friend requests | ported without "Show dates", runs ([[Research/SortFriendRequests]]) |
-| spotifyControls | 🔒 Blocked | Show controls on hover | needs a hook Vinny doesn't have yet |
+| spotifyControls | 🔒 Blocked | Show controls on hover | ported, taken out again untested: [[Research/SpotifyControls]] |
 | spotifyCrack | 🔒 Blocked | Disable Spotify auto-pause | needs a hook Vinny doesn't have yet |
 | spotifyShareCommands | ✅ Vinny | Share your current Spotify track, album or artist via slash command (/track, /album, /arti | ported, runs ([[Research/Command Plugins]]) |
 | startupTimings | ⛔ N/A | Adds Startup Timings to the Settings menu | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
@@ -219,7 +219,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | viewIcons | ✅ Vinny | Choose the image format to use for non-animated images. Animated images will always use .w | works on Vinny's own hooks since 2026-12-25, seen on screen; differences: [[Research/Menu Plugins - Icons]] |
 | viewRaw | ✅ Vinny | Change the button to view the raw content/data of any message. | works on Vinny's own hooks since 2026-12-25, seen on screen; Discord's own key names, only what is loaded; [[Research/Menu Plugins - Raw]] |
 | voiceDownload | ✅ Vinny | Adds a download to voice messages. (Opens a new browser tab) | icon beside the player ([[Research/VoiceDownload]]) |
-| voiceMessages | 🔒 Blocked | Allows you to send voice messages like on mobile. To do so, right click the upload button  | needs a hook Vinny doesn't have yet |
+| voiceMessages | ✅ Vinny | Allows you to send voice messages like on mobile. To do so, right click the upload button  | seen on screen 2026-12-29: [[Research/VoiceMessages]] |
 | volumeBooster | ✅ Vinny | Volume Multiplier | ported, runs ([[Research/VolumeBooster]]) |
 | webContextMenus | ⛔ N/A | Add back the Discord context menus for images, links and the chat input bar | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | webKeybinds | ⛔ N/A | Show the back/forward navigation buttons in the title bar. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |

@@ -50,4 +50,6 @@ First the probe `voicemessages_menu.py`: attach, open the "+" menu of a chat onc
 12. Microphone refused in macOS's settings: "Failed to start recording", and nothing else happens.
 13. BetterUploadButton on as well: a right click on the "+" opens the menu with the line in it.
 
-Seen on screen: not yet.
+Seen on screen 2026-12-28/29: recording, playing, sending, a picked file, the preview, the window above a loaded YouTube player (its clicks stay in the window), and no line in the menu in a channel where the second account may not send voice messages.
+
+Not seen: macOS refusing the microphone (12), and whether the noise reduction (10) can be heard.

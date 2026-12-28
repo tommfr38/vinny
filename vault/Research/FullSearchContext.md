@@ -2,7 +2,7 @@
 
 Port of Vencord's `fullSearchContext` (Ven, Aria): a right-click on a message in the search results opens the full message menu. Discord stable 2.0.102170, arm64; offsets from vmaddr 0x100000000. [V] read in the code of the frozen build, [L] measured live, [G] a guess until seen. Code: `crates/loader/src/full_search_context.rs`, the merge in `menus.rs` (`replace`).
 
-**State: the menu, Reply on a loaded result, and Copy Text and Copy Message Link on another channel's work on screen. Two crashes (see below) are fixed; Bookmark has to be tried again.**
+**State: works on screen, for a loaded result and one elsewhere. Two crashes (see below) are fixed.**
 
 ## Where
 
@@ -26,28 +26,28 @@ Most of the full menu's clicks use the open chat's channel, and look the message
 
 ## Entries
 
-Labels in English; Discord translates them. "Loaded" and "Elsewhere" as above. All of it is [G] until tried.
+Labels in English; Discord translates them. "Loaded" and "Elsewhere" as above. [G] is not tried yet.
 
 | Entry | Works from search: loaded | Elsewhere | How to try it |
 | --- | --- | --- | --- |
 | Quick reactions, Add Reaction, View Reactions | yes [G] | no, left out | Click a quick reaction; it appears on that message |
 | Edit Message | yes [G] | no, left out | Your own message; the edit box opens on it in the chat |
-| Reply | yes [L] | yes [G], pending in the result's channel | Click it, open the result's channel, look for the reply bar |
+| Reply | yes [L] | yes [L], pending in the result's channel | Click it, open the result's channel, look for the reply bar |
 | Forward | yes [G] | no, left out | The forward window opens with that message |
 | Create Thread | yes [G] | no, left out | Test server; the thread starts from that message |
 | Copy Text | yes [G] | yes [L], the raw text | Paste into a note |
-| Pin / Unpin Message | yes [G] | yes [G], the short menu's own click | Test server; Discord asks as it does without Vinny |
-| Bookmark | yes [G] | yes [G] | The message is in the bookmarks after it |
+| Pin / Unpin Message | yes [G] | yes [L], the short menu's own click | Test server; Discord asks as it does without Vinny |
+| Bookmark | yes [G] | yes [L] | The message is in the bookmarks after it |
 | Reminder, Apps, Text to Speech, Publish, Share Link, Remove Reactions, End Poll Early | yes [G] | no, left out | Open the menu and look |
-| Mark Unread | yes [G] | yes [G], the short menu's own click | The channel gets its unread mark |
+| Mark Unread | yes [G] | yes [L], the short menu's own click | The channel gets its unread mark |
 | Copy Message Link | yes [G] | yes [L], the short menu's own click | Paste it into a note; it is that message's link |
-| Delete Message | yes [G] | yes [G], the short menu's own click | Test server, your own message; Discord asks as it does without Vinny |
+| Delete Message | yes [G] | yes [L], the short menu's own click | Test server, your own message; Discord asks as it does without Vinny |
 | Report Message | yes [G] | no, left out | The report window opens; close it |
 | Search with Google, link and address entries | yes [G] | yes [G] | Select text or right-click a link in a result |
 | Copy (selected text) | yes [G], the short menu's own | the same [G] | Select text in a result, right-click it |
-| Copy Message ID | yes [G] | yes [G], the short menu's own click | Developer mode; paste into a note |
-| Copy Author ID | yes [G], next to Copy Message ID | the same [G] | Developer mode; paste into a note |
-| Translate, View Raw | yes [G] | yes [G], from the kept JSON | Click; the text is that message's |
+| Copy Message ID | yes [G] | yes [L], the short menu's own click | Developer mode; paste into a note |
+| Copy Author ID | yes [G], next to Copy Message ID | the same [L] | Developer mode; paste into a note |
+| Translate, View Raw | yes [G] | yes [L], from the kept JSON | Click; the text is that message's |
 | Unsuppress Embeds | yes [G] | no: it needs the cached message | A message with hidden embeds |
 | Other entries of Vinny's plugins (MessageLogger and so on) | yes [G] | shown, act by message id [G] | Each appears once |
 
@@ -56,7 +56,7 @@ PinDMs adds entries to channel and user menus only, so it has none here.
 ## Differences from Vencord
 
 - Elsewhere, the entries marked "left out" are missing. In Vencord they work by channel id; in Phoenix they act on the open chat and would do nothing, or hit another channel.
-- Elsewhere, Reply waits in the result's channel, as Vencord's does. Whether the reply bar draws there for a message Discord hasn't loaded is a guess.
+- Elsewhere, Reply waits in the result's channel, as Vencord's does.
 - Elsewhere, Copy Text copies the message's raw text, not the text as drawn.
 - Elsewhere, Report is left out: Discord's (`+0x3c9031c`) looks the message up in the open chat's channel (`[pane+8]`) and would do nothing [V].
 - Elsewhere, Create Thread is left out: it opens a panel that belongs to the open chat (`+0x3be991c`, then two deferred steps). What that does with another channel's message is not known.
@@ -85,4 +85,4 @@ PinDMs adds entries to channel and user menus only, so it has none here.
 15. Switch the plugin off, right-click a result: Discord's short menu.
 16. Settings, Friends or another page without a chat open, then search if Discord offers it: the short menu, no crash.
 
-Seen on screen: 1, 2, 3, 5 and 6 on 2026-12-29. The rest: not yet.
+Seen on screen 2026-12-29: 1 to 8, 11 and 15. Pin and Delete (9, 10) asked about the right message and were cancelled there. Not seen: the ping switch in 4, 12, 13 (Discord was still indexing), 14 and 16.

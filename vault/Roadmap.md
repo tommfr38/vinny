@@ -131,6 +131,8 @@
   - [x] BetterRoleContext, BetterRoleDot, CopyFileContents, DirectFileDownload, ImageFilename, ImageLink, ValidReply, VoiceDownload ([[Research/BetterRoleContext]], [[Research/BetterRoleDot]], [[Research/CopyFileContents]], [[Research/DirectFileDownload]], [[Research/ImageFilename]], [[Research/ImageLink]], [[Research/ValidReply]], [[Research/VoiceDownload]]): built and seen on screen 2026-12-28, limits in each note
   - [x] AccountPanelServerProfile, BetterUploadButton, KeepCurrentChannel, NoMaskedUrlPaste, OnePingPerDM, OpenInApp, StreamerModeOnStream, SuperReactionTweaks (one note each in `Research/`): built and seen on screen 2026-12-28
   - [x] SortFriendRequests: seen on screen with made-up requests (2026-12-28, [[Research/SortFriendRequests]])
+  - [x] BetterYouTubeEmbeds, ExpressionManager, FixImagesQuality, FullSearchContext, IgnoreActivities, ImageZoom, PictureInPicture, ShowHiddenThings, VoiceMessages (one note each in `Research/`): built and seen on screen 2026-12-29, limits in each note
+  - [ ] SpotifyControls: written, taken out untested; needs Spotify playing ([[Research/SpotifyControls]])
   - [ ] SortFriendRequests: "Show dates"; whether Discord gives real sent requests a date
   - [x] VcNarrator: heard, tested by the owner (said 2026-12-28)
   - [x] AlwaysTrust: tested by the owner (said 2026-12-28)

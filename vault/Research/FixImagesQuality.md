@@ -61,4 +61,4 @@ Send `fiq_sharp.jpg`, `fiq_large.png` and `fiq_moving.gif` (scratchpad `t10/fiq`
 10. Memory: `footprint <pid>` after opening a channel with 20 pictures, off and on.
 11. Plugin off, channel opened again: as in 1.
 
-Seen on screen: not yet.
+Seen on screen 2026-12-28: pictures sharp with it on and as before with it off, one and several in a message, and the viewer opening on the right one. Not measured: memory (10).

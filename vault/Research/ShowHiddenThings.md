@@ -60,4 +60,8 @@ A = the account that owns the test server, B = the second account without rights
 11. The channel list on B has no new Members entry beyond what it had with the plugin off.
 12. On A, plugin on: Mod View on B shows the real audit log entries (the timeout from step 1).
 
-Seen on screen 2026-12-28, second account: the paused invites tooltip and badge (gone with the option off after a restart; switching live did nothing then, changed since and not seen again yet), and the Mod View entry coming and going live. The rest: not yet.
+Seen on screen 2026-12-28/29, both accounts: the timeout icon alone, with ShowTimeoutDuration, the duration alone and neither; it goes when the timeout ends. The paused invites line and badge, following the switch live (a tooltip already open keeps its text until the mouse comes back). Mod View for a member, yourself and a bot with the right role, an empty audit log without the rights and the real one with them, kick, ban and timeout greyed out, and the panel closing with the option.
+
+Different from step 7: a profile's "..." menu has no Mod View on Phoenix, not even for the server's owner. The entry is in the member's right-click menu.
+
+While a server with paused invites that you can't manage is on screen, it is looked up once a second, also with the plugin off.

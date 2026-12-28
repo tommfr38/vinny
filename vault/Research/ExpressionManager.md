@@ -54,4 +54,8 @@ One test server where you may manage expressions; both accounts can be in it. Pu
 18. CopyEmojiMarkdown off: these entries are still there, its own is gone. ExpressionManager off: only CopyEmojiMarkdown's; every menu as Discord's.
 19. Type in the popup: nothing reaches the chat box. After it closes, typing goes to the chat again.
 
-## Seen on screen: not yet.
+## Seen on screen, 2026-12-28/29
+
+Cloning an emoji and a sticker, editing both (a sticker with its description), deleting with the question and its cancel, copying and opening the link, a 312 KB photo shrunk to an emoji, the reaction's menu, both pickers' menus, every option on and off, with and without CopyEmojiMarkdown, the plugin off, nothing on Discord's own Wumpus sticker, only Clone for another server's emoji, and the keyboard back in the chat after the popup. Two faults only the screen showed, both fixed: a crash on cloning a sticker (fields in the wrong order) and sticker picker rows that did nothing.
+
+Not seen: a server with no free place (12) and Discord refusing (16).

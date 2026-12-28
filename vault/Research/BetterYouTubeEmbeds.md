@@ -65,4 +65,4 @@ Videos: (A) an ordinary video of a large channel that shows ads in a browser wit
 - A YouTube Short and a link with a start time (`&t=60`): play, the second from its minute.
 - A TikTok and a Spotify embed: play as without the plugin.
 
-Seen on screen, 2026-12-28: a blocked video says "Video unavailable" with the plugin off and plays with it on; each option alone does its own part. The clicks on windows over a player: not yet.
+Seen on screen, 2026-12-28: a blocked video says "Video unavailable" with the plugin off and plays with it on; each option alone does its own part. Clicks on Vinny's windows over a player stay in the window, and the player obeys afterwards (2026-12-29). No ad came up in any test, so the blocking itself was never seen.
