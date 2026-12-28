@@ -681,6 +681,9 @@ pub(crate) mod icons {
     pub const INFO: u16 = 0x7b;
     pub const SETTINGS: u16 = 0x22a;
     pub const SCREEN: u16 = 0x221;
+    /// `PlusMedium` and `Trash`.
+    pub const PLUS: u16 = 0x1fc;
+    pub const TRASH: u16 = 0x288;
 }
 
 /// The two closures behind the `Rc`s Discord holds: a line's click, a submenu's content.

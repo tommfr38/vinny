@@ -17,10 +17,10 @@ use vinny::core::HttpMethod;
 use vinny_hook::inline::safe_read;
 
 type Range = (u64, u64, u64);
-const SEND: Range = (0xce6b910, 0xce6b990, 0x7ede54cdc1a47217);
+pub(crate) const SEND: Range = (0xce6b910, 0xce6b990, 0x7ede54cdc1a47217);
 const POLL: Range = (0xcf74bd4, 0xcf74fec, 0xcecbae546b506205);
-const DROP_RESPONSE: Range = (0xce9f560, 0xce9f5e0, 0xb74a86d08f365d80);
-const DROP_OPTIONS: Range = (0xce9e908, 0xce9ecfc, 0x68c097dc9a415a42);
+pub(crate) const DROP_RESPONSE: Range = (0xce9f560, 0xce9f5e0, 0xb74a86d08f365d80);
+pub(crate) const DROP_OPTIONS: Range = (0xce9e908, 0xce9ecfc, 0x68c097dc9a415a42);
 /// The poll every request goes through (`http/src/response_cache.rs`); it spawns, so it runs
 /// inside the runtime. Probed.
 const REQUEST: Range = (0xcf1a32c, 0xcf1bca0, 0x219c3c573863c04a);
@@ -37,9 +37,9 @@ const MULTI_THREAD: u64 = 1;
 const POLLED: u64 = 0x448;
 pub(crate) const GUARDS: [Range; 10] = [SEND, POLL, DROP_RESPONSE, DROP_OPTIONS, REQUEST, CURRENT, ENTER, LEAVE, SET, RESET];
 /// In the client: the part that makes requests.
-const CLIENT_HTTP: u64 = 0x7d0;
-const PENDING: u64 = -2i64 as u64;
-const DONE: u64 = -1i64 as u64;
+pub(crate) const CLIENT_HTTP: u64 = 0x7d0;
+pub(crate) const PENDING: u64 = -2i64 as u64;
+pub(crate) const DONE: u64 = -1i64 as u64;
 
 static BASE: AtomicU64 = AtomicU64::new(0);
 /// `[flavor, Arc]` of Discord's runtime; the clone is never dropped.
@@ -95,9 +95,9 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct Boxed { data: *mut c_void, vtable: *const Vtable }
+pub(crate) struct Boxed { pub(crate) data: *mut c_void, pub(crate) vtable: *const Vtable }
 #[repr(C)]
-struct Vtable { drop: Option<unsafe extern "C-unwind" fn(*mut c_void)>, size: usize, align: usize, poll: unsafe extern "C-unwind" fn(*mut c_void, *mut Context<'_>) -> [u64; 15] }
+pub(crate) struct Vtable { pub(crate) drop: Option<unsafe extern "C-unwind" fn(*mut c_void)>, pub(crate) size: usize, align: usize, pub(crate) poll: unsafe extern "C-unwind" fn(*mut c_void, *mut Context<'_>) -> [u64; 15] }
 
 /// Discord's `http::Method` in the request (read off its match at +0xcf1aba0).
 fn method(m: HttpMethod) -> u8 {
@@ -105,7 +105,7 @@ fn method(m: HttpMethod) -> u8 {
 }
 
 /// The options Discord's routes build when they set none, as `/checkpoint` does (+0xcf1d204).
-fn options() -> Box<[u64; 88]> {
+pub(crate) fn options() -> Box<[u64; 88]> {
     let mut o = Box::new([0u64; 88]);
     let word = |o: &mut [u64; 88], at: usize, v: u64| o[at / 8] = v;
     word(&mut o, 0, 2);
@@ -117,7 +117,7 @@ fn options() -> Box<[u64; 88]> {
 }
 
 /// The request struct [`SEND`] boxes. `path` and `options` must outlive the future.
-fn request(m: HttpMethod, path: &'static str, http: u64, options: &[u64; 88]) -> [u64; 11] {
+pub(crate) fn request(m: HttpMethod, path: &str, http: u64, options: &[u64; 88]) -> [u64; 11] {
     let tag = u64::from(method(m)) * 0x0101_0101_0101_0101;
     [0, 0, path.as_ptr() as u64, path.len() as u64, 0, http, options.as_ptr() as u64, tag, 0, 0, 0]
 }
