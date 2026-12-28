@@ -49,6 +49,7 @@ pub mod quick_mention;
 pub mod hide_media;
 pub mod image_link;
 pub mod image_filename;
+pub mod image_zoom;
 pub mod read_all_notifications;
 pub mod relationship_notifier;
 pub mod replace_google_search;
@@ -189,6 +190,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(secret_ringtone::SecretRingTone),
         Box::new(better_gif_alt_text::BetterGifAltText),
         Box::new(message_link_embeds::MessageLinkEmbeds),
+        Box::new(image_zoom::ImageZoom),
     ];
     plugins.extend(tweaks::all().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));
     plugins.extend(tweaks::sets().into_iter().map(|t| Box::new(t) as Box<dyn Plugin>));

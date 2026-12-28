@@ -931,6 +931,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::user_voice_show::owns(*data) { return crate::user_voice_show::clicked(*data, window, app); }
         if crate::dearrow::owns(*data) { return crate::dearrow::clicked(*data, app); }
         if crate::better_role_dot::owns(*data) { return crate::better_role_dot::clicked(*data, event); }
+        if crate::image_zoom::owns(*data) { return crate::image_zoom::pressed(event, hitbox); }
         crate::settings_page::clicked(*data, [event, window, app]);
     }
 }

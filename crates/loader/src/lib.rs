@@ -19,6 +19,7 @@ mod deleted_remove;
 mod direct_download;
 mod image_link;
 mod image_filename;
+mod image_zoom;
 mod copy_file_contents;
 mod voice_download;
 mod account;
@@ -680,6 +681,10 @@ fn install_hooks() {
             if let Err(e) = avatar_edit_menu::install(&m, slide) { log(&format!("ViewIcons: the profile editor's avatar menu stays as it is: {e}")); }
         }
         Err(e) => log(&format!("ViewIcons does nothing: {e}")),
+    }
+    match image_zoom::install(&m, slide) {
+        Ok(()) => log("hooked the media viewer's picture: ImageZoom can show its lens"),
+        Err(e) => log(&format!("ImageZoom does nothing: {e}")),
     }
     match emoji_menu::install(&m, slide) {
         Ok(()) => log("hooked the emoji pickers' menus: CopyEmojiMarkdown can add its item"),
