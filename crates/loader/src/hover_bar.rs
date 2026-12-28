@@ -332,6 +332,7 @@ unsafe fn with_buttons(props: *mut u8, theme: u64, scale: u64) -> u64 {
         let hide = crate::message_row::drawn_deleted(message);
         let mut s = subject(message);
         crate::valid_user::hovered(message, s.me);
+        crate::valid_reply::hovered(message, s.me);
         // Not read yet: none, so the buttons that don't need it are there at once.
         // The row is drawn again when the text is.
         s.text = crate::message_text::for_hover(&s);

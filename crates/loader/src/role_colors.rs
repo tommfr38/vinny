@@ -192,9 +192,11 @@ type Header = unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64, u64, u64
 #[allow(clippy::too_many_arguments)]
 unsafe extern "C-unwind" fn header(name: u64, len: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64, i: u64, j: u64, k: u64) -> u64 { unsafe {
     struct Done;
-    impl Drop for Done { fn drop(&mut self) { ROW.set(None) } }
+    impl Drop for Done { fn drop(&mut self) { ROW.set(None); crate::better_role_context::in_header(None) } }
     let _done = Done;
-    ROW.set(now().filter(|s| s.headers).and_then(|_| colour(Whose::Role(role(name, len)?))));
+    let role = role(name, len);
+    crate::better_role_context::in_header(role);
+    ROW.set(now().filter(|s| s.headers).and_then(|_| colour(Whose::Role(role?))));
     let was: Header = std::mem::transmute(HEADER_WAS.load(Ordering::Acquire) as usize);
     was(name, len, a, b, c, d, e, g, h, i, j, k)
 } }
@@ -208,7 +210,7 @@ fn role(name: u64, len: u64) -> Option<u64> {
 static HEADER_TEXT_WAS: AtomicU64 = AtomicU64::new(0);
 unsafe extern "C-unwind" fn header_text(node: u64, text: u64) -> u64 { unsafe {
     let was: unsafe extern "C-unwind" fn(u64, u64) -> u64 = std::mem::transmute(HEADER_TEXT_WAS.load(Ordering::Acquire) as usize);
-    coloured(was(node, text))
+    crate::better_role_context::header_text(coloured(was(node, text)))
 } }
 
 // ------------------------------------------------------------------ messages

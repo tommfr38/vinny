@@ -638,6 +638,8 @@ pub(crate) enum Line {
     Red(Rich),
     /// An item that opens `lines` beside it.
     Sub { id: &'static str, label: String, icon: Option<u16>, lines: Vec<Line> },
+    /// One of Discord's own items, as the closure makes it.
+    Made(std::rc::Rc<dyn Fn() -> [u64; ITEM / 8]>),
 }
 /// An item with an element id, and one of Discord's icons (by number).
 #[derive(Clone)]
@@ -662,6 +664,8 @@ pub(crate) enum Place {
     BeforeLastItem,
     /// `group.splice(i - 1, 0, item)`, `i` being where this item is in its group: before the one above it. The first of its group: before the group's last. Nowhere without it.
     OneBefore(&'static str),
+    /// Before this many of the menu's items (past the end: after them), with no separator.
+    At(usize),
 }
 
 /// Discord's icons these items use: `Link`, `Image`, `Copy`, `MagnifyingGlass`, `AngleBrackets`, the box with an arrow, `PrivacyAndSafety`, `CircleInformation` and `ScreenArrow`.
@@ -684,12 +688,21 @@ pub(crate) mod icons {
 
 unsafe extern "C" fn drop_act(at: *mut Act) { let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { std::ptr::drop_in_place(at) })); }
 unsafe extern "C" fn drop_lines(at: *mut Vec<Line>) { let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| unsafe { std::ptr::drop_in_place(at) })); }
+thread_local! {
+    static CLICKED_IN: std::cell::Cell<Option<(u64, u64)>> = const { std::cell::Cell::new(None) };
+}
+/// While a line's [`Act`] runs from an ordinary menu: the Workspace and its Context.
+pub(crate) fn clicked_in() -> Option<(u64, u64)> { CLICKED_IN.get() }
+
 /// A menu item's click handler: (closure, &mut Workspace, window, &mut Context), as "Leave Group"'s
 /// takes them: the Context starts with the App.
-unsafe extern "C-unwind" fn acted(act: *const Act, _: u64, window: u64, cx: *const u64) -> bool {
+unsafe extern "C-unwind" fn acted(act: *const Act, workspace: u64, window: u64, cx: *const u64) -> bool {
     // The menu, and this closure with it, can go while it runs.
     let (act, app) = unsafe { ((*act).clone(), *cx) };
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act(window, app))).is_ok()
+    CLICKED_IN.set(Some((workspace, cx as u64)));
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act(window, app))).is_ok();
+    CLICKED_IN.set(None);
+    done
 }
 /// The same for an item without a view: (closure, window, app).
 unsafe extern "C-unwind" fn acted_viewless(act: *const Act, window: u64, app: u64) {
@@ -734,6 +747,7 @@ unsafe fn line(f: &Fns, l: &Line) -> Option<Item> { unsafe {
     let string: unsafe extern "C-unwind" fn(*const u8, usize) -> [u64; 3] = std::mem::transmute(f.own.as_ref()?.string as usize);
     match l {
         Line::Separator => Some(separator()),
+        Line::Made(make) => Some(Item(make())),
         Line::Item(label, colour, act) => {
             let mut item = act_item(f, || string(label.as_ptr(), label.len()), act.clone())?;
             (item.0.as_mut_ptr() as *mut u8).add(0x20 + ENTRY_COLOUR).write(*colour as u8);
@@ -802,6 +816,7 @@ unsafe fn add_with(f: &Fns, out: u64, place: Place, lines: &[Line]) -> usize { u
             let start = (0..i).rev().find(|&n| is_sep(n)).map_or(0, |n| n + 1);
             (if i > start { i - 1 } else { group_end(i) - 1 }, false, false)
         }
+        Place::At(i) => (i.min(len), false, false),
         Place::InsteadOf(id) => { let (Some(i), Some(_)) = (find(id), f.drop_item) else { return 0 }; (i, false, false) }
     };
     let mut new: Vec<Item> = lines.iter().filter_map(|l| line(f, l)).collect();
@@ -1322,6 +1337,27 @@ pub(crate) unsafe fn open_user(user: u64, server: u64, event: u64, window: u64, 
     let at = position(event, window)[0];
     let none: &[Line] = &[];
     let mut o = Opening { workspace, cx, at: [f32::from_bits(at as u32), f32::from_bits((at >> 32) as u32)], key: "vinny-user-menu", lines: none, user: Some([user, server]), done: false };
+    run_opening(own, &mut o);
+    if o.done { ((app + PROPAGATE) as *mut u8).write(0); }
+    o.done
+}}
+
+/// A `SharedString` of `text`, for a [`Line::Made`] item. UI thread.
+pub(crate) fn label(text: &str) -> Option<[u64; 3]> {
+    let string = FNS.get()?.own.as_ref()?.string;
+    // SAFETY: Discord's function, checked by `install`.
+    Some(unsafe { std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*const u8, usize) -> [u64; 3]>(string as usize)(text.as_ptr(), text.len()) })
+}
+
+/// Opens a menu with `lines` at `at` in `window`.
+///
+/// # Safety
+/// From a press, on Discord's UI thread, outside any update, with its window and app.
+pub(crate) unsafe fn open_at(window: u64, app: u64, at: [f32; 2], key: &'static str, lines: &[Line]) -> bool { unsafe {
+    let (Some(own), Some(cx)) = (FNS.get().and_then(|f| f.own.as_ref()), crate::question::root_context(window, app)) else { return false };
+    if cx[3..] != crate::pin_dms::WORKSPACE { return false; }
+    let Some((workspace, _)) = crate::question::entity(app, cx[1]) else { return false };
+    let mut o = Opening { workspace, cx, at, key, lines, user: None, done: false };
     run_opening(own, &mut o);
     if o.done { ((app + PROPAGATE) as *mut u8).write(0); }
     o.done

@@ -90,12 +90,13 @@ unsafe fn icon(url: &str, app: u64) -> ui::Div {
 
 type Render = unsafe extern "C-unwind" fn(u64, u64, u64) -> Element;
 
-unsafe extern "C-unwind" fn render(view: u64, window: u64, app: u64) -> Element {
+unsafe extern "C-unwind" fn render(view: u64, window: u64, cx: u64) -> Element {
     let original: Render = std::mem::transmute(ORIGINAL.load(Ordering::Relaxed) as usize);
-    let player = original(view, window, app);
+    let player = original(view, window, cx);
     if !ON.load(Ordering::Relaxed) { return player; }
+    // `cx` is a Context: the App is its first word. Without that, drawing the icon crashed Discord.
     // Built before the player moves into the row, so a failure still leaves the player.
-    let Ok(Some(button)) = catch_unwind(AssertUnwindSafe(|| address(view).map(|url| icon(&url, app)))) else { return player };
+    let Ok(Some(button)) = catch_unwind(AssertUnwindSafe(|| address(view).map(|url| icon(&url, (cx as *const u64).read())))) else { return player };
     let mut line = ui::div();
     ui::style(&mut line).flex_row().center().gap(8.0);
     ui::add_element(&mut line, player);

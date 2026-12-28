@@ -162,9 +162,9 @@ unsafe fn add_listeners(interactivity: *mut u8, target: Target, listen: ListenFn
 
 /// gpui's `MouseDownEvent` and `MouseUpEvent`, as far as both are the same.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Event { x: f32, y: f32, count: u64, button: u8, ctrl: bool, shift: bool }
+pub(crate) struct Event { pub(crate) x: f32, pub(crate) y: f32, count: u64, pub(crate) button: u8, ctrl: bool, shift: bool }
 
-fn event(at: u64) -> Option<Event> {
+pub(crate) fn event(at: u64) -> Option<Event> {
     let b = safe_read(at, 0x18)?;
     let px = |i: usize| f32::from_le_bytes(b[i..i + 4].try_into().unwrap());
     Some(Event { x: px(0), y: px(4), count: u64::from_le_bytes(b[8..16].try_into().unwrap()), button: b[0x10], ctrl: b[0x11] == 1, shift: b[0x13] == 1 })

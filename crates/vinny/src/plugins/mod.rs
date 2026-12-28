@@ -70,6 +70,8 @@ pub mod typing_tweaks;
 pub mod unindent;
 pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
+pub mod better_role_context;
+pub mod valid_reply;
 pub mod valid_user;
 pub mod vc_narrator;
 pub mod view_raw;
@@ -110,6 +112,8 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(user_messages_pronouns::UserMessagesPronouns),
         Box::new(fake_nitro::FakeNitro),
         Box::new(valid_user::ValidUser),
+        Box::new(valid_reply::ValidReply),
+        Box::new(better_role_context::BetterRoleContext),
         Box::new(vc_narrator::VcNarrator),
         Box::new(dearrow::Dearrow),
         Box::new(blur_nsfw::BlurNsfw),

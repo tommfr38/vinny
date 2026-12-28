@@ -141,6 +141,8 @@ mod member_permissions;
 mod permissions_dialog;
 mod server_info;
 mod server_info_dialog;
+mod better_role_context;
+mod valid_reply;
 mod valid_user;
 mod review_api;
 mod review_auth;
@@ -834,6 +836,14 @@ fn install_hooks() {
     }
     role_colors::install(&m, slide);
     if let Err(e) = voice_download::install(&m, slide) { log(&format!("VoiceDownload: no icon on voice messages: {e}")); }
+    match better_role_context::install(&m, slide) {
+        Ok(()) => log("hooked roles' menus: BetterRoleContext can add to them"),
+        Err(e) => log(&format!("BetterRoleContext does nothing: {e}")),
+    }
+    match valid_reply::install(&m, slide) {
+        Ok(()) => log("hooked where a reply's original is looked up: ValidReply can fetch it"),
+        Err(e) => log(&format!("ValidReply does nothing: {e}")),
+    }
     match mention_avatars::install(&m, slide) {
         Ok(()) => log("hooked the pills of mentions: MentionAvatars can put pictures in them"),
         Err(e) => log(&format!("MentionAvatars: mentions stay as they are: {e}")),
