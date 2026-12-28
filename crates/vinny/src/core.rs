@@ -332,6 +332,8 @@ pub enum Outcome {
     Reply(String),
     /// Sent as a message.
     Send(String),
+    /// Make this GIF and add it to the message box.
+    Petpet(crate::plugins::petpet::Ask),
     /// Call Discord's API as you, then turn the response (status, body) into an outcome.
     Request { method: HttpMethod, path: String, body: Option<String>, then: Then },
 }
@@ -764,9 +766,9 @@ impl std::fmt::Debug for Translated {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ParamKind { Text, Integer, Number, Boolean, User, Channel, Role }
+pub enum ParamKind { Text, Integer, Number, Boolean, User, Channel, Role, Attachment }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Param { pub name: &'static str, pub description: &'static str, pub kind: ParamKind, pub required: bool }
 
 /// A message, as a message action sees it.

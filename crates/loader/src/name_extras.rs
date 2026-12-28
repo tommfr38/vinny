@@ -24,6 +24,8 @@ pub enum Look {
     Text { text: String, colour: Colour, size: f32 },
     /// SVG paths, each with its colour, drawn `width` x `height` px.
     Icon { view_box: [f32; 4], width: f32, height: f32, paths: Vec<(&'static str, Colour)> },
+    /// What `table`'s function draws for `number`, `width` x `height` px; it can react to the mouse.
+    Drawn { number: u64, width: f32, height: f32, table: &'static Table },
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Colour { Theme(&'static str), Rgb(u32) /* 0xRRGGBB */ }
@@ -54,9 +56,10 @@ pub const CHAT: &[(ChatSpot, ChatProvider)] = &[
     (ChatSpot::AfterTimestamp, crate::name_line::pronouns),
     (ChatSpot::Decorations, crate::platform_status::in_chat),
     (ChatSpot::Decorations, crate::account_age::in_chat),
+    (ChatSpot::Decorations, crate::user_voice_show::in_chat),
 ];
 /// The plugins with a line in [`CHAT`]: while none of them runs, name lines are left to Discord.
-pub const CHAT_PLUGINS: &[&str] = &["MessageLatency", "UserMessagesPronouns", "PlatformIndicators", "AccountAge"];
+pub const CHAT_PLUGINS: &[&str] = &["MessageLatency", "UserMessagesPronouns", "PlatformIndicators", "AccountAge", "UserVoiceShow"];
 
 impl Colour {
     /// As red, green, blue, alpha from the high byte down. Read at every draw, so a theme's change
@@ -147,6 +150,13 @@ pub(crate) unsafe fn make(extra: &Extra, id: u64, zoom: f32, scale: f32, line: O
             if let Some(line) = line { node = node.px(HEIGHT, line); }
             node = node.child(room);
         }
+        // Below.
+        Look::Drawn { .. } => {}
+    }
+    if let Look::Drawn { number, width, height, table } = extra.look {
+        node = node.with(KIT.flex).with(CENTER);
+        if let Some(line) = line { node = node.px(HEIGHT, line); }
+        node = node.child(Node(own(number, width * zoom, height * zoom, table)));
     }
     if extra.gap_before != 0.0 { node = node.px(KIT.margin_left, extra.gap_before * zoom); }
     if extra.gap_after != 0.0 { node = node.px(MARGIN_RIGHT, extra.gap_after * zoom); }
@@ -183,6 +193,8 @@ impl Picture {
     /// For [`own`].
     pub(crate) fn number(&self) -> u64 { self.file }
 }
+impl PartialEq for Table { fn eq(&self, other: &Table) -> bool { std::ptr::eq(self, other) } }
+impl std::fmt::Debug for Table { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("Table") } }
 impl Table {
     pub(crate) const fn new(draw: Draw) -> Table { Table { drop: 0, size: size_of::<Picture>(), align: 8, draw: [draw; 3] } }
 }
@@ -292,6 +304,7 @@ pub unsafe fn build_div(extra: &Extra, app: u64) -> ui::Div {
             style.size(*width, *height);
             if let Some(file) = written(file) { ui::add_image(&mut out, file, *width, *height, app); }
         }
+        Look::Drawn { number, width, height, table } => ui::add_element(&mut out, (table.draw[2])(&Picture { file: *number, width: *width, height: *height }, 0, app)),
     }
     let mut around = ui::div();
     ui::style(&mut around).flex_row().keep_size();

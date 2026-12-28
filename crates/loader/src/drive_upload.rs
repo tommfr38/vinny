@@ -279,7 +279,7 @@ pub(crate) enum Data {
 
 /// `id`: the file's id in Discord's tray (the send-time route; 0 for a refused add).
 #[derive(Clone)]
-pub(crate) struct Copied { pub(crate) name: String, pub(crate) size: u64, pub(crate) data: Data, id: u64 }
+pub(crate) struct Copied { pub(crate) name: String, pub(crate) size: u64, pub(crate) data: Data, pub(crate) id: u64 }
 
 impl Copied {
     fn refused(&self) -> Refused { Refused { size: self.size, has_data: !matches!(self.data, Data::None) } }
@@ -369,6 +369,17 @@ pub(crate) unsafe fn tray(cx: &[u64; 5], channel: u64) -> Option<(u64, Vec<u64>)
     let ids = if vec.len > 64 { None } else { (0..vec.len as u64).map(|i| word(vec.ptr + i * STAGED_ITEM + STAGED_ID)).collect() };
     drop_vec(&mut vec);
     Some((client, ids?))
+}
+
+/// Takes the file `id` off the tray, as its tile's ✕ does.
+///
+/// # Safety
+/// In an update of `pane`, with its Context.
+pub(crate) unsafe fn take_off(pane: u64, id: u64, cx: &[u64; 5]) {
+    let remove = at(F_TRAY_REMOVE);
+    if remove == 0 { return; }
+    let remove: TrayRemove = std::mem::transmute(remove as usize);
+    remove(pane, id, cx);
 }
 
 /// How many Drive files wait for a message in `channel`.

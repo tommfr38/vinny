@@ -35,6 +35,9 @@ mod call_timer;
 mod file_names;
 mod gif_paste;
 mod gif_picker;
+mod gif_favorites;
+mod narrator;
+mod emoji_search;
 mod gif_provider;
 mod code_blocks;
 mod all_message_buttons;
@@ -111,6 +114,11 @@ mod member_rows;
 mod mobile_status;
 mod mutual_groups;
 mod platform_status;
+mod mention_avatars;
+mod asked;
+mod petpet;
+mod role_colors;
+mod user_voice_show;
 mod profile_badges;
 mod typing;
 mod composer;
@@ -727,6 +735,18 @@ fn install_hooks() {
         Ok(()) => log("hooked the check before a jump: NoUnblockToJump can leave its notice out"),
         Err(e) => log(&format!("NoUnblockToJump: the notice stays: {e}")),
     }
+    match gif_favorites::install(&m, slide) {
+        Ok(()) => log("hooked the GIF picker's start: BetterGifPicker can open it on the favourites"),
+        Err(e) => log(&format!("BetterGifPicker: the GIF picker starts on its front page: {e}")),
+    }
+    match narrator::install(&m) {
+        Ok(()) => log("found the channels and names of a call: VcNarrator can speak"),
+        Err(e) => log(&format!("VcNarrator: it stays silent: {e}")),
+    }
+    match emoji_search::install(&m, slide) {
+        Ok(()) => log("hooked the emoji autocomplete: NoServerEmojis and FavoriteEmojiFirst can change it"),
+        Err(e) => log(&format!("NoServerEmojis, FavoriteEmojiFirst: the emoji autocomplete stays as it is: {e}")),
+    }
     match always_trust::install(&m, slide) {
         Ok(()) => log("hooked what a clicked link does: AlwaysTrust can leave the popups out"),
         Err(e) => log(&format!("AlwaysTrust: the popups stay: {e}")),
@@ -797,6 +817,25 @@ fn install_hooks() {
     match profile_badges::install(&m, slide) {
         Ok(()) => log("hooked the badges of profiles: PlatformIndicators can add to them"),
         Err(e) => log(&format!("PlatformIndicators: profiles stay as they are: {e}")),
+    }
+    // After the places it draws in.
+    match user_voice_show::install(&m, slide) {
+        Ok(Ok(())) => log("found who is in voice: UserVoiceShow can show it, in the friends list too"),
+        Ok(Err(e)) => log(&format!("found who is in voice: UserVoiceShow can show it; the friends list stays as it is: {e}")),
+        Err(e) => log(&format!("UserVoiceShow: shows nothing: {e}")),
+    }
+    role_colors::install(&m, slide);
+    match mention_avatars::install(&m, slide) {
+        Ok(()) => log("hooked the pills of mentions: MentionAvatars can put pictures in them"),
+        Err(e) => log(&format!("MentionAvatars: mentions stay as they are: {e}")),
+    }
+    match mention_avatars::install_chips(&m, slide) {
+        Ok(()) => log("hooked the message box's mentions: MentionAvatars and RoleColorEverywhere work in it"),
+        Err(e) => log(&format!("MentionAvatars, RoleColorEverywhere: the message box's mentions stay as they are: {e}")),
+    }
+    match petpet::install(&m, slide) {
+        Ok(()) => log("found who has which picture: /petpet can take a person's"),
+        Err(e) => log(&format!("petpet: only files and addresses: {e}")),
     }
     // After the shapes of a status, which it needs.
     match mobile_status::install(&m, slide) {

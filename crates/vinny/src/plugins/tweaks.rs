@@ -39,6 +39,8 @@ pub fn all() -> Vec<Tweak> {
         Tweak { name: "RevealAllSpoilers", description: "Reveal all spoilers in a message by Cmd-clicking a spoiler, or in the chat with Cmd+Shift-click", category: Category::Chat, vencord: "revealAllSpoilers", id: "reveal-all-spoilers" },
         Tweak { name: "NoUnblockToJump", description: "Allows you to jump to messages of blocked or ignored users and likely spammers without unblocking them", category: Category::Utility, vencord: "noUnblockToJump", id: "jump-without-unblock" },
         Tweak { name: "iLoveSpam", description: "Do not hide messages from 'likely spammers'", category: Category::Chat, vencord: "iLoveSpam", id: "show-spammer-messages" },
+        Tweak { name: "BetterGifPicker", description: "Makes the gif picker open the favourite category by default", category: Category::Chat, vencord: "betterGifPicker", id: "gif-picker-favorites" },
+        Tweak { name: "FavoriteEmojiFirst", description: "Puts your favorite emoji first in the emoji autocomplete.", category: Category::Chat, vencord: "favEmojiFirst", id: "favorite-emoji-first" },
     ]
 }
 
@@ -134,6 +136,15 @@ pub fn sets() -> Vec<TweakSet> {
                 ("badges", "Show indicators in user profiles, as badges", "platform-indicators-badges"),
                 ("messages", "Show indicators inside messages", "platform-indicators-messages"),
                 ("colorMobileIndicator", "Whether to make the mobile indicator match the color of the user status.", "platform-indicators-phone"),
+            ],
+        },
+        TweakSet {
+            name: "UserVoiceShow", description: "Shows an indicator when a user is in a Voice Channel",
+            category: Category::Appearance, vencord: "userVoiceShow",
+            switches: &[
+                ("showInUserProfileModal", "Show a user's Voice Channel indicator in their profile next to the name", "user-voice-profile"),
+                ("showInMemberList", "Show a user's Voice Channel indicator in the member and DMs list", "user-voice-list"),
+                ("showInMessages", "Show a user's Voice Channel indicator in messages", "user-voice-messages"),
             ],
         },
     ]

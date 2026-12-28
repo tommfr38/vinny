@@ -83,11 +83,11 @@ thread_local! {
 /// ForceOwnerCrown was switched.
 pub fn set_crown(on: bool) { if CROWN.swap(on, Ordering::Relaxed) != on { crate::platform_status::redraw(); } }
 
-fn wants_extras() -> bool { crate::platform_status::wants_list() || crate::account_age::wants_list() }
+fn wants_extras() -> bool { crate::platform_status::wants_list() || crate::account_age::wants_list() || crate::user_voice_show::wants_list() }
 
 /// Everything for `user`, in the order drawn.
 fn extras(user: u64) -> Vec<Extra> {
-    [crate::platform_status::in_list(user), crate::account_age::in_list(user)].into_iter().flat_map(|mut of| {
+    [crate::platform_status::in_list(user), crate::account_age::in_list(user), crate::user_voice_show::in_list(user)].into_iter().flat_map(|mut of| {
         if let Some(first) = of.first_mut() { first.gap_before = GAP; }
         of
     }).collect()
@@ -281,6 +281,7 @@ pub(crate) unsafe fn boxes(extras: Vec<Extra>, app: u64) -> Vec<ui::Div> { unsaf
         if let Some(tip) = extra.tooltip.as_deref().and_then(crate::platform_status::fixed) && ui::group(&mut one, "vinny-name-extra") {
             crate::composer::add_tip(&mut one, "vinny-name-extra", tip, false);
         }
+        if let Look::Drawn { number, .. } = extra.look { crate::user_voice_show::tip(&mut one, number, zoom, app); }
         one
     }).collect()
 } }
@@ -289,7 +290,7 @@ fn scaled(mut extra: Extra, zoom: f32) -> Extra {
     for gap in [&mut extra.gap_before, &mut extra.gap_after] { *gap *= zoom; }
     match &mut extra.look {
         Look::Text { size, .. } => *size *= zoom,
-        Look::Icon { width, height, .. } => { *width *= zoom; *height *= zoom; }
+        Look::Icon { width, height, .. } | Look::Drawn { width, height, .. } => { *width *= zoom; *height *= zoom; }
     }
     extra
 }

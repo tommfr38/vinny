@@ -65,8 +65,11 @@ thread_local! {
     static NOW: Cell<u64> = const { Cell::new(0) };
 }
 
+fn wanted() -> bool { status::wants_badges() || crate::user_voice_show::wants_profiles() }
+
 fn pictures(user: u64) -> Vec<Extra> {
-    let mut all = status::in_profile(user);
+    let mut all = crate::user_voice_show::in_profile(user);
+    all.append(&mut status::in_profile(user));
     for (i, one) in all.iter_mut().enumerate() { if i > 0 { one.gap_before = GAP; } }
     all
 }
@@ -80,7 +83,7 @@ fn failed() {
 unsafe extern "C-unwind" fn badges(name: u64, len: u64, a: u64, b: u64, part: u64, theirs_moved: u64, app: u64) -> Element { unsafe {
     let theirs: BadgesFn = std::mem::transmute(BADGES_ORIGINAL.load(Ordering::Relaxed) as usize);
     let made = theirs(name, len, a, b, part, theirs_moved, app);
-    if !status::wants_badges() || !ui::enabled() { return made; }
+    if !wanted() || !ui::enabled() { return made; }
     status::drawn_in(app);
     let user = *((part + PART_USER) as *const u64);
     let ours = || {
@@ -108,7 +111,7 @@ unsafe extern "C-unwind" fn full(view: u64, cx: u64) -> u64 { unsafe {
     struct Done;
     impl Drop for Done { fn drop(&mut self) { NOW.set(0) } }
     let _done = Done;
-    if status::wants_badges() { NOW.set(*((view + FULL_USER) as *const u64)); }
+    if wanted() { NOW.set(*((view + FULL_USER) as *const u64)); }
     theirs(view, cx)
 } }
 

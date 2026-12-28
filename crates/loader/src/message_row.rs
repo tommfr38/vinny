@@ -540,7 +540,9 @@ struct Args {
     shown: *const u8,
     /// The message as the row renderer has it: its id at +0x1f8.
     message: *const u8,
-    _other: [u64; 2],
+    /// The colours: the text's first (red, green, blue, alpha from the high byte down).
+    colours: *mut u32,
+    _other: u64,
     /// The theme, locale and labels: the text's weight (f32) at +0x264, the
     /// "(edited)" label (SharedString) at +0x128.
     env: *const u8,
@@ -557,7 +559,7 @@ struct Args {
     /// Discord's own "(edited)" mark. 0: none.
     _mark: u64,
 }
-const _: () = assert!(size_of::<Args>() == 0x58 && std::mem::offset_of!(Args, env) == 0x20 && std::mem::offset_of!(Args, hang) == 0x38 && std::mem::offset_of!(Args, leading) == 0x48 && std::mem::offset_of!(Args, _mark) == 0x50);
+const _: () = assert!(size_of::<Args>() == 0x58 && std::mem::offset_of!(Args, colours) == 0x10 && std::mem::offset_of!(Args, env) == 0x20 && std::mem::offset_of!(Args, hang) == 0x38 && std::mem::offset_of!(Args, leading) == 0x48 && std::mem::offset_of!(Args, _mark) == 0x50);
 
 pub(crate) const ARGS_MESSAGE_ID: usize = 0x1f8;
 pub(crate) const ENV_WEIGHT: usize = 0x264;
@@ -651,7 +653,22 @@ unsafe extern "C-unwind" fn content(column: u64, args: *mut Args) -> u64 {
         Some(e) => add_earlier(column, args, &e),
         None => column,
     };
+    // RoleColorEverywhere: both the text's colour and the theme's are back when this returns.
+    let colour = (*args).colours;
+    let _colours = std::panic::catch_unwind(|| {
+        let (theme, mixed) = crate::role_colors::message(safe_read(colour as u64, 4)?.try_into().map(u32::from_ne_bytes).ok()?)?;
+        let was = ColourBack(colour, colour.read());
+        colour.write(mixed);
+        Some((theme, was))
+    }).ok().flatten();
     original(column, args)
+}
+
+/// Writes a colour back when dropped.
+struct ColourBack(*mut u32, u32);
+impl Drop for ColourBack {
+    // SAFETY: made where the colour was just read, and dropped before the call it was made for returns.
+    fn drop(&mut self) { unsafe { self.0.write(self.1) } }
 }
 
 /// The earlier versions into the message's column, oldest first.

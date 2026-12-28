@@ -167,6 +167,7 @@ impl<'de> Visitor<'de> for Field {
 }
 
 /// Only the account a READY is for.
+const READY_SESSION: Keep = Obj(&[("session_id", Text)]);
 const READY_USER: Keep = Obj(&[("user", Obj(&[("id", Id)]))]);
 
 /// The id of the account a READY is for: nothing else is copied out of its
@@ -174,6 +175,9 @@ const READY_USER: Keep = Obj(&[("user", Obj(&[("id", Id)]))]);
 pub fn user_id(json: &str) -> Option<u64> {
     filter(&READY_USER, json)?["user"]["id"].as_str()?.parse().ok().filter(|&id| id != 0)
 }
+
+/// The id of the session a READY is for. Secret: `narrator.rs` hashes it and keeps only that.
+pub fn session_id(json: &str) -> Option<String> { filter(&READY_SESSION, json)?["session_id"].as_str().map(str::to_owned) }
 
 /// `json` cut down to `keep`; `None` if it isn't JSON of that kind.
 fn filter(keep: &'static Keep, json: &str) -> Option<Value> {

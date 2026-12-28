@@ -156,6 +156,9 @@ unsafe fn may_use(original: MayUse, flags: u8, asking: *const u8, server: u64, r
 /// # Safety
 /// Called by Discord in place of "may use", with its arguments.
 unsafe extern "C-unwind" fn hooked(asking: *const u8, server: u64, roles: u64, n: u64, emoji: *const u8) -> u32 {
+    // NoServerEmojis: any answer but `USABLE` leaves the emoji out of what ":name" offers.
+    let here = unsafe { (*(asking as *const u64) & 1 == 1).then(|| *(asking.add(8) as *const u64)) };
+    if crate::emoji_search::refuses(here, server) { return 0; }
     let original = unsafe { std::mem::transmute::<usize, MayUse>(ORIGINAL.load(Ordering::Relaxed)) };
     let flags = crate::native::emoji_unlock() | if NO_NITRO_ON.load(Ordering::Relaxed) { NO_NITRO } else { 0 };
     unsafe { may_use(original, flags, asking, server, roles, n, emoji) }

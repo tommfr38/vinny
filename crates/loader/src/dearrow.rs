@@ -78,7 +78,7 @@ const INDEX: usize = 0x958 / 8;
 const LINK: usize = 0x960 / 8;
 
 /// Set to 0 in the App, a press goes no further: the title under the button doesn't get it.
-const PROPAGATE: u64 = 0x5f0;
+pub(crate) const PROPAGATE: u64 = 0x5f0;
 
 static READY: AtomicBool = AtomicBool::new(false);
 static HAND: AtomicBool = AtomicBool::new(false);

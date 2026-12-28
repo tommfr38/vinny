@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use serde_json::{json, Value};
-use vinny::core::{Outcome, Param};
+use vinny::core::{Outcome, Param, ParamKind};
 
 type Range = (u64, u64, u64);
 
@@ -54,8 +54,11 @@ const TABLE: u64 = 0x1a8086b8;
 const FLAGS: u64 = 0x1;
 /// Discord's table uses ids 1-7 and 0xa-0x12. Its lookup answers "no command" above that.
 const FIRST_ID: u8 = 0x80;
-/// An option that is a string: optional.
-const OPTIONAL_STRING: u64 = 0x3_0000_0000;
+/// An option's flags word: byte 4 is its type, as Discord's API numbers them. 0: optional.
+fn option_type(kind: ParamKind) -> u64 {
+    use ParamKind::*;
+    (match kind { Text => 3, Integer => 4, Boolean => 5, User => 6, Channel => 7, Role => 8, Number => 10, Attachment => 11 }) << 32
+}
 const ELEMENT: usize = 0xa0;
 
 struct Command { tag: u32, id: u8, name: &'static str, params: Vec<&'static str>, record: &'static [u64; 11] }
@@ -90,11 +93,11 @@ fn id_of(name: &'static str) -> Option<u8> {
     u8::try_from(at).ok().and_then(|at| at.checked_add(FIRST_ID))
 }
 
-fn record(id: u8, name: &'static str, description: &'static str, params: &[(&'static str, &'static str, bool)]) -> [u64; 11] {
+fn record(id: u8, name: &'static str, description: &'static str, params: &[Param]) -> [u64; 11] {
     let text = |s: &str| [s.as_ptr() as u64, s.len() as u64];
-    let options: Vec<[u64; 11]> = params.iter().map(|(n, d, required)| {
-        let ([np, nl], [dp, dl]) = (text(n), text(d));
-        [0, 0, 0, 0, np, nl, dp, dl, dp, dl, OPTIONAL_STRING | if *required { 0x101 } else { 0 }]
+    let options: Vec<[u64; 11]> = params.iter().map(|p| {
+        let ([np, nl], [dp, dl]) = (text(p.name), text(p.description));
+        [0, 0, 0, 0, np, nl, dp, dl, dp, dl, option_type(p.kind) | if p.required { 0x101 } else { 0 }]
     }).collect();
     let count = options.len() as u64;
     let options = if count == 0 { 8 } else { Box::leak(options.into_boxed_slice()).as_ptr() as u64 };
@@ -103,11 +106,11 @@ fn record(id: u8, name: &'static str, description: &'static str, params: &[(&'st
     [0, 0, np, nl, dp, dl, dp, dl, options, count, FLAGS | u64::from(id) << 8]
 }
 
-type Params = Vec<(&'static str, &'static str, bool)>;
+type Params = Vec<Param>;
 
 /// [`record`], made once for each command as it is: Discord may keep what it was given, and a
 /// plugin may list the same command again and again.
-fn kept_record(id: u8, name: &'static str, description: &'static str, params: &[(&'static str, &'static str, bool)]) -> &'static [u64; 11] {
+fn kept_record(id: u8, name: &'static str, description: &'static str, params: &[Param]) -> &'static [u64; 11] {
     type Made = (u8, &'static str, Params, &'static [u64; 11]);
     static MADE: Mutex<Vec<Made>> = Mutex::new(Vec::new());
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
@@ -120,11 +123,11 @@ fn kept_record(id: u8, name: &'static str, description: &'static str, params: &[
 /// Adds the command of `handle`; the plugins' runtime knows it by `tag`.
 pub fn add(handle: u32, tag: u32, name: &str, description: &str, params: &[Param]) {
     let (name, description) = (keep(name), keep(description));
-    let params: Vec<_> = params.iter().map(|p| (keep(p.name), keep(p.description), p.required)).collect();
+    let params: Vec<_> = params.iter().map(|p| Param { name: keep(p.name), description: keep(p.description), ..p.clone() }).collect();
     // A command without an id of its own would be picked as some other command: not listed.
     let Some(id) = id_of(name) else { return };
     let record = kept_record(id, name, description, &params);
-    let command = Command { tag, id, name, params: params.iter().map(|p| p.0).collect(), record };
+    let command = Command { tag, id, name, params: params.iter().map(|p| p.name).collect(), record };
     commands().push((handle, command));
 }
 
@@ -354,7 +357,7 @@ unsafe extern "C-unwind" fn submit(pane: u64, b: u64, text: *const u8, len: usiz
     let outcome = std::panic::catch_unwind(|| run(text, len, true)).ok().flatten();
     // `app` is a Context here: the App is its first word.
     if crate::custom_commands::wants_dialog() { crate::tag_dialog::open(window, unsafe { *(app as *const u64) }, String::new()); }
-    if let Some(outcome @ (Outcome::Reply(_) | Outcome::Request { .. } | Outcome::None)) = outcome {
+    if let Some(outcome @ (Outcome::Reply(_) | Outcome::Request { .. } | Outcome::Petpet(_) | Outcome::None)) = outcome {
         // SAFETY: the arguments Discord's own submit has.
         if let Err(why) = unsafe { answer(outcome, pane, window, app) } { crate::log(&format!("commands: {why}")); }
         return 1;
@@ -385,6 +388,8 @@ unsafe fn answer(outcome: Outcome, pane: u64, window: u64, app: u64) -> Result<(
     let channel = crate::question::pane_channel(pane).filter(|c| *c != 0).ok_or("the channel can't be read")?;
     match outcome {
         Outcome::Reply(text) => { clyde(me, channel, &text); Ok(()) }
+        // SAFETY: the submit hook's own arguments.
+        Outcome::Petpet(ask) => unsafe { crate::petpet::start(ask, me, channel, pane, window, app as *const [u64; 5]) },
         Outcome::Request { method, path, then, .. } => {
             // shortcut: requests go without a body; a plugin needing one needs Discord's serializer.
             // SAFETY: on the main thread, with the window's own client.
@@ -421,7 +426,7 @@ pub(crate) fn iso(ms: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000+00:00", s / 3600, s / 60 % 60, s % 60)
 }
 
-fn clyde(me: u64, channel: u64, text: &str) {
+pub(crate) fn clyde(me: u64, channel: u64, text: &str) {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let id = ms.saturating_sub(1_420_070_400_000) << 22;
     let message = clyde_message(channel, id, &iso(ms), text);
@@ -458,7 +463,6 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vinny::core::ParamKind;
 
     #[test]
     fn parses_names_with_spaces_and_the_option() {

@@ -102,7 +102,7 @@ unsafe fn add(mut to: Node, extras: &[Extra], message: u64, at: ChatSpot, (zoom,
     for (k, extra) in extras.iter().enumerate() {
         let made = make(extra, message << 6 | (at as u64) << 4 | (k as u64 & 15), zoom, scale, Some(LINE_HEIGHT * scale));
         if made == 0 { continue; }
-        let made = if matches!(extra.look, Look::Icon { .. }) { Node(made).with(SELF_CENTER) } else { Node(made) };
+        let made = if !matches!(extra.look, Look::Text { .. }) { Node(made).with(SELF_CENTER) } else { Node(made) };
         to = to.child(made);
     }
     to

@@ -53,6 +53,7 @@ const CALL_VOICE: u64 = 0x28;
 const VOICE_SIZE: u64 = 0x70;
 const VOICE_IN: u64 = 0x18;
 const VOICE_CHANNEL: u64 = 0x20;
+const VOICE_FLAGS: u64 = 0x68;
 
 /// Vencord's size for the picture, its words and its id.
 const SIZE: (u32, u32) = (1280, 720);
@@ -90,8 +91,24 @@ unsafe fn channel_in(table: u64, person: u64) -> Option<u64> { unsafe {
     (at(state + VOICE_IN) & 1 == 1).then(|| at(state + VOICE_CHANNEL))
 } }
 
+/// Somebody in voice: where, and whether they are muted or deafened, by a server or by themselves.
+pub(crate) struct InVoice { pub user: u64, pub server: Option<u64>, pub channel: u64, pub mute: bool, pub deaf: bool }
+
+/// Everybody in voice, in the servers and then in calls, from the locked cache.
+pub(crate) unsafe fn all_voices(cache: u64) -> Vec<InVoice> { unsafe {
+    let within = |server: Option<u64>, table: u64| entries(table, VOICE_SIZE).filter_map(move |end| {
+        let state = end - VOICE_SIZE;
+        let flag = |off: u64| *((state + VOICE_FLAGS + off) as *const u8) == 1;
+        // Server deaf, server mute, own deaf, own mute.
+        (at(state + VOICE_IN) & 1 == 1).then(|| InVoice { user: at(state), server, channel: at(state + VOICE_CHANNEL), mute: flag(1) || flag(3), deaf: flag(0) || flag(2) })
+    });
+    let servers = entries(cache + SERVERS, SERVER_SIZE).flat_map(|end| within(Some(at(end - SERVER_SIZE)), end - SERVER_VOICE));
+    let calls = entries(cache + CALLS, CALL_SIZE).flat_map(|end| within(None, end - CALL_VOICE));
+    servers.chain(calls).collect()
+} }
+
 /// Every channel `person` is in, with its server; without one, a call.
-unsafe fn places(cache: u64, person: u64) -> Vec<(Option<u64>, u64)> { unsafe {
+pub(crate) unsafe fn places(cache: u64, person: u64) -> Vec<(Option<u64>, u64)> { unsafe {
     let servers = entries(cache + SERVERS, SERVER_SIZE).filter_map(|end| Some((Some(at(end - SERVER_SIZE)), channel_in(end - SERVER_VOICE, person)?)));
     let calls = entries(cache + CALLS, CALL_SIZE).filter_map(|end| Some((None, channel_in(end - CALL_VOICE, person)?)));
     servers.chain(calls).collect()
@@ -183,7 +200,7 @@ extern "C" fn after(_: u64, _: *const [u64; 9]) {
     });
 }
 
-fn check(m: &vinny_hook::macho::MachO) -> Result<(), String> {
+pub(crate) fn check(m: &vinny_hook::macho::MachO) -> Result<(), String> {
     match [PREVIEW, STREAMS, STREAM_MENU, CAN_VIEW, LOCK, UNLOCK].into_iter().chain(RELIED).find(|r| crate::settings_menu::section_hash(m, *r) != Some(r.2)) {
         Some(range) => Err(format!("this Discord's code at +{:#x} isn't what Vinny knows", range.0)),
         None => vinny_hook::points::hookable(m, m.text_base + STREAM_MENU.0).map(|_| ()),

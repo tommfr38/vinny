@@ -590,7 +590,7 @@ const LIVE: &[&str] = &["IrcColors", "SilentTyping", "CustomRPC", "GameActivityT
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "QuickReply", "CustomCommands", "ReplyTimestamp", "HideMedia", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers", "BetterGifPicker", "NoServerEmojis", "FavoriteEmojiFirst", "VcNarrator", "UserVoiceShow", "petpet", "MentionAvatars", "RoleColorEverywhere"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1184,7 +1184,7 @@ impl Host for NativeHost {
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         // The hooks go in after the plugins start; where one is refused the log says so.
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::irc_colors::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some()) { return Err(NOT_YET.into()); }
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::irc_colors::settings(id).is_some() || crate::role_colors::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some() || vinny::plugins::vc_narrator::settings(id).is_some()) { return Err(NOT_YET.into()); }
         let h = self.grant();
         self.tweaks.insert(h.0, id.to_string());
         if !self.quiet { set_tweak(id, true); }
@@ -1316,6 +1316,9 @@ impl Vinny {
         if crate::friends::seen(event, json, me) { crate::server_list::friends_changed(); }
         crate::member_rows::seen(event, json, me);
         crate::platform_status::seen(event, json, me);
+        crate::user_voice_show::seen(event);
+        crate::mention_avatars::seen(event);
+        crate::role_colors::seen(event);
         crate::server_info::seen(event);
         crate::new_guild_settings::seen(event, json, me);
         crate::member_permissions::seen(event);
@@ -1770,6 +1773,15 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("show-spammer-messages", |on| { crate::no_blocked::set_spam(on); crate::no_unblock_to_jump::set_spam(on); }),
     ("always-trust-domain", crate::always_trust::set_domain),
     ("always-trust-file", crate::always_trust::set_file),
+    ("gif-picker-favorites", crate::gif_favorites::set),
+    ("emoji-search-only-default", crate::emoji_search::set_only_default),
+    ("emoji-search-only-here", crate::emoji_search::set_only_here),
+    ("mention-avatars", crate::mention_avatars::set),
+    ("mention-avatars-no-at", crate::mention_avatars::set_no_at),
+    ("user-voice-profile", crate::user_voice_show::set_profiles),
+    ("user-voice-list", crate::user_voice_show::set_list),
+    ("user-voice-messages", crate::user_voice_show::set_messages),
+    ("favorite-emoji-first", crate::emoji_search::set_favorites_first),
 ];
 
 /// The number in MoreQuickReactions' tweak.
@@ -1783,6 +1795,7 @@ fn set_tweak(id: &str, on: bool) {
     if let Some(n) = quick_reactions(id) { return crate::quick_reactions::set(on.then_some(n)); }
     if let Some(p) = sound_volume(id) { return crate::sound_volume::set(on.then_some(p)); }
     if let Some(s) = crate::show_name::settings(id) { return crate::show_name::set(on.then_some(s)); }
+    if let Some(s) = crate::role_colors::settings(id) { return crate::role_colors::set(on.then_some(s)); }
     if let Some(s) = crate::irc_colors::settings(id) { return crate::irc_colors::set(on.then_some(s)); }
     if crate::name_line::set(id, on) { return; }
     if let Some(p) = crate::gif_provider::settings(id) { return crate::gif_provider::set(on.then_some(p)); }
@@ -1791,6 +1804,7 @@ fn set_tweak(id: &str, on: bool) {
     if let Some(s) = crate::dearrow::settings(id) { return crate::dearrow::set(on.then_some(s)); }
     if let Some(s) = vinny::plugins::shiki_codeblocks::settings(id) { return crate::code_blocks::set(on.then_some(s)); }
     if let Some(s) = crate::char_counter::settings(id) { return crate::char_counter::set(on.then_some(s)); }
+    if let Some(s) = vinny::plugins::vc_narrator::settings(id) { return crate::narrator::set(on.then_some(s)); }
     if let Some(s) = crate::custom_idle::settings(id) { return crate::custom_idle::set(on.then_some(s)); }
     if let Some(days) = new_accounts(id) { return crate::account_age::set_new_days(if on { days } else { 0 }); }
     if let Some((_, set)) = TWEAKS.iter().find(|(t, _)| *t == id) { set(on); }
@@ -2477,13 +2491,13 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "BetterFolders", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
-            "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "IrcColors", "JumpToTop",
-            "LoadingQuotes", "MemberCount", "MessageClickActions", "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes",
-            "NoReplyMention", "NoTypingAnimation", "NoUnblockToJump", "NotificationVolume", "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch",
+        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "BetterFolders", "BetterGifPicker", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
+            "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "FavoriteEmojiFirst", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "IrcColors", "JumpToTop",
+            "LoadingQuotes", "MemberCount", "MentionAvatars", "MessageClickActions", "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes",
+            "NoReplyMention", "NoServerEmojis", "NoTypingAnimation", "NoUnblockToJump", "NotificationVolume", "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch",
             "ReplyTimestamp", "RevealAllSpoilers", "ReverseImageSearch", "ReviewDB",
-            "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "StickerPaste", "TextReplace",
-            "Translate", "TypingIndicator", "TypingTweaks", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "ValidUser", "ViewIcons", "ViewRaw", "VoiceChatDoubleClick", "WhoReacted", "iLoveSpam"]);
+            "RoleColorEverywhere", "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "StickerPaste", "TextReplace",
+            "Translate", "TypingIndicator", "TypingTweaks", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "UserVoiceShow", "ValidUser", "VcNarrator", "ViewIcons", "ViewRaw", "VoiceChatDoubleClick", "WhoReacted", "iLoveSpam", "petpet"]);
     }
 
     #[test]

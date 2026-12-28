@@ -637,6 +637,16 @@ impl GifEncoder {
     /// Refused (nothing written): a size over 65535 or with no pixels, `index` not `width×height`
     /// long, more than 256 colours.
     pub fn write_frame(&mut self, index: &[u8], width: u32, height: u32, palette: &[[u8; 3]], delay: f64) -> Result<(), String> {
+        self.write(index, width, height, palette, delay, 0, true)
+    }
+
+    /// The same with `transparentIndex`, and the first frame's palette for every frame.
+    pub fn write_global(&mut self, index: &[u8], width: u32, height: u32, palette: &[[u8; 3]], delay: f64, clear: u8) -> Result<(), String> {
+        self.write(index, width, height, palette, delay, clear, false)
+    }
+
+    #[allow(clippy::too_many_arguments)] // gifenc's options
+    fn write(&mut self, index: &[u8], width: u32, height: u32, palette: &[[u8; 3]], delay: f64, clear: u8, own_table: bool) -> Result<(), String> {
         if width > 0xffff || height > 0xffff || index.is_empty() || index.len() as u64 != width as u64 * height as u64 {
             return Err("GIF frame size doesn't match its pixels".into());
         }
@@ -653,12 +663,12 @@ impl GifEncoder {
             // NETSCAPE2.0, repeat 0 (forever).
             self.out.extend_from_slice(b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00");
         }
-        // Graphic control: disposal 2 and the transparent flag, delay in centiseconds, index 0.
+        // Graphic control: disposal 2 and the transparent flag, delay in centiseconds, the clear index.
         let cs = js_u16(delay / 10.0);
-        self.out.extend_from_slice(&[0x21, 0xf9, 4, 2 << 2 | 1, cs[0], cs[1], 0, 0]);
+        self.out.extend_from_slice(&[0x21, 0xf9, 4, 2 << 2 | 1, cs[0], cs[1], clear, 0]);
         // Image descriptor at 0,0; later frames carry their palette as a local table.
-        self.out.extend_from_slice(&[0x2c, 0, 0, 0, 0, w[0], w[1], h[0], h[1], if first { 0 } else { 0x80 | (table - 1) as u8 }]);
-        if !first { self.color_table(palette, table); }
+        self.out.extend_from_slice(&[0x2c, 0, 0, 0, 0, w[0], w[1], h[0], h[1], if first || !own_table { 0 } else { 0x80 | (table - 1) as u8 }]);
+        if !first && own_table { self.color_table(palette, table); }
         lzw_encode(&mut self.out, index, &mut self.htab, &mut self.codetab);
         Ok(())
     }

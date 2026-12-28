@@ -27,10 +27,14 @@ pub mod new_guild_settings;
 pub mod no_blocked_messages;
 pub mod no_profile_themes;
 pub mod no_reply_mention;
+pub mod no_server_emojis;
 pub mod quick_reply;
 pub mod custom_commands;
 pub mod reply_timestamp;
 pub mod permissions_viewer;
+pub mod mention_avatars;
+pub mod petpet;
+pub mod role_color_everywhere;
 pub mod pin_dms;
 pub mod plain_folder_icon;
 pub mod quick_mention;
@@ -63,6 +67,7 @@ pub mod unindent;
 pub mod unsuppress_embeds;
 pub mod user_messages_pronouns;
 pub mod valid_user;
+pub mod vc_narrator;
 pub mod view_raw;
 pub mod view_icons;
 pub mod who_reacted;
@@ -95,6 +100,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(user_messages_pronouns::UserMessagesPronouns),
         Box::new(fake_nitro::FakeNitro),
         Box::new(valid_user::ValidUser),
+        Box::new(vc_narrator::VcNarrator),
         Box::new(dearrow::Dearrow),
         Box::new(blur_nsfw::BlurNsfw),
         Box::new(no_profile_themes::NoProfileThemes),
@@ -105,6 +111,9 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(plain_folder_icon::PlainFolderIcon),
         Box::new(better_folders::BetterFolders),
         Box::new(show_hidden_channels::ShowHiddenChannels),
+        Box::new(mention_avatars::MentionAvatars),
+        Box::new(petpet::Petpet),
+        Box::new(role_color_everywhere::RoleColorEverywhere),
         Box::new(pin_dms::PinDms),
         Box::new(loading_quotes::LoadingQuotes),
         Box::new(silent_message_toggle::SilentMessageToggle),
@@ -122,6 +131,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(custom_idle::CustomIdle),
         Box::new(custom_rpc::CustomRpc::default()),
         Box::new(no_reply_mention::NoReplyMention),
+        Box::new(no_server_emojis::NoServerEmojis),
         Box::new(quick_reply::QuickReply),
         Box::new(custom_commands::CustomCommands),
         Box::new(reply_timestamp::ReplyTimestamp),
