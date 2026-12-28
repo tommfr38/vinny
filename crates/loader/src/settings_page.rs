@@ -1558,6 +1558,7 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     if plugin.name == "CustomCommands" { ui::add_div(&mut settings, crate::tag_dialog::settings_list()); }
     if plugin.name == "FakeProfileThemes" { ui::add_div(&mut settings, crate::fake_profile_themes::settings_block(colour_boxes(), app)); }
     if plugin.name == "AutoDNDWhilePlaying" { ui::add_div(&mut settings, game_rules(plugin.name, app)); }
+    if plugin.name == "IgnoreActivities" { ui::add_div(&mut settings, crate::ignore_activities::settings_list()); }
     ui::add_div(&mut body, settings);
     if scrolls {
         body = ui::scrolling(keep(&scroll_name(plugin.name, open_tab)), body, if tabs.is_some() { TALLEST_TAB } else { 0.0 });
@@ -1590,6 +1591,7 @@ fn action_button(plugin: &str, key: &str) -> Option<crate::drive::Button> {
         ("ReviewDB", key) => crate::review_dialog::settings_button(key),
         ("USRBG", _) => Some(crate::drive::Button { label: "Open", enabled: true, danger: false, line: None }),
         ("VcNarrator", _) => Some(crate::drive::Button { label: "Play", enabled: true, danger: false, line: None }),
+        ("IgnoreActivities", _) => Some(crate::ignore_activities::import_button()),
         ("MessageLinkEmbeds", _) => Some(crate::drive::Button { label: "Clear", enabled: true, danger: false, line: None }),
         _ => None,
     }
@@ -2133,6 +2135,7 @@ fn setting_action(action: u64, args: [u64; 3]) -> bool {
             ("VcNarrator", key) => crate::narrator::play(key),
             ("USRBG", _) => native::effects(vec![vinny::core::Effect::OpenUrl(vinny::plugins::usrbg::GET_YOURS.into())]),
             ("MessageLinkEmbeds", _) => crate::message_link_embeds::clear(),
+            ("IgnoreActivities", _) => crate::ignore_activities::import(),
             ("ReviewDB", key) => match click_context(args) {
                 Some((app, window)) => crate::review_dialog::settings_pressed(key, window, app),
                 None => crate::log("settings: ReviewDB's button did nothing (the window isn't known)"),
