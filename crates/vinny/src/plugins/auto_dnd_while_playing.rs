@@ -31,7 +31,7 @@ impl Plugin for AutoDndWhilePlaying {
 
 /// A game as Discord lists it. No `Debug`: it names what you play.
 #[derive(Clone, PartialEq)]
-pub struct Game { pub id: Option<u64>, pub path: String, pub name: String, pub hidden: bool }
+pub struct Game { pub id: Option<u64>, pub path: String, pub name: String }
 
 impl Game {
     /// Vencord's key: the application's id, or path and name.
@@ -51,7 +51,7 @@ fn rule_of<'a>(game: &Game, rules: &'a Map<String, Value>) -> Option<&'a str> {
 /// Whether the games running now change your status.
 pub fn applies(games: &[Game], saved: &str) -> bool {
     let rules = rules_of(saved);
-    let running: Vec<_> = games.iter().filter(|g| !g.hidden).map(|g| rule_of(g, &rules)).collect();
+    let running: Vec<_> = games.iter().map(|g| rule_of(g, &rules)).collect();
     if running.is_empty() || running.contains(&Some("block")) { return false; }
     let only_selected = rules.values().any(|r| r["rule"] == "set");
     !only_selected || running.contains(&Some("set"))
@@ -70,10 +70,12 @@ pub fn rows(seen: &[Game], saved: &str, query: &str) -> Vec<Row> {
         let name = r["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(key).to_string();
         rows.insert(key.clone(), Row { key: key.clone(), name, registered: false, rule: rule(key) });
     }
-    for g in seen.iter().filter(|g| !g.hidden) {
+    for g in seen {
         let key = g.key();
         let name = if g.name.is_empty() { &g.path } else { &g.name }.clone();
-        rows.insert(key.clone(), Row { rule: rule(&key), key, name, registered: true });
+        // A rule saved under the game's older key counts for it too ([`rule_of`]): one row, not two.
+        rows.retain(|_, r: &mut Row| r.registered || r.name != name);
+        rows.insert(key.clone(), Row { rule: rule_of(g, &rules).unwrap_or("default").into(), key, name, registered: true });
     }
     let query = query.trim().to_lowercase();
     let mut rows: Vec<_> = rows.into_values().filter(|r| r.name.to_lowercase().contains(&query)).collect();
@@ -81,10 +83,12 @@ pub fn rows(seen: &[Game], saved: &str, query: &str) -> Vec<Row> {
     rows
 }
 
-/// The rules with this game's set to `rule` ("default" removes it).
+/// The rules with this game's set to `rule` ("default" removes it). One under another key but
+/// with its name goes as well: it would count for this game ([`rule_of`]).
 pub fn with_rule(saved: &str, key: &str, name: &str, rule: &str) -> String {
     let mut rules = rules_of(saved);
-    if rule == "default" { rules.remove(key); } else { rules.insert(key.into(), json!({"name": name, "rule": rule})); }
+    rules.retain(|k, r| k != key && (name.is_empty() || r["name"] != name));
+    if rule != "default" { rules.insert(key.into(), json!({"name": name, "rule": rule})); }
     if rules.is_empty() { String::new() } else { Value::Object(rules).to_string() }
 }
 
@@ -92,14 +96,13 @@ pub fn with_rule(saved: &str, key: &str, name: &str, rule: &str) -> String {
 mod tests {
     use super::*;
 
-    fn game(id: Option<u64>, name: &str) -> Game { Game { id, path: format!("/games/{name}"), name: name.into(), hidden: false } }
+    fn game(id: Option<u64>, name: &str) -> Game { Game { id, path: format!("/games/{name}"), name: name.into() } }
 
     #[test]
     fn rules_decide_as_vencords_do() {
         let (a, b) = (game(Some(5), "A"), game(None, "B"));
         let both = [a.clone(), b.clone()];
         assert!(!applies(&[], "") && applies(&both, ""), "every game, by default");
-        assert!(!applies(&[Game { hidden: true, ..a.clone() }], ""), "a hidden one isn't running");
         let blocked = with_rule("", &b.key(), "B", "block");
         assert!(!applies(&both, &blocked) && applies(&both[..1], &blocked));
         let set = with_rule("", "5", "A", "set");
@@ -109,9 +112,24 @@ mod tests {
     }
 
     #[test]
+    fn default_removes_the_rule_that_counts() {
+        // Ruled while Discord had no id for it; now it has one.
+        let (old, now) = (game(None, "A"), game(Some(5), "A"));
+        for rule in ["set", "block"] {
+            let saved = with_rule(&with_rule("", "9", "B", "block"), &old.key(), "A", rule);
+            let list = rows(std::slice::from_ref(&now), &saved, "a");
+            assert_eq!(list.iter().map(|r| (r.key.as_str(), r.registered, r.rule.as_str())).collect::<Vec<_>>(), [("5", true, rule)], "one row, with the rule that counts");
+            let after = with_rule(&saved, &list[0].key, &list[0].name, "default");
+            assert!(applies(&[now.clone()], &after) && applies(&[old.clone()], &after));
+            assert_eq!(rules_of(&after).keys().collect::<Vec<_>>(), ["9"], "the other game's rule stays");
+        }
+        assert_eq!(with_rule(&with_rule("", "k", "", "set"), "other", "", "default"), with_rule("", "k", "", "set"), "no name says nothing");
+    }
+
+    #[test]
     fn the_list_has_ruled_and_registered_games_by_name() {
         let saved = with_rule("", "9", "zed", "block");
-        let seen = [game(Some(5), "Beta"), game(None, "alpha"), Game { hidden: true, ..game(Some(6), "Gone") }];
+        let seen = [game(Some(5), "Beta"), game(None, "alpha")];
         let list = rows(&seen, &saved, "");
         assert_eq!(list.iter().map(|r| (r.name.as_str(), r.registered, r.rule.as_str())).collect::<Vec<_>>(),
             [("alpha", true, "default"), ("Beta", true, "default"), ("zed", false, "block")]);

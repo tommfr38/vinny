@@ -1,8 +1,8 @@
 //! Your status while a game runs (Vencord's AutoDNDWhilePlaying).
 //!
-//! Research: `vault/Research/AutoDNDWhilePlaying.md`. Every two seconds Discord is asked for the
-//! games it sees running, with its own function; what follows from them is [`Account::step`]. The
-//! status is set as Discord's own status menu sets it.
+//! Research: `vault/Research/AutoDNDWhilePlaying.md`. Every two seconds Discord is asked
+//! which game it counts as played now, as its Registered Games page asks it; what follows is
+//! [`Account::step`]. The status is set as Discord's own status menu sets it.
 //!
 //! The status is a setting of the account, so what it was is kept in
 //! `plugin-data/AutoDNDWhilePlaying.json` until it is put back: when the game stops, when the
@@ -32,25 +32,32 @@ const STATUS_OF: Range = (0xb7f37cc, 0xb7f3980, 0x7b500916cbeea36b);
 const EXPIRY_OF: Range = (0xb7d9564, 0xb7d9730, 0x677c43475322b6cd);
 /// `(out, &store, status, whether it ends, after how many ms, null)`: what the status menu calls.
 const SET: Range = (0xbb9e1b0, 0xbb9e828, 0x08168d531890e069);
-/// `(&store) -> Vec` of the games running, and of those registered.
-const RUNNING: Range = (0xbc01e14, 0xbc01fa8, 0x4758c631e98aefe5);
-const SEEN: Range = (0xbc03d84, 0xbc03f18, 0x5d593c15f9b1b982);
-/// Drops such a `Vec`.
-const FREE: Range = (0xb919ee8, 0xb919f24, 0xa6047c949845c50e);
+/// What Discord's Registered Games page asks: `(&store) -> game`, the one running now (first word
+/// 2: none), and `(&store, whether to leave that one out) -> Vec` of the registered ones. Discord's
+/// longer lists of running and seen programs have some it doesn't count as games.
+const CURRENT: Range = (0xbc01cdc, 0xbc01e14, 0x1f57b4b14f6ce6e0);
+const REGISTERED: Range = (0xbbffcdc, 0xbbffda0, 0xd7b8549e0c4b84c8);
+/// Drop such a game, and such a `Vec`.
+const FREE_GAME: Range = (0xa75fcd4, 0xa75fea8, 0xba785a7a34b4b620);
+const FREE: Range = (0xc9a638c, 0xc9a63d8, 0x045515f1c00552dd);
+/// Makes a registered game: says which field is which.
+const REGISTERED_GAME: Range = (0xc9bc854, 0xc9bcd80, 0x8b4524fbcae26764);
 /// Makes a game's key out of its path and name: says which field is which.
 const KEY: Range = (0xc9b1f68, 0xc9b2040, 0xfef7fd45dca5440b);
-const GUARDS: [Range; 7] = [STATUS_OF, EXPIRY_OF, SET, RUNNING, SEEN, FREE, KEY];
+const GUARDS: [Range; 9] = [STATUS_OF, EXPIRY_OF, SET, CURRENT, REGISTERED, FREE_GAME, FREE, REGISTERED_GAME, KEY];
 
 /// Where Discord's own calls say they are (`&'static Location`).
 const STATUS_PLACE: u64 = 0x1a560ab0;
 const EXPIRY_PLACE: u64 = 0x1a560a98;
 
-/// A game in those lists.
-const GAME: u64 = 0x108;
-const GAME_ID: u64 = 0x0;
+/// The running game, and a registered one. Both begin with the application's id (option).
+const GAME: usize = 0x108;
 const GAME_NAME: u64 = 0x48;
 const GAME_PATH: u64 = 0x60;
-const GAME_HIDDEN: u64 = 0xfd;
+const ENTRY: u64 = 0x88;
+const ENTRY_NAME: u64 = 0x28;
+const ENTRY_PATH: u64 = 0x40;
+const NO_GAME: u64 = 2;
 
 const INVISIBLE: u8 = 3;
 const EVERY: Duration = Duration::from_secs(2);
@@ -148,16 +155,28 @@ unsafe fn text(at: u64) -> Option<String> {
     Some(String::from_utf8_lossy(std::slice::from_raw_parts(ptr as *const u8, len as usize)).into_owned())
 }
 
-/// The games in one of Discord's two lists.
-unsafe fn list(store: u64, which: Range) -> Vec<Game> {
-    let clone: unsafe extern "C-unwind" fn(*const u64) -> [u64; 3] = f(which);
+unsafe fn game(at: u64, name: u64, path: u64) -> Option<Game> {
+    let id = (at as *const [u64; 2]).read();
+    Some(Game { id: (id[0] & 1 != 0).then_some(id[1]), path: text(at + path)?, name: text(at + name)? })
+}
+
+/// The game Discord says you play.
+unsafe fn current(store: u64) -> Option<Game> {
+    let get: unsafe extern "C-unwind" fn(*const u64) -> [u64; GAME / 8] = f(CURRENT);
+    let free: unsafe extern "C-unwind" fn(*mut u64) = f(FREE_GAME);
+    let mut now = get(&store);
+    if now[0] == NO_GAME { return None; }
+    let found = game(now.as_ptr() as u64, GAME_NAME, GAME_PATH);
+    free(now.as_mut_ptr());
+    found
+}
+
+/// The registered games.
+unsafe fn registered(store: u64) -> Vec<Game> {
+    let get: unsafe extern "C-unwind" fn(*const u64, u64) -> [u64; 3] = f(REGISTERED);
     let free: unsafe extern "C-unwind" fn(*mut [u64; 3]) = f(FREE);
-    let mut vec = clone(&store);
-    let found = (0..vec[2]).filter_map(|i| {
-        let at = vec[1] + i * GAME;
-        let id = ((at + GAME_ID) as *const [u64; 2]).read();
-        Some(Game { id: (id[0] & 1 != 0).then_some(id[1]), path: text(at + GAME_PATH)?, name: text(at + GAME_NAME)?, hidden: *((at + GAME_HIDDEN) as *const u8) & 1 != 0 })
-    }).collect();
+    let mut vec = get(&store, 0);
+    let found = (0..vec[2]).filter_map(|i| game(vec[1] + i * ENTRY, ENTRY_NAME, ENTRY_PATH)).collect();
     free(&mut vec);
     found
 }
@@ -216,7 +235,7 @@ unsafe fn run() {
             // An account no longer on screen gets its status back, while it is still signed in.
             let its = if here { Some(store) } else { crate::panel::stores().into_iter().find(|&s| signed_in(s) == Some(accounts[i].id)) };
             let Some(its) = its else { continue };
-            let target = (on && here && games::applies(&list(store, RUNNING), &crate::native::text_setting(NAME, RULES)))
+            let target = (on && here && games::applies(current(store).as_slice(), &crate::native::text_setting(NAME, RULES)))
                 .then(|| wanted(&crate::native::text_setting(NAME, STATUS)));
             one(&mut accounts, i, its, target);
         }
@@ -319,9 +338,8 @@ pub(crate) unsafe fn settings_list(search: impl FnOnce(&mut ui::Div) -> String) 
 
     let store = crate::panel::store_on_screen();
     let seen = if BASE.load(Ordering::Relaxed) == 0 || store == 0 { Vec::new() } else {
-        // Discord's registered games don't have the ones running now.
-        let mut all = list(store, SEEN);
-        all.extend(list(store, RUNNING));
+        let mut all = registered(store);
+        all.extend(current(store));
         all
     };
     // shortcut: 200 games at most are listed; the search finds the rest.
