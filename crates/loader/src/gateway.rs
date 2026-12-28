@@ -468,6 +468,7 @@ pub fn dispatch(regs: &[u64; 9]) {
     }
     if let Some(name) = words(event).and_then(|w| name_of(&w)) {
         crate::narrator::before(CLIENT.with(|c| c.get()), &name, || words(event).and_then(|w| json_of(&w)));
+        crate::streamer_on_stream::before(CLIENT.with(|c| c.get()), &name, || words(event).and_then(|w| json_of(&w)));
     }
     if crate::native::server_names_wanted() && let Some(name) = words(event).and_then(|w| name_of(&w)) {
         crate::server_names::before(CLIENT.with(|c| c.get()), &name, || words(event).and_then(|w| json_of(&w)));

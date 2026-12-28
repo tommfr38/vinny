@@ -73,6 +73,7 @@ pub mod user_messages_pronouns;
 pub mod better_role_context;
 pub mod better_role_dot;
 pub mod one_ping_per_dm;
+pub mod streamer_mode_on_stream;
 pub mod valid_reply;
 pub mod valid_user;
 pub mod vc_narrator;
@@ -118,6 +119,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(better_role_context::BetterRoleContext),
         Box::new(better_role_dot::BetterRoleDot),
         Box::new(one_ping_per_dm::OnePingPerDm),
+        Box::new(streamer_mode_on_stream::StreamerModeOnStream),
         Box::new(vc_narrator::VcNarrator),
         Box::new(dearrow::Dearrow),
         Box::new(blur_nsfw::BlurNsfw),
