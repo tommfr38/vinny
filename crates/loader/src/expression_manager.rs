@@ -221,17 +221,18 @@ fn quick<T: Send + 'static>(ask: impl FnOnce() -> Option<T> + Send + 'static) ->
 fn me() -> Option<u64> { crate::gateway::screen_account() }
 
 /// Opens the dialog in the window the menu is in.
-fn open(at: Option<(u64, u64)>, me: u64, what: What) {
+fn open(at: Option<(u64, u64)>, picker: bool, me: u64, what: What) {
     // shortcut: a picker whose menu doesn't say its window: the first one, right with one window open.
     let at = at.filter(|&(window, app)| crate::question::knows(window, app)).or_else(|| crate::question::windows().first().copied());
-    match at { Some((window, app)) => dialog::open(window, app, me, what), None => say("no window is known; nothing opens") }
+    match at { Some((window, app)) => dialog::open(window, app, picker, me, what), None => say("no window is known; nothing opens") }
 }
 
-type Do = Rc<dyn Fn(Option<(u64, u64)>)>;
+/// Given gpui's window and app if the menu says them, and whether a picker is open behind it.
+type Do = Rc<dyn Fn(Option<(u64, u64)>, bool)>;
 /// A line of any of these menus.
 struct Entry { id: &'static str, label: &'static str, icon: u16, act: Do }
 
-fn opens(id: &'static str, label: &'static str, icon: u16, me: u64, what: What) -> Entry { Entry { id, label, icon, act: Rc::new(move |at| open(at, me, what.clone())) } }
+fn opens(id: &'static str, label: &'static str, icon: u16, me: u64, what: What) -> Entry { Entry { id, label, icon, act: Rc::new(move |at, picker| open(at, picker, me, what.clone())) } }
 
 fn clone(kind: Kind, me: u64, what: What) -> Entry {
     opens("vc-em-clone", match kind { Kind::Emoji => "Clone Emoji", Kind::Sticker => "Clone Sticker" }, icons::PLUS, me, what)
@@ -239,7 +240,7 @@ fn clone(kind: Kind, me: u64, what: What) -> Entry {
 
 fn links(id: u64, gif: bool) -> Vec<Entry> {
     if !setting(plugin::LINKS) { return vec![]; }
-    let does = |id, label, icon, fx: Vec<Effect>| Entry { id, label, icon, act: Rc::new(move |_| crate::native::effects(fx.clone())) };
+    let does = |id, label, icon, fx: Vec<Effect>| Entry { id, label, icon, act: Rc::new(move |_, _| crate::native::effects(fx.clone())) };
     let link = sticker_link(id, gif, 512);
     vec![
         does("vc-copy-sticker-link", "Copy Sticker Link", icons::LINK, vec![Effect::Copy(link.clone()), Effect::Toast("Link copied!".into())]),
@@ -253,7 +254,7 @@ fn manage(edit: What, delete: What, kind: Kind, me: u64) -> Vec<Entry> {
     vec![opens("vc-em-edit", e, icons::PENCIL, me, edit), opens("vc-em-delete", d, icons::TRASH, me, delete)]
 }
 
-fn rows(entries: Vec<Entry>) -> Vec<Row> { entries.into_iter().map(|e| Row { id: e.id, label: e.label, icon: e.icon, act: e.act }).collect() }
+fn rows(entries: Vec<Entry>) -> Vec<Row> { entries.into_iter().map(|e| Row { id: e.id, label: e.label, icon: e.icon, act: Rc::new(move |at| (e.act)(at, true)) }).collect() }
 
 /// The rows for a custom emoji in a picker.
 pub(crate) fn emoji_rows(id: u64, name: &str) -> Vec<Row> {
@@ -319,7 +320,7 @@ pub(crate) fn lines(s: &MenuSubject, c: Clicked) -> Vec<(Place, Vec<Line>)> {
     let Some(me) = s.me else { return vec![] };
     let message = s.message_id.map(|m| (s.channel_id, m));
     let of = |entries: Vec<Entry>| entries.into_iter().map(|e| {
-        let act: Act = Rc::new(move |window, app| (e.act)(Some((window, app))));
+        let act: Act = Rc::new(move |window, app| (e.act)(Some((window, app)), false));
         Line::Rich(Rich { id: e.id, label: e.label.into(), icon: Some(e.icon), act })
     }).collect();
     match c {

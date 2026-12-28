@@ -12,9 +12,11 @@ Port of Vencord's `expressionManager`. Discord 2.0.102170, offsets from the imag
 - **Servers' stickers.** In the cache at `+0xaec8`: a hash table (`+0xe0` control bytes, mask, room left, count), entries of 0x20 bytes (server, Vec). A sticker is 0x120 bytes: `+0x18` server, `+0xc0` name, `+0xd8` description (option), `+0xf0` tags, `+0x110` id, `+0x11a` format (1 PNG, 2 APNG, 3 Lottie, 4 GIF). [L] 67 servers, 1248 stickers, all keys agree.
 - **Servers' emoji.** As in `Emoji Autocomplete.md`; `+0x49` of a record is "managed". [V]
 - **Permissions.** Owner, Administrator, or the bits of @everyone's and your roles together: Create Expressions (`1<<43`) for the list, Manage Expressions (`1<<30`) for Edit and Delete. Read from the server as ViewRaw shows it.
-- **Requests** go through Discord's http client, as FriendInvites' (`+0xce6b910`). The body is a `serde_json::Value` made with Discord's functions, laid out as Discord does it when it renames an emoji (`+0xcfb84c4`). [V] A new sticker is a form with a file: `+0xcfb8758(http, server, &Upload)`, 0xa8 bytes: name, description, tags, file, file name, type, and an option that is left out. It returns a box around the same kind of future; Vinny takes that future out and reads the reply itself. [V] When Discord refuses, `+0xcfcc85c` gives the `message` of its reply. [V]
+- **Requests** go through Discord's http client, as FriendInvites' (`+0xce6b910`). The body is a `serde_json::Value` made with Discord's functions, laid out as Discord does it when it renames an emoji (`+0xcfb84c4`). [V] A new sticker is a form with a file: `+0xcfb8758(http, server, &Upload)`, 0xa8 bytes: name, tags (`+0x18`), description (`+0x30`), file name (`+0x48`), type (`+0x60`), bytes (`+0x78`), and an optional hash of the chosen file, which is left out. Read twice: in what the function makes of them (four form fields of 0x60 bytes) and in Discord's own call (`+0x625dc58`). The first version had them in another order: the file went in as its name, and Discord crashed ([L], crash report). It returns a box around the same kind of future; Vinny takes that future out and reads the reply itself. [V] When Discord refuses, `+0xcfcc85c` gives the `message` of its reply. [V]
 - One press, one request, from `expression_requests.rs`. Vinny has no retry. Whether Discord's own http client repeats one it was told to slow down on: not looked at. [G]
 - Slots: stickers as Vencord (5, 15, 30, 60; 120 with `MORE_STICKERS` on level 3). Emoji 50, 100, 150, 250, and 200 with `MORE_EMOJI` below level 3; moving ones are counted apart, managed ones not at all.
+
+- **A picker behind the popup.** Discord draws it over the popup, and the first press outside it only closes it. [L] So the popup, opened from a picker's menu, posts one click of its own on its shade 0.1 s later, and takes the keyboard back from the message box for 0.8 s.
 
 ## Differences from Vencord
 - "Clone Emoji", "Upload as Emoji" and both "Edit" entries open a popup of Vinny's. Vencord opens Discord's Emoji Studio and its sticker window; no way to open those from here was found.
@@ -30,6 +32,7 @@ Port of Vencord's `expressionManager`. Discord 2.0.102170, offsets from the imag
 - With several windows open, the popup of the big picker may open in the first one: that menu doesn't say which window it is in.
 
 ## To check on screen
+0. From a picker's menu, each of Clone, Edit and Delete: the picker goes at once, the popup stays, and what is typed goes into its box without a click. Escape: the message box has the keyboard.
 One test server where you may manage expressions; both accounts can be in it. Put everything back at the end.
 1. Send a custom emoji of any server, right-click it: "Clone Emoji" in the menu.
 2. Press it: popup "Clone (name)" with the emoji, the name in the box, and a list with only servers where you may add one and that have room.
