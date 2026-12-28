@@ -93,12 +93,14 @@ pub enum Of {
     Profile { user: u64, server: Option<u64> },
     /// Of whichever server has it: no two have the same.
     Role(u64),
+    /// The server that has this role.
+    ServerOfRole(u64),
 }
 
 impl Of {
     /// Vencord's name for it.
     pub fn name(&self) -> &'static str {
-        match self { Of::Message { .. } => "Message", Of::Channel(_) => "Channel", Of::Guild(_) => "Guild", Of::User(_) => "User", Of::Profile { .. } => "Profile", Of::Role(_) => "Role" }
+        match self { Of::Message { .. } => "Message", Of::Channel(_) => "Channel", Of::Guild(_) => "Guild", Of::User(_) => "User", Of::Profile { .. } => "Profile", Of::Role(_) => "Role", Of::ServerOfRole(_) => "Guild" }
     }
 }
 
@@ -145,7 +147,7 @@ unsafe fn of_record(cache: u64, of: &Of) -> Option<String> {
         }
         Of::Profile { user, server } => written(PROFILE_JSON, profile(cache + PROFILES, user, server)?),
         Of::Guild(id) => server(cache, |s, _| s == id),
-        Of::Role(id) => server(cache, |_, record| has_role(record, id)),
+        Of::Role(id) | Of::ServerOfRole(id) => server(cache, |_, record| has_role(record, id)),
         Of::Message { .. } => None,
     }
 }

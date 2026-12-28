@@ -148,7 +148,7 @@ fn overwrite(j: &Json) -> Option<Overwrite> {
 }
 
 /// A server's name, its owner, and its roles in Discord's order.
-fn server(j: &Json) -> Option<(String, u64, Vec<Role>)> {
+pub(crate) fn server(j: &Json) -> Option<(String, u64, Vec<Role>)> {
     let own = |key: &str| j.get(key).or_else(|| j.get("properties")?.get(key));
     let mut roles: Vec<Role> = list(j.get("roles")).iter().map(role).collect::<Option<_>>()?;
     if roles.is_empty() { return None; }
@@ -168,10 +168,10 @@ pub(crate) fn person(j: &Json, id: u64) -> Option<Person> {
     Some(Person { name: if tagged { format!("{name}#{discriminator}") } else { name }, picture })
 }
 
-struct Member { roles: Vec<u64>, nick: Option<String> }
+pub(crate) struct Member { pub(crate) roles: Vec<u64>, nick: Option<String> }
 
 /// Someone as Discord has them in a server, if it has. The thread must not hold the cache's lock.
-fn member(server: u64, user: u64, me: Option<u64>) -> Option<Member> {
+pub(crate) fn member(server: u64, user: u64, me: Option<u64>) -> Option<Member> {
     if !READY.load(Ordering::Relaxed) { return None; }
     crate::forget::with_client(me.unwrap_or(0), 0, |client| {
         let cache = crate::cached_messages::cache_of(client as u64)?;

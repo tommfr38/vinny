@@ -590,7 +590,7 @@ const LIVE: &[&str] = &["IrcColors", "SilentTyping", "CustomRPC", "GameActivityT
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "QuickReply", "CustomCommands", "ReplyTimestamp", "HideMedia", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers", "BetterGifPicker", "NoServerEmojis", "FavoriteEmojiFirst", "VcNarrator", "UserVoiceShow", "petpet", "MentionAvatars", "RoleColorEverywhere"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers", "BetterGifPicker", "NoServerEmojis", "FavoriteEmojiFirst", "VcNarrator", "UserVoiceShow", "petpet", "MentionAvatars", "RoleColorEverywhere", "ValidReply", "BetterRoleContext"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1184,7 +1184,7 @@ impl Host for NativeHost {
     fn message_action(&mut self, _: u32, _: &str, _: &[&str]) -> Result<Handle, String> { Err(NOT_YET.into()) }
     fn tweak(&mut self, id: &str) -> Result<Handle, String> {
         // The hooks go in after the plugins start; where one is refused the log says so.
-        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::irc_colors::settings(id).is_some() || crate::role_colors::settings(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some() || vinny::plugins::vc_narrator::settings(id).is_some()) { return Err(NOT_YET.into()); }
+        if !cfg!(all(target_os = "macos", target_arch = "aarch64")) || !(TWEAKS.iter().any(|(t, _)| *t == id) || quick_reactions(id).is_some() || sound_volume(id).is_some() || crate::show_name::settings(id).is_some() || crate::irc_colors::settings(id).is_some() || crate::role_colors::settings(id).is_some() || crate::better_role_context::format(id).is_some() || crate::name_line::is_tweak(id) || crate::connections::settings(id).is_some() || crate::blur_nsfw::settings(id).is_some() || crate::dearrow::settings(id).is_some() || crate::gif_provider::settings(id).is_some() || vinny::plugins::shiki_codeblocks::settings(id).is_some() || new_accounts(id).is_some() || crate::custom_idle::settings(id).is_some() || crate::char_counter::settings(id).is_some() || vinny::plugins::vc_narrator::settings(id).is_some()) { return Err(NOT_YET.into()); }
         let h = self.grant();
         self.tweaks.insert(h.0, id.to_string());
         if !self.quiet { set_tweak(id, true); }
@@ -1724,6 +1724,7 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("copy-emoji-markdown", crate::emoji_menu::set),
     ("view-raw", crate::raw_dialog::set),
     ("fetch-mentioned-users", crate::valid_user::set),
+    ("fetch-replied-message", crate::valid_reply::set),
     ("hide-media", crate::hide_media::set),
     ("permissions-viewer", crate::member_permissions::set),
     ("server-info", crate::server_info::set),
@@ -1796,6 +1797,7 @@ fn set_tweak(id: &str, on: bool) {
     if let Some(p) = sound_volume(id) { return crate::sound_volume::set(on.then_some(p)); }
     if let Some(s) = crate::show_name::settings(id) { return crate::show_name::set(on.then_some(s)); }
     if let Some(s) = crate::role_colors::settings(id) { return crate::role_colors::set(on.then_some(s)); }
+    if let Some(format) = crate::better_role_context::format(id) { return crate::better_role_context::set(on.then_some(format)); }
     if let Some(s) = crate::irc_colors::settings(id) { return crate::irc_colors::set(on.then_some(s)); }
     if crate::name_line::set(id, on) { return; }
     if let Some(p) = crate::gif_provider::settings(id) { return crate::gif_provider::set(on.then_some(p)); }
@@ -2491,13 +2493,13 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "BetterFolders", "BetterGifPicker", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
+        assert_eq!(works, ["AccountAge", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "BetterFolders", "BetterGifPicker", "BetterRoleContext", "BetterSessions", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyUserURLs",
             "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DisableCallIdle", "DontRoundMyTimestamps", "FakeNitro", "FavoriteEmojiFirst", "ForceOwnerCrown", "FriendInvites", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "IrcColors", "JumpToTop",
             "LoadingQuotes", "MemberCount", "MentionAvatars", "MessageClickActions", "MessageLatency", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes",
             "NoReplyMention", "NoServerEmojis", "NoTypingAnimation", "NoUnblockToJump", "NotificationVolume", "PermissionsViewer", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch",
             "ReplyTimestamp", "RevealAllSpoilers", "ReverseImageSearch", "ReviewDB",
             "RoleColorEverywhere", "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SpotifyShareCommands", "StickerPaste", "TextReplace",
-            "Translate", "TypingIndicator", "TypingTweaks", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "UserVoiceShow", "ValidUser", "VcNarrator", "ViewIcons", "ViewRaw", "VoiceChatDoubleClick", "WhoReacted", "iLoveSpam", "petpet"]);
+            "Translate", "TypingIndicator", "TypingTweaks", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "UserVoiceShow", "ValidReply", "ValidUser", "VcNarrator", "ViewIcons", "ViewRaw", "VoiceChatDoubleClick", "WhoReacted", "iLoveSpam", "petpet"]);
     }
 
     #[test]

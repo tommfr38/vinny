@@ -302,7 +302,7 @@ pub unsafe fn style(div: &mut Div) -> Style {
     Style(style_mut(div))
 }
 
-unsafe fn interactivity(div: &mut Div) -> *mut u8 {
+pub(crate) unsafe fn interactivity(div: &mut Div) -> *mut u8 {
     let get: unsafe extern "C-unwind" fn(*mut Div) -> *mut u8 = f(a().interactivity_mut);
     get(div)
 }

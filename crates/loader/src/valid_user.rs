@@ -27,7 +27,7 @@ static LAST: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
 
 pub fn set(on: bool) { ON.store(on, Ordering::Relaxed); }
 
-fn new_hover(last: &mut Option<(u64, Instant)>, message: u64, now: Instant) -> bool {
+pub(crate) fn new_hover(last: &mut Option<(u64, Instant)>, message: u64, now: Instant) -> bool {
     let same = last.is_some_and(|(id, at)| id == message && now.duration_since(at) < NEW_HOVER);
     *last = Some((message, now));
     !same
