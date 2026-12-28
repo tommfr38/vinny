@@ -40,6 +40,7 @@ pub mod no_profile_themes;
 pub mod no_reply_mention;
 pub mod no_server_emojis;
 pub mod quick_reply;
+pub mod full_search_context;
 pub mod custom_commands;
 pub mod reply_timestamp;
 pub mod permissions_viewer;
@@ -188,6 +189,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(no_reply_mention::NoReplyMention),
         Box::new(no_server_emojis::NoServerEmojis),
         Box::new(quick_reply::QuickReply),
+        Box::new(full_search_context::FullSearchContext),
         Box::new(custom_commands::CustomCommands),
         Box::new(reply_timestamp::ReplyTimestamp),
         Box::new(hide_media::HideMedia),

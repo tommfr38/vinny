@@ -795,6 +795,91 @@ fn separator() -> Item {
     item
 }
 
+/// What becomes of an item of Discord's full message menu in [`replace`].
+pub(crate) enum Fate {
+    Keep,
+    Out,
+    /// It does what the short menu's item with this handler (a vtable) does. Without that item: out.
+    As(u64),
+    Click(Act),
+}
+
+/// How [`replace`] makes one menu of two.
+pub(crate) struct Merge<'a> {
+    /// Discord's dealloc `(ptr, size, align)`.
+    pub free: u64,
+    /// By element id.
+    pub fate: &'a dyn Fn(Option<&str>) -> Fate,
+    /// The short menu's item with this handler (a vtable) goes last in the group with Copy Message ID.
+    pub author: u64,
+    /// And its item with this one goes first: Copy, of the selected text.
+    pub copy: u64,
+}
+
+/// Puts the full message menu `full` (moved) after the items `row` (moved) in the place of the
+/// menu in `out`. False, and `out` as it was, if `full` or `out` is empty or can't be read.
+///
+/// # Safety
+/// On Discord's UI thread; all three are `Vec<MenuItem>`s of Discord's.
+pub(crate) unsafe fn replace(out: u64, row: [u64; 3], full: [u64; 3], how: &Merge) -> bool { unsafe {
+    let Some((f, drop)) = FNS.get().and_then(|f| Some((f, f.drop_item?))) else { return false };
+    replace_with(f, std::mem::transmute::<usize, DropItem>(drop as usize), out, row, full, how)
+}}
+
+unsafe fn replace_with(f: &Fns, drop: DropItem, out: u64, row: [u64; 3], full: [u64; 3], how: &Merge) -> bool { unsafe {
+    let push: Push = std::mem::transmute(f.push as usize);
+    let free: unsafe extern "C-unwind" fn(u64, usize, usize) = std::mem::transmute(how.free as usize);
+    let (Some((short, count)), Some((ptr, len))) = (vec_at(out), vec_at(&full as *const _ as u64)) else { return false };
+    if count == 0 || len == 0 { return false; }
+    let at = |ptr: u64, i: usize| (ptr + (i * ITEM) as u64) as *const Item;
+    let mut old: Vec<Option<Item>> = (0..count).map(|i| Some(at(short, i).read())).collect();
+    let with = |old: &mut Vec<Option<Item>>, handler: u64| {
+        let i = old.iter().position(|i| i.as_ref().is_some_and(|i| i.0[0] == ACTION && i.0[3] == handler))?;
+        old[i].take()
+    };
+    let (mut kept, mut gone): (Vec<Item>, Vec<Item>) = Default::default();
+    if let Some(copy) = with(&mut old, how.copy) { kept.extend([copy, separator()]); }
+    let mut ids_group = false;
+    let mut author = with(&mut old, how.author);
+    for i in 0..len {
+        let mut item = at(ptr, i).read();
+        if item.0[0] == SEPARATOR {
+            if std::mem::take(&mut ids_group) { kept.extend(author.take()); }
+            if kept.last().is_some_and(|k| k.0[0] != SEPARATOR) { kept.push(item); }
+            continue;
+        }
+        let id = item_id(at(ptr, i) as u64);
+        let other = match (how.fate)(id.as_deref()) {
+            Fate::Keep => None,
+            Fate::Out => { gone.push(item); continue; }
+            Fate::As(handler) => Some(with(&mut old, handler)),
+            Fate::Click(act) => Some(act_item(f, || static_label(""), act)),
+        };
+        match other {
+            None => {}
+            // The label, icon and id stay; the two swap what a click does (the kind, the `Rc`, its vtable).
+            Some(Some(mut other)) if item.0[0] == ACTION => {
+                for w in 1..4 { std::mem::swap(&mut item.0[w], &mut other.0[w]); }
+                gone.push(other);
+            }
+            Some(other) => { gone.extend(other); gone.push(item); continue; }
+        }
+        ids_group |= id.as_deref() == Some("copy-id");
+        kept.push(item);
+    }
+    if ids_group { kept.extend(author.take()); }
+    while kept.last().is_some_and(|k| k.0[0] == SEPARATOR) { kept.pop(); }
+    gone.extend(author);
+    gone.extend(old.into_iter().flatten());
+    let mut new = row;
+    for item in &kept { push(&mut new, item); } // moved into the Vec: an Item here has no drop
+    let was = (out as *mut [u64; 3]).replace(new);
+    // Only now: a failing drop can but leak.
+    for v in [was, full] { if v[0] != 0 { free(v[1], v[0] as usize * ITEM, 8); } }
+    for item in &mut gone { drop(item); }
+    true
+}}
+
 /// Gives the entry at `at` in an item its id and icon.
 fn name_entry(item: &mut Item, at: usize, id: &'static str, icon: Option<u16>) {
     let entry: &mut [u64; ENTRY / 8] = (&mut item.0[at / 8..(at + ENTRY) / 8]).try_into().expect("an entry's size");
@@ -1534,6 +1619,48 @@ mod tests {
         items[at + 1] = id.as_ptr() as u64;
         items[at + 2] = id.len() as u64;
         items
+    }
+
+    #[test]
+    fn one_menu_of_two_loses_no_item_and_drops_each_once() {
+        use std::cell::RefCell;
+        thread_local! { static DROPPED: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) }; }
+        unsafe extern "C-unwind" fn push(v: *mut [u64; 3], item: *const Item) { unsafe {
+            let [_, ptr, len] = *v;
+            ((ptr as usize + len as usize * ITEM) as *mut Item).write(item.read());
+            (*v)[2] += 1;
+        }}
+        unsafe extern "C-unwind" fn drop(item: *mut Item) { DROPPED.with(|d| d.borrow_mut().push(unsafe { (*item).0[2] })); }
+        unsafe extern "C-unwind" fn free(_: u64, _: usize, _: usize) {}
+        const PIN: u64 = 0x100; const AUTHOR: u64 = 0x200; const COPY: u64 = 0x300; const OTHER: u64 = 0x400;
+        // An item with word 2 (its handler's data) to tell them apart.
+        let make = |items: &[(u64, u64, &'static str)]| -> Vec<Item> {
+            items.iter().map(|&(data, vtable, id)| {
+                let mut item = if vtable == 0 { separator() } else { Item([0; ITEM / 8]) };
+                if vtable == 0 { return item; }
+                item.0[..4].copy_from_slice(&[ACTION, 0, data, vtable]);
+                let at = (0x20 + ENTRY_ID) / 8;
+                item.0[at] = 0xff;
+                if !id.is_empty() { item.0[at..at + 3].copy_from_slice(&static_label(id)); }
+                item
+            }).collect()
+        };
+        let short = make(&[(1, COPY, ""), (0, 0, ""), (2, PIN, ""), (3, OTHER, ""), (4, AUTHOR, "")]);
+        let full = make(&[(10, OTHER, "edit"), (0, 0, ""), (11, OTHER, "pin"), (12, OTHER, "delete"), (0, 0, ""), (13, OTHER, "copy-id"), (14, OTHER, "vinny-menu-1")]);
+        let mut row = vec![0u64; 32 * ITEM / 8];
+        let mut out = [0, short.as_ptr() as u64, short.len() as u64];
+        let f = Fns { entry_new: 0, push: push as *const () as u64, alloc: 0, drop_item: None, mark_read: vec![], mute: vec![], own: None };
+        let fate = |id: Option<&str>| match id { Some("edit") => Fate::Out, Some("pin") => Fate::As(PIN), Some("delete") => Fate::As(0x999), _ => Fate::Keep };
+        let how = Merge { free: free as *const () as u64, fate: &fate, author: AUTHOR, copy: COPY };
+        assert!(unsafe { replace_with(&f, drop, &mut out as *mut _ as u64, [0, row.as_mut_ptr() as u64, 0], [0, full.as_ptr() as u64, full.len() as u64], &how) });
+        let now: Vec<(u64, u64)> = (0..out[2] as usize).map(|i| (row[i * ITEM / 8], row[i * ITEM / 8 + 2])).collect();
+        // Copy, ---, pin (with the short one's handler), ---, copy-id, the plugin's, the author's id.
+        assert_eq!(now, [(ACTION, 1), (SEPARATOR, 0), (ACTION, 2), (SEPARATOR, 0), (ACTION, 13), (ACTION, 14), (ACTION, 4)]);
+        let mut dropped = DROPPED.with(|d| d.borrow().iter().copied().filter(|d| *d != 0).collect::<Vec<_>>());
+        dropped.sort_unstable();
+        assert_eq!(dropped, [3, 10, 11, 12]);
+        // Nothing in the full menu: the short one stays.
+        assert!(!unsafe { replace_with(&f, drop, &mut out as *mut _ as u64, [0, 8, 0], [0, 8, 0], &how) } && out[2] == 7);
     }
 
     #[test]

@@ -55,9 +55,11 @@ pub(crate) fn json(me: Option<u64>, channel: Option<u64>, message: u64) -> Optio
         return None;
     }
     let near = channel.unwrap_or_else(|| CHANNEL.load(Relaxed));
-    let (at, json) = crate::forget::with_client(me.unwrap_or(0), near, |client| {
+    let cached = crate::forget::with_client(me.unwrap_or(0), near, |client| {
         crate::cached_messages::message(client as u64, near, channel.is_none(), message)
-    })??;
+    }).flatten();
+    // A search result isn't loaded: the menu open on one keeps it.
+    let Some((at, json)) = cached else { return crate::full_search_context::json(channel, message) };
     CHANNEL.store(at, Relaxed);
     Some(json)
 }

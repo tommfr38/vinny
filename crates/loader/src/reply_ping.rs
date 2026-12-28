@@ -94,6 +94,14 @@ unsafe fn writer(d: &Discord, pane: u64, message: u64, cx: u64) -> Option<(u64, 
     let client = unsafe { (d.client_ref)((d.store)(cx)) };
     let (channel, json) = crate::cached_messages::message(client, channel, false, message)?;
     let id = author(&json)?;
+    Some((id, unsafe { roles_of(d, client, channel, id) }?))
+}
+
+/// The roles `id` has in the server of `channel`, none in a private chat.
+///
+/// # Safety
+/// As [`writer`], with its client.
+unsafe fn roles_of(d: &Discord, client: u64, channel: u64, id: u64) -> Option<Vec<u64>> {
     let cache = crate::cached_messages::cache_of(client)?;
     let locked = unsafe { Locked::new(d.lock, d.unlock, cache, &HERE) };
     let cache = locked.cache();
@@ -103,7 +111,18 @@ unsafe fn writer(d: &Discord, pane: u64, message: u64, cx: u64) -> Option<(u64, 
         let b = safe_read(member + MEMBER_ROLES, 0x10)?;
         id_list(word(&b, 0)?, word(&b, 8)?).ok()
     });
-    Some((id, roles.unwrap_or_default()))
+    Some(roles.unwrap_or_default())
+}
+
+/// Whether a reply Vinny starts itself to a message of `author`'s in `channel` pings: `None` while
+/// the plugin doesn't run.
+///
+/// # Safety
+/// As [`writer`], with a client of Discord's.
+pub(crate) unsafe fn pings(client: u64, channel: u64, author: u64) -> Option<bool> {
+    let (rules, d) = (rules()?, DISCORD.get()?);
+    let roles = unsafe { roles_of(d, client, channel, author) };
+    Some(flag_for(&rules, roles.map(|r| (author, r)), 0) & 1 == 0)
 }
 
 /// The flag a reply starts with, given the one Discord came with (Shift's).
