@@ -14,11 +14,10 @@ type Range = (u64, u64, u64);
 
 /// `(cache, &Message, .., ..) -> Decision` (x8). Hooked.
 const DECIDE: Range = (0xe179a00, 0xe179c0c, 0xfcc091b842639394);
-/// Called: `(cache, channel id) -> how many mentions` there; in a DM, the unread messages.
-const COUNT: Range = (0xe162aa0, 0xe162ad8, 0x56b6775fcfc51569);
-/// What [`COUNT`] calls.
-const COUNT_OF: Range = (0xe16d780, 0xe16d8b8, 0xb73617a638f94a45);
-const GUARDS: [Range; 4] = [DECIDE, COUNT, COUNT_OF, crate::emoji_facts::CHANNEL];
+/// Called: `(cache, channel record, now, 0) -> how many mentions` are unread in a channel; in a
+/// DM every message is one. 0 if it is muted. `now` is only read for a server's channel.
+const COUNT: Range = (0xe0fdd00, 0xe0fdfe8, 0x6934a9143638f05f);
+const GUARDS: [Range; 3] = [DECIDE, COUNT, crate::emoji_facts::CHANNEL];
 
 /// In a message: its channel, the people it mentions (pointer, then count, each
 /// [`MENTION`] bytes with the id at [`MENTION_ID`]), and "@everyone or @here".
@@ -82,8 +81,8 @@ unsafe fn quiet(cache: u64, message: u64) -> bool {
             (0..count.min(1000)).any(|i| word(list + i * MENTION + MENTION_ID) == me)
         };
         let everyone = ((message + EVERYONE) as *const u8).read() & 1 != 0;
-        let count: unsafe extern "C-unwind" fn(u64, u64) -> u32 = std::mem::transmute(COUNT_AT.load(Ordering::Relaxed) as usize);
-        silent(wanted, kind, mentions_me, everyone, count(cache, channel))
+        let count: unsafe extern "C-unwind" fn(u64, u64, u64, u64) -> u32 = std::mem::transmute(COUNT_AT.load(Ordering::Relaxed) as usize);
+        silent(wanted, kind, mentions_me, everyone, count(cache, record, 0, 0))
     }
 }
 
