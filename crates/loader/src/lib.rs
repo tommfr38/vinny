@@ -145,6 +145,7 @@ mod better_role_context;
 mod better_role_dot;
 mod better_upload_button;
 mod super_reactions;
+mod account_panel;
 mod valid_reply;
 mod valid_user;
 mod review_api;
@@ -850,6 +851,10 @@ fn install_hooks() {
     match better_upload_button::install(&m, slide) {
         Ok(()) => log("hooked the message box's \"+\": BetterUploadButton can change its clicks"),
         Err(e) => log(&format!("BetterUploadButton does nothing: {e}")),
+    }
+    match account_panel::install(&m, slide) {
+        Ok(()) => log("hooked the account panel: AccountPanelServerProfile can change its clicks"),
+        Err(e) => log(&format!("AccountPanelServerProfile does nothing: {e}")),
     }
     match super_reactions::install(&m, slide) {
         Ok(()) => log("hooked the emoji picker and super reaction effects: SuperReactionTweaks can change them"),

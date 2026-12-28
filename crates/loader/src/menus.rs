@@ -630,6 +630,8 @@ pub(crate) enum Colour { Normal = 0, Brand = 1, Danger = DANGER }
 pub(crate) enum Line {
     Separator,
     Item(String, Colour, Act),
+    /// An item with a checkbox, ticked or not.
+    Check(String, bool, Act),
     Rich(Rich),
     /// The same for a menu that has no view behind it, such as the media viewer's: it leaves out
     /// a click handler that asks for one.
@@ -740,6 +742,14 @@ unsafe fn line(f: &Fns, l: &Line) -> Option<Item> { unsafe {
         Line::Item(label, colour, act) => {
             let mut item = act_item(f, || string(label.as_ptr(), label.len()), act.clone())?;
             (item.0.as_mut_ptr() as *mut u8).add(0x20 + ENTRY_COLOUR).write(*colour as u8);
+            Some(item)
+        }
+        Line::Check(label, on, act) => {
+            let mut item = act_item(f, || string(label.as_ptr(), label.len()), act.clone())?;
+            // The entry anew, as one that has a box; its label is made again for it.
+            let entry_new: EntryNew = std::mem::transmute(f.entry_new as usize);
+            let entry = entry_new(&string(label.as_ptr(), label.len()), 1, u32::from(*on));
+            item.0[4..4 + ENTRY / 8].copy_from_slice(&entry.0);
             Some(item)
         }
         Line::Rich(r) | Line::Viewless(r) | Line::Red(r) => {

@@ -222,6 +222,24 @@ pub fn take_presses(owner: Owner, take: fn(isize, (f32, f32), bool) -> bool) {
     monitor(owner, LEFT_DOWN | RIGHT_DOWN, move |event| unsafe { press_of(event) }.is_some_and(|(window, at, right)| take(window, at, right)));
 }
 
+/// Posts a left click at `at` (from the content's top left) in window `number` to the app's
+/// own queue: Discord takes it as the mouse's. Main thread.
+pub fn post_click(number: isize, at: (f32, f32)) {
+    unsafe {
+        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let window: *mut AnyObject = if app.is_null() { std::ptr::null_mut() } else { msg_send![app, windowWithWindowNumber: number] };
+        let Some((_, height)) = content_size(window) else { return };
+        let location = NSPoint::new(at.0.into(), (height - at.1).into());
+        // NSEventTypeLeftMouseDown, then Up.
+        for kind in [1usize, 2] {
+            let event: Option<Retained<AnyObject>> = msg_send![class!(NSEvent), mouseEventWithType: kind, location: location,
+                modifierFlags: 0usize, timestamp: 0.0f64, windowNumber: number, context: std::ptr::null_mut::<AnyObject>(),
+                eventNumber: 0isize, clickCount: 1isize, pressure: 1.0f32];
+            if let Some(event) = event { let _: () = msg_send![app, postEvent: &*event, atStart: false]; }
+        }
+    }
+}
+
 unsafe fn press_of(event: *mut AnyObject) -> Option<(isize, (f32, f32), bool)> {
     if event.is_null() { return None; }
     let button = button_of(msg_send![event, type], msg_send![event, modifierFlags]);

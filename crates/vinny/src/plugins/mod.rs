@@ -1,5 +1,6 @@
 //! Every built-in plugin. Add new ones to `all()`.
 
+pub mod account_panel_server_profile;
 pub mod account_age;
 pub mod anonymise_file_names;
 pub mod better_folders;
@@ -108,6 +109,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(show_timeout_duration::ShowTimeoutDuration),
         Box::new(typing_indicator::TypingIndicator),
         Box::new(super_reaction_tweaks::SuperReactionTweaks),
+        Box::new(account_panel_server_profile::AccountPanelServerProfile),
         Box::new(typing_tweaks::TypingTweaks),
         Box::new(read_all_notifications::ReadAllNotifications),
         Box::new(replace_google_search::ReplaceGoogleSearch),
