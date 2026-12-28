@@ -638,8 +638,6 @@ pub(crate) enum Line {
     Red(Rich),
     /// An item that opens `lines` beside it.
     Sub { id: &'static str, label: String, icon: Option<u16>, lines: Vec<Line> },
-    /// One of Discord's own items, as the closure makes it.
-    Made(std::rc::Rc<dyn Fn() -> [u64; ITEM / 8]>),
 }
 /// An item with an element id, and one of Discord's icons (by number).
 #[derive(Clone)]
@@ -672,6 +670,7 @@ pub(crate) enum Place {
 pub(crate) mod icons {
     pub const LINK: u16 = 0x17e;
     pub const IMAGE: u16 = 0x164;
+    pub const PENCIL: u16 = 0x1ec;
     pub const COPY: u16 = 0x99;
     pub const SEARCH: u16 = 0x18b;
     pub const BRACKETS: u16 = 0x7;
@@ -738,7 +737,6 @@ unsafe fn line(f: &Fns, l: &Line) -> Option<Item> { unsafe {
     let string: unsafe extern "C-unwind" fn(*const u8, usize) -> [u64; 3] = std::mem::transmute(f.own.as_ref()?.string as usize);
     match l {
         Line::Separator => Some(separator()),
-        Line::Made(make) => Some(Item(make())),
         Line::Item(label, colour, act) => {
             let mut item = act_item(f, || string(label.as_ptr(), label.len()), act.clone())?;
             (item.0.as_mut_ptr() as *mut u8).add(0x20 + ENTRY_COLOUR).write(*colour as u8);
@@ -1332,13 +1330,6 @@ pub(crate) unsafe fn open_user(user: u64, server: u64, event: u64, window: u64, 
     if o.done { ((app + PROPAGATE) as *mut u8).write(0); }
     o.done
 }}
-
-/// A `SharedString` of `text`, for a [`Line::Made`] item. UI thread.
-pub(crate) fn label(text: &str) -> Option<[u64; 3]> {
-    let string = FNS.get()?.own.as_ref()?.string;
-    // SAFETY: Discord's function, checked by `install`.
-    Some(unsafe { std::mem::transmute::<usize, unsafe extern "C-unwind" fn(*const u8, usize) -> [u64; 3]>(string as usize)(text.as_ptr(), text.len()) })
-}
 
 /// Opens a menu with `lines` at `at` in `window`.
 ///

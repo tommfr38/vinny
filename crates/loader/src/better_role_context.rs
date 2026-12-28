@@ -10,8 +10,10 @@
 //! `role_colors.rs`, which hooks the header) goes a box that takes no room and reaches back over the
 //! title; a right click on it opens a menu of Vinny's.
 //!
-//! "Edit Role" is Discord's own "Open in Server Settings" item ([`SETTINGS_ITEM`]) and "View Role
-//! Members" Discord's own role popout ([`POPOUT`]), the one a role mention opens.
+//! "Edit Role" opens the page Discord's "Open in Server Settings" of a role mention opens
+//! ([`SETTINGS`]), "View Role Members" Discord's own role popout ([`POPOUT`]), the one a role
+//! mention's click opens. Both want the window's Workspace, which a menu in a profile doesn't
+//! give (its clicks get the profile's own view): they run in an update of it, after the click.
 //!
 //! D15: no id, name or address is logged.
 
@@ -39,8 +41,8 @@ const DEVELOPER: u64 = 0x3b;
 const COPY_ID: Range = (0xe07014, 0xe07138, 0xc0eb3c99ddc14d43);
 /// `(&mut Workspace, key, &Vec<item>, &mut Context, x, y)`: opens that menu.
 const OPEN_MENU: Range = (0xe24670, 0xe247a4, 0x4bcacdfe38c4c187);
-/// `(&label, _, _, server, role) -> item` (x8): "Open in Server Settings" of a role mention's menu.
-const SETTINGS_ITEM: Range = (0x4fb9c7c, 0x4fb9d04, 0xeaab1920e1cc3b88);
+/// `(&mut Workspace, server, role, window, &mut Context)`: the role's page in the server's settings.
+const SETTINGS: Range = (0x7021af4, 0x7021c54, 0x43b0a2aceadadd98);
 /// `(&mut Workspace, channel, 1, role, &anchor, side, window, &mut Context, x, y)`: the popout with a
 /// role's members, in the server of that channel.
 const POPOUT: Range = (0x3c2dc54, 0x3c2e054, 0x18af46ef2bfa3f5e);
@@ -55,7 +57,7 @@ const RELIED: [Range; 4] = [
     (0x38f9580, 0x38fa890, 0x8f8022237518c562),
     (0xab33400, 0xab355cc, 0xac5a929573e25fc2),
 ];
-const GUARDS: [Range; 7] = [PILL, COPY_ID, OPEN_MENU, SETTINGS_ITEM, POPOUT, LISTEN, HOVERED];
+const GUARDS: [Range; 7] = [PILL, COPY_ID, OPEN_MENU, SETTINGS, POPOUT, LISTEN, HOVERED];
 
 /// gpui's `Interactivity::mouse_down_listeners`, and `MouseButton::Right` as this build stores it.
 const MOUSE_DOWN: usize = 0x198;
@@ -129,7 +131,7 @@ fn copy(text: String) { crate::native::effects(vec![Effect::Copy(text)]); }
 fn lines(role: u64, f: &Facts, at: [f32; 2]) -> (Vec<Line>, Vec<Line>) {
     let (server, mut before, mut after) = (f.server, vec![], vec![]);
     if f.may_edit {
-        before.push(Line::Made(Rc::new(move || settings_item(server, role))));
+        before.push(item("vc-edit-role", "Edit Role", Some(icons::PENCIL), move |window, app| edit(server, role, window, app)));
     }
     if f.colour != 0 {
         let colour = format!("#{:06x}", f.colour & 0xff_ffff);
@@ -148,33 +150,32 @@ fn lines(role: u64, f: &Facts, at: [f32; 2]) -> (Vec<Line>, Vec<Line>) {
     (before, after)
 }
 
-/// Discord's item, labelled as Vencord's.
-fn settings_item(server: u64, role: u64) -> [u64; 0x220 / 8] {
-    let mut out = [0u64; 0x220 / 8];
-    // A separator where no label can be made: nothing of Discord's is half built.
-    out[0] = 4;
-    let at = SETTINGS_AT.load(Ordering::Acquire) as usize;
-    if let (Some(label), true) = (crate::menus::label("Edit Role"), at != 0) {
-        // SAFETY: `SETTINGS_ITEM` by its hash; it takes the label over and fills an item through x8.
-        let make: unsafe extern "C-unwind" fn(*const [u64; 3], u64, u64, u64, u64) -> [u64; 0x220 / 8] = unsafe { std::mem::transmute(at) };
-        out = unsafe { make(&label, 0, 0, server, role) };
-    }
-    out
+/// Runs `run` with the window's Workspace and its Context, once the menu that was clicked is gone:
+/// what opens during the click goes with the menu.
+fn after_the_click(window: u64, app: u64, mut run: impl FnMut(u64, *const [u64; 5]) + Send + 'static) {
+    crate::send_wait::on_main_after(Duration::from_millis(100), Box::new(move || {
+        if !on() { return; }
+        // SAFETY: on the main queue, outside any update.
+        if let Err(why) = unsafe { crate::question::with_root(window, app, &mut |workspace, cx| run(workspace, cx)) } {
+            crate::log(&format!("BetterRoleContext: nothing opened: {why}"));
+        }
+    }));
 }
 
-/// Discord's popout, once the menu has closed: opened from the click itself, it goes with the menu.
+fn edit(server: u64, role: u64, window: u64, app: u64) {
+    type Open = unsafe extern "C-unwind" fn(u64, u64, u64, u64, *const [u64; 5]);
+    after_the_click(window, app, move |workspace, cx| {
+        // SAFETY: `SETTINGS` by its hash, with what the item of a role mention gives it.
+        unsafe { std::mem::transmute::<usize, Open>(SETTINGS_AT.load(Ordering::Acquire) as usize)(workspace, server, role, window, cx) }
+    });
+}
+
 fn members(channel: u64, role: u64, window: u64, app: u64, at: [f32; 2]) {
-    crate::send_wait::on_main_after(Duration::from_millis(100), Box::new(move || {
-        let at_code = POPOUT_AT.load(Ordering::Acquire) as usize;
-        if at_code == 0 || !on() { return; }
-        type Open = unsafe extern "C-unwind" fn(u64, u64, u64, u64, *const [u32; 5], u64, u64, *const [u64; 5], f32, f32);
-        let anchor = [0u32; 5];
-        // SAFETY: on the main queue; `POPOUT` by its hash, with what a role mention's click gives it.
-        let done = unsafe { crate::question::with_root(window, app, &mut |workspace, cx| {
-            std::mem::transmute::<usize, Open>(at_code)(workspace, channel, 1, role, &anchor, 3, window, cx, at[0], at[1]);
-        }) };
-        if let Err(why) = done { crate::log(&format!("BetterRoleContext: no popout: {why}")); }
-    }));
+    type Open = unsafe extern "C-unwind" fn(u64, u64, u64, u64, *const [u32; 5], u64, u64, *const [u64; 5], f32, f32);
+    after_the_click(window, app, move |workspace, cx| {
+        // SAFETY: `POPOUT` by its hash, with what a role mention's click gives it.
+        unsafe { std::mem::transmute::<usize, Open>(POPOUT_AT.load(Ordering::Acquire) as usize)(workspace, channel, 1, role, &[0; 5], 3, window, cx, at[0], at[1]) }
+    });
 }
 
 // ------------------------------------------------------------------ profiles
@@ -284,7 +285,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     crate::name_extras::prepare(m, slide)?;
     for r in [PILL, COPY_ID, OPEN_MENU] { vinny_hook::points::hookable(m, m.text_base + r.0)?; }
     let at = |r: Range| m.text_base + slide + r.0;
-    for (to, range) in [(&SETTINGS_AT, SETTINGS_ITEM), (&POPOUT_AT, POPOUT), (&HOVERED_AT, HOVERED), (&LISTEN_AT, LISTEN)] {
+    for (to, range) in [(&SETTINGS_AT, SETTINGS), (&POPOUT_AT, POPOUT), (&HOVERED_AT, HOVERED), (&LISTEN_AT, LISTEN)] {
         to.store(at(range), Ordering::Release);
     }
     // SAFETY: the hashes say these are the functions the arguments were read from; the callbacks
@@ -309,12 +310,12 @@ mod tests {
 
     #[test]
     fn a_menu_has_what_the_role_has() {
-        let ids = |lines: &[Line]| lines.iter().map(|l| match l { Line::Rich(r) => r.id, Line::Made(_) => "edit", _ => "?" }).collect::<Vec<_>>();
+        let ids = |lines: &[Line]| lines.iter().map(|l| match l { Line::Rich(r) => r.id, _ => "?" }).collect::<Vec<_>>();
         let (before, after) = lines(1, &Facts::default(), [0.0; 2]);
-        assert_eq!((ids(&before), ids(&after)), (vec![], vec!["vc-view-role-members"]));
-        let all = Facts { server: 2, colour: 0x12_34ab, icon: Some("hash".into()), may_edit: true };
+        assert!(before.is_empty() && after.is_empty(), "no channel to open the members with");
+        let all = Facts { server: 2, channel: Some(3), colour: 0x12_34ab, icon: Some("hash".into()), may_edit: true };
         let (before, after) = lines(1, &all, [0.0; 2]);
-        assert_eq!((ids(&before), ids(&after)), (vec!["edit", "vc-copy-role-color"], vec!["vc-view-role-icon", "vc-view-role-members"]));
+        assert_eq!((ids(&before), ids(&after)), (vec!["vc-edit-role", "vc-copy-role-color"], vec!["vc-view-role-icon", "vc-view-role-members"]));
     }
 
     #[test]
