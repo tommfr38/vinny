@@ -15,9 +15,11 @@ pub(crate) struct VTable([*const (); 6]);
 unsafe impl Sync for VTable {}
 unsafe extern "C" fn nothing_to_drop(_: *mut u8) {}
 impl VTable {
-    pub(crate) const fn new(down: Down) -> VTable {
+    pub(crate) const fn new(down: Down) -> VTable { VTable::with(down, nothing_to_drop, 8) }
+    /// For data of `size` bytes that `drop` is told about before it is freed.
+    pub(crate) const fn with(down: Down, drop: unsafe extern "C" fn(*mut u8), size: usize) -> VTable {
         let down = down as *const ();
-        VTable([nothing_to_drop as *const (), 8 as *const (), 8 as *const (), down, down, down])
+        VTable([drop as *const (), size as *const (), 8 as *const (), down, down, down])
     }
 }
 
@@ -58,15 +60,24 @@ pub(crate) unsafe fn element(picture: *const Picture, down: &'static VTable) -> 
     unsafe {
         let mut over = crate::ui::div();
         crate::ui::style(&mut over).cover();
-        let inner = crate::ui::interactivity(&mut over);
         // The system's memory: Discord frees it with the listener.
         let data = malloc(8) as *mut u64;
-        if !data.is_null() && !inner.is_null() {
+        if !data.is_null() {
             data.write((*picture).number());
-            let listen: unsafe extern "C-unwind" fn(*mut u8, *mut u64, *const VTable) = std::mem::transmute(LISTEN_AT.load(Ordering::Acquire) as usize);
-            listen(inner.add(MOUSE_DOWN), data, down);
+            listen(&mut over, data, down);
         }
         crate::ui::finish(over)
+    }
+}
+
+/// Gives `div` a mouse-down listener with `data`, which becomes Discord's.
+///
+/// # Safety
+/// After [`prepare`], while Discord draws; `data` is from the system's `malloc` and fits `table`.
+pub(crate) unsafe fn listen(div: &mut crate::ui::Div, data: *mut u64, table: &'static VTable) {
+    unsafe {
+        let listen: unsafe extern "C-unwind" fn(*mut u8, *mut u64, *const VTable) = std::mem::transmute(LISTEN_AT.load(Ordering::Acquire) as usize);
+        listen(crate::ui::interactivity(div).add(MOUSE_DOWN), data, table);
     }
 }
 
