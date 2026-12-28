@@ -152,6 +152,7 @@ mod no_masked_url_paste;
 mod super_reactions;
 mod account_panel;
 mod sort_friend_requests;
+mod always_animate;
 mod press;
 mod valid_reply;
 mod valid_user;
@@ -886,6 +887,10 @@ fn install_hooks() {
     match sort_friend_requests::install(&m, slide) {
         Ok(()) => log("hooked the friends page's Pending tab: SortFriendRequests can sort it"),
         Err(e) => log(&format!("SortFriendRequests does nothing: {e}")),
+    }
+    match always_animate::install(&m, slide) {
+        Ok(()) => log("hooked avatars, names and decorations: AlwaysAnimate can keep them moving"),
+        Err(e) => log(&format!("AlwaysAnimate does nothing: {e}")),
     }
     match super_reactions::install(&m, slide) {
         Ok(()) => log("hooked the emoji picker and super reaction effects: SuperReactionTweaks can change them"),
