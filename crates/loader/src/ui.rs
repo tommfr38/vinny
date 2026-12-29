@@ -650,6 +650,19 @@ pub unsafe fn add_element(div: &mut Div, element: Element) {
     push(div.0.as_mut_ptr().add(CHILDREN), &element);
 }
 
+/// Adds `child` before what `parent` has already.
+pub unsafe fn add_first(parent: &mut Div, child: Div) {
+    add_div(parent, child);
+    children(&mut parent.0).rotate_right(1);
+}
+
+/// A Div's children: up to two in the Div itself, more in a list of their own.
+unsafe fn children(div: &mut [u64; 17]) -> &mut [Element] {
+    let own = div[CHILDREN + 8] as usize;
+    let (at, len) = if own > 2 { (div[CHILDREN] as *mut Element, div[CHILDREN + 1] as usize) } else { (div.as_mut_ptr().add(CHILDREN) as *mut Element, own) };
+    std::slice::from_raw_parts_mut(at, len)
+}
+
 /// A column with `gap` pixels between its children.
 pub unsafe fn column(gap: f32) -> Div {
     let mut column = div();
@@ -943,6 +956,18 @@ mod tests {
             assert!(l.picture_style < b.ui.source && b.ui.source + 24 <= std::mem::size_of::<Picture>());
             assert_eq!((l.button_click % 8, l.switch_change % 8, l.picture_style % 8, b.ui.source % 8), (0, 0, 0, 0));
         }
+    }
+
+    #[test]
+    fn children_are_found_in_the_div_and_in_a_list_of_their_own() {
+        let mut div = [0u64; 17];
+        (div[CHILDREN], div[CHILDREN + 4], div[CHILDREN + 8]) = (7, 8, 2);
+        unsafe { children(&mut div).rotate_right(1) };
+        assert_eq!((div[CHILDREN], div[CHILDREN + 4]), (8, 7));
+        let mut list = [Element([1; 4]), Element([2; 4]), Element([3; 4]), Element([0; 4])];
+        (div[CHILDREN], div[CHILDREN + 1], div[CHILDREN + 8]) = (list.as_mut_ptr() as u64, 3, 4);
+        unsafe { children(&mut div).rotate_right(1) };
+        assert_eq!(list.map(|e| e.0[0]), [3, 1, 2, 0]);
     }
 
     #[test]

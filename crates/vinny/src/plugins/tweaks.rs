@@ -43,6 +43,7 @@ pub fn all() -> Vec<Tweak> {
         Tweak { name: "iLoveSpam", description: "Do not hide messages from 'likely spammers'", category: Category::Chat, vencord: "iLoveSpam", id: "show-spammer-messages" },
         Tweak { name: "BetterGifPicker", description: "Makes the gif picker open the favourite category by default", category: Category::Chat, vencord: "betterGifPicker", id: "gif-picker-favorites" },
         Tweak { name: "FavoriteEmojiFirst", description: "Puts your favorite emoji first in the emoji autocomplete.", category: Category::Chat, vencord: "favEmojiFirst", id: "favorite-emoji-first" },
+        Tweak { name: "Experiments", description: "Enable Access to Experiments & other dev-only features in Discord!", category: Category::Utility, vencord: "experiments", id: "experiments" },
     ]
 }
 
