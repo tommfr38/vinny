@@ -8,6 +8,8 @@
 //! - [`VISIBLE`]: whether a settings page is listed and may be opened. Yes for two of them.
 //! - [`UNLOCKED`]: whether a `dev://` link in a message gets its card. Yes for experiments and
 //!   playgrounds; links that swap Discord's build keep Discord's answer.
+//! - [`OPENS`]: whether the component playground may open, asked when a playground card's button is
+//!   pressed. Yes. Nothing else asks it.
 //! - [`LINK`] reads an experiment link. It knows no treatment below zero: Vinny shows it the number
 //!   without its sign and puts the sign back.
 //! - [`LIST`] draws the experiments page. Vencord's warning goes above it.
@@ -38,7 +40,9 @@ const LIST: Range = (0x4601700, 0x4601dc4, 0x691da67cfe08151f);
 const TELL: Range = (0xbca2cb0, 0xbca3578, 0xbf842778558ef86e);
 /// `(&client, _, _, &[&saved setting; 4], _)`: puts saved settings into the client's state.
 const RESTORE: Range = (0xb85ab34, 0xb85adc4, 0xe2496c5dbbb7132f);
-const HOOKS: [Range; 6] = [VISIBLE, UNLOCKED, LINK, LIST, TELL, RESTORE];
+/// `(&client) -> bool`: staff, or in the experiment "2026-02-mana-playground-access".
+const OPENS: Range = (0xb077908, 0xb077934, 0xb0691ef7a3ad2d57);
+const HOOKS: [Range; 7] = [VISIBLE, UNLOCKED, LINK, LIST, TELL, RESTORE, OPENS];
 /// Relied on: the caller of [`RESTORE`], of [`TELL`] and of [`LINK`], and how a Div takes a child.
 const READ: [Range; 4] = [(0xbb5eac0, 0xbb5f004, 0x50ea4b7fda6803cc), (0xbb76540, 0xbb76674, 0x6519453740d232ff),
     (0xd75f828, 0xd75f9c8, 0x08a6cbe3e1f85cf9), (0xaae4288, 0xaae44a0, 0x2c6a2516a10e5233)];
@@ -170,6 +174,11 @@ unsafe extern "C-unwind" fn restore(client: u64, a: u64, b: u64, saved: *const [
     restore(client, a, b, &without, c)
 } }
 
+unsafe extern "C-unwind" fn opens(client: u64) -> u64 {
+    if on() { return 1; }
+    unsafe { original::<unsafe extern "C-unwind" fn(u64) -> u64>(6)(client) }
+}
+
 /// Whether the user switched the plugin off, from Vinny's saved choices.
 fn left_off(saved: &serde_json::Value) -> bool { saved["enabled"]["Experiments"] == serde_json::Value::Bool(false) }
 
@@ -184,7 +193,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     let saved = crate::data_dir().and_then(|d| crate::native::load_store(&d.join("storage.json")).ok());
     LEFT_OFF.store(saved.is_some_and(|(_, s)| left_off(&s)), Ordering::Relaxed);
     BASE.store(m.text_base + slide, Ordering::Relaxed);
-    let ours = [visible as *const () as usize, unlocked as *const () as usize, link as *const () as usize, list as *const () as usize, tell as *const () as usize, restore as *const () as usize];
+    let ours = [visible as *const () as usize, unlocked as *const () as usize, link as *const () as usize, list as *const () as usize, tell as *const () as usize, restore as *const () as usize, opens as *const () as usize];
     for (i, range) in HOOKS.iter().enumerate() {
         let hook = unsafe { vinny_hook::inline::install((m.text_base + slide + range.0) as usize, ours[i])? };
         ORIGINALS[i].store(hook.original as u64, Ordering::Relaxed);
@@ -207,6 +216,7 @@ mod tests {
             unsafe { (*saved).iter().enumerate().map(|(i, at)| if i == OVERRIDES { **at * 10 } else { **at }).sum() }
         }
         for (i, at) in [no as *const (), no as *const ()].into_iter().enumerate() { ORIGINALS[i].store(at as u64, Ordering::Relaxed); }
+        ORIGINALS[6].store(no as *const () as u64, Ordering::Relaxed);
         ORIGINALS[4].store(told as *const () as u64, Ordering::Relaxed);
         ORIGINALS[5].store(restored as *const () as u64, Ordering::Relaxed);
         let pages = || (0..0x1a).filter(|p| unsafe { visible(*p, 0) } == 1).collect::<Vec<u64>>();
@@ -216,7 +226,7 @@ mod tests {
         let saved = [&one as *const u64; 4];
         let restored = || unsafe { restore(0, 0, 0, &saved, 0) };
 
-        assert!(pages().is_empty() && links() == [0; 3]);
+        assert!(pages().is_empty() && links() == [0; 3] && unsafe { opens(0) } == 0);
         assert_eq!(why.map(|w| unsafe { tell(0, 0, 0, w) }), why);
         assert_eq!(restored(), 13, "never used: Discord's own overrides, if any, stay");
         LEFT_OFF.store(true, Ordering::Relaxed);
@@ -225,10 +235,11 @@ mod tests {
         assert_eq!(restored(), 13);
         assert_eq!(pages(), [EXPERIMENTS as u64, DEVELOPER_OPTIONS as u64]);
         assert_eq!(links(), [0, 1, 1], "links that swap the build stay closed");
+        assert_eq!(unsafe { opens(0) }, 1);
         assert_eq!(why.map(|w| unsafe { tell(0, 0, 0, w) }), [0, why[1]]);
         set(false);
         LEFT_OFF.store(false, Ordering::Relaxed);
-        assert!(pages().is_empty());
+        assert!(pages().is_empty() && unsafe { opens(0) } == 0);
     }
 
     #[test]
