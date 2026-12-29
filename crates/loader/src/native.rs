@@ -1748,6 +1748,7 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("auto-dnd", crate::auto_dnd::set),
     ("ignore-activities", crate::ignore_activities::set),
     ("experiments", crate::experiments::set),
+    (vinny::plugins::music_rich_presence::TWEAK, crate::music_presence::set),
     ("expression-manager", crate::expression_manager::set),
     ("fake-profile-themes", |on| crate::profile_themes::set_fake(on, true)),
     ("fake-profile-themes-first", |on| crate::profile_themes::set_fake(on, false)),
