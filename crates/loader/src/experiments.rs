@@ -147,7 +147,11 @@ unsafe fn warning() -> Div { unsafe {
     ui::style(&mut last).bold();
     ui::add_text(&mut last, "You cannot use server-side features like checking the \"Send to Client\" box.");
     ui::add_div(&mut card, last);
-    card
+    // Vencord's margin below the card.
+    let mut spaced = ui::column(0.0);
+    ui::style(&mut spaced).keep_size().padding_bottom(16.0);
+    ui::add_div(&mut spaced, card);
+    spaced
 } }
 
 unsafe extern "C-unwind" fn tell(client: u64, experiment: u64, len: u64, why: u64) -> u64 {
