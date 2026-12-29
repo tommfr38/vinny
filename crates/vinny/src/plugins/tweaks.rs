@@ -44,6 +44,7 @@ pub fn all() -> Vec<Tweak> {
         Tweak { name: "BetterGifPicker", description: "Makes the gif picker open the favourite category by default", category: Category::Chat, vencord: "betterGifPicker", id: "gif-picker-favorites" },
         Tweak { name: "BetterSearch", description: "Allows you to use channel message search options that aren't normally available", category: Category::Utility, vencord: "betterSearch", id: "better-search" },
         Tweak { name: "FavoriteEmojiFirst", description: "Puts your favorite emoji first in the emoji autocomplete.", category: Category::Chat, vencord: "favEmojiFirst", id: "favorite-emoji-first" },
+        Tweak { name: "Experiments", description: "Enable Access to Experiments & other dev-only features in Discord!", category: Category::Utility, vencord: "experiments", id: "experiments" },
     ]
 }
 

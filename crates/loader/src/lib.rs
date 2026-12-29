@@ -168,6 +168,7 @@ mod ignore_activities;
 mod expression_manager;
 mod expression_requests;
 mod expression_dialog;
+mod experiments;
 mod fake_profile_themes;
 mod always_animate;
 mod youtube_embeds;
@@ -1113,6 +1114,10 @@ fn install_hooks() {
     match server_info::install(&m, slide) {
         Ok(()) => log("server info: found what it reads"),
         Err(e) => log(&format!("ServerInfo: no window and no menu items: {e}")),
+    }
+    match experiments::install(&m, slide) {
+        Ok(()) => log("found Discord's experiments: Experiments can open them"),
+        Err(e) => log(&format!("Experiments does nothing: {e}")),
     }
     match expression_manager::install(&m, slide) {
         Ok(()) => log("found servers' emoji and stickers: ExpressionManager can clone, edit and delete them"),
