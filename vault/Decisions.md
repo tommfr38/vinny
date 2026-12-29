@@ -118,7 +118,7 @@ READY comes nearly without servers, channels and emoji on 2.0.101652. FakeNitro 
 A plugin that only switches something of Discord's on or off is a module with `set(on)` and `install`, reached through `Host::tweak(id)` and the `TWEAKS` list, not a host call of its own ([[Research/Easy Ports]]).
 
 ## D34: Fifteen plugins, then the release work (owner, 2026-12-28)
-No more open-ended plugin batches: the 15 most important, then the official Discord Phoenix, Linux, Windows, release ([[Roadmap]]). The 15 were done on 2026-12-29.
+No more open-ended plugin batches: the 15 most important, then the official Discord Phoenix, mods by anybody (added 2026-12-29), Linux, Windows, release ([[Roadmap]]). The 15 were done on 2026-12-29.
 
 ## D35: usrbg and decor aren't ported (owner, 2026-12-29)
 usrbg was taken out again, and decor's owner said no. Vinny gets a simpler alternative of its own for each, later.

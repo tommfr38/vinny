@@ -9,9 +9,10 @@
 ## Order until the release (owner, 2026-12-28)
 - [x] 1. The 15 most important of the plugins left (done 2026-12-29)
 - [ ] 2. **Next:** load into the official Discord Phoenix instead of an app of its own
-- [ ] 3. Everything on Linux
-- [ ] 4. Everything on Windows
-- [ ] 5. Release
+- [ ] 3. Mods by anybody (added 2026-12-29): a file you download and switch on, without building Vinny. Needs a plugin loader (a scripting language or WebAssembly), an API that stays the same across Vinny updates, limits on what a mod may touch (a bad one could steal a Discord token), and docs for authors. Today every plugin is compiled in
+- [ ] 4. Everything on Linux
+- [ ] 5. Everything on Windows
+- [ ] 6. Release
 
 No more plugin batches before that. After the release the owner updates Vinny without a schedule.
 
