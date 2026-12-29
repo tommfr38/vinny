@@ -324,36 +324,108 @@ fn unescape(s: &str) -> String {
     out + s
 }
 
+/// What is still to be looked up about a ListenBrainz song, as Vencord does: the cover of its
+/// release at the Cover Art Archive, and, for a song without MusicBrainz ids, the song itself at
+/// MusicBrainz.
+#[derive(Clone, PartialEq, Default)]
+pub struct Wanted {
+    pub release: Option<String>,
+    pub group: Option<String>,
+    /// MusicBrainz searches, tried in order. None: the ids are known.
+    pub queries: Vec<String>,
+    /// The release's name in the listen, and in its additional info (which wins over MusicBrainz's).
+    pub played: String,
+    pub named: Option<String>,
+}
+
+fn mbid(v: &Value) -> Option<String> { v.as_str().filter(|s| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')).map(str::to_string) }
+
 /// ListenBrainz's "playing now".
-///
-/// Vencord also asks MusicBrainz (by artist and title) and the Cover Art Archive. Vinny asks only
-/// the chosen service, so an untagged song has no links or cover, and a tagged one's cover is
-/// given to Discord by its address.
-pub fn from_listenbrainz(site: &str, body: &str) -> Result<Option<Track>, &'static str> {
+pub fn from_listenbrainz(site: &str, body: &str) -> Result<Option<(Track, Wanted)>, &'static str> {
     let v: Value = serde_json::from_str(body).map_err(|_| "the answer isn't JSON")?;
     let listen = &v["payload"]["listens"][0];
     let meta = &listen["track_metadata"];
     if listen["playing_now"] != true || !meta.is_object() { return Ok(None); }
     let info = &meta["additional_info"];
-    let mbid = |v: &Value| v.as_str().filter(|s| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')).map(str::to_string);
+    let release_name = text(&meta["release_name"]);
     let mut track = Track {
         name: text(&meta["track_name"]).unwrap_or_else(|| "Unknown".into()),
         artist: text(&meta["artist_name"]).unwrap_or_default(),
-        album: text(&meta["release_name"]).unwrap_or_else(|| "Unknown".into()),
+        album: release_name.clone().unwrap_or_else(|| "Unknown".into()),
         service: text(&info["music_service_name"]).or_else(|| text(&info["submission_client"])),
         image_url: info["origin_url"].as_str().and_then(youtube_picture),
         ..Track::default()
     };
+    let mut wanted = Wanted { played: release_name.unwrap_or_default(), named: text(&info["release_name"]), ..Wanted::default() };
     if let Some(recording) = mbid(&info["recording_mbid"]) {
-        let release = mbid(&info["release_mbid"]).map(|id| ("release", id)).or_else(|| mbid(&info["release_group_mbid"]).map(|id| ("release-group", id)));
+        (wanted.release, wanted.group) = (mbid(&info["release_mbid"]), mbid(&info["release_group_mbid"]));
         track.track_url = Some(format!("{site}/track/{recording}"));
         track.artist_url = mbid(&info["artist_mbids"][0]).map(|id| format!("{site}/artist/{id}"));
-        if let Some((kind, id)) = release {
-            track.album_url = Some(format!("{site}/{kind}/{id}"));
-            track.image_url = Some(format!("https://coverartarchive.org/{kind}/{id}/front-500"));
-        }
+        track.album_url = release_link(site, &wanted.release, &wanted.group);
+    } else {
+        if let Some(isrc) = text(&info["isrc"]) { wanted.queries.push(format!("isrc:{}", quoted(&isrc))); }
+        let mut names = format!("artist:\"{}\" AND recording:\"{}\"", quoted(&track.artist), quoted(&track.name));
+        if !wanted.played.is_empty() { names += &format!(" AND release:\"{}\"", quoted(&wanted.played)); }
+        wanted.queries.push(names);
     }
-    Ok(Some(track))
+    Ok(Some((track, wanted)))
+}
+
+fn release_link(site: &str, release: &Option<String>, group: &Option<String>) -> Option<String> {
+    release.as_ref().map(|id| format!("{site}/release/{id}")).or_else(|| group.as_ref().map(|id| format!("{site}/release-group/{id}")))
+}
+
+/// A text inside a MusicBrainz search: what means something there is escaped.
+fn quoted(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() { if "!()*-~\"\\".contains(c) { out.push('\\'); } out.push(c); }
+    out
+}
+
+pub const MUSICBRAINZ: &str = "https://musicbrainz.org";
+pub const COVERS: &str = "https://coverartarchive.org";
+pub fn musicbrainz(at: &str, query: &str) -> String { format!("{at}/ws/2/recording/?fmt=json&limit=1&query={}", percent_encode(query)) }
+
+/// What MusicBrainz knows of a song. Its ids only, so it fits any ListenBrainz.
+#[derive(Clone, PartialEq, Default)]
+pub struct Found { recording: String, artist: Option<String>, pub release: Option<String>, pub group: Option<String>, album: Option<String> }
+
+/// MusicBrainz's answer; `None`: it doesn't know the song.
+pub fn from_musicbrainz(body: &str, wanted: &Wanted) -> Result<Option<Found>, &'static str> {
+    let v: Value = serde_json::from_str(body).map_err(|_| "the answer isn't JSON")?;
+    let song = &v["recordings"][0];
+    let Some(recording) = mbid(&song["id"]) else { return Ok(None) };
+    let releases = song["releases"].as_array().map_or(&[][..], Vec::as_slice);
+    let release = releases.iter().find(|r| r["title"] == wanted.played.as_str()).or(releases.first()).unwrap_or(&Value::Null);
+    Ok(Some(Found { recording, artist: mbid(&song["artist-credit"][0]["artist"]["id"]), release: mbid(&release["id"]), group: mbid(&release["release-group"]["id"]), album: text(&release["title"]) }))
+}
+
+impl Found {
+    /// Puts what was found into the song.
+    pub fn complete(&self, site: &str, wanted: &Wanted, t: &mut Track) {
+        t.track_url = Some(format!("{site}/track/{}/", self.recording));
+        t.artist_url = self.artist.as_ref().map(|id| format!("{site}/artist/{id}/"));
+        t.album_url = release_link(site, &self.release, &self.group).map(|l| l + "/");
+        t.album = wanted.named.clone().or_else(|| self.album.clone()).unwrap_or_else(|| "Unknown".into());
+    }
+}
+
+/// Where a cover may be, in the order to ask.
+pub fn cover_paths(release: &Option<String>, group: &Option<String>) -> Vec<String> {
+    [("release", release), ("release-group", group)].into_iter().filter_map(|(kind, id)| Some(format!("/{kind}/{}", id.as_ref()?))).collect()
+}
+
+/// The Cover Art Archive's answer: the address of the first picture, large.
+pub fn from_covers(body: &str) -> Result<Option<String>, &'static str> {
+    let v: Value = serde_json::from_str(body).map_err(|_| "the answer isn't JSON")?;
+    Ok(text(&v["images"][0]["thumbnails"]["large"]))
+}
+
+/// The Cover Art Archive keeps its lists at the Internet Archive and sends you there; nowhere else is followed.
+pub fn is_archive(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false };
+    let host = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    host == "coverartarchive.org" || host == "archive.org" || host.ends_with(".archive.org") && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
 }
 
 /// The picture of the YouTube video a song was played from.
@@ -533,24 +605,53 @@ mod tests {
         for (i, _) in PAGE.char_indices() { let _ = from_lastfm_page(site, &PAGE[..i]); }
     }
 
+    fn id(n: u8) -> String { format!("0000000{n}-0000-0000-0000-000000000000") }
+    fn listen(info: Value) -> (Track, Wanted) {
+        let body = json!({"payload": {"listens": [{"playing_now": true, "track_metadata": {"track_name": "Song (Live)", "artist_name": "A \"B\"", "release_name": "Record", "additional_info": info}}]}});
+        from_listenbrainz("https://lb.test", &body.to_string()).unwrap().unwrap()
+    }
+
     #[test]
     fn reads_listenbrainz() {
-        let id = |n: u8| format!("0000000{n}-0000-0000-0000-000000000000");
-        let body = |info: Value| json!({"payload": {"listens": [{"playing_now": true, "track_metadata": {"track_name": "Song", "artist_name": "Band", "release_name": "Record", "additional_info": info}}]}}).to_string();
-        let read = |info| from_listenbrainz("https://lb.test", &body(info)).unwrap().unwrap();
-        let t = read(json!({"recording_mbid": id(1), "release_mbid": id(2), "release_group_mbid": id(3), "artist_mbids": [id(4)], "music_service_name": "Tunes"}));
-        assert!(t.name == "Song" && t.artist == "Band" && t.album == "Record" && t.service.as_deref() == Some("Tunes"));
+        let (t, w) = listen(json!({"recording_mbid": id(1), "release_mbid": id(2), "release_group_mbid": id(3), "artist_mbids": [id(4)], "music_service_name": "Tunes"}));
+        assert!(t.name == "Song (Live)" && t.album == "Record" && t.service.as_deref() == Some("Tunes"));
         assert_eq!(t.track_url, Some(format!("https://lb.test/track/{}", id(1))));
         assert_eq!(t.album_url, Some(format!("https://lb.test/release/{}", id(2))));
         assert_eq!(t.artist_url, Some(format!("https://lb.test/artist/{}", id(4))));
-        assert_eq!(t.image_url, Some(format!("https://coverartarchive.org/release/{}/front-500", id(2))));
-        let t = read(json!({"origin_url": "https://www.youtube.com/watch?v=ab_C-1&t=3", "submission_client": "Client", "recording_mbid": "../x"}));
+        assert!(w.queries.is_empty(), "its ids are known: no search");
+        assert_eq!(cover_paths(&w.release, &w.group), [format!("/release/{}", id(2)), format!("/release-group/{}", id(3))]);
+        let (t, w) = listen(json!({"origin_url": "https://www.youtube.com/watch?v=ab_C-1&t=3", "submission_client": "Client", "recording_mbid": "../x", "isrc": "XX1"}));
         assert_eq!(t.image_url.as_deref(), Some("https://i.ytimg.com/vi/ab_C-1/maxresdefault.jpg"));
         assert!(t.track_url.is_none() && t.service.as_deref() == Some("Client"));
+        assert_eq!(w.queries, ["isrc:XX1", r#"artist:"A \"B\"" AND recording:"Song \(Live\)" AND release:"Record""#]);
+        assert_eq!(musicbrainz(MUSICBRAINZ, &w.queries[0]), "https://musicbrainz.org/ws/2/recording/?fmt=json&limit=1&query=isrc%3AXX1");
         assert_eq!(youtube_picture("https://youtu.be/xyz?si=1").as_deref(), Some("https://i.ytimg.com/vi/xyz/maxresdefault.jpg"));
         assert_eq!(youtube_picture("https://example.org/watch?v=xyz"), None);
         assert!(from_listenbrainz("", r#"{"payload":{"listens":[]}}"#).unwrap().is_none());
         assert!(from_listenbrainz("", "no").is_err());
+    }
+
+    #[test]
+    fn musicbrainz_completes_a_song() {
+        let (mut t, w) = listen(json!({}));
+        let release = |n: u8, title: &str| json!({"id": id(n), "title": title, "release-group": {"id": id(n + 1)}});
+        let body = |releases: Value| json!({"recordings": [{"id": id(1), "artist-credit": [{"artist": {"id": id(2)}}], "releases": releases}]}).to_string();
+        let found = from_musicbrainz(&body(json!([release(3, "Other"), release(5, "Record")])), &w).unwrap().unwrap();
+        assert_eq!((found.release.clone(), found.group.clone()), (Some(id(5)), Some(id(6))), "the one with the name that plays");
+        found.complete("https://lb.test", &w, &mut t);
+        assert_eq!((t.track_url, t.artist_url, t.album_url), (Some(format!("https://lb.test/track/{}/", id(1))), Some(format!("https://lb.test/artist/{}/", id(2))), Some(format!("https://lb.test/release/{}/", id(5)))));
+        let (mut t, w) = listen(json!({"release_name": "Named"}));
+        from_musicbrainz(&body(json!([release(3, "Other")])), &w).unwrap().unwrap().complete("", &w, &mut t);
+        assert!(t.album == "Named");
+        assert!(from_musicbrainz(r#"{"recordings":[]}"#, &w).unwrap().is_none() && from_musicbrainz("busy", &w).is_err());
+    }
+
+    #[test]
+    fn covers() {
+        assert_eq!(from_covers(r#"{"images":[{"thumbnails":{"large":"http://p.test/1-500.jpg"}}]}"#), Ok(Some("http://p.test/1-500.jpg".into())));
+        assert!(from_covers(r#"{"images":[]}"#) == Ok(None) && from_covers("<").is_err());
+        for good in ["https://archive.org/download/x", "https://dn1.ca.archive.org/0/x", "https://coverartarchive.org/release/x"] { assert!(is_archive(good), "{good}"); }
+        for bad in ["http://archive.org/x", "https://archive.org.example.org/", "https://notarchive.org/", "https://example.org/.archive.org", "https://a@b.archive.org/", "https://example.org\\.archive.org/"] { assert!(!is_archive(bad), "{bad}"); }
     }
 
     #[test]

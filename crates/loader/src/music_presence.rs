@@ -4,8 +4,9 @@
 //!
 //! Research: `vault/Research/MusicRichPresence.md`. Nothing of Discord's is hooked for it.
 //! One thread: while the plugin is on and a name is set it asks every 16 s, as Vencord does, and
-//! less often after errors. Only that name and the key go out. Never logged: the name, the key,
-//! the song, an address (D15).
+//! less often after errors. Only that name and the key go to the service. For ListenBrainz, MusicBrainz
+//! and the Cover Art Archive are asked about a song once ([`Lookups`]). Never logged: the name, the
+//! key, the song, an address (D15).
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -14,7 +15,7 @@ use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use vinny::plugins::music_rich_presence::{self as music, Backend, Other, Settings, Track, NAME};
+use vinny::plugins::music_rich_presence::{self as music, Backend, Found, Other, Settings, Track, Wanted, NAME};
 
 use crate::overlay::lock;
 use crate::ui;
@@ -78,8 +79,14 @@ fn others() -> Vec<Other> {
 struct Failed { why: String, wait: Option<u64> }
 impl From<&str> for Failed { fn from(why: &str) -> Failed { Failed { why: why.into(), wait: None } } }
 
-/// Status and body of one GET. No redirects: the name and key go to the chosen service only.
-fn get(url: &str) -> Result<(u16, String, Option<u64>), Failed> {
+struct Answer { status: u16, body: String, wait: Option<u64>, location: Option<String> }
+
+/// Whether the plugin is still on since switch `run` (none: a test, always).
+fn still(run: Option<u64>) -> bool { run.is_none_or(|run| lock(&STATE).run == run) }
+
+/// One GET. Redirects aren't followed: the name and key go to the chosen service only.
+fn get(url: &str, run: Option<u64>) -> Result<Answer, Failed> {
+    if !still(run) { return Err("switched off".into()); }
     let https = !url.starts_with("http://");
     let agent = ureq::AgentBuilder::new().https_only(https).redirects(0).timeout(TIMEOUT).user_agent(&format!("Vinny/{}", crate::updater::VERSION)).build();
     let answer = match agent.get(url).call() {
@@ -87,32 +94,119 @@ fn get(url: &str) -> Result<(u16, String, Option<u64>), Failed> {
         // Its own text has the address in it.
         Err(ureq::Error::Transport(t)) => return Err(Failed { why: format!("no answer ({:?})", t.kind()), wait: None }),
     };
-    let (status, wait) = (answer.status(), answer.header("retry-after").and_then(|s| s.trim().parse().ok()));
+    let (status, wait, location) = (answer.status(), answer.header("retry-after").and_then(|s| s.trim().parse().ok()), answer.header("location").map(str::to_string));
     let mut body = Vec::new();
     if answer.into_reader().take(MAX_ANSWER + 1).read_to_end(&mut body).is_err() || body.len() as u64 > MAX_ANSWER { return Err("the answer couldn't be read".into()); }
-    Ok((status, String::from_utf8_lossy(&body).into_owned(), wait))
+    Ok(Answer { status, body: String::from_utf8_lossy(&body).into_owned(), wait, location })
 }
 
-fn good((status, body, wait): (u16, String, Option<u64>)) -> Result<String, Failed> {
-    if (200..300).contains(&status) { Ok(body) } else { Err(Failed { why: format!("status {status}"), wait }) }
+fn good(a: Answer) -> Result<String, Failed> {
+    if (200..300).contains(&a.status) { Ok(a.body) } else { Err(Failed { why: format!("status {}", a.status), wait: a.wait }) }
 }
+
+// ------------------------------------------------------------------ MusicBrainz and the covers
+
+/// How long an answer is kept after it was last used (Vencord: 15 minutes in all).
+const KEPT: Duration = Duration::from_secs(15 * 60);
+/// MusicBrainz takes one request a second.
+const PACE: Duration = Duration::from_millis(1100);
+
+/// `answer`: none if it failed `failed` times in a row.
+struct Kept<T> { answer: Option<T>, failed: u32, until: Instant }
+
+/// The answer for `key`: the one in memory, or `ask`ed for. A failed one is asked again later,
+/// less and less often.
+fn kept<T: Clone>(all: &mut HashMap<String, Kept<T>>, what: &str, key: String, run: Option<u64>, ask: impl FnOnce() -> Result<T, Failed>) -> Option<T> {
+    let now = Instant::now();
+    if let Some(k) = all.get_mut(&key) && now < k.until {
+        if k.answer.is_some() { k.until = now + KEPT; }
+        return k.answer.clone();
+    }
+    let failed = all.get(&key).map_or(0, |k| k.failed);
+    all.retain(|_, k| now < k.until + KEPT);
+    let new = match ask() {
+        Ok(answer) => Kept { answer: Some(answer), failed: 0, until: Instant::now() + KEPT },
+        Err(_) if !still(run) => return None,
+        Err(e) => {
+            if failed == 0 { crate::log(&format!("MusicRichPresence: {what}: {}; the song shows without it for now", e.why)); }
+            Kept { answer: None, failed: failed + 1, until: Instant::now() + Duration::from_secs(music::wait_after(failed + 3, e.wait)) }
+        }
+    };
+    let answer = new.answer.clone();
+    all.insert(key, new);
+    answer
+}
+
+/// What MusicBrainz and the Cover Art Archive said, by song and by release.
+struct Lookups { musicbrainz: String, covers: String, songs: HashMap<String, Kept<Option<Found>>>, pictures: HashMap<String, Kept<Option<String>>>, asked: Option<Instant> }
+
+impl Default for Lookups {
+    fn default() -> Lookups { Lookups { musicbrainz: music::MUSICBRAINZ.into(), covers: music::COVERS.into(), songs: HashMap::new(), pictures: HashMap::new(), asked: None } }
+}
+
+impl Lookups {
+    /// Links and cover of a ListenBrainz song. Without them the song still shows.
+    fn complete(&mut self, site: &str, track: &mut Track, wanted: &Wanted, run: Option<u64>) {
+        let (mut release, mut group) = (wanted.release.clone(), wanted.group.clone());
+        if !wanted.queries.is_empty() {
+            let (at, asked) = (&self.musicbrainz, &mut self.asked);
+            let found = kept(&mut self.songs, "MusicBrainz", wanted.queries.join("\n"), run, || {
+                for query in &wanted.queries {
+                    if let Some(last) = *asked { std::thread::sleep(PACE.saturating_sub(last.elapsed())); }
+                    let answer = get(&music::musicbrainz(at, query), run);
+                    *asked = Some(Instant::now());
+                    if let Some(found) = music::from_musicbrainz(&good(answer?)?, wanted)? { return Ok(Some(found)); }
+                }
+                Ok(None)
+            });
+            let Some(found) = found.flatten() else { return };
+            found.complete(site, wanted, track);
+            (release, group) = (found.release, found.group);
+        }
+        for path in music::cover_paths(&release, &group) {
+            let at = format!("{}{path}", self.covers);
+            if let Some(picture) = kept(&mut self.pictures, "the Cover Art Archive", path, run, || cover(at, run)).flatten() {
+                track.image_url = Some(picture);
+                return;
+            }
+        }
+    }
+}
+
+/// The picture of a release; the archive sends you on to where its list is.
+fn cover(mut at: String, run: Option<u64>) -> Result<Option<String>, Failed> {
+    for _ in 0..5 {
+        let answer = get(&at, run)?;
+        match (answer.status, &answer.location) {
+            (404, _) => return Ok(None),
+            (300..400, Some(next)) if music::is_archive(next) => at = next.clone(),
+            _ => return Ok(music::from_covers(&good(answer)?)?),
+        }
+    }
+    Err("sent on too often".into())
+}
+
+// ------------------------------------------------------------------ what plays
 
 /// What plays now. `refused`: the Last.fm key that turned out not to work; it isn't tried again.
-fn playing(s: &Settings, refused: &mut Option<String>) -> Result<Option<Track>, Failed> {
-    if s.backend != Backend::LastFm { return Ok(music::from_listenbrainz(&s.site, &good(get(&music::listenbrainz_api(s))?)?)?); }
+fn playing(s: &Settings, refused: &mut Option<String>, lookups: &mut Lookups, run: Option<u64>) -> Result<Option<Track>, Failed> {
+    if s.backend != Backend::LastFm {
+        let song = music::from_listenbrainz(&s.site, &good(get(&music::listenbrainz_api(s), run)?)?)?;
+        return Ok(song.map(|(mut track, wanted)| { lookups.complete(&s.site, &mut track, &wanted, run); track }));
+    }
     if !s.key.is_empty() && refused.as_ref() != Some(&s.key) {
-        let answer = get(&music::lastfm_api(s))?;
-        if !music::key_refused(answer.0, &answer.1) { return Ok(music::from_lastfm_api(&s.site, &good(answer)?)?); }
+        let answer = get(&music::lastfm_api(s), run)?;
+        if !music::key_refused(answer.status, &answer.body) { return Ok(music::from_lastfm_api(&s.site, &good(answer)?)?); }
         crate::log("MusicRichPresence: Last.fm refused the API key; its public page is read instead");
         *refused = Some(s.key.clone());
     }
     let page = music::lastfm_page(s).ok_or("that can't be a Last.fm name")?;
-    Ok(music::from_lastfm_page(&s.site, &good(get(&page)?)?)?)
+    Ok(music::from_lastfm_page(&s.site, &good(get(&page, run)?)?)?)
 }
 
 /// What the thread knows between two looks.
 #[derive(Default)]
-struct Asker { refused: Option<String>, failed: u32, again: Option<Instant>, with: Settings }
+struct Asker { refused: Option<String>, failed: u32, again: Option<Instant>, with: Settings, lookups: Lookups, run: Option<u64> }
 
 impl Asker {
     /// One look: the status to show, if any.
@@ -122,11 +216,12 @@ impl Asker {
         if self.with != *s { (self.failed, self.again) = (0, None); }
         self.with = s.clone();
         if self.again.is_some_and(|at| now < at) { return None; }
-        match playing(s, &mut self.refused) {
+        match playing(s, &mut self.refused, &mut self.lookups, self.run) {
             Ok(track) => {
                 (self.failed, self.again) = (0, None);
                 track.map(|t| music::activity(s, &t))
             }
+            Err(_) if !still(self.run) => None,
             Err(e) => {
                 self.failed = self.failed.saturating_add(1);
                 self.again = Some(now + Duration::from_secs(music::wait_after(self.failed, e.wait)));
@@ -144,7 +239,7 @@ fn run() {
             let s = SWITCHED.wait_while(lock(&STATE), |s| !s.on).unwrap_or_else(|e| e.into_inner());
             s.run
         };
-        if run != last { (asker, last) = (Asker::default(), run); }
+        if run != last { (asker, last) = (Asker { run: Some(run), ..Asker::default() }, run); }
         let began = Instant::now();
         let settings = Settings::read(|key| crate::native::text_setting(NAME, key), |key| crate::native::named_setting(NAME, key).unwrap_or(false));
         let every = if settings.is_some() { Duration::from_secs(music::EVERY) } else { SETTINGS_SOON };
@@ -212,16 +307,66 @@ mod tests {
     }
     const SONG: &str = r##"{"recenttracks":{"track":[{"name":"Song","artist":{"#text":"Band"},"album":{"#text":""},"@attr":{"nowplaying":"true"}}]}}"##;
 
+    const PLAYS: &str = r#"{"payload":{"listens":[{"playing_now":true,"track_metadata":{"track_name":"Song","artist_name":"Band"}}]}}"#;
+    /// Everything is asked of the stand-in at `at`.
+    fn asker(at: &str) -> Asker { Asker { lookups: Lookups { musicbrainz: at.into(), covers: at.into(), ..Lookups::default() }, ..Asker::default() } }
+
     #[test]
     fn a_song_becomes_a_status_and_a_hidden_one_isnt_asked_for() {
-        let (at, asked) = server(|_| (200, "", r#"{"payload":{"listens":[{"playing_now":true,"track_metadata":{"track_name":"Song","artist_name":"Band"}}]}}"#.into()));
-        let (mut a, s, now) = (Asker::default(), settings(Backend::Compatible, &at), Instant::now());
+        let (at, asked) = server(|path| (200, "", if path.starts_with("/ws/") { r#"{"recordings":[]}"# } else { PLAYS }.into()));
+        let (mut a, s, now) = (asker(&at), settings(Backend::Compatible, &at), Instant::now());
         assert!(a.look(&s, &[(None, 2)], now).is_none());
         assert!(a.look(&Settings { user: String::new(), ..s.clone() }, &[], now).is_none());
         assert!(lock(&asked).is_empty(), "nothing was asked");
-        let shown = a.look(&s, &[(Some(music::APP), 2)], now).unwrap();
-        assert_eq!((&shown["details"], &shown["state"], &shown["assets"]["large_image"]), (&"Song".into(), &"Band".into(), &"listenbrainz-large".into()));
-        assert_eq!(*lock(&asked), ["/1/user/someone/playing-now"]);
+        for _ in 0..2 {
+            let shown = a.look(&s, &[(Some(music::APP), 2)], now).unwrap();
+            assert_eq!((&shown["details"], &shown["state"], &shown["assets"]["large_image"]), (&"Song".into(), &"Band".into(), &"listenbrainz-large".into()));
+        }
+        let asked = lock(&asked).clone();
+        assert_eq!(asked.iter().filter(|p| *p == "/1/user/someone/playing-now").count(), 2);
+        assert!(asked.len() == 3 && asked[1].starts_with("/ws/2/recording/?fmt=json&limit=1&query=artist%3A"), "MusicBrainz once, though it knows nothing");
+    }
+
+    #[test]
+    fn links_and_cover_are_looked_up_once() {
+        const ID: &str = "00000001-0000-0000-0000-000000000000";
+        let (at, asked) = server(|path| match path {
+            p if p.starts_with("/1/") => (200, "", PLAYS.into()),
+            p if p.starts_with("/ws/") => (200, "", format!(r#"{{"recordings":[{{"id":"{ID}","releases":[{{"id":"{ID}","title":"Record","release-group":{{"id":"{ID}"}}}}]}}]}}"#)),
+            p if p.starts_with("/release/") => (404, "", String::new()),
+            _ => (200, "", r#"{"images":[{"thumbnails":{"large":"http://p.test/x"}}]}"#.into()),
+        });
+        let (mut a, s) = (asker(&at), Settings { cover: true, links: true, ..settings(Backend::ListenBrainz, &at) });
+        for _ in 0..3 {
+            let shown = a.look(&s, &[], Instant::now()).unwrap();
+            assert_eq!((&shown["assets"]["large_image"], &shown["assets"]["large_text"]), (&"http://p.test/x".into(), &"Record".into()));
+            assert_eq!(shown["details_url"], format!("{at}/track/{ID}/"));
+        }
+        let asked: Vec<String> = lock(&asked).iter().filter(|p| !p.starts_with("/1/")).cloned().collect();
+        assert_eq!(asked.len(), 3);
+        assert_eq!(asked[1..], [format!("/release/{ID}"), format!("/release-group/{ID}")]);
+    }
+
+    #[test]
+    fn a_busy_musicbrainz_costs_the_links_only_and_waits() {
+        let (at, asked) = server(|path| if path.starts_with("/ws/") { (503, "", "busy".into()) } else { (200, "", PLAYS.into()) });
+        let (mut a, s) = (asker(&at), settings(Backend::ListenBrainz, &at));
+        for _ in 0..3 { assert_eq!(a.look(&s, &[], Instant::now()).unwrap()["details"], "Song"); }
+        assert_eq!(lock(&asked).iter().filter(|p| p.starts_with("/ws/")).count(), 1);
+        assert_eq!(a.failed, 0);
+    }
+
+    #[test]
+    fn musicbrainz_is_asked_once_a_second_and_a_cover_isnt_fetched_elsewhere() {
+        let (elsewhere, other) = server(|_| (200, "", "{}".into()));
+        assert!(cover({ let header: &'static str = format!("Location: {elsewhere}/\r\n").leak(); server(move |_| (307, header, String::new())).0 }, None).is_err());
+        assert!(lock(&other).is_empty());
+        let (at, asked) = server(|_| (200, "", r#"{"recordings":[]}"#.into()));
+        let mut lookups = asker(&at).lookups;
+        let began = Instant::now();
+        lookups.complete("", &mut Track::default(), &Wanted { queries: vec!["a".into(), "b".into()], ..Wanted::default() }, None);
+        assert_eq!(lock(&asked).len(), 2);
+        assert!(began.elapsed() >= PACE);
     }
 
     #[test]
