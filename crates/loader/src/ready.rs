@@ -75,6 +75,8 @@ const READ_STATE: Keep = List(&Obj(&[("id", Id), ("last_message_id", Id)]));
 const ACTIVITY: Keep = Obj(&[
     ("name", Text),
     ("type", Num),
+    // Tells MusicRichPresence its own activity from the others.
+    ("application_id", Id),
     ("sync_id", Text),
     ("party", Obj(&[("id", Text)])),
     ("metadata", Obj(&[("album_id", Text), ("artist_ids", List(&Text))])),

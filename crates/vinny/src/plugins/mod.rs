@@ -33,6 +33,7 @@ pub mod member_count;
 pub mod message_click_actions;
 pub mod message_latency;
 pub mod message_logger;
+pub mod music_rich_presence;
 pub mod new_guild_settings;
 pub mod no_blocked_messages;
 pub mod no_profile_themes;
@@ -186,6 +187,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(copy_user_urls::CopyUserUrls),
         Box::new(custom_idle::CustomIdle),
         Box::new(custom_rpc::CustomRpc::default()),
+        Box::new(music_rich_presence::MusicRichPresence),
         Box::new(no_reply_mention::NoReplyMention),
         Box::new(no_server_emojis::NoServerEmojis),
         Box::new(quick_reply::QuickReply),

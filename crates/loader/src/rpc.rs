@@ -101,11 +101,16 @@ fn type_counts(words: &[u32], start: u64, is_types: impl Fn(u64) -> bool) -> Vec
     out
 }
 
-static TX: OnceLock<Mutex<Sender<Option<Value>>>> = OnceLock::new();
+/// Whose status it is. Each has a connection of its own: Discord keeps one activity per
+/// connection (`"rpc:<connection>"`), so both show at once, as two games' would.
+#[derive(Clone, Copy)]
+pub enum Whose { CustomRpc, Music }
+
+static TX: [OnceLock<Mutex<Sender<Option<Value>>>>; 2] = [OnceLock::new(), OnceLock::new()];
 
 /// Shows `activity` (with "application_id") as the status, or clears it.
-pub fn set(activity: Option<Value>) {
-    let tx = TX.get_or_init(|| {
+pub fn set(whose: Whose, activity: Option<Value>) {
+    let tx = TX[whose as usize].get_or_init(|| {
         let (tx, rx) = channel();
         let _ = std::thread::Builder::new().name("vinny-rpc".into()).spawn(move || run(rx));
         Mutex::new(tx)
