@@ -252,7 +252,7 @@ unsafe fn with_buttons(theirs: Element, bar: &Bar) -> Element { unsafe {
 
 /// A button as Discord's are: 32 by 32, `inside` drawn in it, a tooltip to its left (`open`: also
 /// without the mouse). Not above it: the bar cuts off what is drawn outside it.
-unsafe fn bar_button(group: &'static str, tip: &'static str, open: bool, action: u64, inside: impl FnOnce(&mut ui::Div)) -> ui::Div { unsafe {
+pub(crate) unsafe fn bar_button(group: &'static str, tip: &'static str, open: bool, action: u64, inside: impl FnOnce(&mut ui::Div)) -> ui::Div { unsafe {
     let mut button = ui::div();
     ui::style(&mut button).flex_row().center().justify_center().size(32.0, 32.0).radius(8.0);
     inside(&mut button);

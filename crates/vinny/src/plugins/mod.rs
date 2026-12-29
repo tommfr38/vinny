@@ -1,6 +1,7 @@
 //! Every built-in plugin. Add new ones to `all()`.
 
 pub mod account_panel_server_profile;
+pub mod add_attachments;
 pub mod sort_friend_requests;
 pub mod auto_dnd_while_playing;
 pub mod ignore_activities;
@@ -136,6 +137,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(typing_indicator::TypingIndicator),
         Box::new(super_reaction_tweaks::SuperReactionTweaks),
         Box::new(account_panel_server_profile::AccountPanelServerProfile),
+        Box::new(add_attachments::AddAttachments),
         Box::new(sort_friend_requests::SortFriendRequests),
         Box::new(auto_dnd_while_playing::AutoDndWhilePlaying),
         Box::new(ignore_activities::IgnoreActivities),

@@ -65,16 +65,42 @@ unsafe fn string(bytes: &[u8]) -> Option<Text> {
     Some([bytes.len() as u64, at as u64, bytes.len() as u64])
 }
 
-unsafe fn object(fields: &[(&str, String)]) -> Option<Box<Value>> {
-    let mut map = Box::new(f::<unsafe extern "C-unwind" fn() -> Value>(MAP)());
-    for (key, value) in fields {
-        let Some(key) = string(key.as_bytes()) else { drop_value(&mut map); return None };
-        let value = f::<unsafe extern "C-unwind" fn(*const [u64; 2]) -> Value>(TEXT)(&[value.as_ptr() as u64, value.len() as u64]);
-        // The key and the value are moved in.
-        let _: Was = f::<unsafe extern "C-unwind" fn(*mut Value, *const Text, *const Value) -> Was>(INSERT)(&mut *map, &key, &value);
+/// serde_json's tags in the first word of a [`Value`]; an object has its map there. A number is
+/// `[tag, 0, n]` if it is a whole one from 0 up, an array `[tag, capacity, pointer, length]`.
+const NUMBER: u64 = 1 << 63 | 2;
+const ARRAY: u64 = 1 << 63 | 4;
+
+/// `v` in Discord's memory. None for what no request of Vinny's has (null, bool, other numbers).
+unsafe fn value(v: &serde_json::Value) -> Option<Value> {
+    use serde_json::Value as Json;
+    match v {
+        Json::Number(n) => Some(Value([NUMBER, 0, n.as_u64()?, 0, 0, 0, 0, 0, 0])),
+        Json::String(s) => Some(f::<unsafe extern "C-unwind" fn(*const [u64; 2]) -> Value>(TEXT)(&[s.as_ptr() as u64, s.len() as u64])),
+        Json::Array(list) if list.is_empty() => Some(Value([ARRAY, 0, 8, 0, 0, 0, 0, 0, 0])),
+        Json::Array(list) => {
+            let at = f::<unsafe extern "C-unwind" fn(usize, usize) -> *mut Value>(ALLOC)(list.len() * size_of::<Value>(), 8);
+            if at.is_null() { return None; }
+            let mut made = Value([ARRAY, list.len() as u64, at as u64, 0, 0, 0, 0, 0, 0]);
+            for (i, v) in list.iter().enumerate() {
+                let Some(v) = value(v) else { drop_value(&mut made); return None };
+                at.add(i).write(v);
+                made.0[3] += 1;
+            }
+            Some(made)
+        }
+        Json::Object(fields) => {
+            let mut map = f::<unsafe extern "C-unwind" fn() -> Value>(MAP)();
+            for (key, v) in fields {
+                let Some((key, v)) = string(key.as_bytes()).zip(value(v)) else { drop_value(&mut map); return None };
+                // The key and the value are moved in.
+                let _: Was = f::<unsafe extern "C-unwind" fn(*mut Value, *const Text, *const Value) -> Was>(INSERT)(&mut map, &key, &v);
+            }
+            Some(map)
+        }
+        _ => None,
     }
-    Some(map)
 }
+
 unsafe fn drop_value(v: &mut Value) { f::<unsafe extern "C-unwind" fn(*mut Value)>(DROP_VALUE)(v) }
 
 /// The reply's text, or what Discord said when it refused (empty: nothing, or it wasn't reached).
@@ -136,10 +162,21 @@ fn client(account: u64) -> Result<u64, &'static str> {
 /// # Safety
 /// On Discord's main queue.
 pub(crate) unsafe fn send(account: u64, method: HttpMethod, path: String, fields: &[(&str, String)], then: Then) -> Result<(), &'static str> {
+    let json = serde_json::Value::Object(fields.iter().map(|(key, text)| (key.to_string(), text.as_str().into())).collect());
+    send_body(account, method, path, || if fields.is_empty() { Some(None) } else { value(&json).map(|v| Some(Box::new(v))) }, then)
+}
+
+/// [`send`] with any JSON made of objects, arrays, texts and whole numbers.
+///
+/// # Safety
+/// On Discord's main queue.
+pub(crate) unsafe fn send_json(account: u64, method: HttpMethod, path: String, json: &serde_json::Value, then: Then) -> Result<(), &'static str> {
+    send_body(account, method, path, || value(json).map(|v| Some(Box::new(v))), then)
+}
+
+unsafe fn send_body(account: u64, method: HttpMethod, path: String, body: impl FnOnce() -> Option<Option<Box<Value>>>, then: Then) -> Result<(), &'static str> {
     let client = client(account)?;
-    let body = if fields.is_empty() { None } else {
-        match object(fields) { Some(b) => Some(b), None => { crate::forget::release(client); return Err("no memory"); } }
-    };
+    let Some(body) = body() else { crate::forget::release(client); return Err("the request's body can't be made") };
     let options = options();
     let mut asked = request(method, &path, client + CLIENT_HTTP, &options);
     if let Some(b) = &body { asked[4] = &raw const **b as u64; }
