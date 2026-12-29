@@ -153,6 +153,7 @@ mod server_info;
 mod server_info_dialog;
 mod better_role_context;
 mod better_role_dot;
+mod better_search;
 mod one_ping;
 mod keep_channel;
 mod streamer_on_stream;
@@ -913,6 +914,10 @@ fn install_hooks() {
     match gif_alt_text::install(&m, slide) {
         Ok(()) => log("found where Discord labels a GIF: BetterGifAltText can name it"),
         Err(e) => log(&format!("BetterGifAltText does nothing: {e}")),
+    }
+    match better_search::install(&m, slide) {
+        Ok(()) => log("hooked the message search: BetterSearch can add its filters"),
+        Err(e) => log(&format!("BetterSearch does nothing: {e}")),
     }
     match no_masked_url_paste::install(&m, slide) {
         Ok(()) => log("hooked the message box's paste: NoMaskedUrlPaste can keep links plain"),

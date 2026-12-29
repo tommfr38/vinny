@@ -42,6 +42,7 @@ pub fn all() -> Vec<Tweak> {
         Tweak { name: "NoUnblockToJump", description: "Allows you to jump to messages of blocked or ignored users and likely spammers without unblocking them", category: Category::Utility, vencord: "noUnblockToJump", id: "jump-without-unblock" },
         Tweak { name: "iLoveSpam", description: "Do not hide messages from 'likely spammers'", category: Category::Chat, vencord: "iLoveSpam", id: "show-spammer-messages" },
         Tweak { name: "BetterGifPicker", description: "Makes the gif picker open the favourite category by default", category: Category::Chat, vencord: "betterGifPicker", id: "gif-picker-favorites" },
+        Tweak { name: "BetterSearch", description: "Allows you to use channel message search options that aren't normally available", category: Category::Utility, vencord: "betterSearch", id: "better-search" },
         Tweak { name: "FavoriteEmojiFirst", description: "Puts your favorite emoji first in the emoji autocomplete.", category: Category::Chat, vencord: "favEmojiFirst", id: "favorite-emoji-first" },
     ]
 }
