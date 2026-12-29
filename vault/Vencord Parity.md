@@ -52,7 +52,8 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 |---|---|---|
 | ⛔ N/A | 17 | can't exist on Phoenix (web/browser/DevTools/Electron), or Sunbird or Phoenix itself already provides it |
 | ✅ Vinny | 127 | ported, in Vinny. All run |
-| 🔒 Blocked | 24 | needs a hook Vinny doesn't have yet |
+| 🔒 Blocked | 22 | needs a hook Vinny doesn't have yet |
+| 🔁 Own version | 2 | not ported; Vinny gets a simpler alternative of its own |
 | 🟦 Sunbird | 0 | only Sunbird's catalog has it: **to port** (Vinny ships every feature itself, see D11) |
 | 🟨 Next | 0 | possible with today's API, queued |
 
@@ -95,7 +96,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | customIdle | ✅ Vinny | Minutes before Discord goes idle (0 to disable auto-idle) | runs since 2026-12-27: the time until idle (0: never), and staying idle until "Exit idle" ([[Research/Idle Counter Preview Jump]]) |
 | customRPC | ✅ Vinny | Add a fully customisable Rich Presence (Game status) to your Discord profile | works natively: Discord's own `discord-ipc` socket; all settings incl. Streaming, Reset all. No profiles (owner's choice) |
 | dearrow | ✅ Vinny | Hides the Dearrow button from YouTube embeds | runs since 2026-12-27, seen on screen ([[Research/Media and Call Plugins]]) |
-| decor | 🔒 Blocked | Create and use your own custom avatar decorations, or pick your favorite from the presets. | needs a hook Vinny doesn't have yet |
+| decor | 🔁 Own version | Create and use your own custom avatar decorations, or pick your favorite from the presets. | its owner said no (2026-12-29); a simpler alternative of Vinny's own instead |
 | devCompanion | ⛔ N/A | Whether to notify when Dev Companion has automatically connected. | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
 | directFileDownload | ✅ Vinny | Directly download files from Discord instead of opening them in the browser | file cards and the text preview's menus ([[Research/DirectFileDownload]]) |
 | disableCallIdle | ✅ Vinny | Disables automatically getting kicked from a DM voice call after 3 minutes and being moved | works natively since 2026-12-24, seen on screen, the AFK move too; not the 5 hour limit ([[Research/Easy Ports]]) |
@@ -193,7 +194,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | silentMessageToggle | ✅ Vinny | Whether to persist the state of the silent message toggle when changing channels | ported, runs ([[Research/Message Plugins]]) |
 | silentTyping | ✅ Vinny | Hide that you are typing | works natively (`ops.typing`); message bar keyboard button switches "Is enabled" |
 | sortFriendRequests | ✅ Vinny | Show dates on friend requests | ported without "Show dates", runs ([[Research/SortFriendRequests]]) |
-| spotifyControls | 🔒 Blocked | Show controls on hover | ported, taken out again untested: [[Research/SpotifyControls]] |
+| spotifyControls | ✅ Vinny | A Spotify player above the account panel | ported, runs, seen on screen 2026-12-29 ([[Research/SpotifyControls]]) |
 | spotifyCrack | 🔒 Blocked | Disable Spotify auto-pause | needs a hook Vinny doesn't have yet |
 | spotifyShareCommands | ✅ Vinny | Share your current Spotify track, album or artist via slash command (/track, /album, /arti | ported, runs ([[Research/Command Plugins]]) |
 | startupTimings | ⛔ N/A | Adds Startup Timings to the Settings menu | web/browser/DevTools/React/Electron-specific, or Sunbird covers it (staff unlock, devtools) |
@@ -210,7 +211,7 @@ The plugins that came after this audit (since 2026-12-22) have their differences
 | unsuppressEmbeds | ✅ Vinny | Allows you to unsuppress embeds in messages | ported, runs ([[Research/Message Plugins]]) |
 | userMessagesPronouns | ✅ Vinny | Adds pronouns to chat user messages | ported, runs ([[Research/Name Plugins]]) |
 | userVoiceShow | ✅ Vinny | Show a user's Voice Channel indicator in their profile next to the name | all settings ([[Research/UserVoiceShow]]) |
-| usrbg | ✅ Vinny | Banner to use if both Nitro and USRBG banners are present | ported, runs ([[Research/USRBG]]) |
+| usrbg | 🔁 Own version | Banners for people without Nitro, from a public list | not ported (owner, 2026-12-29); a simpler alternative of Vinny's own instead |
 | validReply | ✅ Vinny | Loads replies that could not be loaded | hovering anywhere on the message ([[Research/ValidReply]]) |
 | validUser | ✅ Vinny | Active Developer | runs since 2026-12-27, on hovering the message; Discord refuses most lookups by id, so in practice it fixes members of the same server ([[Research/ValidUser]]) |
 | vcDoubleClick | ✅ Vinny | Join voice chats via double click instead of single click | voice and stage channels; the invite patch isn't needed as far as seen ([[Research/VoiceChatDoubleClick]]) |

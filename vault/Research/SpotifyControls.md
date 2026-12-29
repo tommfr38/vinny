@@ -1,12 +1,13 @@
 # SpotifyControls
 
-> **Not in Vinny.** Ported on 2026-12-28 (commit c6e5772), but Spotify wasn't running that night, so it was never seen working. The code was taken out again. To go on: revert the commit that took it out, play something on Spotify, then go through the list below.
-
 Stable 2.0.102170. Tags: [V] read in Discord's code, [L] seen in the running app, [G] guess.
 Code: `crates/vinny/src/plugins/spotify_controls.rs` (settings, what the player knows, requests),
 `crates/loader/src/spotify_controls.rs` (hooks, drawing, mouse, menus).
 
-**Seen on screen: not yet.** The two hooks were seen to be called; no Spotify state has been seen yet.
+**Seen on screen 2026-12-29**, with Spotify Premium: steps 1 to 16, 19, 20 (names and commas), 23, 24 and 25
+of the list below, in the DM list, a server's channel list, with an open folder and with BetterFolders' second
+list. Claude didn't see 17 and 18 (Spotify itself opens), 21 (five minutes paused) and 22 (another account).
+The owner tested the plugin too and said the same day that it works.
 
 ## How it works
 
@@ -14,8 +15,8 @@ Code: `crates/vinny/src/plugins/spotify_controls.rs` (settings, what the player 
   `+0xe62e178 (text, length) -> events` reads each of its messages on a background thread [V]; it ran
   once in 42 s with a 16 byte answer to a ping [L]. Discord keeps too little of the state (no shuffle,
   not which repeat), so Vinny reads the same text itself and then lets Discord go on. The event's
-  shape is Vencord's; Discord's own reader looks for the same `type`, `event` and `state` [V], but a
-  real `PLAYER_STATE_CHANGED` hasn't been seen [G].
+  shape is Vencord's; Discord's own reader looks for the same `type`, `event` and `state` [V], and
+  real ones are read [L].
 - **The state at the start.** Spotify tells changes only. When the panel is first drawn for an account,
   Vinny asks once: Discord for your connections, Discord for that Spotify account's token, Spotify
   for `GET /v1/me/player`. Only the question to Discord is tried again (five times, three seconds
@@ -29,12 +30,17 @@ Code: `crates/vinny/src/plugins/spotify_controls.rs` (settings, what the player 
   arguments expected, returning to `+0x7245054` [L]. With a player the box is put under the player in
   a column. The player is a box with a drawn part, as `press.rs` lays over boxes. Without a player the
   box is returned as it is.
+- **Room for it.** A workspace keeps how high what lies over the account's own row is (`Rc` at +0x7b8, f32 at
+  0x10, before zoom); Discord measures a call's panel and writes it (`+0x71bc100`, through `+0x6fd099c`) [V].
+  Three places end their lists above it: the server rail (`+0x723fb20`), the DM or channel list (`+0x7249ea8`)
+  and a notice at that list's end (`+0x7227c7c`). Vinny adds the player's height while one of them runs and puts
+  the number back. One draws inside another, so only the outermost adds it [L].
 - **The mouse.** An element's lists of listeners [V, `+0xab33400`]: down +0x198, up +0x1b0, movement
   +0x1e0. Movement and release are told to every listener in the window, so Vinny asks whether the
   mouse is on the element.
 - **The time** is drawn once a second while something plays, by telling only the view that holds the
   player (window +0x2e38: views being drawn, +0x2e40: how many) [V]. If that draws nothing but
-  drawing the windows does, Vinny uses the latter from then on and logs it once [G which].
+  drawing the windows does, Vinny uses the latter from then on and logs it once. Telling the view is enough [L].
 - **The volume slider** is Discord's own menu slider: a menu item of kind 6 holding an `Rc` made by
   `+0x42a23b8` from `{label, name, slider}` [V]. The slider comes from `+0x416d610`, Vinny listens
   to it with `+0xa9e741c` and `+0xab1ce08` [V]. An event is `{u32 kind, u32 bit 0: range, f32 value}` [V].
@@ -49,7 +55,8 @@ Code: `crates/vinny/src/plugins/spotify_controls.rs` (settings, what the player 
 - A podcast episode shows its own picture and doesn't link anywhere.
 - The time stops at the song's length. Vencord lets it run on until Spotify says something.
 - The first state is asked for by Vinny (see above); Vencord waits for Discord to have it.
-- The round handle on the seek bar is drawn by Vinny, after Vencord's look [G].
+- The round handle on the seek bar is drawn by Vinny, after Vencord's look.
+- The player is a rounded card of its own over the account's, not a part of it.
 
 ## To check on screen
 
@@ -79,5 +86,5 @@ The account needs Premium for every button.
 21. Pause and wait 5 minutes: the player goes. Starting it again needs Spotify itself or another device.
 22. Switch to the account without Spotify: no player. Switch back: the player is there.
 23. Restart Discord while a song plays: the player comes by itself.
-24. Right click your own avatar in the account panel and click mute and settings: as without the player.
+24. Click your own avatar in the account panel, mute and settings: as without the player. (A right click on the avatar does nothing, also without it.)
 25. Switch the plugin off: the panel is as Discord makes it. On again: the player is back.

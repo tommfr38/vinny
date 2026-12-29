@@ -16,3 +16,6 @@ client_secret*.json
 
 # The website (private)
 /site/
+
+# Code taken out of Vinny, kept on this computer only
+/kept/

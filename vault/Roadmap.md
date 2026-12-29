@@ -132,7 +132,8 @@
   - [x] AccountPanelServerProfile, BetterUploadButton, KeepCurrentChannel, NoMaskedUrlPaste, OnePingPerDM, OpenInApp, StreamerModeOnStream, SuperReactionTweaks (one note each in `Research/`): built and seen on screen 2026-12-28
   - [x] SortFriendRequests: seen on screen with made-up requests (2026-12-28, [[Research/SortFriendRequests]])
   - [x] BetterYouTubeEmbeds, ExpressionManager, FixImagesQuality, FullSearchContext, IgnoreActivities, ImageZoom, PictureInPicture, ShowHiddenThings, VoiceMessages (one note each in `Research/`): built and seen on screen 2026-12-29, limits in each note
-  - [ ] SpotifyControls: written, taken out untested; needs Spotify playing ([[Research/SpotifyControls]])
+  - [x] SpotifyControls: seen on screen and tested by the owner 2026-12-29 ([[Research/SpotifyControls]])
+  - [ ] Banners and avatar decorations: a simpler alternative of Vinny's own for each. Vencord's usrbg was taken out again and decor isn't ported (owner, 2026-12-29)
   - [ ] SortFriendRequests: "Show dates"; whether Discord gives real sent requests a date
   - [x] VcNarrator: heard, tested by the owner (said 2026-12-28)
   - [x] AlwaysTrust: tested by the owner (said 2026-12-28)
