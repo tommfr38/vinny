@@ -60,8 +60,10 @@ const LONGEST: u64 = 512;
 /// How long draws wait for answers altogether (a whole chat is drawn at once), in each `EVERY`.
 const WAIT: Duration = Duration::from_millis(5);
 const EVERY: Duration = Duration::from_millis(500);
-/// Someone who wasn't found is asked about again after this.
+/// Someone who wasn't found is asked about again after this, twice as long after each miss up to
+/// 32 s: a search's result, say, is in Discord's cache only once its chat was opened.
 const AGAIN: Duration = Duration::from_secs(1);
+fn again(missed: u8) -> Duration { AGAIN * (1 << missed.saturating_sub(1).min(5)) }
 const STREAMER_EVERY: Duration = Duration::from_secs(1);
 const MOST: usize = 2048;
 
@@ -101,7 +103,7 @@ impl Store {
         if let Some(k) = self.0.get_mut(&key) {
             k.drawn = now;
             // Not found yet: soon again, but each time all channels are searched for it.
-            let fresh = if k.facts.is_none() && k.missed < 3 { AGAIN.min(fresh) } else { fresh };
+            let fresh = if k.facts.is_none() { again(k.missed).min(fresh) } else { fresh };
             if k.waiting || now.duration_since(k.asked) < fresh { return Ask::No; }
             (k.asked, k.waiting) = (now, true);
             return Ask::Again;
@@ -149,9 +151,21 @@ fn send(question: Question) -> bool {
 }
 
 fn answer(questions: mpsc::Receiver<Question>) {
-    for ((message, user), waiting) in questions {
+    // Messages to draw again, which asks again. One no longer on screen isn't drawn, and that ends it.
+    let mut later: Vec<(Instant, u64)> = Vec::new();
+    loop {
+        let now = Instant::now();
+        later.retain(|(at, message)| { let due = *at <= now; if due { crate::message_row::redraw_soon(*message); } !due });
+        let next = later.iter().map(|l| l.0.duration_since(now)).min().unwrap_or(Duration::from_secs(3600));
+        let ((message, user), waiting) = match questions.recv_timeout(next) {
+            Ok(q) => q,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
+        };
         let facts = catch_unwind(AssertUnwindSafe(|| look(message, user))).ok().flatten();
         let changed = store(|s| s.answered((message, user), facts));
+        let missed = store(|s| s.0.get(&(message, user)).filter(|k| k.facts.is_none()).map(|k| k.missed));
+        if let Some(missed) = missed && !later.iter().any(|l| l.1 == message) { later.push((Instant::now() + again(missed) + Duration::from_millis(50), message)); }
         // Drawn without waiting for this: draw it again.
         if waiting.is_none_or(|tx| tx.try_send(()).is_err()) && changed { crate::message_row::redraw_soon(message); }
     }
