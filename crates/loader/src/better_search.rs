@@ -63,8 +63,12 @@ const TITLE: Range = (0x76f3ac, 0x76f44c, 0x89a4b2cc91871072);
 /// `(text, length, key, length) -> String` (x8): the text with a filter's key after it.
 const WITH_KEY: Range = (0xc5cc58c, 0xc5cc61c, 0xe6fbdce7406475d7);
 const CALLED: [Range; 11] = [ALLOC, FREE, GROW, ADD, INSERT, STRINGS, NUMBER, SHARED, KEY_LINE, TITLE, WITH_KEY];
+/// `(text, length, places, how many) -> String` (x8): the text without unfinished filters.
+const CUT: Range = (0xc5d62f4, 0xc5d6574, 0xd496e913ec5701ea);
 /// Relied on, not called.
-const RELIED_ON: [Range; 8] = [
+const RELIED_ON: [Range; 10] = [
+    CUT,
+    (0x687bdec, 0x687bf84, 0xc6aa4f96891ab82e), // running a search: is there one, then `CUT`
     (0xc5d5514, 0xc5d5584, 0x088387f0c3d3d998), // the two callers of `PARSE`: one text each
     (0xc5d5584, 0xc5d576c, 0xd1fd7b2f9182d2ea),
     (0xc5cc6fc, 0xc5cc9a8, 0x3a58d0f30f447434), // the popup's mode, from the places
@@ -133,10 +137,11 @@ const FILTERS: [Filter; 10] = [
     filter("slop:", "slop", Answer::UpTo100, &[]),
 ];
 
-/// A new filter in the text, its value if one follows, and where it ends: a number that is no
-/// answer (`slop:500`) still belongs to it.
+/// A new filter in the text and its value if one follows. A number that is no answer (`slop:500`) is
+/// a value too, but asks for nothing (`answers`).
 #[derive(Debug, PartialEq)]
-struct Hit { filter: usize, key: Span<usize>, value: Option<Span<usize>>, end: usize }
+struct Hit { filter: usize, key: Span<usize>, value: Option<Span<usize>>, answers: bool }
+impl Hit { fn end(&self) -> usize { self.value.as_ref().map_or(self.key.end, |v| v.end) } }
 
 /// The filter whose key starts at `at`.
 fn key_at(text: &str, at: usize) -> Option<usize> {
@@ -164,15 +169,13 @@ fn hits(text: &str) -> Vec<Hit> {
             let key = at..at + FILTERS[filter].key.len();
             let rest = text[key.end..].trim_start();
             let from = text.len() - rest.len();
-            let value = answer(FILTERS[filter].answer, rest).map(|n| from..from + n);
+            let answer = answer(FILTERS[filter].answer, rest);
             let number = matches!(FILTERS[filter].answer, Answer::Id | Answer::UpTo100) && rest.starts_with(|c: char| c.is_ascii_digit());
-            at = match &value {
-                Some(v) => v.end,
-                None if number => from + rest.find(char::is_whitespace).unwrap_or(rest.len()),
-                None => key.end,
-            };
+            let value = answer.or_else(|| number.then(|| rest.find(char::is_whitespace).unwrap_or(rest.len()))).map(|n| from..from + n);
+            let hit = Hit { filter, key, value, answers: answer.is_some() };
+            at = hit.end();
             fresh = false;
-            found.push(Hit { filter, key, value, end: at });
+            found.push(hit);
             continue;
         }
         fresh = c.is_whitespace();
@@ -184,7 +187,7 @@ fn hits(text: &str) -> Vec<Hit> {
 /// `text` with those filters blanked out, as long as before.
 fn blanked(text: &str, hits: &[Hit]) -> String {
     let mut bytes = text.as_bytes().to_vec();
-    for h in hits { bytes[h.key.start..h.end].fill(b' '); }
+    for h in hits { bytes[h.key.start..h.end()].fill(b' '); }
     String::from_utf8(bytes).expect("whole characters were blanked")
 }
 
@@ -294,7 +297,7 @@ unsafe extern "C-unwind" fn parse(texts: u64, count: u64, a: u64, b: u64, c: u64
 
 /// Puts what the filters ask for into the search's file names.
 unsafe fn carry(search: &mut Search, text: &str, hits: &[Hit]) -> Option<()> {
-    let entries: Vec<String> = hits.iter().filter_map(|h| Some(format!("{MARK}{}={}", FILTERS[h.filter].query, &text[h.value.clone()?]))).collect();
+    let entries: Vec<String> = hits.iter().filter(|h| h.answers).filter_map(|h| Some(format!("{MARK}{}={}", FILTERS[h.filter].query, &text[h.value.clone()?]))).collect();
     if entries.is_empty() { return Some(()); }
     let new: Vec<Three> = entries.iter().map(|e| string(e)).collect::<Option<_>>()?;
     let [cap, ptr, len] = [search.0[FILES], search.0[FILES + 1], search.0[FILES + 2]];
@@ -306,16 +309,20 @@ unsafe fn carry(search: &mut Search, text: &str, hits: &[Hit]) -> Option<()> {
     Some(())
 }
 
+/// Where the filters are. When a search is run, Discord cuts every key without a value place out of
+/// the text ([`CUT`]) and reads the rest again: a number left without its place would become a word.
+fn places_of(hits: &[Hit]) -> Vec<Place> {
+    let place = |span: &Span<usize>, value| Place { from: span.start as u64, to: span.end as u64, kind: LIKE, value };
+    hits.iter().flat_map(|h| [Some(place(&h.key, false)), h.value.as_ref().map(|v| place(v, true))]).flatten().collect()
+}
+
 /// Adds the filters to the places the box colours, in the order of the text.
 unsafe fn show(places: *mut Three, hits: &[Hit]) {
-    for h in hits {
-        for (span, value) in [(Some(&h.key), false), (h.value.as_ref(), true)] {
-            let Some(span) = span else { continue };
-            if (*places)[2] == (*places)[0] { f::<unsafe extern "C-unwind" fn(*mut Three)>(GROW)(places); }
-            let [_, ptr, len] = *places;
-            (ptr as *mut Place).add(len as usize).write(Place { from: span.start as u64, to: span.end as u64, kind: LIKE, value });
-            (*places)[2] += 1;
-        }
+    for place in places_of(hits) {
+        if (*places)[2] == (*places)[0] { f::<unsafe extern "C-unwind" fn(*mut Three)>(GROW)(places); }
+        let [_, ptr, len] = *places;
+        (ptr as *mut Place).add(len as usize).write(place);
+        (*places)[2] += 1;
     }
     let [_, ptr, len] = *places;
     std::slice::from_raw_parts_mut(ptr as *mut Place, len as usize).sort_by_key(|p| p.from);
@@ -512,7 +519,7 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn found(text: &str) -> Vec<(&'static str, Option<&str>)> { hits(text).into_iter().map(|h| (FILTERS[h.filter].query, h.value.map(|v| &text[v]))).collect() }
+    fn found(text: &str) -> Vec<(&'static str, Option<&str>)> { hits(text).into_iter().map(|h| (FILTERS[h.filter].query, h.value.filter(|_| h.answers).map(|v| &text[v]))).collect() }
 
     #[test]
     fn a_text_without_a_new_filter_has_none() {
@@ -541,6 +548,23 @@ mod tests {
         for (text, left) in [("a slop:500 b", "a b"), ("repliedToUserId: 12é b", "b"), ("slop: hello", "hello"), ("slop:7 7", "7"), ("mentionEveryone:1", "1")] {
             assert_eq!(blanked(text, &hits(text)).split_whitespace().collect::<Vec<_>>().join(" "), left, "{text}");
         }
+    }
+
+    /// What Discord makes of the text when the search is run ([`CUT`]), and the words left of that.
+    fn run(text: &str) -> String {
+        let places = places_of(&hits(text));
+        let mut cut = text.to_string();
+        for (i, p) in places.iter().enumerate().rev() {
+            if !p.value && !places.get(i + 1).is_some_and(|n| n.value) { cut.replace_range(p.from as usize..p.to as usize, ""); }
+        }
+        blanked(&cut, &hits(&cut)).split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn a_number_that_is_no_answer_is_not_searched_for() {
+        for (text, words) in [("apple slop:500", "apple"), ("apple repliedToUserId:12", "apple"), ("commandId: 5x apple slop:101 pie", "apple pie"), ("apple slop:5", "apple"),
+            ("slop:500", ""), ("apple slop:", "apple"), ("apple slop: pie", "apple pie"), ("a embedType:gif slop:500 b slop:2", "a b")] { assert_eq!(run(text), words, "{text}"); }
+        assert!(hits("slop:500 repliedToUserId:12").iter().all(|h| h.value.is_some() && !h.answers), "nothing is asked for");
     }
 
     #[test]
