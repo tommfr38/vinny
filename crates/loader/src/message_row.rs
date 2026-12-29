@@ -336,6 +336,11 @@ pub(crate) struct Row { pub message: u64, pub entity: u64, pub view: u64 }
 /// The row being drawn now (Discord's UI thread).
 pub(crate) fn drawing_row() -> Option<Row> { ROW_NOW.with(|r| r.borrow().last().copied().flatten()) }
 
+/// The row views drawn so far: (message, App, entity id).
+pub(crate) fn drawn_rows() -> Vec<(u64, u64, u64)> {
+    ROWS.lock().unwrap_or_else(|e| e.into_inner()).iter().flatten().map(|(m, r)| (*m, r.0, r.1)).collect()
+}
+
 /// Discord's App, once a row was drawn.
 pub(crate) fn any_app() -> Option<u64> {
     ROWS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.values().next().map(|r| r.0)

@@ -10,6 +10,8 @@
 //!   read from the member; [`MEMBER`] looks one up for all of Discord, so only the places that were
 //!   read and only show the nickname ([`NICKNAMES`]) get a copy with another one. What Discord's
 //!   cache holds is never changed.
+//!   Two more functions say "no nickname", and Discord goes on with the display name.
+//! - **Pronouns.** The popout and the full profile show a copy of the profile, made by [`PROFILE_COPY`].
 //! - **Pictures.** One function makes the address of an account's avatar, one that of a server's,
 //!   and one that of a banner. A banner's hash comes from the profile's view and the popout, which
 //!   `profile_themes.rs` hooks: a word of Vinny's in its place leads to the address.
@@ -53,7 +55,17 @@ const DEFAULT_AVATAR: Range = (0xd32e5f0, 0xd32e714, 0x26210f13011ed023);
 const SERVER_AVATAR: Range = (0xd330cd8, 0xd330db4, 0xe2c5d394922834b8);
 /// `(cdn, user, hash, its length, &size) -> String`: an account's banner.
 const BANNER: Range = (0xd32dbf8, 0xd32dd30, 0x8958979f59cd64be);
-const HOOKS: [Range; 10] = [NAME, NAME_SEEN, NAME_SHARED, NAME_OF, MEMBER, FRIEND, AVATAR, DEFAULT_AVATAR, SERVER_AVATAR, BANNER];
+/// `(cache, whether there is a server, server, whether there is a channel, channel, user) -> &nickname or 0`.
+const NICK: Range = (0xe15fb54, 0xe15ff34, 0x741a533ae0d33b67);
+/// `(cache, whether there is a server, server, user) -> Arc<str>`, 0 without a nickname.
+const NICK_SHARED: Range = (0xe16052c, 0xe160780, 0xb433eb2fba7093b1);
+/// `(&profile) -> profile`: a copy, which is what the popout and the full profile show.
+const PROFILE_COPY: Range = (0x73f4470, 0x73f4e74, 0x9b18c990612c9442);
+const HOOKS: [Range; 13] = [NAME, NAME_SEEN, NAME_SHARED, NAME_OF, MEMBER, FRIEND, AVATAR, DEFAULT_AVATAR, SERVER_AVATAR, BANNER, NICK, NICK_SHARED, PROFILE_COPY];
+/// `(&mut profile)` and `(&(account's own part))`: free them.
+const PROFILE_GONE: Range = (0x7318ec0, 0x7319124, 0xf71c563bffec87fe);
+const OWN_GONE: Range = (0xe69d5c8, 0xe69d660, 0x29d940c8188736d2);
+const ALLOC: Range = crate::show_name::ALLOC;
 
 /// The name of a message's author: what asks for a friend's nickname counts there only.
 const CHAT_NAME: Range = (0xc645308, 0xc645564, 0x4b2bd4ef164b2a1a);
@@ -102,6 +114,12 @@ const VIEW_COLOURS: u64 = 0x3c8;
 /// In a profile: the pointer to the account's own part, and in that the banner's hash.
 const OWN_PART: u64 = 0x480;
 const OWN_BANNER: u64 = 0x98;
+/// In a profile: the server's part (first word 2: none). Both parts are the same type, this large,
+/// with the pronouns, an `Option<String>`.
+const SERVER_PART: usize = 0x290 / 8;
+const PART: usize = 0xf8 / 8;
+const PRONOUNS: usize = 0x70 / 8;
+const PROFILE: usize = 0x4a8 / 8;
 /// In the popout: the account's hash `(address, length)`, 0 for none; the server's part (first word
 /// 2: none) and its hash, an `Option<String>`.
 const POPOUT_OWN: u64 = 0x920;
@@ -373,12 +391,13 @@ unsafe extern "C-unwind" fn name_shared(user: u64) -> Text {
 }
 unsafe extern "C-unwind" fn name_of(member: u64, nickname: u64, user: u64, id: u64, streamer: u64) -> Text {
     let original: unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64) -> Text = theirs(3);
-    let nicked = member != 0 && *((member + MEMBER_NICK as u64) as *const u64) != 0;
+    // The second is a friend's nickname, or one in a group.
+    let nicked = nickname != 0 || (member != 0 && *((member + MEMBER_NICK as u64) as *const u64) != 0);
     if nicked && !SHOWN.load(Ordering::Relaxed).is_null() && let Some(s) = shown(if user != 0 { *((user + USER_ID) as *const u64) } else { id }) {
         match (s.is.nick(), s.name) {
             (Nick::New, Some(new)) => return counted(new),
-            // Without the member it is the display name.
-            (Nick::Gone, _) if user != 0 => return original(0, nickname, user, id, streamer),
+            // Without either it is the display name.
+            (Nick::Gone, _) if user != 0 => return original(0, 0, user, id, streamer),
             _ => {}
         }
     }
@@ -428,6 +447,17 @@ unsafe extern "C-unwind" fn friend_for(cache: u64, user: u64, from: u64) -> u64 
         if (CHAT_NAME.0..CHAT_NAME.1).contains(&from) && shown(user).is_some_and(|s| s.is.nick() != Nick::Keep) { return 0; }
     }
     theirs::<unsafe extern "C-unwind" fn(u64, u64) -> u64>(5)(cache, user)
+}
+
+/// Whether a nickname isn't to be found: whoever asked goes on with the display name.
+fn no_nick(user: u64) -> bool { shown(user).is_some_and(|s| s.is.nick() != Nick::Keep) }
+unsafe extern "C-unwind" fn nick(cache: u64, in_server: u64, server: u64, in_channel: u64, channel: u64, user: u64) -> u64 {
+    if no_nick(user) { return 0; }
+    theirs::<unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64) -> u64>(10)(cache, in_server, server, in_channel, channel, user)
+}
+unsafe extern "C-unwind" fn nick_shared(cache: u64, in_server: u64, server: u64, user: u64) -> Text {
+    if no_nick(user) { return Text { at: 0, len: 0 }; }
+    theirs::<unsafe extern "C-unwind" fn(u64, u64, u64, u64) -> Text>(11)(cache, in_server, server, user)
 }
 
 /// The name for a row of a member list that Discord made as `drawn`.
@@ -547,6 +577,53 @@ unsafe extern "C-unwind" fn banner(cdn: u64, user: u64, hash: u64, len: u64, siz
     theirs::<unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64) -> Words>(9)(cdn, user, hash, len, size)
 }
 
+// ------------------------------------------------------------------ pronouns
+
+/// The pronouns you gave a user.
+pub(crate) fn pronouns(user: u64) -> Option<&'static str> { shown(user).map(|s| s.is.pronouns.as_str()).filter(|p| !p.is_empty()) }
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Profile([u64; PROFILE]);
+type CopyFn = unsafe extern "C-unwind" fn(*const Profile) -> Profile;
+
+unsafe extern "C-unwind" fn profile_copy(from: *const Profile) -> Profile {
+    let original: CopyFn = theirs(12);
+    let mut copy = original(from);
+    let user = copy.0[USER_ID as usize / 8];
+    // Your own profile's copy also fills Discord's editor, which could send what is in it.
+    if let Some(new) = pronouns(user) && crate::gateway::screen_account().is_some_and(|me| me != user) { with_pronouns(&mut copy, from, new, original); }
+    copy
+}
+
+/// Puts pronouns in a copy. The account's own part is shared with Discord's cache, so the copy gets one of its own.
+unsafe fn with_pronouns(copy: &mut Profile, from: *const Profile, new: &str, original: CopyFn) {
+    let own = copy.0[OWN_PART as usize / 8];
+    if own == 0 { return; }
+    let Some(new) = text(new) else { return };
+    let room = f::<unsafe extern "C-unwind" fn(usize, usize) -> u64>(ALLOC)(16 + PART * 8, 8);
+    if room == 0 { return crate::gateway::free_block(new.0[1]); }
+    // Discord copies a server's part with a profile: the own part is copied in its place.
+    let mut twin = *from;
+    twin.0[SERVER_PART..][..PART].copy_from_slice(&*((own + 16) as *const [u64; PART]));
+    let mut twin = original(&twin);
+    (room as *mut [u64; 2]).write([1, 1]);
+    let part = &mut *((room + 16) as *mut [u64; PART]);
+    part.copy_from_slice(&twin.0[SERVER_PART..][..PART]);
+    twin.0[SERVER_PART] = 2;
+    f::<unsafe extern "C-unwind" fn(*mut Profile)>(PROFILE_GONE)(&mut twin);
+    replace_string(&mut part[PRONOUNS..], new);
+    // A server's own come first.
+    if copy.0[SERVER_PART] != 2 { replace_string(&mut copy.0[SERVER_PART + PRONOUNS..], Words([NONE, 0, 0])); }
+    copy.0[OWN_PART as usize / 8] = room;
+    name_facts::let_go(own, OWN_GONE);
+}
+unsafe fn replace_string(at: &mut [u64], new: Words) {
+    let (room, was) = (at[0], at[1]);
+    at[..3].copy_from_slice(&new.0);
+    if room != NONE && room != 0 { crate::gateway::free_block(was); }
+}
+
 /// What becomes of the banner Discord has.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Becomes { Same, Yours, Accounts }
@@ -617,6 +694,10 @@ pub(crate) unsafe fn popout_before(popout: u64, user: u64) {
     let word = |at: u64| (popout + at) as *mut u64;
     let part = *word(POPOUT_PART) != 2;
     let was = [*word(POPOUT_OWN), *word(POPOUT_OWN + 8), if part { *word(POPOUT_SERVERS) } else { NONE }];
+    // Seen live: the own hash is 0 or (address, 32), the part 1 or 2. Without a part or a hash the
+    // words behind it are left over from something else.
+    let hash = |len: u64| len <= 64;
+    if *word(POPOUT_PART) > 2 || (was[0] != 0 && !hash(was[1])) || (was[2] != NONE && !hash(was[2])) { return; }
     let what = becomes(s, was[0] != 0 || was[2] != NONE, was[2] != NONE);
     if what == Becomes::Same { return; }
     // Discord copies the text while it draws, and gets its own back right after.
@@ -646,13 +727,14 @@ static HAS_BANNERS: AtomicBool = AtomicBool::new(false);
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     row::prepare(m, slide, &HOOKS)?;
     row::prepare(m, slide, &READERS)?;
-    row::prepare(m, slide, &[crate::translation_row::STRING, TEXT_GONE])?;
+    row::prepare(m, slide, &[crate::translation_row::STRING, TEXT_GONE, PROFILE_GONE, OWN_GONE, ALLOC])?;
     for range in HOOKS { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
     BASE.store(m.text_base + slide, Ordering::Relaxed);
     let new: [usize; HOOKS.len()] = [
         name as *const () as usize, name_seen as *const () as usize, name_shared as *const () as usize, name_of as *const () as usize,
         member as *const () as usize, friend as *const () as usize,
         avatar as *const () as usize, default_avatar as *const () as usize, server_avatar as *const () as usize, banner as *const () as usize,
+        nick as *const () as usize, nick_shared as *const () as usize, profile_copy as *const () as usize,
     ];
     for (i, range) in HOOKS.iter().enumerate() {
         // SAFETY: checked above: starts of functions of at least 16 bytes, with these arguments.
@@ -711,6 +793,25 @@ mod tests {
         assert_eq!(colour(5, false), None);
     }
 
+    unsafe extern "C-unwind" fn given(member: u64, nickname: u64, user: u64, _: u64, _: u64) -> Text { Text { at: member | nickname, len: user } }
+
+    #[test]
+    fn a_friends_nickname_goes_like_a_servers() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        for n in [3, 10, 11] { ORIGINALS[n].store(given as *const () as u64, Ordering::Relaxed); }
+        shows(vec![(5, named("New", 0), None), (6, named("", flags::DISABLE_NICKS), None), (7, named("New", flags::PREFER_SERVER_NICKS), None)]);
+        let mut user = [0u64; 8];
+        let mut get = |id: u64, nickname: u64| unsafe { user[5] = id; let at = user.as_ptr() as u64; let t = name_of(0, nickname, at, id, 0); (t.at, t.len == at) };
+        assert_eq!((get(5, 0), get(6, 40), get(7, 40), get(8, 40)), ((0, true), (0, true), (40, true), (40, true)));
+        let new = get(5, 40);
+        assert!(new.0 != 40 && !new.1);
+        unsafe {
+            assert_eq!((nick(1, 0, 0, 0, 0, 5), nick(1, 0, 0, 0, 0, 7), nick(1, 0, 0, 0, 0, 8)), (0, 1, 1));
+            assert_eq!((nick_shared(1, 0, 0, 6).at, nick_shared(1, 0, 0, 8).at), (0, 1));
+        }
+        shows(vec![]);
+    }
+
     #[test]
     fn a_rows_name_is_kept_only_if_it_is_a_nickname() {
         let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -742,7 +843,8 @@ mod tests {
         assert_eq!(view(6, 0, 0), (0, 0, 1));
         assert_eq!(view(7, 9, 0), (9, 0, 1));
 
-        let mut popout = vec![4u64; 0xc00 / 8];
+        let mut popout = vec![2u64; 0xc00 / 8];
+        popout[POPOUT_PART as usize / 8] = 1;
         let before = popout.clone();
         unsafe {
             popout_before(popout.as_mut_ptr() as u64, 5);
@@ -763,7 +865,7 @@ mod tests {
         let home = std::env::var("HOME").unwrap();
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
-        for range in HOOKS.into_iter().chain(READERS).chain([TAG, ON_LINE, TAG_LOOKS, TAG_NAMES, TEXT_GONE, crate::show_name::DROP_NODE, crate::translation_row::STRING]) {
+        for range in HOOKS.into_iter().chain(READERS).chain([TAG, ON_LINE, TAG_LOOKS, TAG_NAMES, TEXT_GONE, crate::show_name::DROP_NODE, crate::translation_row::STRING, PROFILE_GONE, OWN_GONE, ALLOC]) {
             assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0);
         }
         for range in HOOKS { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }

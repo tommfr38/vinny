@@ -586,11 +586,11 @@ pub fn restart_needed(rows: &[PluginRow]) -> bool {
 /// every message anyway, and in Vencord they need no restart either (Unindent and
 /// FakeNitro do). PlainFolderIcon needs one there; here its hook reads the switch
 /// each time a folder is drawn.
-const LIVE: &[&str] = &["IrcColors", "DirectFileDownload", "ImageLink", "ImageFilename", "CopyFileContents", "VoiceDownload", "VoiceMessages", "SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "BetterUploadButton", "NoMaskedUrlPaste", "ShowHiddenChannels", "PinDMs", "ReviewDB", "PermissionsViewer", "NoBlockedMessages", "FixImagesQuality", "PictureInPicture",
+const LIVE: &[&str] = &["IrcColors", "BetterSearch", "DirectFileDownload", "ImageLink", "ImageFilename", "CopyFileContents", "VoiceDownload", "VoiceMessages", "SilentTyping", "CustomRPC", "GameActivityToggle", "ClearURLs", "TextReplace", "SendTimestamps", "Translate", "PlainFolderIcon", "ReadAllNotificationsButton", "ServerListIndicators", "WhoReacted", "MessageClickActions", "BetterFolders", "BetterUploadButton", "NoMaskedUrlPaste", "ShowHiddenChannels", "PinDMs", "ReviewDB", "PermissionsViewer", "NoBlockedMessages", "FixImagesQuality", "PictureInPicture",
     "ShowAllMessageButtons", "DontRoundMyTimestamps", "ColorSighted", "NoTypingAnimation", "AlwaysExpandRoles", "DisableCallIdle", "NoF1", "NoOnboardingDelay", "NoPendingCount",
     "CopyUserURLs", "ReplaceGoogleSearch", "ReverseImageSearch", "CopyEmojiMarkdown", "ViewRaw", "ServerInfo", "ViewIcons", "UnsuppressEmbeds", "QuickMention", "MoreQuickReactions", "SilentMessageToggle",
     "NoReplyMention", "QuickReply", "CustomCommands", "EditUsers", "ReplyTimestamp", "HideMedia", "GifPaste", "AnonymiseFileNames", "TypingIndicator", "ShowMeYourName", "ShowTimeoutDuration", "UserMessagesPronouns", "MessageLatency", "PlatformIndicators", "AccountAge", "ForceOwnerCrown",
-    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers", "BetterGifPicker", "NoServerEmojis", "FavoriteEmojiFirst", "VcNarrator", "UserVoiceShow", "petpet", "MentionAvatars", "RoleColorEverywhere", "ValidReply", "BetterRoleContext", "BetterRoleDot", "OpenInApp", "OnePingPerDM", "StreamerModeOnStream", "KeepCurrentChannel", "SuperReactionTweaks", "AccountPanelServerProfile", "SortFriendRequests", "AutoDNDWhilePlaying", "IgnoreActivities", "FakeProfileThemes", "AlwaysAnimate", "BetterGifAltText", "MessageLinkEmbeds", "ImageZoom", "SpotifyControls", "ExpressionManager", "BetterYouTubeEmbeds", "ShowHiddenThings", "FullSearchContext"];
+    "ShowConnections", "FriendInvites", "SpotifyShareCommands", "NoProfileThemes", "MemberCount", "MutualGroupDMs", "BlurNSFW", "CallTimer", "NotificationVolume", "BiggerStreamPreview", "Dearrow", "GifProviderSwitcher", "ShikiCodeblocks", "NewGuildSettings", "ValidUser", "CustomIdle", "CharacterCounter", "PreviewMessage", "JumpToTop", "StickerPaste", "VoiceChatDoubleClick", "NoUnblockToJump", "iLoveSpam", "AlwaysTrust", "TypingTweaks", "RevealAllSpoilers", "BetterGifPicker", "NoServerEmojis", "FavoriteEmojiFirst", "VcNarrator", "UserVoiceShow", "petpet", "MentionAvatars", "RoleColorEverywhere", "ValidReply", "BetterRoleContext", "BetterRoleDot", "OpenInApp", "OnePingPerDM", "StreamerModeOnStream", "KeepCurrentChannel", "SuperReactionTweaks", "AccountPanelServerProfile", "SortFriendRequests", "AutoDNDWhilePlaying", "IgnoreActivities", "FakeProfileThemes", "AlwaysAnimate", "BetterGifAltText", "MessageLinkEmbeds", "ImageZoom", "SpotifyControls", "ExpressionManager", "BetterYouTubeEmbeds", "ShowHiddenThings", "FullSearchContext", "AddAttachments", "MusicRichPresence"];
 
 /// The nth plugin's switch was flipped: shows it at once and has the vinny
 /// thread save it. Returns its name and new state, or nothing if it can't run.
@@ -1019,12 +1019,12 @@ impl Host for NativeHost {
         if self.menu_openers.remove(&handle.0) && !self.quiet { crate::menus::set_opener(handle.0, None); }
         if self.loading_quotes.remove(&handle.0) && !self.quiet { crate::loading_quotes::set(None); }
         if let Some(id) = self.tweaks.remove(&handle.0) && !self.quiet && !self.tweaks.values().any(|t| *t == id) { set_tweak(&id, false); }
-        if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(None); }
+        if self.activities.remove(&handle.0) && !self.quiet { crate::rpc::set(crate::rpc::Whose::CustomRpc, None); }
     }
     fn activity(&mut self, _: u32, activity: &Value) -> Result<Handle, String> {
         let h = self.grant();
         self.activities.insert(h.0);
-        if !self.quiet { crate::rpc::set(Some(activity.clone())); }
+        if !self.quiet { crate::rpc::set(crate::rpc::Whose::CustomRpc, Some(activity.clone())); }
         Ok(h)
     }
     fn local_offset_ms(&self) -> i64 { crate::rpc::local_offset_ms() }
@@ -1316,6 +1316,7 @@ impl Vinny {
         if crate::friends::seen(event, json, me) { crate::server_list::friends_changed(); }
         crate::member_rows::seen(event, json, me);
         crate::platform_status::seen(event, json, me);
+        crate::music_presence::seen(event, json, me);
         crate::user_voice_show::seen(event);
         crate::mention_avatars::seen(event);
         crate::role_colors::seen(event);
@@ -1738,6 +1739,7 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("better-upload-button", crate::better_upload_button::set),
     ("voice-messages", crate::voice_messages::set),
     ("no-masked-url-paste", crate::no_masked_url_paste::set),
+    ("better-search", crate::better_search::set),
     ("secret-ringtone", crate::secret_ringtone::set),
     ("secret-ringtone-snow", crate::secret_ringtone::set_only_snow),
     ("better-gif-alt-text", crate::gif_alt_text::set),
@@ -1745,6 +1747,8 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("sort-friend-requests", crate::sort_friend_requests::set),
     ("auto-dnd", crate::auto_dnd::set),
     ("ignore-activities", crate::ignore_activities::set),
+    ("experiments", crate::experiments::set),
+    (vinny::plugins::music_rich_presence::TWEAK, crate::music_presence::set),
     ("expression-manager", crate::expression_manager::set),
     ("fake-profile-themes", |on| crate::profile_themes::set_fake(on, true)),
     ("fake-profile-themes-first", |on| crate::profile_themes::set_fake(on, false)),
@@ -1760,6 +1764,7 @@ const TWEAKS: &[(&str, fn(bool))] = &[
     ("better-role-dot-both", crate::better_role_dot::set_both),
     ("better-role-dot-profile", crate::better_role_dot::set_profile),
     ("hide-media", crate::hide_media::set),
+    ("add-attachments", crate::add_attachments::set),
     ("direct-download", crate::direct_download::set),
     ("image-link", crate::image_link::set),
     ("voice-download", crate::voice_download::set),
@@ -2549,7 +2554,7 @@ mod tests {
         let rows = describe(&Runtime::new(vinny::plugins::all()));
         let mut works: Vec<_> = rows.iter().filter(|r| r.works).map(|r| r.name).collect();
         works.sort_unstable();
-        assert_eq!(works, ["AccountAge", "AccountPanelServerProfile", "AlwaysAnimate", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "AutoDNDWhilePlaying", "BetterFolders", "BetterGifAltText", "BetterGifPicker", "BetterRoleContext", "BetterRoleDot", "BetterSessions", "BetterUploadButton", "BetterYouTubeEmbeds", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyFileContents", "CopyUserURLs", "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DirectFileDownload", "DisableCallIdle", "DontRoundMyTimestamps", "EditUsers", "ExpressionManager", "FakeNitro", "FakeProfileThemes", "FavoriteEmojiFirst", "FixImagesQuality", "ForceOwnerCrown", "FriendInvites", "FullSearchContext", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "IgnoreActivities", "ImageFilename", "ImageLink", "ImageZoom", "IrcColors", "JumpToTop", "KeepCurrentChannel", "LoadingQuotes", "MemberCount", "MentionAvatars", "MessageClickActions", "MessageLatency", "MessageLinkEmbeds", "MessageLogger", "MoreQuickReactions", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoMaskedUrlPaste", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoServerEmojis", "NoTypingAnimation", "NoUnblockToJump", "NotificationVolume", "OnePingPerDM", "OpenInApp", "PermissionsViewer", "PictureInPicture", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReplyTimestamp", "RevealAllSpoilers", "ReverseImageSearch", "ReviewDB", "RoleColorEverywhere", "SecretRingToneEnabler", "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowHiddenThings", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SortFriendRequests", "SpotifyControls", "SpotifyShareCommands", "StickerPaste", "StreamerModeOnStream", "SuperReactionTweaks", "TextReplace", "Translate", "TypingIndicator", "TypingTweaks", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "UserVoiceShow", "ValidReply", "ValidUser", "VcNarrator", "ViewIcons", "ViewRaw", "VoiceChatDoubleClick", "VoiceDownload", "VoiceMessages", "VolumeBooster", "WhoReacted", "iLoveSpam", "petpet"]);
+        assert_eq!(works, ["AccountAge", "AccountPanelServerProfile", "AddAttachments", "AlwaysAnimate", "AlwaysExpandRoles", "AlwaysTrust", "AnonymiseFileNames", "AutoDNDWhilePlaying", "BetterFolders", "BetterGifAltText", "BetterGifPicker", "BetterRoleContext", "BetterRoleDot", "BetterSearch", "BetterSessions", "BetterUploadButton", "BetterYouTubeEmbeds", "BiggerStreamPreview", "BlurNSFW", "CallTimer", "CharacterCounter", "ClearURLs", "ColorSighted", "CopyEmojiMarkdown", "CopyFileContents", "CopyUserURLs", "CustomCommands", "CustomIdle", "CustomRPC", "Dearrow", "DirectFileDownload", "DisableCallIdle", "DontRoundMyTimestamps", "EditUsers", "Experiments", "ExpressionManager", "FakeNitro", "FakeProfileThemes", "FavoriteEmojiFirst", "FixImagesQuality", "ForceOwnerCrown", "FriendInvites", "FullSearchContext", "GameActivityToggle", "GifPaste", "GifProviderSwitcher", "HideMedia", "IgnoreActivities", "ImageFilename", "ImageLink", "ImageZoom", "IrcColors", "JumpToTop", "KeepCurrentChannel", "LoadingQuotes", "MemberCount", "MentionAvatars", "MessageClickActions", "MessageLatency", "MessageLinkEmbeds", "MessageLogger", "MoreQuickReactions", "MusicRichPresence", "MutualGroupDMs", "NewGuildSettings", "NoBlockedMessages", "NoF1", "NoMaskedUrlPaste", "NoOnboardingDelay", "NoPendingCount", "NoProfileThemes", "NoReplyMention", "NoServerEmojis", "NoTypingAnimation", "NoUnblockToJump", "NotificationVolume", "OnePingPerDM", "OpenInApp", "PermissionsViewer", "PictureInPicture", "PinDMs", "PlainFolderIcon", "PlatformIndicators", "PreviewMessage", "QuickMention", "QuickReply", "ReadAllNotificationsButton", "RelationshipNotifier", "ReplaceGoogleSearch", "ReplyTimestamp", "RevealAllSpoilers", "ReverseImageSearch", "ReviewDB", "RoleColorEverywhere", "SecretRingToneEnabler", "SendTimestamps", "ServerInfo", "ServerListIndicators", "ShikiCodeblocks", "ShowAllMessageButtons", "ShowConnections", "ShowHiddenChannels", "ShowHiddenThings", "ShowMeYourName", "ShowTimeoutDuration", "SilentMessageToggle", "SilentTyping", "SortFriendRequests", "SpotifyControls", "SpotifyShareCommands", "StickerPaste", "StreamerModeOnStream", "SuperReactionTweaks", "TextReplace", "Translate", "TypingIndicator", "TypingTweaks", "Unindent", "UnsuppressEmbeds", "UserMessagesPronouns", "UserVoiceShow", "ValidReply", "ValidUser", "VcNarrator", "ViewIcons", "ViewRaw", "VoiceChatDoubleClick", "VoiceDownload", "VoiceMessages", "VolumeBooster", "WhoReacted", "iLoveSpam", "petpet"]);
     }
 
     #[test]

@@ -29,23 +29,24 @@ use crate::overlay::{self, from_queue, lock, pressable, redraw_soon, stop_input,
 use crate::ui;
 
 const TITLES: [&str; 4] = ["Display Name", "Avatar", "Banner", "Profile"];
-/// The boxes: the name, its colour, the avatar's and the banner's address, the banner's colour.
+/// The boxes: the name, its colour, the avatar's and the banner's address, the banner's colour, the pronouns.
 const NAME: usize = 0;
 const NAME_COLOUR: usize = 1;
 const ADDRESS: [usize; 2] = [2, 3];
 const BANNER_COLOUR: usize = 4;
+const PRONOUNS: usize = 5;
 /// Those of each tab.
-const OF_TAB: [&[usize]; 4] = [&[NAME, NAME_COLOUR], &[ADDRESS[0]], &[ADDRESS[1], BANNER_COLOUR], &[]];
+const OF_TAB: [&[usize]; 4] = [&[NAME, NAME_COLOUR], &[ADDRESS[0]], &[ADDRESS[1], BANNER_COLOUR], &[PRONOUNS]];
 const BAD_COLOUR: &str = "Colours must be six hexadecimal digits, for example #5865F2.";
 const NOT_DECODED: &str = "The selected file could not be decoded as an image.";
 
 #[derive(Clone, Copy)]
-struct Boxes { inputs: [ui::Entity; 5], ids: [u64; 5], nowhere: u64 }
+struct Boxes { inputs: [ui::Entity; 6], ids: [u64; 6], nowhere: u64 }
 
 /// What the popup has now. Nothing is kept or shown elsewhere until "Save".
 #[derive(Clone, Default)]
 struct Form {
-    texts: [String; 5],
+    texts: [String; 6],
     flags: u32,
     tag: Tag,
     files: [File; 2],
@@ -82,7 +83,7 @@ impl Form {
         let colour = |c: Option<u32>| c.map(hex).unwrap_or_default();
         let addresses = [is.avatar_url.clone(), is.banner_url.clone()];
         Form {
-            texts: [is.username.clone(), colour(is.name_colour), addresses[0].clone(), addresses[1].clone(), colour(is.banner_colour)],
+            texts: [is.username.clone(), colour(is.name_colour), addresses[0].clone(), addresses[1].clone(), colour(is.banner_colour), is.pronouns.clone()],
             flags: is.flags,
             tag: is.tag,
             files: Default::default(),
@@ -97,7 +98,7 @@ impl Form {
         let address = |i: usize| match self.texts[ADDRESS[i]].trim() { a if a.is_empty() || plugin::is_address(a) => Ok(a.to_string()), _ => Err(BAD_ADDRESS) };
         Ok(Override {
             username: self.texts[NAME].trim().into(), name_colour: colour(NAME_COLOUR)?,
-            avatar_url: address(0)?, banner_url: address(1)?, banner_colour: colour(BANNER_COLOUR)?,
+            avatar_url: address(0)?, banner_url: address(1)?, banner_colour: colour(BANNER_COLOUR)?, pronouns: self.texts[PRONOUNS].trim().into(),
             tag: self.tag, flags: self.flags,
         })
     }
@@ -128,10 +129,10 @@ impl Form {
 unsafe fn boxes_of(ns_window: isize, window: u64, app: u64) -> Option<Boxes> {
     static KEPT: Mutex<Vec<(isize, Boxes)>> = Mutex::new(Vec::new());
     if let Some(b) = lock(&KEPT).iter().find(|k| k.0 == ns_window) { return Some(b.1); }
-    let all: [ui::Entity; 6] = std::array::from_fn(|_| ui::new_input(app, window));
-    let mut ids = [0; 6];
+    let all: [ui::Entity; 7] = std::array::from_fn(|_| ui::new_input(app, window));
+    let mut ids = [0; 7];
     for (id, input) in ids.iter_mut().zip(&all) { *id = word(ui::field_state(input, app)? + HANDLE).filter(|&i| i as u32 != 0)?; }
-    let boxes = Boxes { inputs: std::array::from_fn(|i| all[i]), ids: std::array::from_fn(|i| ids[i]), nowhere: ids[5] };
+    let boxes = Boxes { inputs: std::array::from_fn(|i| all[i]), ids: std::array::from_fn(|i| ids[i]), nowhere: ids[6] };
     lock(&KEPT).push((ns_window, boxes));
     Some(boxes)
 }
@@ -160,7 +161,7 @@ unsafe fn begin(user: u64, known: Option<Known>, window: u64, app: u64) {
     crate::question::redraw(window, app);
 }
 
-unsafe fn fill(boxes: &Boxes, texts: &[String; 5], window: u64, app: u64) -> bool {
+unsafe fn fill(boxes: &Boxes, texts: &[String; 6], window: u64, app: u64) -> bool {
     boxes.inputs.iter().zip(texts).all(|(input, text)| ui::set_field_text(input, app, window, text))
 }
 
@@ -555,6 +556,9 @@ pub(crate) unsafe fn draw(screen: &mut ui::Div, window: u64, app: u64) {
             flag(&mut body, &form, KEEP_SERVER_BANNER, "vinny-edit-server-banner", "Prefer server banners over the override", "");
         }
         _ => {
+            let mut s = section("Pronouns");
+            ui::add_field(&mut s, &boxes.inputs[PRONOUNS], "Enter pronouns");
+            ui::add_div(&mut body, s);
             let mut s = section("Message Tag");
             let mut row = ui::div();
             ui::style(&mut row).flex_row().flex_wrap().gap(8.0).width(INSIDE);
@@ -610,7 +614,7 @@ mod tests {
 
     #[test]
     fn the_form_gives_back_what_is_saved() {
-        let is = Override { username: "New".into(), name_colour: Some(0x00ff10), avatar_url: "https://a.b/c.png".into(), flags: DISABLE_NICKS, tag: Tag::App, ..Default::default() };
+        let is = Override { username: "New".into(), name_colour: Some(0x00ff10), avatar_url: "https://a.b/c.png".into(), pronouns: "a/b".into(), flags: DISABLE_NICKS, tag: Tag::App, ..Default::default() };
         let mut form = Form::of(&is, [None, Some("http://127.0.0.1:1/x")]);
         assert_eq!(form.result(), Ok(is));
         assert_eq!(form.preview(0).as_deref(), Some("https://a.b/c.png"));

@@ -375,6 +375,7 @@ fn pronouns_in(part: u64) -> Option<String> {
 
 /// The pronouns in the server's profile, else the user's own.
 fn pronouns_of(profiles: &HashMap<Person, u64>, (user, guild): Person) -> Option<String> {
+    if let Some(p) = crate::edit_users::pronouns(user) { return Some(p.into()); }
     let profile = |server| profiles.get(&(user, server)).copied().filter(crate::raw_data::is_profile);
     let here = guild.and_then(|g| profile(Some(g)));
     let server = here.filter(|r| word(r + SERVER_PART).is_some_and(|w| w != 2)).and_then(|r| pronouns_in(r + SERVER_PART));

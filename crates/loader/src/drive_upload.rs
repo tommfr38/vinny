@@ -597,7 +597,7 @@ unsafe fn open_for_send(title: *mut Owned, body: *mut Owned, cx: u64) -> bool {
 }
 
 /// A size as Discord writes it ("10 MB").
-fn size_text(bytes: u64) -> String {
+pub(crate) fn size_text(bytes: u64) -> String {
     let f = at(F_FORMAT);
     if f != 0 {
         let format: FormatSize = unsafe { std::mem::transmute(f as usize) };

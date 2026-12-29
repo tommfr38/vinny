@@ -42,7 +42,7 @@ const TAGGED: Range = (0x665a914, 0x665aa20, 0x3f42a7ef516d2c71);
 pub(crate) const DROP_NODE: Range = (0x9d405e8, 0x9d40600, 0x6d9d7b6b5c87bbcc);
 /// (&(arc, length)): frees a shared text after its last count went.
 pub(crate) const TEXT_GONE: Range = (0x4cdcf18, 0x4cdcf78, 0x49e17bb896636c6f);
-const ALLOC: Range = (0x5063058, 0x50630c8, 0x4b093a0992eee73d);
+pub(crate) const ALLOC: Range = (0x5063058, 0x50630c8, 0x4b093a0992eee73d);
 const MARGIN_RIGHT: Range = crate::timeout_left::MARGIN_RIGHT;
 const CALLED: [Range; 6] = [MARGIN_RIGHT, DROP_NODE, TEXT_GONE, ALLOC, crate::cached_messages::FREE, crate::translation_row::STRING];
 /// Not called, but relied on.

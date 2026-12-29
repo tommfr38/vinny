@@ -26,6 +26,7 @@ mod voice_download;
 mod picture_in_picture;
 mod picture_window;
 mod account;
+mod add_attachments;
 mod ready;
 mod own_delete;
 mod cached_messages;
@@ -155,6 +156,7 @@ mod server_info;
 mod server_info_dialog;
 mod better_role_context;
 mod better_role_dot;
+mod better_search;
 mod one_ping;
 mod keep_channel;
 mod streamer_on_stream;
@@ -166,9 +168,11 @@ mod spotify_controls;
 mod sort_friend_requests;
 mod auto_dnd;
 mod ignore_activities;
+mod music_presence;
 mod expression_manager;
 mod expression_requests;
 mod expression_dialog;
+mod experiments;
 mod fake_profile_themes;
 mod always_animate;
 mod youtube_embeds;
@@ -916,6 +920,10 @@ fn install_hooks() {
         Ok(()) => log("found where Discord labels a GIF: BetterGifAltText can name it"),
         Err(e) => log(&format!("BetterGifAltText does nothing: {e}")),
     }
+    match better_search::install(&m, slide) {
+        Ok(()) => log("hooked the message search: BetterSearch can add its filters"),
+        Err(e) => log(&format!("BetterSearch does nothing: {e}")),
+    }
     match no_masked_url_paste::install(&m, slide) {
         Ok(()) => log("hooked the message box's paste: NoMaskedUrlPaste can keep links plain"),
         Err(e) => log(&format!("NoMaskedUrlPaste does nothing: {e}")),
@@ -1111,9 +1119,17 @@ fn install_hooks() {
         Ok(()) => log("server info: found what it reads"),
         Err(e) => log(&format!("ServerInfo: no window and no menu items: {e}")),
     }
+    match experiments::install(&m, slide) {
+        Ok(()) => log("found Discord's experiments: Experiments can open them"),
+        Err(e) => log(&format!("Experiments does nothing: {e}")),
+    }
     match expression_manager::install(&m, slide) {
         Ok(()) => log("found servers' emoji and stickers: ExpressionManager can clone, edit and delete them"),
         Err(e) => log(&format!("ExpressionManager does nothing: {e}")),
+    }
+    match add_attachments::install(&m, slide) {
+        Ok(()) => log("hooked the edit box and pasting: AddAttachments can add files to a sent message"),
+        Err(e) => log(&format!("AddAttachments does nothing: {e}")),
     }
     match new_guild_settings::install(&m, slide) {
         Ok(()) => log("server settings: found how Discord saves a server's notification settings"),

@@ -212,6 +212,41 @@ fn editing(state: u64, message: u64) -> Result<bool, &'static str> {
     Ok(editor != [0; 4] && read(state + EDITED).ok_or(odd)? == message)
 }
 
+/// A message open for editing: its chat pane (gpui id) with its state, and the editor (gpui id).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Open { pub message: u64, pub editor: u64, pane: u64, state: u64 }
+
+/// The row view at `row`, if its message is being edited in it.
+pub(crate) fn open_in_row(row: u64, message: u64) -> Option<Open> {
+    let Origin { entity, state } = origin(row, message).ok()?;
+    if !editing(state, message).ok()? { return None; }
+    Some(Open { message, editor: read(state + EDITOR)?, pane: entity[0], state })
+}
+
+/// The message being edited in the chat pane at `pane`.
+pub(crate) fn open_in_pane(pane: u64) -> Option<u64> {
+    let state = pointer(pane + PANE_STATE)?;
+    channel_of_pane(pane, state).ok()?;
+    let message = read(state + EDITED)?;
+    editing(state, message).ok()?.then_some(message)
+}
+
+impl Open {
+    /// Whether its pane still shows a channel and still edits the message in the same editor.
+    ///
+    /// # Safety
+    /// As [`pane_of`].
+    pub(crate) unsafe fn still(&self, app: u64) -> bool {
+        unsafe { question::entity(app, self.pane) }.is_some_and(|(pane, _)| channel_of_pane(pane, self.state).is_ok())
+            && self.is_with(self.editor)
+    }
+
+    /// Whether the message is being edited now, and in the text box `editor`.
+    pub(crate) fn is_with(&self, editor: u64) -> bool {
+        editor == self.editor && editing(self.state, self.message) == Ok(true) && read(self.state + EDITOR) == Some(editor)
+    }
+}
+
 /// The chat pane a click was in, and its state.
 ///
 /// # Safety
@@ -528,6 +563,20 @@ mod tests {
         w.pane[0] = 0;
         assert!(channel_of_pane(pane, state).is_err(), "no channel on screen");
         assert!(channel_of_pane(0x10, state).is_err());
+    }
+
+    #[test]
+    fn an_edit_box_is_known_by_its_editor() {
+        let mut w = World::new();
+        assert_eq!(open_in_row(w.row(), 77), None, "nothing is edited");
+        (w.state[EDITED as usize / 8], w.state[EDITOR as usize / 8]) = (77, 9 << 32 | 5);
+        let open = open_in_row(w.row(), 77).unwrap();
+        assert!(open.is_with(9 << 32 | 5));
+        assert!(!open.is_with(9 << 32 | 6) && !open.is_with(8 << 32 | 5) && !open.is_with(0), "another text box, as the message box");
+        w.state[EDITOR as usize / 8] = 0;
+        assert!(!open.is_with(9 << 32 | 5), "closed");
+        (w.state[EDITED as usize / 8], w.state[EDITOR as usize / 8]) = (78, 9 << 32 | 5);
+        assert!(!open.is_with(9 << 32 | 5) && open_in_row(w.row(), 77).is_none(), "another message is edited");
     }
 
     #[test]

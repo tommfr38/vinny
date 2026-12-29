@@ -56,6 +56,7 @@ pub struct Override {
     pub avatar_url: String,
     pub banner_url: String,
     pub banner_colour: Option<u32>,
+    pub pronouns: String,
     pub tag: Tag,
     pub flags: u32,
 }
@@ -89,7 +90,7 @@ impl Override {
 
     fn json(&self) -> Value {
         let mut all = Map::new();
-        for (key, text) in [("username", &self.username), ("avatarUrl", &self.avatar_url), ("bannerUrl", &self.banner_url)] {
+        for (key, text) in [("username", &self.username), ("avatarUrl", &self.avatar_url), ("bannerUrl", &self.banner_url), ("pronouns", &self.pronouns)] {
             if !text.is_empty() { all.insert(key.into(), json!(text)); }
         }
         for (key, colour) in [("usernameColor", self.name_colour), ("bannerColor", self.banner_colour)] {
@@ -111,6 +112,7 @@ impl Override {
             avatar_url: address("avatarUrl"),
             banner_url: address("bannerUrl"),
             banner_colour: hex(&text("bannerColor")),
+            pronouns: text("pronouns"),
             tag: Tag::ALL.into_iter().find(|t| t.key() == tag).unwrap_or_default(),
             flags: v["flags"].as_u64().unwrap_or(0) as u32 & 0xff,
         }
@@ -259,7 +261,7 @@ mod tests {
 
     #[test]
     fn the_file_is_read_as_it_is_written() {
-        let full = Override { username: "A \"b\"".into(), name_colour: Some(0x00ff10), avatar_url: "https://a.b/c.png".into(), banner_url: String::new(), banner_colour: Some(0), tag: Tag::OriginalPoster, flags: 0xff };
+        let full = Override { username: "A \"b\"".into(), name_colour: Some(0x00ff10), avatar_url: "https://a.b/c.png".into(), banner_url: String::new(), banner_colour: Some(0), pronouns: "a/b".into(), tag: Tag::OriginalPoster, flags: 0xff };
         let users: Users = [(5, full), (6, Override::default())].into();
         let back = read(&write(&users)).unwrap();
         assert_eq!((back.len(), &back[&5]), (1, &users[&5]), "an empty one goes");
