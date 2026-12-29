@@ -228,6 +228,30 @@ fn forget(pairs: &[Ask]) {
     crate::log(&format!("forget: asked Discord to forget {done} message(s){}", if skipped > 0 { format!(", {skipped} skipped (no client)") } else { String::new() }));
 }
 
+/// "These users changed", as Discord's own events say it (`+0xe15e380`): in the key, 2 (a user) and
+/// the id, then the field, users (0xf) and relationships (0xe). What Discord made from them and
+/// keeps, like a row of the DM list, is made again and drawn if it isn't the same.
+/// The remove says it: it looks for a channel that isn't there, changes nothing and passes the keys
+/// on. Never from a draw, a click or a gateway hook. For every account's client.
+pub fn users_changed(users: &[u64]) {
+    let Some(&(remove, _, location)) = FNS.get() else { return };
+    if users.is_empty() { return; }
+    let remove: extern "C" fn(*const u64, *const [u8; 32], u64, *const u64, *const u64, u64) -> u64 = unsafe { std::mem::transmute(remove as usize) };
+    let keys = keys_of(users);
+    let clients: Vec<u64> = CLIENTS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for client in clients { with_inner(client, |cell| remove(cell, keys.as_ptr(), keys.len() as u64, &1, &1, location)); }
+}
+
+fn keys_of(users: &[u64]) -> Vec<[u8; 32]> {
+    users.iter().flat_map(|user| [0x0f, 0x0e].map(|field| {
+        let mut key = [0u8; 32];
+        key[0] = 2;
+        key[8..16].copy_from_slice(&user.to_le_bytes());
+        key[0x18] = field;
+        key
+    })).collect()
+}
+
 /// Checks Discord's functions are the ones Vinny knows (nothing is patched).
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     for range in [REMOVE, LOOKUP, LOCAL_EVENT] {
@@ -254,6 +278,12 @@ mod tests {
     fn grouped_by_channel_in_order() {
         assert_eq!(by_channel(&[(0, 1, 10), (0, 2, 20), (0, 1, 11), (0, 1, 10)]), [((0, 1), vec![10, 11]), ((0, 2), vec![20])]);
         assert_eq!(by_channel(&[(5, 1, 10), (6, 1, 10), (5, 1, 11)]), [((5, 1), vec![10, 11]), ((6, 1), vec![10])], "each account's client on its own");
+    }
+
+    #[test]
+    fn a_changed_user_has_two_keys() {
+        let keys = keys_of(&[0x0102, 7]);
+        assert_eq!((keys.len(), &keys[0][..10], keys[0][0x18], keys[1][0x18], keys[2][8]), (4, &[2, 0, 0, 0, 0, 0, 0, 0, 2, 1][..], 0x0f, 0x0e, 7));
     }
 
     #[test]

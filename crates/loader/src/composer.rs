@@ -173,6 +173,26 @@ extern "C" fn view_drawn(_: u64, regs: *const [u64; 9]) {
     VIEW_WINDOW.store(regs[3], Ordering::Relaxed);
     VIEW_APP.store(app, Ordering::Relaxed);
     VIEW_ID.store(id, Ordering::Relaxed);
+    let pane = (regs[3], app, id);
+    let mut panes = PANES.lock().unwrap_or_else(|e| e.into_inner());
+    if panes.last() == Some(&pane) { return; }
+    panes.retain(|p| p.2 != id);
+    if panes.len() >= PANES_KEPT { panes.remove(0); }
+    panes.push(pane);
+}
+
+/// The chats that drew a message box, by window, App and entity id, the latest last.
+static PANES: std::sync::Mutex<Vec<(u64, u64, u64)>> = std::sync::Mutex::new(Vec::new());
+const PANES_KEPT: usize = 64;
+
+/// Something every chat shows changed: each is notified, soon. Discord writes a message box's
+/// "Message @name" when its chat is made and when that is notified (`+0x3899f38`). Any thread.
+pub fn panes_changed() {
+    let panes = PANES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for (window, app, id) in panes {
+        // Only those still there.
+        crate::overlay::from_queue(window, app, 0, Box::new(move || if unsafe { crate::question::entity(app, id) }.is_some() { crate::settings_page::notify_entity(app, id); }));
+    }
 }
 
 /// Asks Discord to redraw the message bar, from a click with `args`.
