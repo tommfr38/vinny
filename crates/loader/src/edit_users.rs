@@ -11,10 +11,17 @@
 //!   read and only show the nickname ([`NICKNAMES`]) get a copy with another one. What Discord's
 //!   cache holds is never changed.
 //!   Two more functions say "no nickname", and Discord goes on with the display name.
-//! - **Pronouns.** The popout and the full profile show a copy of the profile, made by [`PROFILE_COPY`].
+//! - **Pronouns.** The full profile shows a copy of the profile, made by [`PROFILE_COPY`]. The popout
+//!   and the profile beside a DM keep their copy for as long as they are there, so theirs stays
+//!   Discord's; [`PRONOUNS_OF`] says what their card ([`CARD`]) shows.
 //! - **Pictures.** One function makes the address of an account's avatar, one that of a server's,
 //!   and one that of a banner. A banner's hash comes from the profile's view and the popout, which
 //!   `profile_themes.rs` hooks: a word of Vinny's in its place leads to the address.
+//!   Each window keeps the avatar addresses it made, by the user and Discord's own hash, so a new
+//!   picture of Vinny's wouldn't be asked for: [`KEPT`] gets another key after each change.
+//! - **What was made before.** A row of the DM list keeps its name, and a chat the words in its
+//!   message box. After each change, and when the plugin goes off, Discord is told that these users
+//!   changed (`forget.rs`), as after an event of its own, and its chats are notified (`composer.rs`).
 //! - **Colour** goes with IrcColors (`irc_colors.rs`), the **tag** with the chat's name line (`name_line.rs`).
 //!
 //! A picture from a file is kept in Vinny's folder and served to Discord on this computer only
@@ -61,7 +68,30 @@ const NICK: Range = (0xe15fb54, 0xe15ff34, 0x741a533ae0d33b67);
 const NICK_SHARED: Range = (0xe16052c, 0xe160780, 0xb433eb2fba7093b1);
 /// `(&profile) -> profile`: a copy, which is what the popout and the full profile show.
 const PROFILE_COPY: Range = (0x73f4470, 0x73f4e74, 0x9b18c990612c9442);
-const HOOKS: [Range; 13] = [NAME, NAME_SEEN, NAME_SHARED, NAME_OF, MEMBER, FRIEND, AVATAR, DEFAULT_AVATAR, SERVER_AVATAR, BANNER, NICK, NICK_SHARED, PROFILE_COPY];
+/// `(window, its version, app, &(what makes the address, key)) -> SharedString`: an avatar's address
+/// from the up to 1024 that a window keeps.
+const KEPT: Range = (0x9481b80, 0x9481d24, 0x3e7783fedf1c862a);
+/// Relied on: makes that key; and what looks it up and compares it.
+const KEPT_KEY: [Range; 3] = [(0x94b83cc, 0x94b8744, 0x4c4fcc67c05087a9), (0x94926c8, 0x949298c, 0x9d93d13708ef700b), (0x94d9f50, 0x94da078, 0xc7f6386b1fe77f9b)];
+/// `(edited, its length, the account's own, length, the server's, length, server?) -> &str`: the
+/// pronouns a card shows. [`CARD`] is all that asks.
+const PRONOUNS_OF: Range = (0xe22d518, 0xe22d588, 0x4d450c7f6ca3b40e);
+const HOOKS: [Range; 15] = [NAME, NAME_SEEN, NAME_SHARED, NAME_OF, MEMBER, FRIEND, AVATAR, DEFAULT_AVATAR, SERVER_AVATAR, BANNER, NICK, NICK_SHARED, PROFILE_COPY, KEPT, PRONOUNS_OF];
+/// `(profile's view, _, cx)`: what the card of a popout and of the profile beside a DM shows.
+const CARD: Range = (0xcf953c, 0xcfe9b8, 0xc20f73b919a7bb70);
+/// The user in that view.
+const CARD_USER: u64 = 0x2630;
+/// `(&profile or null) -> profile`: goes on to [`PROFILE_COPY`]. And that view's functions that
+/// keep what it gives, with where they get it.
+const PROFILE_OR_NONE: Range = (0x739901c, 0x7399030, 0xc38aea1e9433d715);
+const KEEPERS: [Range; 5] = [
+    (0xc4b770, 0xc4c028, 0x6edc03fa640c9743),
+    (0xc4c2a8, 0xc4c62c, 0x4c5be76634741960),
+    (0xccd960, 0xcce0bc, 0xc850fa112f7b25f8),
+    (0xcd4d80, 0xcd6144, 0x19aef194732ffb22),
+    (0xd11b28, 0xd127a0, 0xcf77b76b10117876),
+];
+const KEPT_BY: [u64; 5] = [0xc4bdd4, 0xc4c3f8, 0xccda00, 0xcd5360, 0xd11c0c];
 /// `(&mut profile)` and `(&(account's own part))`: free them.
 const PROFILE_GONE: Range = (0x7318ec0, 0x7319124, 0xf71c563bffec87fe);
 const OWN_GONE: Range = (0xe69d5c8, 0xe69d660, 0x29d940c8188736d2);
@@ -99,6 +129,9 @@ const USER_ID: u64 = 0x28;
 /// In a member, which is this large: the nickname.
 const MEMBER_NICK: usize = name_facts::SERVER_NICK as usize;
 const MEMBER_WORDS: usize = 0xf0 / 8;
+/// In what [`KEPT`] is given: a hash of the settings the address is made with, and the user.
+const KEY_HASH: u64 = 0x38;
+const KEY_USER: u64 = 0x40;
 /// In a list's row: the name, a `SharedString`.
 pub(crate) const ROW_NAME: u64 = 0x240;
 
@@ -231,8 +264,8 @@ impl State {
         all
     }
 
-    /// Puts what is saved where Discord's threads find it.
-    fn show(&mut self) {
+    /// Puts what is saved where Discord's threads find it. Returns who is or was changed.
+    fn show(&mut self) -> Vec<u64> {
         let mut all = HashMap::new();
         if self.on {
             for user in self.who() {
@@ -250,9 +283,18 @@ impl State {
         let flag = |to: &AtomicBool, is: bool| to.store(is, Ordering::Relaxed);
         flag(&COLOURED, all.values().any(|s| s.is.name_colour.is_some()));
         flag(&TAGGED, all.values().any(|s| s.is.tag != Tag::Default));
+        let mut who: Vec<u64> = all.keys().copied().collect();
+        // SAFETY: null or leaked here.
+        who.extend(unsafe { SHOWN.load(Ordering::Acquire).as_ref() }.into_iter().flat_map(|was| was.keys()));
+        who.sort_unstable();
+        who.dedup();
         SHOWN.store(if all.is_empty() { std::ptr::null_mut() } else { Box::into_raw(Box::new(all)) }, Ordering::Release);
+        REVISION.fetch_add(1, Ordering::Release);
+        who
     }
 }
+/// Goes up when an avatar's address may have changed.
+static REVISION: AtomicU64 = AtomicU64::new(0);
 static COLOURED: AtomicBool = AtomicBool::new(false);
 static TAGGED: AtomicBool = AtomicBool::new(false);
 static ON: AtomicBool = AtomicBool::new(false);
@@ -275,24 +317,33 @@ pub fn set(on: bool) {
     if ON.swap(on, Ordering::SeqCst) != on && READY.load(Ordering::SeqCst) { switched(on); }
 }
 fn switched(on: bool) {
-    state(|s| { s.on = on; s.load(); s.show(); });
+    let who = state(|s| { s.on = on; s.load(); s.show() });
     if !on { name_facts::forget(); }
-    changed();
+    changed(who);
 }
 pub(crate) fn on() -> bool { ON.load(Ordering::Relaxed) && READY.load(Ordering::Relaxed) }
 
-fn changed() {
+/// `who`: everybody who is or was changed.
+fn changed(who: Vec<u64>) {
     crate::mention_avatars::edited();
     let Some(app) = row::any_app() else { return };
     crate::window_refresh::rows_soon(app);
-    let who = state(|s| s.who());
-    if who.is_empty() || !on() || cfg!(test) { return; }
-    // Discord's own names and avatars, for the rules that need them. Its cache isn't to be asked in a draw.
+    if who.is_empty() || cfg!(test) { return; }
+    // Discord's cache isn't to be asked in a draw.
     let _ = std::thread::Builder::new().name("vinny-edit-users".into()).spawn(move || {
+        make_anew(&who);
+        if !on() { return; }
+        // Discord's own names and avatars, for the rules that need them.
         let mut news = false;
-        for user in who { if let Some(k) = look_up(user) { news |= learned(user, k); } }
-        if news { crate::window_refresh::rows_soon(app); }
+        for &user in &who { if let Some(k) = look_up(user) { news |= learned(user, k); } }
+        if news { crate::window_refresh::rows_soon(app); make_anew(&who); }
     });
+}
+
+/// What Discord made from these users and keeps is made again. On a thread of Vinny's.
+fn make_anew(who: &[u64]) {
+    crate::forget::users_changed(who);
+    crate::composer::panes_changed();
 }
 
 /// What Discord's cache has about a user. Not in a draw.
@@ -304,7 +355,11 @@ pub(crate) fn look_up(user: u64) -> Option<Known> {
     Some(Known { display: text("global_name").unwrap_or_else(|| username.clone()), avatar: text("avatar"), username })
 }
 
-fn learned(user: u64, new: Known) -> bool { state(|s| s.known.insert(user, new.clone()) != Some(new)) }
+fn learned(user: u64, new: Known) -> bool {
+    let news = state(|s| s.known.insert(user, new.clone()) != Some(new));
+    if news { REVISION.fetch_add(1, Ordering::Release); }
+    news
+}
 
 // ------------------------------------------------------------------ the dialog's side
 
@@ -319,17 +374,17 @@ pub(crate) fn saved(user: u64) -> (Override, [Option<&'static str>; 2]) {
 
 /// "Save". An override without anything in it goes.
 pub(crate) fn save(user: u64, is: Override, files: [File; 2]) -> bool {
-    let done = state(|s| {
+    let who = state(|s| {
         s.load();
-        for (which, file) in [Picture::Avatar, Picture::Banner].into_iter().zip(files) { if !put(s, user, which, file) { return false; } }
+        for (which, file) in [Picture::Avatar, Picture::Banner].into_iter().zip(files) { if !put(s, user, which, file) { return None; } }
         let mut users = s.users.clone();
         if is.is_empty() { users.remove(&user); } else { users.insert(user, is); }
-        if let Some(path) = file() && write_private(&path, plugin::write(&users).as_bytes()).is_err() { return false; }
+        if let Some(path) = file() && write_private(&path, plugin::write(&users).as_bytes()).is_err() { return None; }
         s.users = users;
-        s.show();
-        true
+        Some(s.show())
     });
-    if done { changed(); } else { crate::log("EditUsers: a change couldn't be saved"); }
+    let done = who.is_some();
+    if let Some(who) = who { changed(who); } else { crate::log("EditUsers: a change couldn't be saved"); }
     done
 }
 
@@ -356,13 +411,12 @@ pub(crate) fn backup() -> String {
 pub(crate) fn restore(pictures: Pictures) -> Option<usize> {
     let mut users: Vec<u64> = pictures.iter().map(|p| p.0).collect();
     users.dedup();
-    let done = state(|s| {
+    let (done, who) = state(|s| {
         s.load();
         let done = pictures.into_iter().fold(true, |ok, (user, which, bytes)| put(s, user, which, File::New(bytes)) && ok);
-        s.show();
-        done
+        (done, s.show())
     });
-    changed();
+    changed(who);
     done.then_some(users.len())
 }
 
@@ -572,6 +626,16 @@ unsafe extern "C-unwind" fn server_avatar(cdn: u64, server: u64, user: u64, hash
     theirs::<unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64) -> Words>(8)(cdn, server, user, hash, len, size)
 }
 
+/// Others keep Discord's key, so what is kept for them, and from before a change, stays right.
+unsafe extern "C-unwind" fn kept(window: u32, version: u32, app: u64, asked: u64) -> Words {
+    let revision = REVISION.load(Ordering::Acquire);
+    if shown(*((asked + KEY_USER) as *const u64)).is_some() {
+        let hash = (asked + KEY_HASH) as *mut u64;
+        hash.write(hash.read() ^ revision.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+    }
+    theirs::<unsafe extern "C-unwind" fn(u32, u32, u64, u64) -> Words>(13)(window, version, app, asked)
+}
+
 // ------------------------------------------------------------------ banners
 
 unsafe extern "C-unwind" fn banner(cdn: u64, user: u64, hash: u64, len: u64, size: u64) -> Words {
@@ -582,7 +646,8 @@ unsafe extern "C-unwind" fn banner(cdn: u64, user: u64, hash: u64, len: u64, siz
 
 // ------------------------------------------------------------------ pronouns
 
-/// The pronouns you gave a user.
+/// The pronouns you gave a user. Not to be shown for yourself: your own profile's copy also fills
+/// Discord's editor, which could send what is in it.
 pub(crate) fn pronouns(user: u64) -> Option<&'static str> { shown(user).map(|s| s.is.pronouns.as_str()).filter(|p| !p.is_empty()) }
 
 #[repr(C)]
@@ -590,13 +655,30 @@ pub(crate) fn pronouns(user: u64) -> Option<&'static str> { shown(user).map(|s| 
 struct Profile([u64; PROFILE]);
 type CopyFn = unsafe extern "C-unwind" fn(*const Profile) -> Profile;
 
-unsafe extern "C-unwind" fn profile_copy(from: *const Profile) -> Profile {
+fn others_pronouns(user: u64) -> Option<&'static str> { pronouns(user).filter(|_| crate::gateway::screen_account().is_some_and(|me| me != user)) }
+
+/// With where it was called from, as [`member`].
+#[unsafe(naked)]
+unsafe extern "C-unwind" fn profile_copy() { std::arch::naked_asm!("mov x1, x30", "b {}", sym profile_copy_for) }
+unsafe extern "C-unwind" fn profile_copy_for(from: *const Profile, back: u64) -> Profile {
     let original: CopyFn = theirs(12);
     let mut copy = original(from);
     let user = copy.0[USER_ID as usize / 8];
-    // Your own profile's copy also fills Discord's editor, which could send what is in it.
-    if let Some(new) = pronouns(user) && crate::gateway::screen_account().is_some_and(|me| me != user) { with_pronouns(&mut copy, from, new, original); }
+    if KEPT_BY.contains(&back.wrapping_sub(BASE.load(Ordering::Relaxed))) { return copy; }
+    if let Some(new) = others_pronouns(user) { with_pronouns(&mut copy, from, new, original); }
     copy
+}
+
+thread_local! {
+    /// The user of the card this thread is making (0: none).
+    static CARD_OF: Cell<u64> = const { Cell::new(0) };
+}
+extern "C" fn card_before(_: u64, args: *const [u64; 9]) { CARD_OF.set(unsafe { *(((*args)[0] + CARD_USER) as *const u64) }); }
+extern "C" fn card_after(_: u64, _: *const [u64; 9]) { CARD_OF.set(0); }
+
+unsafe extern "C-unwind" fn pronouns_of(edited: u64, edited_len: u64, own: u64, own_len: u64, servers: u64, servers_len: u64, server: u64) -> Text {
+    if edited == 0 && let Some(new) = others_pronouns(CARD_OF.get()) { return Text { at: new.as_ptr() as u64, len: new.len() as u64 }; }
+    theirs::<unsafe extern "C-unwind" fn(u64, u64, u64, u64, u64, u64, u64) -> Text>(14)(edited, edited_len, own, own_len, servers, servers_len, server)
 }
 
 /// Puts pronouns in a copy. The account's own part is shared with Discord's cache, so the copy gets one of its own.
@@ -730,14 +812,17 @@ static HAS_BANNERS: AtomicBool = AtomicBool::new(false);
 pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
     row::prepare(m, slide, &HOOKS)?;
     row::prepare(m, slide, &READERS)?;
+    row::prepare(m, slide, &KEPT_KEY)?;
+    row::prepare(m, slide, &KEEPERS)?;
+    row::prepare(m, slide, &[CARD, PROFILE_OR_NONE])?;
     row::prepare(m, slide, &[crate::translation_row::STRING, TEXT_GONE, PROFILE_GONE, OWN_GONE, ALLOC])?;
-    for range in HOOKS { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
+    for range in HOOKS.into_iter().chain([CARD]) { vinny_hook::points::hookable(m, m.text_base + range.0)?; }
     BASE.store(m.text_base + slide, Ordering::Relaxed);
     let new: [usize; HOOKS.len()] = [
         name as *const () as usize, name_seen as *const () as usize, name_shared as *const () as usize, name_of as *const () as usize,
         member as *const () as usize, friend as *const () as usize,
         avatar as *const () as usize, default_avatar as *const () as usize, server_avatar as *const () as usize, banner as *const () as usize,
-        nick as *const () as usize, nick_shared as *const () as usize, profile_copy as *const () as usize,
+        nick as *const () as usize, nick_shared as *const () as usize, profile_copy as *const () as usize, kept as *const () as usize, pronouns_of as *const () as usize,
     ];
     for (i, range) in HOOKS.iter().enumerate() {
         // SAFETY: checked above: starts of functions of at least 16 bytes, with these arguments.
@@ -745,6 +830,8 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         ORIGINALS[i].store(hook.original as u64, Ordering::Release);
         std::mem::forget(hook);
     }
+    // SAFETY: as above; three arguments, none on the stack.
+    std::mem::forget(unsafe { vinny_hook::inline::around((m.text_base + slide + CARD.0) as usize, 0, card_before, card_after)? });
     HAS_BANNERS.store(true, Ordering::Relaxed);
     READY.store(true, Ordering::SeqCst);
     if ON.load(Ordering::SeqCst) { switched(true); }
@@ -795,6 +882,38 @@ mod tests {
         assert!(nick(5, NICKNAMES[0]).0, "no nickname: the display name is asked for");
         shows(vec![]);
         assert_eq!(colour(5, false), None);
+    }
+
+    #[test]
+    fn who_is_no_longer_changed_is_told_too() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        shows(vec![]);
+        let mut s = State { on: true, loaded: true, users: Users::from([(5, named("New", 0)), (6, named("Other", 0))]), ..Default::default() };
+        assert_eq!(s.show(), [5, 6]);
+        s.users.remove(&5);
+        assert_eq!(s.show(), [5, 6], "Reset All");
+        assert_eq!(s.show(), [6]);
+        s.on = false;
+        assert_eq!((s.show(), s.show()), (vec![6], vec![]), "off");
+    }
+
+    /// The key's hash as Discord would see it.
+    unsafe extern "C-unwind" fn key(_: u32, _: u32, _: u64, asked: u64) -> Words { Words([*((asked + KEY_HASH) as *const u64), 1, 2]) }
+
+    #[test]
+    fn a_kept_address_is_asked_for_anew_after_a_change_and_only_for_who_is_changed() {
+        let _alone = ALONE.lock().unwrap_or_else(|e| e.into_inner());
+        ORIGINALS[13].store(key as *const () as u64, Ordering::Relaxed);
+        shows(vec![(5, named("New", 0), None)]);
+        REVISION.fetch_add(1, Ordering::Relaxed);
+        let get = |user: u64| { let mut asked = [0u64; 16]; (asked[7], asked[8]) = (99, user); unsafe { kept(1, 1, 0, asked.as_mut_ptr() as u64).0[0] } };
+        let first = get(5);
+        assert!(first != 99 && first == get(5));
+        REVISION.fetch_add(1, Ordering::Relaxed);
+        assert!(get(5) != first && get(5) != 99);
+        assert_eq!(get(6), 99);
+        shows(vec![]);
+        assert_eq!(get(5), 99);
     }
 
     unsafe extern "C-unwind" fn given(member: u64, nickname: u64, user: u64, _: u64, _: u64) -> Text { Text { at: member | nickname, len: user } }
@@ -869,10 +988,10 @@ mod tests {
         let home = std::env::var("HOME").unwrap();
         let file = std::fs::read(format!("{home}/Library/Application Support/Vinny/reference/stable-2.0.102170/Discord.app/Contents/MacOS/Discord")).expect("the frozen build");
         let m = vinny_hook::macho::MachO::parse(&file).unwrap();
-        for range in HOOKS.into_iter().chain(READERS).chain([TAG, ON_LINE, TAG_LOOKS, TAG_NAMES, TEXT_GONE, crate::show_name::DROP_NODE, crate::translation_row::STRING, PROFILE_GONE, OWN_GONE, ALLOC]) {
+        for range in HOOKS.into_iter().chain(READERS).chain(KEPT_KEY).chain(KEEPERS).chain([CARD, PROFILE_OR_NONE, TAG, ON_LINE, TAG_LOOKS, TAG_NAMES, TEXT_GONE, crate::show_name::DROP_NODE, crate::translation_row::STRING, PROFILE_GONE, OWN_GONE, ALLOC]) {
             assert_eq!(crate::settings_menu::section_hash(&m, range), Some(range.2), "+{:#x}", range.0);
         }
-        for range in HOOKS { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
+        for range in HOOKS.into_iter().chain([CARD]) { vinny_hook::points::hookable(&m, m.text_base + range.0).unwrap_or_else(|e| panic!("+{:#x}: {e}", range.0)); }
         let text = m.section("__TEXT", "__text").unwrap();
         let code = |at: u64| u32::from_le_bytes(file[(text.offset as u64 + at + m.text_base - text.addr) as usize..][..4].try_into().unwrap());
         // Each reader calls the lookup right before the place it comes back to.
@@ -882,5 +1001,12 @@ mod tests {
             let by = ((MEMBER.0 as i64 - call as i64) >> 2) as u32 & 0x03ff_ffff;
             assert_eq!(code(call), 0x9400_0000 | by, "+{call:#x}");
         }
+        // As does each keeper, and that goes on to the copy by a jump: the copy sees where the keeper is.
+        for (back, keeper) in KEPT_BY.into_iter().zip(KEEPERS) {
+            assert!((keeper.0..keeper.1).contains(&back));
+            assert_eq!(code(back - 4), 0x9400_0000 | ((PROFILE_OR_NONE.0 - back + 4) >> 2) as u32, "+{back:#x}");
+        }
+        assert_eq!(code(PROFILE_OR_NONE.0 + 4), 0x1400_0000 | ((PROFILE_COPY.0 as i64 - PROFILE_OR_NONE.0 as i64 - 4) >> 2) as u32 & 0x03ff_ffff);
+        assert_eq!(code(0xcfd9bc) >> 26, 0b100101, "the card asks for the pronouns");
     }
 }

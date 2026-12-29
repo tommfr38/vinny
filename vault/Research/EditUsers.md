@@ -15,9 +15,17 @@ Code: `crates/vinny/src/plugins/edit_users.rs` (what is saved, Vencord's rules, 
 - [L] Member and DM lists: a row's name is a `SharedString` at facts `+0x240` of the three row functions (tag byte 25: a counted text). A row doesn't say whether that is a nickname. "Prefer server nicknames" therefore compares it with the account's own display name, read on a thread.
 
 ## Pronouns
-- [V] The popout and the full profile show a copy of the profile that `+0x73f4470` makes. A profile has the user first, a server's part at `+0x290` (0xf8 bytes, first word 2: none) and an `Arc` of the account's own part, of the same type, at `+0x480`. The pronouns are at `+0x70` of a part; UserMessagesPronouns reads them there.
+- [V] The full profile shows a copy of the profile that `+0x73f4470` makes. A profile has the user first, a server's part at `+0x290` (0xf8 bytes, first word 2: none) and an `Arc` of the account's own part, of the same type, at `+0x480`. The pronouns are at `+0x70` of a part; UserMessagesPronouns reads them there.
 - The copy gets an own part of its own, so Discord's cache keeps the real one. Your own profile is left alone: its copy also fills Discord's editor.
-- [G] That everything on screen reads the pronouns from such a copy.
+- [V] The popout and the profile beside a DM keep their copy (view `+0x8d0`) until the profile itself changes: it kept your pronouns after the plugin went off [L]. Five functions fill it, all through `+0x739901c` (`KEPT_BY`); they now get Discord's copy as it is. The card, `+0xcf953c` (view, user at `+0x2630`), asks `+0xe22d518` at each draw which pronouns to show, and nothing else asks that. Vinny answers there, so a redraw is enough for both ways.
+- [G] That a full profile which is open while the plugin goes off keeps your pronouns until it is opened again.
+
+## What Discord made before
+- [L] After the plugin went off, the DM list's names and "Message @name" stayed; making the lists' rows anew doesn't help.
+- [V] A row of the DM list is a view that keeps its facts (`+0x110`, the name at `+0x48` in those). They come from a selector (`+0xa7ba4d8`, `+0xc74d930`), made again only when a key it has asked for is published: `[0]` 2 (a user), the id at `+8`, field 0xf (users) at `+0x18`. Discord's events become such keys in `+0xe15e380`.
+- [V] `+0xb85b0b4` (`forget.rs`) removes a message from a channel and publishes the keys it is given, also if the channel isn't there. With a channel that isn't there it only publishes. `users_changed` gives it users and relationships (0xe) for everybody who is or was changed, after each save, on and off. The selector then asks for the name again, through the hooks as they are now.
+- [V] A chat writes the words in its message box when it is made and whenever it is notified (it observes itself: `+0x3899f38`, `+0x38e2820`, words `+0x61e4118`). `composer.rs` notifies the chats that have drawn a box.
+- [G] Until seen on screen: that both reach the screen as read here.
 
 ## Colour and tag
 - [V] The colour goes the way IrcColors' does, before it: chat, reply previews, member lists.
@@ -27,6 +35,8 @@ Code: `crates/vinny/src/plugins/edit_users.rs` (what is saved, Vencord's rules, 
 - [L] An account's avatar address: `+0xd32daa4` (cdn, user, hash or 0, length, discriminator, length, &size), a `String`. Without a hash it makes the default one. [V] Default `+0xd32e5f0`, a server's `+0xd330cd8`, an account's banner `+0xd32dbf8`.
 - [V] A banner's hash is in the profile's view (`+0x378`, a server's if `+0x20` isn't 0). [L] In the popout it is at `+0x920` (0, or address and 32), and a server's at `+0xbe8` only if `+0xb60` isn't 2: without that part the words there are left over. Other values are left alone. A word of Vinny's stands there and `+0xd32dbf8` answers it with the address. The popout gets its own values back after its draw.
 - [V] The view's accent colour is an `Option<u32>` at `+0x3c0`. A user without a banner gets a picture of one point in the banner colour.
+- [V] **Kept addresses.** Lists, among them the DM list, get their avatars from `+0x94b820c` (the user's avatar facts) and `+0x94b83cc`, which makes a key: Discord's own hashes, a hash of the settings (`+0x38` of what it hands on), the user (`+0x40`), size and kind. `+0x9481b80` looks it up among up to 1024 addresses that a window keeps, and only makes an address for a new key. [L] 20 looked up, none made. A changed picture has the same key, so the first address stayed until a restart. Making the row or its picture anew doesn't help. Vinny mixes a count that goes up with each change into the settings' hash, for changed users only; everybody else, and everybody once the plugin is off, has Discord's key. The DM row makes the rest of its picture new at each draw (`+0xfa1550`).
+- [V] The key is made in one place for every list that uses this way. Chat, header and profile go through `+0x94c75d0`, which keeps nothing.
 - A picture from a file is served on 127.0.0.1 under an address nobody can guess, as PreviewMessage does.
 - [G] Discord's avatar and banner loaders take any web address, also `http://127.0.0.1`.
 
@@ -36,6 +46,9 @@ Code: `crates/vinny/src/plugins/edit_users.rs` (what is saved, Vencord's rules, 
 - Colours are typed as a code or picked from twenty, without Vencord's colour field.
 - An address is loaded for the preview 0.9 s after the last key.
 - The avatar preview is the account's own; the banner preview shows only your picture or colour.
+- The banner preview shows the whole picture with bars beside it; Vencord fills the box and cuts it off (`cover`).
+- A nickname you gave a friend stays in the DM list, as in Vencord.
+- The App badge in a profile is Discord's: the message tag changes the chat only.
 - An AVIF file is turned into a PNG of at most 1024 px: whether Discord reads AVIF isn't known.
 - "Hide server avatars" without a picture of yours shows the server's until the account's is known.
 - Export and import have a line for errors of the file itself.
@@ -61,7 +74,8 @@ Two accounts and one test server; the second account is "the other".
 16. Choose a text file renamed to `.png`: "Choose a PNG, JPEG, GIF, WebP, or AVIF image."
 17. "Reset All" then Escape: nothing changed. "Reset All" then Save: everything is Discord's again.
 18. Settings, EditUsers, "Export Images", then remove an avatar, then "Import Images": "Imported images for 1 user(s)." and it is back.
-19. Switch the plugin off: all is Discord's at once; on: all is back.
+19. Switch the plugin off with the DM and its side profile open: all is Discord's at once, also the DM list's name, "Message @name" and the pronouns in the side profile; on: all is back. The same with "Reset All", Save.
 20. Make the window low: the popup scrolls inside.
+21. Avatar, a PNG, Save; then a GIF, Save, with the DM list in view: the row there changes both times, without a restart, as do member and voice rows. Switch the plugin off: Discord's own picture is back.
 
-Seen on screen: not yet.
+Seen on screen: names, colours, override of role colours, tags (App, Official, Server, Hide), banner, default avatar, GIF, pronouns, the nickname switches, Escape, cross and outside click, Reset All then Escape, and all of it after a restart. Not seen yet: the fixes behind 19 and 21.
