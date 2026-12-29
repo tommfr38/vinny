@@ -238,7 +238,12 @@ impl Open {
     /// As [`pane_of`].
     pub(crate) unsafe fn still(&self, app: u64) -> bool {
         unsafe { question::entity(app, self.pane) }.is_some_and(|(pane, _)| channel_of_pane(pane, self.state).is_ok())
-            && editing(self.state, self.message) == Ok(true) && read(self.state + EDITOR) == Some(self.editor)
+            && self.is_with(self.editor)
+    }
+
+    /// Whether the message is being edited now, and in the text box `editor`.
+    pub(crate) fn is_with(&self, editor: u64) -> bool {
+        editor == self.editor && editing(self.state, self.message) == Ok(true) && read(self.state + EDITOR) == Some(editor)
     }
 }
 
@@ -558,6 +563,20 @@ mod tests {
         w.pane[0] = 0;
         assert!(channel_of_pane(pane, state).is_err(), "no channel on screen");
         assert!(channel_of_pane(0x10, state).is_err());
+    }
+
+    #[test]
+    fn an_edit_box_is_known_by_its_editor() {
+        let mut w = World::new();
+        assert_eq!(open_in_row(w.row(), 77), None, "nothing is edited");
+        (w.state[EDITED as usize / 8], w.state[EDITOR as usize / 8]) = (77, 9 << 32 | 5);
+        let open = open_in_row(w.row(), 77).unwrap();
+        assert!(open.is_with(9 << 32 | 5));
+        assert!(!open.is_with(9 << 32 | 6) && !open.is_with(8 << 32 | 5) && !open.is_with(0), "another text box, as the message box");
+        w.state[EDITOR as usize / 8] = 0;
+        assert!(!open.is_with(9 << 32 | 5), "closed");
+        (w.state[EDITED as usize / 8], w.state[EDITOR as usize / 8]) = (78, 9 << 32 | 5);
+        assert!(!open.is_with(9 << 32 | 5) && open_in_row(w.row(), 77).is_none(), "another message is edited");
     }
 
     #[test]

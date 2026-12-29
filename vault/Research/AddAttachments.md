@@ -1,7 +1,7 @@
 # AddAttachments
 
 Port of Vencord's `addAttachments` (Lumap). Stable 2.0.102170. Code: `crates/loader/src/add_attachments.rs`, plugin `crates/vinny/src/plugins/add_attachments.rs`. No options, as in Vencord.
-Tags: [V] read in the code, [L] seen live, [G] guess. **Nothing here is [L] yet.** Every address is guarded by its hash.
+Tags: [V] read in the code, [L] seen live, [G] guess. What is [L] comes from one lldb probe on 2026-12-29 (`addattachments_p1.py`: edit, paste, Escape, paste). The plugin itself hasn't run in Discord yet. Every address is guarded by its hash.
 
 ## What it does
 A button "Add Attachments" in the hover toolbar and in the edit box of your own message (plain or reply, no voice message, under 10 attachments), and files pasted while editing. The files are uploaded to places Discord makes, then one PATCH adds them to the message.
@@ -9,8 +9,8 @@ A button "Add Attachments" in the hover toolbar and in the edit box of your own 
 ## Discord's side
 - **Hover toolbar:** as QuickMention's and HideMedia's, through `hover_bar.rs`. Icon `CirclePlus`, number 0x7e [V]: what Vencord calls `UploadIcon` is a plus in a circle.
 - **Edit box:** `+0x6777c70` builds it (element ids "edit-emoji", "edit-cancel", "edit-save"), called by the closures `+0x3d6d44c` and `+0x3d70f74` [V]. It hands its parts to **`+0x39bc884` (props) -> element** (x8), reached only through the constant at `+0x19f55868` [V]. Props `+0xf0`: the editor's weak handle; `+0x120..0x140`: the emoji button as an element, which the function moves out [V]. Vinny replaces it with a row: its own button, then Discord's.
-- **Which message the box is for:** the row being drawn; its pane's state has the edited message at `+0x1cb0` and its editor at `+0x1cb8` (`message_actions.rs`) [V]. That the box is built inside its row's draw is [G]. If it isn't, the rows drawn so far are asked for the one with this editor.
-- **Paste:** the text boxes' Paste action ends in **`+0xa12acec` (text box, cx)**, called by five kinds of editor, and the chat pane's in **`+0x3c955e4` (pane, cx)** [V]. Both read the clipboard themselves and return nothing, so not calling them swallows the paste. Which of them runs for the edit box is [G]; both are hooked, and one key press counts once.
+- **Which message the box is for:** its editor (props `+0xf0`) is the one the chat pane's state names at `+0x1cb8`, beside the edited message at `+0x1cb0` [L]. The box is **not** built inside its row's draw (`+0x39491c4`) [L], so the row being drawn says nothing: Vinny looks through the rows drawn so far for the one whose chat edits its message with this very editor. No match, no button: the message box and any other box never have one.
+- **Paste:** the text boxes' Paste action ends in **`+0xa12acec` (text box, cx)**, called by five kinds of editor, and the chat pane's in **`+0x3c955e4` (pane, cx)** [V]. Both read the clipboard themselves and return nothing, so not calling them swallows the paste. In the edit box the first runs, and its cx names the edit box's editor [L]; in the message box the second, with the pane that shows the channel [L]. None of the pane's own functions is among the frames of the first, so the pane can be looked up there [G]. One key press counts once.
 - **Largest file:** `+0xbb3fe78 (&Client, channel) -> bytes`, what Discord's own size check uses [V]. It takes the cache's lock, so it is called on a thread of Vinny's.
 - **Requests:** `expression_requests::send_json`, Discord's own client, new: nested JSON. serde_json's `Value` is 0x48 bytes. First word: `0x8000…02` a number (`[8]` 0, `[0x10]` the value; writer `+0x882f270`), `…03` a text, `…04` an array (capacity, pointer, length at `+8`; dropped by `+0xe9e4f0c`, steps of 0x48), else an object [V]. ExpressionManager's requests now go through the same builder.
 

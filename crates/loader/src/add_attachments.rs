@@ -193,19 +193,15 @@ fn remember(open: Open) -> usize {
     at
 }
 
-/// The message whose edit box has the text box `editor`: the row being drawn, else any row's.
+/// The message being edited in the text box `editor`: by the editor its chat's state names, so no
+/// other box has one. Not by the row being drawn: the edit box is built after its row's draw.
 fn edited_with(editor: u64) -> Option<Open> {
-    if let Some(open) = crate::message_row::drawing_row().and_then(|r| open_in_row(r.view, r.message)) { return Some(open); }
-    if let Some(open) = lock(&OPEN).iter().flatten().find(|o| o.editor == editor) { return Some(*open); }
-    static MISSED: Mutex<Option<(u64, Instant)>> = Mutex::new(None);
-    if lock(&MISSED).is_some_and(|(e, at)| e == editor && at.elapsed() < STALE) { return None; }
-    let found = crate::message_row::drawn_rows().into_iter().find_map(|(message, app, row)| {
+    if let Some(open) = lock(&OPEN).iter().flatten().find(|o| o.is_with(editor)) { return Some(*open); }
+    crate::message_row::drawn_rows().into_iter().find_map(|(message, app, row)| {
         // SAFETY: Discord's UI thread; a view taken out for an update isn't found.
         let (view, _) = unsafe { crate::question::entity(app, row) }?;
-        open_in_row(view, message).filter(|o| o.editor == editor)
-    });
-    if found.is_none() { *lock(&MISSED) = Some((editor, Instant::now())); }
-    found
+        open_in_row(view, message).filter(|o| o.is_with(editor))
+    })
 }
 
 type Draw = unsafe extern "C-unwind" fn(*mut u64) -> Element;
@@ -252,10 +248,11 @@ type Paste = unsafe extern "C-unwind" fn(u64, *const u64);
 unsafe extern "C-unwind" fn paste_text(text_box: u64, cx: *const u64) {
     let taken = on() && catch_unwind(|| took_paste(|| unsafe {
         let (app, editor) = (*cx, *cx.add(1));
-        let places = *lock(&OPEN);
-        let open: Vec<Open> = places.into_iter().flatten().filter(|o| o.still(app)).collect();
+        if let Some(open) = edited_with(editor).filter(|o| o.still(app)) { return Some(open.message); }
         // Vencord takes a paste anywhere while a message is edited; with two of them, only its own.
-        open.iter().find(|o| o.editor == editor).or(if open.len() == 1 { open.first() } else { None }).map(|o| o.message)
+        let places = *lock(&OPEN);
+        let mut open = places.into_iter().flatten().filter(|o| o.still(app));
+        open.next().filter(|_| open.next().is_none()).map(|o| o.message)
     })).unwrap_or(false);
     if !taken { unsafe { std::mem::transmute::<u64, Paste>(TEXT_ORIGINAL.load(Ordering::Relaxed))(text_box, cx) } }
 }
