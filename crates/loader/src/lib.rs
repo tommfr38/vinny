@@ -166,6 +166,7 @@ mod spotify_controls;
 mod sort_friend_requests;
 mod auto_dnd;
 mod ignore_activities;
+mod music_presence;
 mod expression_manager;
 mod expression_requests;
 mod expression_dialog;
