@@ -133,9 +133,10 @@ const FILTERS: [Filter; 10] = [
     filter("slop:", "slop", Answer::UpTo100, &[]),
 ];
 
-/// A new filter in the text, and its value if one follows.
+/// A new filter in the text, its value if one follows, and where it ends: a number that is no
+/// answer (`slop:500`) still belongs to it.
 #[derive(Debug, PartialEq)]
-struct Hit { filter: usize, key: Span<usize>, value: Option<Span<usize>> }
+struct Hit { filter: usize, key: Span<usize>, value: Option<Span<usize>>, end: usize }
 
 /// The filter whose key starts at `at`.
 fn key_at(text: &str, at: usize) -> Option<usize> {
@@ -164,9 +165,14 @@ fn hits(text: &str) -> Vec<Hit> {
             let rest = text[key.end..].trim_start();
             let from = text.len() - rest.len();
             let value = answer(FILTERS[filter].answer, rest).map(|n| from..from + n);
-            at = value.as_ref().map_or(key.end, |v| v.end);
+            let number = matches!(FILTERS[filter].answer, Answer::Id | Answer::UpTo100) && rest.starts_with(|c: char| c.is_ascii_digit());
+            at = match &value {
+                Some(v) => v.end,
+                None if number => from + rest.find(char::is_whitespace).unwrap_or(rest.len()),
+                None => key.end,
+            };
             fresh = false;
-            found.push(Hit { filter, key, value });
+            found.push(Hit { filter, key, value, end: at });
             continue;
         }
         fresh = c.is_whitespace();
@@ -178,7 +184,7 @@ fn hits(text: &str) -> Vec<Hit> {
 /// `text` with those filters blanked out, as long as before.
 fn blanked(text: &str, hits: &[Hit]) -> String {
     let mut bytes = text.as_bytes().to_vec();
-    for span in hits.iter().flat_map(|h| [Some(h.key.clone()), h.value.clone()]).flatten() { bytes[span].fill(b' '); }
+    for h in hits { bytes[h.key.start..h.end].fill(b' '); }
     String::from_utf8(bytes).expect("whole characters were blanked")
 }
 
@@ -373,7 +379,11 @@ unsafe extern "C-unwind" fn tab(search: *const Search) -> Json {
     let Some((more, rest)) = guarded(|| extra(&*search)) else { return original(search) };
     let mut out = original(&plain(&*search, &more, &rest));
     let _ = guarded(|| {
+        // Discord's map counts its entries twice; if the two differ this isn't one: leave it alone.
+        if out.0[2] != out.0[6] || out.0[0] < out.0[2] { return None; }
         let mut insert = |key: &str, value: Json| {
+            // Discord's "couldn't be written".
+            if value.0[0] == u64::MAX { return None; }
             // The key is new, so there is no old value to drop.
             f::<unsafe extern "C-unwind" fn(*mut Json, *const Three, *const Json) -> Inserted>(INSERT)(&mut out, &string(key)?, &value);
             Some(())
@@ -528,6 +538,9 @@ mod tests {
         assert_eq!(blank.len(), text.len());
         assert_eq!(blank.split_whitespace().collect::<Vec<_>>(), ["é", "from:me", "x", "end"]);
         assert_eq!(blank.find("end"), text.find("end"));
+        for (text, left) in [("a slop:500 b", "a b"), ("repliedToUserId: 12é b", "b"), ("slop: hello", "hello"), ("slop:7 7", "7"), ("mentionEveryone:1", "1")] {
+            assert_eq!(blanked(text, &hits(text)).split_whitespace().collect::<Vec<_>>().join(" "), left, "{text}");
+        }
     }
 
     #[test]
@@ -574,7 +587,7 @@ mod tests {
             assert!(ours([e[0], e[1]]).is_some_and(|(g, v)| g.key == f.key && v.is_none()));
             for (v, name) in f.values.iter().enumerate() { let e = entry(i, Some(v)); assert_eq!(ours([e[0], e[1]]).unwrap().1, Some(*name)); }
         }
-        for own in [[FILTER, 0], [FILTER, 3], [MORE, OURS], [FILTER, OURS | 0xff00], [FILTER, OURS | 9]] { assert!(ours(own).is_none()); }
+        for own in [[FILTER, 0], [FILTER, 3], [MORE, OURS], [FILTER, OURS | 0xff00], [FILTER, OURS | 9], [1 << 63 | 4, OURS], [0, OURS]] { assert!(ours(own).is_none()); }
         assert_eq!((std::mem::size_of::<Place>(), std::mem::offset_of!(Place, value)), (24, 0x11));
     }
 
