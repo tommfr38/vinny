@@ -21,6 +21,8 @@ Chosen: take the new filters out of the text and add the parameters, since the e
 
 A text without a new filter is passed on as it is, and a search without marks is written from the original [V]. Nothing is requested by Vinny and nothing of a search is logged.
 
+- [V] A false is sent. For mention_everyone and include_nsfw both writers skip only "not said" (2): the query string gets `=true` or `=false`, the body a JSON true or false. That `mentionEveryone:false` still finds a message with @everyone (seen on screen 2026-12-29) is therefore the server's doing.
+- [V] mentionsRoleId is written as `mentions_role_id`, Vencord's name, with the whole id as a number in digits. The query string writes it in the same loop as `replied_to_user_id`, which works on screen; the body with the same function as the other lists of ids. Nothing found for a role made a minute before: the server's index is late, or it doesn't answer this [G].
 - [G] Special characters in an answer are escaped like the words of a search, which go through the same list of parameters.
 - [G] The server answers each parameter as Vencord's users see it.
 
@@ -39,7 +41,7 @@ A text without a new filter is passed on as it is, and a search without marks is
 5. Post an image link that embeds and a message without; search `embedType:image`: only the first.
 6. Post a YouTube link; `embedProvider:YouTube` finds it.
 7. With the second account, reply to a message of the first: `repliedToMessageId:<that message>` and `repliedToUserId:<first account>` find the reply only.
-8. Mention a test role: `mentionsRoleId:<role>` finds it. Post one @everyone in the test server: `mentionEveryone:true` finds it, `false` leaves it out.
+8. Mention a test role, wait some minutes: `mentionsRoleId:<role>` finds it. Post one @everyone in the test server: `mentionEveryone:true` finds it; with `false` the server decides.
 9. Use a slash command of any app: `commandName:<name>` and `commandId:<id>` find its answer.
 10. Post `red big apple`: `red apple slop:0` and `red apple slop:5` differ or not as the server decides; no error.
 11. Mark a test channel age-restricted, post there, search the server with and without `includeNsfw:true`.

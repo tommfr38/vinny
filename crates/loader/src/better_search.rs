@@ -605,6 +605,21 @@ mod tests {
     }
 
     #[test]
+    fn a_no_and_a_role_reach_discords_own_fields() {
+        for (value, byte) in [("false", 0), ("true", 1)] {
+            let mut e = Extra::default();
+            for entry in [format!("mention_everyone={value}"), format!("include_nsfw={value}"), "mentions_role_id=12345678901234567".into()] { assert!(e.take(&format!("{MARK}{entry}"))); }
+            let mut s = Search([0; SEARCH / 8]);
+            // Not said, and the byte between them (the sort) stays.
+            s.0[EVERYONE / 8] = u64::from_le_bytes([9, 9, 9, 9, 9, 2, 1, 2]);
+            let p = plain(&s, &e, &[]);
+            assert_eq!(p.0[EVERYONE / 8].to_le_bytes(), [9, 9, 9, 9, 9, byte, 1, byte]);
+            assert_eq!((p.0[ROLES + 2], unsafe { *(p.0[ROLES + 1] as *const u64) }), (1, 12345678901234567));
+            assert_eq!(p.0[REPLIED_TO + 2], 0);
+        }
+    }
+
+    #[test]
     fn entries_say_which_filter_they_are() {
         for (i, f) in FILTERS.iter().enumerate() {
             let e = entry(i, None);
