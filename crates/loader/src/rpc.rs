@@ -118,12 +118,19 @@ pub fn set(whose: Whose, activity: Option<Value>) {
     if let Ok(tx) = tx.lock() { let _ = tx.send(activity); }
 }
 
-struct Conn { app: String, stream: UnixStream }
+struct Conn { app: String, stream: UnixStream, account: Option<u64> }
+
+/// Whether the account on screen is another one than `account`, the connection's. One not known
+/// yet is taken over.
+fn switched(account: &mut Option<u64>, now: Option<u64>) -> bool {
+    now.is_some_and(|now| *account.get_or_insert(now) != now)
+}
 
 fn run(rx: std::sync::mpsc::Receiver<Option<Value>>) {
     let (mut wanted, mut conn, mut pending): (Option<Value>, Option<Conn>, bool) = (None, None, false);
     loop {
-        let wait = if pending { Duration::from_secs(5) } else { Duration::from_secs(30) };
+        // A shown status is looked after more often: you may switch accounts.
+        let wait = Duration::from_secs(if pending || conn.is_some() { 5 } else { 30 });
         match rx.recv_timeout(wait) {
             Ok(a) => { wanted = a; pending = true; }
             Err(RecvTimeoutError::Timeout) => {}
@@ -143,6 +150,12 @@ fn run(rx: std::sync::mpsc::Receiver<Option<Value>>) {
         // Discord closing the socket ends the status: set it again.
         if wanted.is_some() && conn.as_ref().is_some_and(|c| closed(&c.stream)) {
             crate::log("rpc: Discord closed the connection; setting the status again");
+            conn = None;
+            pending = true;
+        }
+        // Discord shows nothing for the account you switched to from a connection made before.
+        if wanted.is_some() && conn.as_mut().is_some_and(|c| switched(&mut c.account, crate::gateway::screen_account())) {
+            crate::log("rpc: another account; setting the status again");
             conn = None;
             pending = true;
         }
@@ -201,7 +214,7 @@ fn connect(app: &str) -> Result<Conn, Retry> {
             return Err(Retry::Never(format!("Discord didn't take the Application ID: {why}")));
         }
         crate::log(&format!("rpc: connected to Discord (discord-ipc-{i})"));
-        return Ok(Conn { app: app.to_string(), stream });
+        return Ok(Conn { app: app.to_string(), stream, account: crate::gateway::screen_account() });
     }
     Err(Retry::Later("Discord's Rich Presence socket isn't open yet".into()))
 }
@@ -289,6 +302,14 @@ mod tests {
         [0x9000_0003 | (pages & 3) << 29 | (pages >> 2) << 5, 0x9100_0063 | 0xaf0 << 10]
     }
     const TYPE: u32 = 0x5280_0082;
+
+    #[test]
+    fn another_account_needs_a_new_connection() {
+        let mut account = None;
+        assert!(!super::switched(&mut account, None) && !super::switched(&mut account, Some(1)) && !super::switched(&mut account, Some(1)));
+        assert!(!super::switched(&mut account, None), "not known for a moment");
+        assert!(super::switched(&mut account, Some(2)));
+    }
 
     #[test]
     fn the_count_is_found_in_both_shapes() {
