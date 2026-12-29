@@ -6,6 +6,15 @@
 > **Working solo:** when the owner says "work solo/alone", ask for full system control (full-screen computer use) right away, since they will be away and can't accept or decline prompts, then do the full testing yourself on screen.
 > **Research:** use the internet: GitHub (gpui/Zed source, Vencord's plugins), docs, and any Phoenix reference source the owner gives you, before grinding alone in lldb. Don't stop to ask about in-scope steps.
 
+## Order until the release (owner, 2026-12-28)
+- [x] 1. The 15 most important of the plugins left (done 2026-12-29)
+- [ ] 2. **Next:** load into the official Discord Phoenix instead of an app of its own
+- [ ] 3. Everything on Linux
+- [ ] 4. Everything on Windows
+- [ ] 5. Release
+
+No more plugin batches before that. After the release the owner updates Vinny without a schedule.
+
 ## Phase 0: Recon (done; the two open lines were about Sunbird, which Vinny no longer uses: D13)
 - [x] Understand Vencord ([[Research/Vencord]])
 - [x] Understand Phoenix ([[Research/Discord Phoenix]])
@@ -50,7 +59,7 @@
 - [x] First live hooks in Phoenix: counting probes, alongside Sunbird (gateway.apply 30 calls / 30 s)
 - [x] Read gateway.apply's arguments (event batch layout) to deliver events to Vinny's plugins
 - [x] More points: composer, message row, server sidebar
-- [ ] Message rendering, server sidebar: unblock the 🔒 plugins (hooks are there, see "Plugins on own hooks"; 50 plugins still blocked)
+- [ ] Message rendering, server sidebar: unblock the 🔒 plugins (hooks are there, see "Plugins on own hooks"; 17 plugins still blocked, not planned before the release)
 
 ## Independent of Sunbird (D13)
 - [x] Step 1: not a Sunbird plugin; install goes to Vinny's own folder
