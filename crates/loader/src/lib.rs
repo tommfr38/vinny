@@ -26,6 +26,7 @@ mod voice_download;
 mod picture_in_picture;
 mod picture_window;
 mod account;
+mod add_attachments;
 mod ready;
 mod own_delete;
 mod cached_messages;
@@ -1122,6 +1123,10 @@ fn install_hooks() {
     match expression_manager::install(&m, slide) {
         Ok(()) => log("found servers' emoji and stickers: ExpressionManager can clone, edit and delete them"),
         Err(e) => log(&format!("ExpressionManager does nothing: {e}")),
+    }
+    match add_attachments::install(&m, slide) {
+        Ok(()) => log("hooked the edit box and pasting: AddAttachments can add files to a sent message"),
+        Err(e) => log(&format!("AddAttachments does nothing: {e}")),
     }
     match new_guild_settings::install(&m, slide) {
         Ok(()) => log("server settings: found how Discord saves a server's notification settings"),

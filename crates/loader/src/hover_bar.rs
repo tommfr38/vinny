@@ -231,6 +231,8 @@ fn icon(icon: HoverIcon) -> u16 {
         // `EyeSlash` and `Eye`: Discord has no crossed-out picture.
         HoverIcon::HideMedia => 0x122,
         HoverIcon::ShowMedia => 0x11f,
+        // `CirclePlus`: what Vencord calls its UploadIcon is a plus in a circle.
+        HoverIcon::Attach => 0x7e,
     }
 }
 
@@ -240,6 +242,8 @@ static RAW: AtomicU64 = AtomicU64::new(0);
 static MENTION: AtomicU64 = AtomicU64::new(0);
 /// HideMedia's two: their clicks go to `hide_media.rs`.
 static MEDIA: AtomicU64 = AtomicU64::new(0);
+/// AddAttachments': its clicks go to `add_attachments.rs`.
+static ATTACH: AtomicU64 = AtomicU64::new(0);
 const _: () = assert!(SLOTS <= 64);
 fn is_in(kinds: &AtomicU64, kind: u8) -> bool { kind >= FIRST && kind < FIRST + SLOTS as u8 && kinds.load(Ordering::Relaxed) >> (kind - FIRST) & 1 != 0 }
 
@@ -265,6 +269,7 @@ fn plan(message: u64, hide: bool, buttons: &[HoverButton]) -> Plan {
         HoverIcon::Mention => !hide && crate::quick_mention::shows(message),
         HoverIcon::HideMedia => crate::hide_media::shows(message, true),
         HoverIcon::ShowMedia => crate::hide_media::shows(message, false),
+        HoverIcon::Attach => !hide && crate::add_attachments::shows(message, true),
         _ => true,
     }).filter_map(|b| {
         let Some((kind, id)) = slot(b.tag) else {
@@ -275,6 +280,7 @@ fn plan(message: u64, hide: bool, buttons: &[HoverButton]) -> Plan {
         match b.icon {
             HoverIcon::Raw => { RAW.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
             HoverIcon::Mention => { MENTION.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
+            HoverIcon::Attach => { ATTACH.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
             HoverIcon::HideMedia | HoverIcon::ShowMedia => { MEDIA.fetch_or(1 << (kind - FIRST), Ordering::Relaxed); }
             _ => {}
         }
@@ -415,6 +421,8 @@ enum Ours {
     Raw(u64),
     /// A click on QuickMention's button under this message.
     Media(u64), Mention(u64),
+    /// The same on AddAttachments'.
+    Attach(u64),
     /// A plugin button's click: (message id, tag).
     Click(u64, u32),
 }
@@ -448,6 +456,7 @@ unsafe fn ours(message: *const u64) -> Ours {
     if is_in(&RAW, kind) { return unsafe { let id = data.add(2).read(); if click { Ours::Raw(id) } else { Ours::RawAt(id, (data.add(3) as *const [f32; 4]).read()) } }; }
     if !click { return Ours::Bounds; }
     if is_in(&MEDIA, kind) { return Ours::Media(unsafe { data.add(2).read() }); }
+    if is_in(&ATTACH, kind) { return Ours::Attach(unsafe { data.add(2).read() }); }
     if is_in(&MENTION, kind) { return Ours::Mention(unsafe { data.add(2).read() }); }
     if kind == crate::translation_row::DISMISS_KIND { return Ours::Dismiss(unsafe { data.add(2).read() }); }
     if kind == FACE_KIND { return Ours::Face(unsafe { data.add(2).read() }); }
@@ -473,6 +482,7 @@ unsafe fn caught(message: *const u64, window: u64, app: u64) -> bool {
         Ours::Dismiss(id) => { crate::translation_row::dismissed(id); true }
         Ours::Raw(id) => { crate::raw_dialog::pressed(id, false, window, app); true }
         Ours::Media(id) => { crate::hide_media::pressed(id); true }
+        Ours::Attach(id) => { crate::add_attachments::choose(id); true }
         Ours::Mention(id) => { crate::quick_mention::pressed(id, window, app); true }
         Ours::RawAt(id, at) => { crate::raw_dialog::placed(id, at, window, app); true }
         Ours::Bounds => true,

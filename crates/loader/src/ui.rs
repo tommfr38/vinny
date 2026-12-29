@@ -866,6 +866,7 @@ unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::ignore_activities::owns(*this) { return crate::ignore_activities::clicked(*this); }
     if crate::connections::owns(*this) { return crate::connections::clicked(*this); }
     if crate::voice_messages::owns(*this) { return crate::voice_messages::clicked(*this, a2, a3); }
+    if crate::add_attachments::owns(*this) { return crate::add_attachments::clicked(*this); }
     crate::settings_page::clicked(*this, [a1, a2, a3]);
 }
 
@@ -928,6 +929,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::ignore_activities::owns(*data) { return crate::ignore_activities::clicked(*data); }
         if crate::connections::owns(*data) { return crate::connections::clicked(*data); }
         if crate::voice_messages::owns(*data) { return crate::voice_messages::clicked(*data, window, app); }
+        if crate::add_attachments::owns(*data) { return crate::add_attachments::clicked(*data); }
         if crate::voice_download::owns(*data) { return crate::voice_download::clicked(*data, app); }
         if crate::picture_in_picture::owns(*data) { return crate::picture_in_picture::clicked(*data, window, app); }
         if crate::user_voice_show::owns(*data) { return crate::user_voice_show::clicked(*data, window, app); }
