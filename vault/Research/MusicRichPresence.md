@@ -6,7 +6,7 @@ tags: [research, plugin]
 Port of Vencord's `musicRichPresence` (source of 2026-12-24). Discord 2.0.102170, offsets from the image's start. [V] read in code, [L] seen live, [G] guess.
 Code: `crates/vinny/src/plugins/music_rich_presence.rs` (settings, addresses, answers, the status), `crates/loader/src/music_presence.rs` (the thread, requests), `crates/loader/src/rpc.rs` (shared with CustomRPC).
 
-**Seen on screen: not yet.** Nothing of Discord's is hooked or patched for this plugin.
+Nothing of Discord's is hooked or patched for this plugin.
 
 ## How it works
 - **Asking.** One thread, only while the plugin is on. Every 16 s, as Vencord, it reads the settings; without a user name, or while another activity hides the status, nothing is asked. Settings are read at each look, so typing a name sends nothing by itself.
@@ -72,3 +72,9 @@ Steps 1 to 24 need no account at a real service (MusicBrainz and the Cover Art A
 27. Last.fm with a wrong key: one log line that the key was refused, then as 26.
 28. ListenBrainz, a public user who plays something now: song and artist.
 29. Last.fm with a working key: only somebody who has one can try it.
+
+**Seen on screen 2026-12-29:** 1 to 25, 27 and 28, except "Don't show" of 17, Spotify itself playing (20) and the page behind "Create API Key" (25).
+- **Last.fm without a key doesn't work now (26).** Last.fm answers the public page with a check for bots, which Vinny doesn't get around. The log says "Last.fm's page has no list of songs". ListenBrainz works without a key.
+- **Last.fm with a working key was not tried (29):** nobody had one.
+- The song shows only after the cover has been looked up. When the Cover Art Archive didn't answer, that took 30 s.
+- Switching accounts lost the status, CustomRPC's too: Discord shows nothing for the new account from a connection made before. Fixed: `rpc.rs` connects again when the account on screen changes (seen, about 5 s).

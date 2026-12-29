@@ -58,4 +58,7 @@ Turn the plugin on and restart Discord. `2021-02_staff_qc_debugging` is describe
 14. Switch to the second account and back with the plugin on: both pages are there for both accounts.
 
 ## Seen on screen
-2026-12-29: both pages, the warning, the link cards with Apply and Clear, the chooser of a link without a treatment, `-1`, off and on without a restart, a small window. `dev://playground/mana` has its card, and its button did nothing. Not yet seen: the playground opening from a link with a story, which Vinny answers for since then.
+2026-12-29: every step, with these notes. What the card's Copy Link puts on the clipboard (8) wasn't checked.
+- The playground opens on the story of the link. Only looked at, nothing in it was used.
+- Way out (13): with an override set and Discord closed, `vinny disable Experiments` starts Discord without it. Switched on again, the override is back.
+- A card that is already drawn goes at the next redraw after switching off.

@@ -25,7 +25,7 @@ Code: `crates/vinny/src/plugins/edit_users.rs` (what is saved, Vencord's rules, 
 - [V] A row of the DM list is a view that keeps its facts (`+0x110`, the name at `+0x48` in those). They come from a selector (`+0xa7ba4d8`, `+0xc74d930`), made again only when a key it has asked for is published: `[0]` 2 (a user), the id at `+8`, field 0xf (users) at `+0x18`. Discord's events become such keys in `+0xe15e380`.
 - [V] `+0xb85b0b4` (`forget.rs`) removes a message from a channel and publishes the keys it is given, also if the channel isn't there. With a channel that isn't there it only publishes. `users_changed` gives it users and relationships (0xe) for everybody who is or was changed, after each save, on and off. The selector then asks for the name again, through the hooks as they are now.
 - [V] A chat writes the words in its message box when it is made and whenever it is notified (it observes itself: `+0x3899f38`, `+0x38e2820`, words `+0x61e4118`). `composer.rs` notifies the chats that have drawn a box.
-- [G] Until seen on screen: that both reach the screen as read here.
+- [L] Both reach the screen: the DM list, the message box and the side profile change and go back at once.
 
 ## Colour and tag
 - [V] The colour goes the way IrcColors' does, before it: chat, reply previews, member lists.
@@ -78,4 +78,6 @@ Two accounts and one test server; the second account is "the other".
 20. Make the window low: the popup scrolls inside.
 21. Avatar, a PNG, Save; then a GIF, Save, with the DM list in view: the row there changes both times, without a restart, as do member and voice rows. Switch the plugin off: Discord's own picture is back.
 
-Seen on screen: names, colours, override of role colours, tags (App, Official, Server, Hide), banner, default avatar, GIF, pronouns, the nickname switches, Escape, cross and outside click, Reset All then Escape, and all of it after a restart. Not seen yet: the fixes behind 19 and 21.
+Seen on screen 2026-12-29: 1 to 9, 11, 12, 14 to 21 and every tag of 13.
+Not tried: server avatars and server banners (10, need Nitro in a server), the compact layout (13), voice rows (21).
+A message Discord hasn't loaded yet (a search result, a jump) gets its colour and tag a few seconds late: Vinny asks again by itself.

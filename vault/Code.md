@@ -42,6 +42,7 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
   - Another eight of 2026-12-27: `typing_tweaks.rs`, `irc_colors.rs` (used by `show_name.rs` and `member_rows.rs`), `reveal_spoilers.rs` (called from `hover_bar.rs`), `no_unblock_to_jump.rs`, `vc_double_click.rs`, `always_trust.rs`; StickerPaste is in `sticker_send.rs`, iLoveSpam in `no_blocked.rs`.
   - The eight of 2026-12-28: `gif_favorites.rs`, `emoji_search.rs` (with `emoji_unlock.rs`), `narrator.rs`, `user_voice_show.rs`, `petpet.rs`, `mention_avatars.rs`, `role_colors.rs` (with `message_row.rs`). `asked.rs`: what a draw wants to know but may not wait for, found on a thread of Vinny's.
   - The other eight of 2026-12-28: `image_link.rs`, `image_filename.rs` (bubble: `panel.rs`), `copy_file_contents.rs` and `direct_download.rs` (both with `hover_bar.rs`'s delivers), `voice_download.rs`, `better_role_context.rs` (headers through `role_colors.rs`), `better_role_dot.rs`, `valid_reply.rs` (hover through `hover_bar.rs`).
+  - The five of 2026-12-29's evening: `add_attachments.rs`, `better_search.rs`, `edit_users.rs` (with `edit_users_dialog.rs`), `experiments.rs`, `music_presence.rs` (over `rpc.rs`). Each has its note in Research.
   - `hover_bar.rs`: the message hover toolbar: plugins' buttons (generic, like menu items) and none of Discord's on a message drawn deleted.
   - UI: `ui.rs` (Discord's gpui builders: div, text, icons, buttons, switches, text boxes incl. filling them, hover/group styles), `settings_menu.rs` (sidebar rows), `settings_page.rs` (pages and popups), `composer.rs` (message bar buttons), `translate_dialog.rs` (Translate's button and window), `translation_row.rs` (the text under a message), `who_reacted.rs` (pictures in reactions: chat, a forum post's bar, forum cards as a grid or a list), `message_text.rs` (reads a message's text), `overlay.rs` (keys and wheel shared by the dialogs), `send_wait.rs` (a message waiting for a web answer), `timestamp_picker.rs` / `timestamp_input.rs` (SendTimestamps' picker), `folder_icon.rs` (PlainFolderIcon's server folders), `server_list.rs` ("Read All" and the counters above the servers), `friends.rs` (who of the friends is online, and who is blocked, from the gateway), `theme.rs` / `colours.rs` (themes).
   - Pages' back ends: `updater.rs`, `backup.rs`, `patch_helper.rs`.
@@ -53,7 +54,7 @@ All native Rust for macOS on Apple Silicon. No WebAssembly, no Sunbird (D12–D1
 - `crates/vinny/src/drive_queue.rs`: the Drive upload's queue and texts, unit-tested: when Vinny takes over the popup, which files go to Drive and which back to the tray, which tray files go to Drive at Enter (`over_limit`, `held_for`, `send_when_done`), the links after the text (one per line, bare), Enter's hold/send per channel, failure, the chip's words, a safe file name.
 - `crates/vinny/src/drive.rs`: the Drive upload's pure half, unit-tested: PKCE, the auth URL, the loopback redirect, token answers, the upload session state machine (256 KiB chunks, `Range` from 308), the folder query, error sorting, and the link per media kind.
 - `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu (pure view tree) and themes. The terminal menu (`vinny menu`) is separate; Discord's settings pages are drawn by `settings_page.rs`.
-- `crates/vinny/src/plugins/`: 128 registered plugins, including 127 Vencord ports (see [[Vencord Parity]]).
+- `crates/vinny/src/plugins/`: 133 registered plugins, including 132 Vencord ports (see [[Vencord Parity]]).
 - `crates/xtask`: `test | install | icons | keygen | release`.
 - `wit/sunbird.wit`: reference copy of Sunbird's plugin API (not used by the build).
 
@@ -76,7 +77,7 @@ Offsets above are from the Development build; stable's come from the same string
 ## Running it
 `cargo xtask install`, then `~/Library/Application Support/Vinny/vinny`. Log: `~/Library/Application Support/Vinny/loader.log`. Settings: `storage.json` next to it.
 Voice: some accounts run it as a program of its own. The launcher links `Vinny.app/Contents/MacOS/discord_media` to Discord's `Discord Helper (Media Engine)`; without it voice is off there and Discord shows "installation is corrupt" ([[Log/2026-12-25]]).
-All 128 plugins are available (`vinny plugins` lists them). `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
+All 133 plugins are available (`vinny plugins` lists them). `notifications.rs` and `notifications/mac.rs` show Notify and Toast in Discord using AppKit on the main queue. Run `cargo run -p vinny-loader --example notification_check` to test the controls in a separate window with a simulated restart.
 
 Settings are changed in Discord (Plugins page popups) or with the `vinny` command. The loader polls for changes every two seconds and preserves unrelated plugins’ state.
 

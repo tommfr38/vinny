@@ -60,4 +60,5 @@ Any failure before 3 ends it: the message isn't touched. Nothing is tried again.
 26. Plugin off: no button in the toolbar or the edit box; Cmd+V with a file while editing does what Discord does.
 Log lines: "AddAttachments: the button is in the edit box", "… file(s) pasted while editing", "… file(s) added to …", "an upload failed (…)".
 
-**Seen on screen: not yet.**
+**Seen on screen 2026-12-29:** 1, 3 to 8, 10 to 18, 20 to 23 and 26 (23 on the sender's side only: the removed file wasn't in the request), except the alt text of 4. The upload limit is the account's: with Nitro 600 MB went through, without it a file over 20 MB was refused.
+**Not tried:** the alt text (4), a channel without Send Messages (9), Wi-Fi off during an upload (19), and FakeNitro and ExpressionManager together with it (24, 25). Of 2, only a call line and somebody else's message were looked at.

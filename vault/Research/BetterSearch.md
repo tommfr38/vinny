@@ -50,4 +50,8 @@ A text without a new filter is passed on as it is, and a search without marks is
 14. `slop:500` and `repliedToUserId:12`: both parts coloured, and the other words are found: `apple slop:500` finds what `apple` finds, also when run a second time.
 15. A plain search and `has:link`: as with the plugin off. Switch it off with a filter still in the box, and search again: no crash.
 
-Seen on screen 2026-12-29: the list, the values, embedType, embedProvider, mentionEveryone, slop 0 and 5, repliedToUserId, sort, paging, one DM, and all DMs with three filters. Step 14 failed; fixed since, not seen again yet.
+Seen on screen 2026-12-29: all steps but the ones named here.
+- `mentionsRoleId` finds a new mention only after some minutes (Discord's index).
+- `mentionEveryone:false` and `commandName:<anything>` filter nothing: Discord's server ignores them. `commandId` does filter.
+- `includeNsfw` was used without an error; what it changes in an age-restricted channel isn't recorded.
+- Not tried: `from:` together with `embedType:` (12). `has:link` with a new filter was.
