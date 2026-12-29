@@ -37,10 +37,33 @@ impl Picture {
 // shortcut: a preview older than the last 32 pictures loses them; Vencord keeps them until dismissed.
 static SERVED: Mutex<Vec<(String, Picture)>> = Mutex::new(Vec::new());
 const KEPT: usize = 32;
+/// EditUsers' pictures, which stay served while Vinny runs.
+static LASTING: Mutex<Vec<(String, Picture)>> = Mutex::new(Vec::new());
 static PORT: OnceLock<u16> = OnceLock::new();
 
 /// The address of `picture`, served from now.
 fn serve(picture: Picture) -> Option<String> {
+    let (address, secret) = new_address()?;
+    let mut all = SERVED.lock().unwrap_or_else(|e| e.into_inner());
+    all.push((secret, picture));
+    let extra = all.len().saturating_sub(KEPT);
+    all.drain(..extra);
+    Some(address)
+}
+
+/// The address of bytes until 31 others were served.
+pub(crate) fn serve_for_now(bytes: Vec<u8>) -> Option<String> { serve(Picture::Bytes(Arc::new(bytes))) }
+/// The address of a file (or bytes) that stays served.
+pub(crate) fn serve_file(path: PathBuf) -> Option<String> { lasting(Picture::Path(path)) }
+pub(crate) fn serve_bytes(bytes: Vec<u8>) -> Option<String> { lasting(Picture::Bytes(Arc::new(bytes))) }
+fn lasting(picture: Picture) -> Option<String> {
+    let (address, secret) = new_address()?;
+    LASTING.lock().unwrap_or_else(|e| e.into_inner()).push((secret, picture));
+    Some(address)
+}
+
+/// An address nobody can guess, on a server that listens from now, and its secret part.
+fn new_address() -> Option<(String, String)> {
     let port = match PORT.get() {
         Some(p) => *p,
         None => {
@@ -55,11 +78,7 @@ fn serve(picture: Picture) -> Option<String> {
     let mut random = [0u8; 16];
     std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom").ok()?, &mut random).ok()?;
     let secret: String = random.iter().map(|b| format!("{b:02x}")).collect();
-    let mut all = SERVED.lock().unwrap_or_else(|e| e.into_inner());
-    all.push((secret.clone(), picture));
-    let extra = all.len().saturating_sub(KEPT);
-    all.drain(..extra);
-    Some(format!("http://127.0.0.1:{port}/{secret}"))
+    Some((format!("http://127.0.0.1:{port}/{secret}"), secret))
 }
 
 /// One request: the picture its path names, or nothing.
@@ -70,12 +89,12 @@ fn answer(mut stream: TcpStream) {
     let Some(Ok(first)) = lines.next() else { return };
     for line in lines.map_while(Result::ok) { if line.is_empty() { break; } }
     let secret = first.strip_prefix("GET /").and_then(|r| r.split([' ', '?', '#']).next()).unwrap_or_default();
-    let picture = SERVED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|s| s.0 == secret).map(|s| s.1.clone());
+    let picture = [&SERVED, &LASTING].into_iter().find_map(|all| all.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|s| s.0 == secret).map(|s| s.1.clone()));
     let Some(bytes) = picture.and_then(|p| p.read()) else {
         let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
         return;
     };
-    let kind = size_of(&bytes).map_or("application/octet-stream", |s| s.2);
+    let kind = vinny::plugins::edit_users::kind_of(&bytes).unwrap_or("application/octet-stream");
     let head = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", bytes.len());
     let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&bytes));
 }

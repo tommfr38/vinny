@@ -68,6 +68,9 @@ pub fn set(on: bool) {
     crate::platform_status::redraw();
 }
 
+/// EditUsers changed somebody: pictures are asked for again.
+pub(crate) fn edited() { if ON.load(Ordering::Relaxed) { PICTURES.old(); } }
+
 pub fn set_no_at(on: bool) { NO_AT.store(on, Ordering::Relaxed); crate::platform_status::redraw(); }
 
 /// An event came. On the vinny thread.

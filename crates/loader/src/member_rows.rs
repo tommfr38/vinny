@@ -196,6 +196,7 @@ unsafe extern "C-unwind" fn build_row<const N: usize>(facts: u64, a: u64, b: u64
         if let Some((at, was)) = self.1 { unsafe { at.write(was) } }
     } }
     let user = *((facts + USER) as *const u64);
+    crate::edit_users::in_row(facts, user);
     let mut done = Done(None, None);
     let at = (facts + COLOUR) as *mut Colour;
     let in_server = *((facts + IN_SERVER) as *const u64) == 1;

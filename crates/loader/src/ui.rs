@@ -841,6 +841,7 @@ unsafe extern "C-unwind" fn call(this: *const u64, a1: u64, a2: u64, a3: u64) {
     if crate::server_list::owns(*this) { return crate::server_list::clicked(*this, a2, a3); }
     if crate::translate_dialog::owns(*this) { return crate::translate_dialog::clicked(*this, a2, a3); }
     if crate::category_dialog::owns(*this) { return crate::category_dialog::clicked(*this, a2, a3); }
+    if crate::edit_users_dialog::owns(*this) { return crate::edit_users_dialog::clicked(*this, a2, a3); }
     if crate::tag_dialog::owns(*this) { return crate::tag_dialog::clicked(*this, a2, a3); }
     if crate::expression_dialog::owns(*this) { return crate::expression_dialog::clicked(*this, a2, a3); }
     if crate::permissions_dialog::owns(*this) { return crate::permissions_dialog::clicked(*this, a2, a3); }
@@ -902,6 +903,7 @@ unsafe extern "C-unwind" fn press(data: *const u64, event: u64, phase: u64, hitb
         if crate::hidden_page::owns(*data) { return crate::hidden_page::clicked(*data, app); }
         if crate::translate_dialog::owns(*data) { return crate::translate_dialog::clicked(*data, window, app); }
         if crate::category_dialog::owns(*data) { return crate::category_dialog::pressed(*data, event, hitbox, window, app); }
+        if crate::edit_users_dialog::owns(*data) { return crate::edit_users_dialog::clicked(*data, window, app); }
         if crate::tag_dialog::owns(*data) { return crate::tag_dialog::clicked(*data, window, app); }
         if crate::expression_dialog::owns(*data) { return crate::expression_dialog::clicked(*data, window, app); }
         if crate::permissions_dialog::owns(*data) { return crate::permissions_dialog::clicked(*data, window, app); }

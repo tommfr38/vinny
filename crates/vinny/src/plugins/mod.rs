@@ -41,6 +41,7 @@ pub mod no_server_emojis;
 pub mod quick_reply;
 pub mod full_search_context;
 pub mod custom_commands;
+pub mod edit_users;
 pub mod reply_timestamp;
 pub mod permissions_viewer;
 pub mod mention_avatars;
@@ -191,6 +192,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(quick_reply::QuickReply),
         Box::new(full_search_context::FullSearchContext),
         Box::new(custom_commands::CustomCommands),
+        Box::new(edit_users::EditUsers),
         Box::new(reply_timestamp::ReplyTimestamp),
         Box::new(hide_media::HideMedia),
         Box::new(quick_mention::QuickMention),

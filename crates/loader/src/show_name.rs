@@ -39,7 +39,7 @@ const STYLED: Range = (0x64ee664, 0x64eea1c, 0x0c6a05d4695caeb1);
 const TAGGED: Range = (0x665a914, 0x665aa20, 0x3f42a7ef516d2c71);
 
 /// (&box): gives a box back.
-const DROP_NODE: Range = (0x9d405e8, 0x9d40600, 0x6d9d7b6b5c87bbcc);
+pub(crate) const DROP_NODE: Range = (0x9d405e8, 0x9d40600, 0x6d9d7b6b5c87bbcc);
 /// (&(arc, length)): frees a shared text after its last count went.
 pub(crate) const TEXT_GONE: Range = (0x4cdcf18, 0x4cdcf78, 0x49e17bb896636c6f);
 const ALLOC: Range = (0x5063058, 0x50630c8, 0x4b093a0992eee73d);
@@ -245,6 +245,7 @@ unsafe extern "C-unwind" fn name(message: u64, mut text: u64, mut len: u64, colo
         if styled != 0 { f::<unsafe extern "C-unwind" fn(*const u64)>(DROP_NODE)(&styled); }
         styled = 0;
     }
+    crate::edit_users::name_made(message, theme);
     original::<Name>(0)(message, text, len, colour, click, styled, hover, alt, alt_len, theme)
 }
 

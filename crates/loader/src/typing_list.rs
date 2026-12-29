@@ -377,7 +377,7 @@ unsafe fn avatars(people: &[Typer], zoom: f32, words: &str, app: u64) -> ui::Div
     let step = (PICTURE_SIZE - OVERLAP) * zoom;
     let mut pile = ui::div();
     ui::style(&mut pile).width_kept(step * (shown.len() - 1) as f32 + size).height(size);
-    for (i, t) in shown.iter().enumerate() { ui::add_round_picture(&mut pile, string(&t.picture), size, step * i as f32, app); }
+    for (i, t) in shown.iter().enumerate() { ui::add_round_picture(&mut pile, string(crate::edit_users::avatar_of(t.user, t.picture.contains("/guilds/")).as_deref().unwrap_or(&t.picture)), size, step * i as f32, app); }
     for (i, t) in shown.iter().enumerate() {
         let mut over = ui::div();
         // The last one is seen whole; of the others, what the next leaves of it.

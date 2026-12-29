@@ -33,7 +33,8 @@ pub struct Colour { pub tag: u32, pub hsla: [f32; 4] }
 static SET: Mutex<Option<Settings>> = Mutex::new(None);
 fn now() -> Option<Settings> { SET.lock().unwrap_or_else(|e| e.into_inner()).clone() }
 
-pub fn on() -> bool { SET.lock().unwrap_or_else(|e| e.into_inner()).is_some() }
+/// Whether names get colours: IrcColors' or EditUsers'.
+pub fn on() -> bool { crate::edit_users::coloured() || SET.lock().unwrap_or_else(|e| e.into_inner()).is_some() }
 
 /// The plugin was switched on with these options, or off. Any thread.
 pub fn set(settings: Option<Settings>) {
@@ -55,10 +56,10 @@ fn of(s: &Settings, user: u64, private: bool, has_colour: bool) -> Option<Colour
 }
 
 /// The colour for a name in chat; None: Discord's. `private`: in a DM or group.
-pub fn chat(user: u64, private: bool, has_colour: bool) -> Option<Colour> { of(&now()?, user, private, has_colour) }
+pub fn chat(user: u64, private: bool, has_colour: bool) -> Option<Colour> { crate::edit_users::colour(user, has_colour).or_else(|| of(&now()?, user, private, has_colour)) }
 
 /// The same for a member list's row.
-pub fn list(user: u64, private: bool, has_colour: bool) -> Option<Colour> { of(&now().filter(|s| s.list)?, user, private, has_colour) }
+pub fn list(user: u64, private: bool, has_colour: bool) -> Option<Colour> { crate::edit_users::colour(user, has_colour).or_else(|| of(&now().filter(|s| s.list)?, user, private, has_colour)) }
 
 /// XXH64 with hash seed 0.
 fn xxh64(data: &[u8]) -> u64 {

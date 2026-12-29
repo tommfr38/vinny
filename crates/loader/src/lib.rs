@@ -140,6 +140,8 @@ mod reply_ping;
 mod quick_reply;
 mod full_search_context;
 mod custom_commands;
+mod edit_users;
+mod edit_users_dialog;
 mod tag_dialog;
 mod reply_timestamp;
 mod jump;
@@ -1121,6 +1123,10 @@ fn install_hooks() {
     match name_line::install(&m, slide) {
         Ok(()) => log("hooked the name line of messages: UserMessagesPronouns, MessageLatency and others can add to it"),
         Err(e) => log(&format!("name line: UserMessagesPronouns, MessageLatency and others add nothing to names: {e}")),
+    }
+    match edit_users::install(&m, slide) {
+        Ok(()) => log("hooked names, avatars and banners of users: EditUsers can change them on this computer"),
+        Err(e) => log(&format!("EditUsers does nothing: {e}")),
     }
     match review_auth::install(&m, slide) {
         Ok(()) => log("found Discord's authorize dialog: ReviewDB can ask you to log in"),

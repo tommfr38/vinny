@@ -119,6 +119,10 @@ extern "C" fn before(which: u64, args: *const [u64; 9]) { unsafe {
             ME.set(me);
             if which == 0 {
                 let ask = PROFILE_AT.load(Ordering::Relaxed);
+                crate::edit_users::view_before(args[8], args[1], || if ask == 0 { 0 } else {
+                    // SAFETY: as below.
+                    std::mem::transmute::<usize, unsafe extern "C-unwind" fn(u64, u64, u64, u64) -> u64>(ask as usize)(args[0], args[1], args[2], args[3])
+                });
                 let hidden = if FAKE.load(Ordering::Relaxed) == 0 || ask == 0 { None } else {
                     // SAFETY: checked by `install`; it only looks in the cache this call was given.
                     let profile: unsafe extern "C-unwind" fn(u64, u64, u64, u64) -> u64 = std::mem::transmute(ask as usize);
@@ -131,6 +135,7 @@ extern "C" fn before(which: u64, args: *const [u64; 9]) { unsafe {
         }
         2 => {
             let user = *((args[0] + POPOUT_USER) as *const u64);
+            crate::edit_users::popout_before(args[0], user);
             let (whose, given) = GIVEN.get();
             FOR_BANNER.set(given.filter(|_| whose == user));
             return OTHERS.set(ON.load(Ordering::Relaxed) && user != ME.get());
@@ -146,6 +151,11 @@ fn slot(which: u64) -> usize { if which == 3 { 2 } else { which as usize } }
 
 /// After it.
 extern "C" fn after(which: u64, _: *const [u64; 9]) { unsafe {
+    match which {
+        0 => crate::edit_users::view_after(),
+        2 => crate::edit_users::popout_after(),
+        _ => {}
+    }
     if which == 2 { FOR_BANNER.set(None); return OTHERS.set(false); }
     let out = OUT.with(|o| o[slot(which)].replace(0));
     if out == 0 { return; }

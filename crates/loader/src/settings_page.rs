@@ -1320,7 +1320,7 @@ unsafe fn tile(n: usize, plugin: &native::PluginRow) -> ui::Div {
     let mut right = ui::div();
     ui::style(&mut right).flex_row().center().gap(8.0);
     if popups() {
-        let icon = if rows_of(plugin).next().is_none() && plugin.name != "CustomCommands" { "icons/CircleInformation.svg" } else { "icons/Settings.svg" };
+        let icon = if rows_of(plugin).next().is_none() && !["CustomCommands", "EditUsers"].contains(&plugin.name) { "icons/CircleInformation.svg" } else { "icons/Settings.svg" };
         let mut details = ui::div();
         ui::add_icon(&mut details, icon, 20.0, ICON);
         // On a greyed tile the tile itself takes the press.
@@ -1438,7 +1438,7 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     ui::style(&mut settings).padding_top(12.0);
     title_sized(&mut settings, "Settings", 18.0);
     if plugin.name == "ShowHiddenChannels" { limited(&mut settings); }
-    if rows_of(plugin).next().is_none() && plugin.name != "CustomCommands" { note(&mut settings, "This mod has no settings."); }
+    if rows_of(plugin).next().is_none() && !["CustomCommands", "EditUsers"].contains(&plugin.name) { note(&mut settings, "This mod has no settings."); }
     // Big plugins split their settings over tabs.
     let tabs = tabs_of(plugin.name);
     let mut open_tab = "";
@@ -1557,6 +1557,7 @@ unsafe fn details(window: &mut ui::Div, n: u64, plugin: &native::PluginRow) {
     }
     // Vencord's CustomCommands lists its tags in its settings.
     if plugin.name == "CustomCommands" { ui::add_div(&mut settings, crate::tag_dialog::settings_list()); }
+    if plugin.name == "EditUsers" { ui::add_div(&mut settings, crate::edit_users_dialog::settings_block()); }
     if plugin.name == "FakeProfileThemes" { ui::add_div(&mut settings, crate::fake_profile_themes::settings_block(colour_boxes(), app)); }
     if plugin.name == "AutoDNDWhilePlaying" { ui::add_div(&mut settings, game_rules(plugin.name, app)); }
     if plugin.name == "IgnoreActivities" { ui::add_div(&mut settings, crate::ignore_activities::settings_list()); }

@@ -52,11 +52,12 @@ pub fn lines(s: &MenuSubject, props: Props) -> Lines {
     out.late.extend(props.embeds.map(crate::suppress_embeds::line));
     out.late.extend(crate::view_icons::lines(s));
     out.late.extend(crate::raw_dialog::lines(s));
+    out.late.extend(crate::edit_users_dialog::lines(s));
     out
 }
 
 /// For the menu of a profile's three dots, opened in `server`.
-pub fn on_profile(user: u64, server: Option<u64>) -> Lines { Lines { late: crate::raw_dialog::profile_lines(user, server).into_iter().collect(), ..Lines::default() } }
+pub fn on_profile(user: u64, server: Option<u64>) -> Lines { Lines { late: crate::raw_dialog::profile_lines(user, server).into_iter().chain(crate::edit_users_dialog::on_profile(user)).collect(), ..Lines::default() } }
 
 /// Each its own, for its highlight. The last is the custom engine's.
 const ENGINE_IDS: [&str; search::ENGINES.len() + 1] = [

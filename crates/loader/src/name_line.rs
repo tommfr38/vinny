@@ -126,6 +126,7 @@ unsafe extern "C-unwind" fn cozy(sizes: *const u8, mut row: u64, name: u64, behi
     let original: LineFn<4> = std::mem::transmute(COZY_WAS.load(Ordering::Relaxed) as usize);
     // Discord gives them up here, so they can be changed in place.
     second_name(&mut (*behind)[BADGES]);
+    if crate::edit_users::tagged() { crate::edit_users::tag((sizes.sub(COZY_ID) as *const u64).read(), false, &mut (*behind)[BOT_TAG]); }
     if !ANY.load(Ordering::Relaxed) { return original(sizes, row, name, behind); }
     let message = (sizes.sub(COZY_ID) as *const u64).read();
     let [before, mut decorations, after] = [ChatSpot::BeforeName, ChatSpot::Decorations, ChatSpot::AfterTimestamp].map(|at| extras(message, false, at));
@@ -151,6 +152,7 @@ unsafe extern "C-unwind" fn cozy(sizes: *const u8, mut row: u64, name: u64, behi
 unsafe extern "C-unwind" fn compact(sizes: *const u8, mut row: u64, name: u64, behind: *mut [u64; 3]) -> u64 {
     let original: LineFn<3> = std::mem::transmute(COMPACT_WAS.load(Ordering::Relaxed) as usize);
     // Discord gives them up here, so they can be changed in place.
+    if crate::edit_users::tagged() { crate::edit_users::tag((sizes.sub(COMPACT_ID) as *const u64).read(), true, &mut (*behind)[BOT_TAG]); }
     let badges = &mut (*behind)[BADGES];
     if ANY.load(Ordering::Relaxed) { extras_compact(sizes, &mut row, badges); }
     second_name(badges);
