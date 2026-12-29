@@ -75,6 +75,7 @@ pub mod irc_colors;
 pub mod show_timeout_duration;
 pub mod silent_message_toggle;
 pub mod silent_typing;
+pub mod spotify_controls;
 pub mod spotify_share_commands;
 pub mod sticker_gif;
 pub mod text_replace;
@@ -122,6 +123,7 @@ pub fn all() -> Vec<Box<dyn Plugin>> {
         Box::new(shiki_codeblocks::ShikiCodeblocks),
         Box::new(copy_emoji_markdown::CopyEmojiMarkdown),
         Box::new(spotify_share_commands::SpotifyShareCommands::default()),
+        Box::new(spotify_controls::SpotifyControls),
         Box::new(call_timer::CallTimer),
         Box::new(character_counter::CharacterCounter),
         Box::new(game_activity_toggle::GameActivityToggle),
