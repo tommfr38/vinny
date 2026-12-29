@@ -271,12 +271,15 @@ fn lasting(text: &str) -> Text {
 
 /// The plugin starts or stops. What is on screen follows at once.
 pub fn set(on: bool) {
-    if !READY.load(Ordering::Relaxed) || ON.swap(on, Ordering::Relaxed) == on { return; }
+    // At a start the plugin is switched on before the hooks are in: then `install` does the rest.
+    if ON.swap(on, Ordering::SeqCst) != on && READY.load(Ordering::SeqCst) { switched(on); }
+}
+fn switched(on: bool) {
     state(|s| { s.on = on; s.load(); s.show(); });
     if !on { name_facts::forget(); }
     changed();
 }
-pub(crate) fn on() -> bool { ON.load(Ordering::Relaxed) }
+pub(crate) fn on() -> bool { ON.load(Ordering::Relaxed) && READY.load(Ordering::Relaxed) }
 
 fn changed() {
     crate::mention_avatars::edited();
@@ -743,7 +746,8 @@ pub fn install(m: &vinny_hook::macho::MachO, slide: u64) -> Result<(), String> {
         std::mem::forget(hook);
     }
     HAS_BANNERS.store(true, Ordering::Relaxed);
-    READY.store(true, Ordering::Relaxed);
+    READY.store(true, Ordering::SeqCst);
+    if ON.load(Ordering::SeqCst) { switched(true); }
     if row::prepare(m, slide, &[TAG, ON_LINE, TAG_LOOKS, TAG_NAMES, crate::show_name::DROP_NODE]).is_ok() { HAS_TAGS.store(true, Ordering::Relaxed); }
     else { crate::log("EditUsers: message tags stay Discord's: they aren't what Vinny knows"); }
     Ok(())
