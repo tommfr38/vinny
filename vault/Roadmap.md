@@ -14,7 +14,7 @@
   - [ ] A call with somebody else, camera, a real screen share
   - [ ] The keychain prompt for Electron's key: does Phoenix need it, and can it be avoided for other users
   - [x] `vinny --own-app`, the Sunbird start and the build switcher taken out (2027-01-01)
-  - [ ] A signature that stays the same on machines without a Developer ID
+  - [x] A signature that stays the same on machines without a Developer ID: a certificate of its own (2027-01-01, real sign-in not tried)
 - [x] 3. Mods by anybody (added 2026-12-29, built 2027-01-01): WebAssembly files added on the My Plugins page, with a guide for makers ([[Research/My Plugins]])
 - [ ] 4. Everything on Linux
 - [ ] 5. Everything on Windows
@@ -77,7 +77,7 @@ No more plugin batches before that. After the release the owner updates Vinny wi
 - [x] ~~Standalone macOS plugin settings window (`vinny ui`)~~ removed 2026-12-13: settings live in Discord
 - [x] Terminal plugin menu, searchable support status, typed settings and live reload
 - [x] Step 4a-1 · Vinny Settings section in Discord's sidebar (heading, 6 rows, icons, own click)
-- [ ] Step 4a-2 · Vinny pages in the settings content area (all pages work; only signed tables are left). See [[Handoff Settings Pages]].
+- [x] Step 4a-2 · Vinny pages in the settings content area (all pages work). See [[Handoff Settings Pages]].
   - [x] Content hook: a Vinny row shows its own (placeholder) page, highlighted
   - [x] Page title shows the row's name
   - [x] Discord's UI builders: div, text, settings row, button, switch and text field run (Vinny draws its own popups, so no modal)
@@ -86,7 +86,7 @@ No more plugin batches before that. After the release the owner updates Vinny wi
   - [x] Text boxes on stable (plugin search, Patch Helper)
   - [x] Build tables as JSON files: Vinny loads reviewed ones from `builds/` (drafts never load)
   - [x] Patch Helper: Save Draft Table (moved functions, re-hashed checks, review list, diff against a known table)
-  - [ ] Sign tables and download them through the updater (release plan step 1, second half)
+  - [x] ~~Sign tables and download them through the updater~~ dropped 2027-01-01: a new Vinny installs itself instead ([[Decisions]] D38)
   - [x] Text boxes can be filled with a value (`replace_text_in_range`), so settings open with what's saved
 - [x] Step 4b · NewGuildSettings saves the chosen preferences through Discord's own code (seen from the menu, and on a real join by the owner, 2026-12-27).
 - [x] Step 4c · Message-send plugins: hooks on sending and on saving an edit (2026-12-17). ClearURLs, TextReplace, Unindent, SendTimestamps and FakeNitro (emoji) seen working: [[Log/2026-12-17]]

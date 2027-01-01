@@ -128,3 +128,12 @@ usrbg was taken out again, and decor's owner said no. Vinny gets a simpler alter
 
 ## D37: Plugins by anybody are closed-in WebAssembly files (2027-01-01)
 Written in Rust with Vinny's kit, run by an interpreter with nothing to call ([[Research/My Plugins]]). Native libraries would have Discord's full rights, login included. No internet for them, for now (owner). Nobody reviews them: each person adds plugins for themselves (owner), after a warning they accept once.
+
+## D38: An unknown Discord gets a whole new Vinny, not a table (2027-01-01)
+155 loader files hold addresses of one Discord build, so a downloaded table alone can't make Vinny work on the next one. When Vinny doesn't know the Discord it runs in, it says so and installs its own next signed release, even with "install by itself" off. Only turning off both update switches stops that.
+
+## D39: Without a Developer ID, a certificate made on the Mac (2027-01-01)
+It keeps Discord signed in across patches ([[Research/Official Phoenix]]). Its key stays in Vinny's folder, which only its macOS account can open. Nothing trusts the certificate.
+
+## D40: Backups leave out My Plugins (2027-01-01)
+Somebody else's backup would bring code along without the warning. The backup page says so.

@@ -26,7 +26,10 @@ Tested with a real one, from 2.0.101989 (patched) to 2.0.102170: **[L]**
 - **You sign in once more.** Discord keeps the sign-in in a keychain group only apps signed by Discord can read. The old sign-in stays there: after `unpatch` Discord was signed in again. **[L]**
 - **Krisp is off**: "host not verified as signed by Discord", so Noise Suppression offers Standard. **[L]**
 - macOS keeps the permissions Discord already had: see below.
-- Without a Developer ID the signature is ad hoc and changes with each patch, so the sign-in may be asked for after each Discord update. **[G]** To solve before the release.
+- **Without a Developer ID** Vinny makes a certificate on that Mac, once, and signs every patch with it (`crates/launcher/src/identity.rs`, files in `signing/` in Vinny's folder). The keychain then sees the same app each time.
+  - Tried in a throwaway keychain with prompts off: signed ad hoc, a second build is refused (`-25293`); with the same certificate it reads the item. **[L]** Two patches of a practice copy had the same requirement. **[L]**
+  - Not tried: a real sign-in kept through a Discord update on such a Mac. **[G]**
+  - An ad hoc signature with a fixed requirement also works, but any app could then claim to be Discord. Not used.
 
 ## Discord can tell
 Phoenix has code that sorts installs into `injected`, `repackaged`, `renamed`, `signer_unknown`, `sideloaded` and `tampered`, knows other mods by name, and names foreign libraries (`integrity_outside_names`). The strings around it belong to crash reports. **[V]** Whether it is sent at other times, or has consequences for an account, isn't known. It doesn't stop Discord from starting. **[L]** `Vinny.app` is equally visible. Vinny doesn't hide from it. See [[../Risks]].

@@ -6,7 +6,7 @@ Plugins by anybody, built 2027-01-01 ([[../Decisions]] D37, [[../Roadmap]] step 
 - `crates/plugin` (`vinny-plugin`) is the kit authors build with: `About`, the `Plugin` trait, `vinny_plugin!`. No dependencies, so a first build takes a second and needs no download.
 - `wire.rs` is how the two sides talk: a list of names with values. Unknown names are passed over, so old plugins keep working. `API` only goes up if that breaks.
 - `crates/loader/src/my_plugins.rs` loads the files in `wasmi` and runs them all behind one built-in plugin that the Plugins page doesn't list. `my_plugins_page.rs` is the page and draws the guide.
-- Files: `my-plugins.json` (the agreement and the list) and `my-plugins/` (each plugin and what it saved), in Vinny's folder. The backup page doesn't include them.
+- Files: `my-plugins.json` (the agreement and the list) and `my-plugins/` (each plugin and what it saved), in Vinny's folder. Backups leave them out on purpose ([[../Decisions]] D40).
 - "Make a starter plugin" writes `~/Vinny Plugins` with the kit and a working plugin. It never writes over the user's own plugin there.
 
 ## What keeps a bad one in
