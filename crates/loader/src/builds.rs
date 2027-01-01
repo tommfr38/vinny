@@ -137,11 +137,13 @@ pub struct Icons {
     pub controller: u16,
     /// Slash.
     pub slash: u16,
+    /// MagicWand.
+    pub wand: u16,
 }
 
 /// Development 2026-12-12 and stable 687742 have the same list. Tables saved
 /// before they had icons were made with these too.
-const FIRST_ICONS: Icons = Icons { settings: 547, puzzle: 506, paintbrush: 431, download: 166, refresh: 524, wrench: 696, controller: 311, slash: 566 };
+const FIRST_ICONS: Icons = Icons { settings: 547, puzzle: 506, paintbrush: 431, download: 166, refresh: 524, wrench: 696, controller: 311, slash: 566, wand: 387 };
 
 pub struct Build {
     pub name: &'static str,
@@ -474,7 +476,7 @@ pub static BUILDS: [Build; 5] = [
         // One more colour than 687742 (last at +3004).
         colour_table: (96, 3008),
         // Seven new Experimental* icons, so everything from Eye on is 7 further.
-        icons: Icons { settings: 554, puzzle: 513, paintbrush: 438, download: 166, refresh: 531, wrench: 703, controller: 318, slash: 573 },
+        icons: Icons { settings: 554, puzzle: 513, paintbrush: 438, download: 166, refresh: 531, wrench: 703, controller: 318, slash: 573, wand: 394 },
     },
     // Stable 2.0.101989 (2026-12-22). Read in the code like the one before; evidence and
     // look-alikes are in the vault, "Port 989 UI". Widgets and `Interactivity` grew and
@@ -581,7 +583,7 @@ pub static BUILDS: [Build; 5] = [
         // Its twin at +0xa7297e8 returns (found, colour) instead of the address.
         theme: [(0x9fd13d0, 0x9fd1508, 0x7f32db5b07b13194), (0xa733698, 0xa73d55c, 0xc239851f3b9d7e25)],
         colour_table: (96, 3008),
-        icons: Icons { settings: 554, puzzle: 513, paintbrush: 438, download: 166, refresh: 531, wrench: 703, controller: 318, slash: 573 },
+        icons: Icons { settings: 554, puzzle: 513, paintbrush: 438, download: 166, refresh: 531, wrench: 703, controller: 318, slash: 573, wand: 394 },
     },
     Build {
         name: "Stable 2.0.102170",
@@ -685,7 +687,7 @@ pub static BUILDS: [Build; 5] = [
         // Its twin at +0xa7297e8 returns (found, colour) instead of the address.
         theme: [(0x9fd13d0, 0x9fd1508, 0x40e586e72f089a86), (0xa733698, 0xa73d55c, 0x88409c551c4789b0)],
         colour_table: (96, 3008),
-        icons: Icons { settings: 554, puzzle: 513, paintbrush: 438, download: 166, refresh: 531, wrench: 703, controller: 318, slash: 573 },
+        icons: Icons { settings: 554, puzzle: 513, paintbrush: 438, download: 166, refresh: 531, wrench: 703, controller: 318, slash: 573, wand: 394 },
     },
 ];
 
@@ -765,7 +767,7 @@ pub fn to_json(b: &Build) -> Value {
         "theme": [t3(b.theme[0]), t3(b.theme[1])],
         "colour_table": [b.colour_table.0, b.colour_table.1],
         "icons": { "settings": b.icons.settings, "puzzle": b.icons.puzzle, "paintbrush": b.icons.paintbrush, "download": b.icons.download,
-                   "refresh": b.icons.refresh, "wrench": b.icons.wrench, "controller": b.icons.controller, "slash": b.icons.slash },
+                   "refresh": b.icons.refresh, "wrench": b.icons.wrench, "controller": b.icons.controller, "wand": b.icons.wand, "slash": b.icons.slash },
     })
 }
 
@@ -831,7 +833,9 @@ pub fn from_json(v: &Value) -> Result<Build, String> {
         icons: if v["icons"].is_null() { FIRST_ICONS } else {
             let icon = |k: &str| nz(&v["icons"], k).and_then(|x| u16::try_from(x).map_err(|_| format!("icon {k}: too big")));
             Icons { settings: icon("settings")?, puzzle: icon("puzzle")?, paintbrush: icon("paintbrush")?, download: icon("download")?,
-                    refresh: icon("refresh")?, wrench: icon("wrench")?, controller: icon("controller")?, slash: icon("slash")? }
+                    refresh: icon("refresh")?, wrench: icon("wrench")?, controller: icon("controller")?, slash: icon("slash")?,
+                    // Tables saved before there was a wand show the puzzle piece.
+                    wand: if v["icons"]["wand"].is_null() { icon("puzzle")? } else { icon("wand")? } }
         },
     })
 }
