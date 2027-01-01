@@ -1565,7 +1565,9 @@ impl Vinny {
     fn answered(&mut self, n: u64, status: u16, body: &str) -> Vec<Effect> {
         let Some((by, first, then)) = self.fetches.remove(&n) else { return vec![] };
         if !by.is_empty() && !self.rt.is_running(by) { return vec![]; }
-        let mut fx = (then.0)(status, body);
+        let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (then.0)(status, body)));
+        // One plugin's mistake mustn't end the thread all of them run on.
+        let mut fx = answer.unwrap_or_else(|_| { crate::log(&format!("{by} failed on a web answer")); vec![] });
         // The runtime signs what a plugin returns, but not what its `then` does.
         for f in &mut fx {
             if let Effect::Post { by: whose, .. } | Effect::SetOwnOption { by: whose, .. } = f { if whose.is_empty() { *whose = by; } }

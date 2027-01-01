@@ -331,7 +331,7 @@ pub fn save_table() {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join(format!("draft-{:016x}.json", b.menu.check.2));
         std::fs::write(&path, serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-        let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&path).spawn();
+        crate::settings_page::show_in_finder(&path);
         crate::log(&format!("patch helper: saved a draft table ({} not found, {} to check)", red.len(), yellow.len()));
         Ok(State::Saved { path, missing: red.len(), to_check: yellow.len(), known, differs })
     });

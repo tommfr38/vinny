@@ -610,7 +610,7 @@ fn shift_held() -> bool {
 
 /// Opens an address in the browser: http and https only.
 fn browse(address: &str) {
-    if is_link(address) && !cfg!(test) { let _ = std::process::Command::new("/usr/bin/open").arg(address).spawn(); }
+    if is_link(address) && !cfg!(test) { crate::settings_page::open_outside(address.as_ref()); }
 }
 
 // ------------------------------------------------------------------ opening and closing

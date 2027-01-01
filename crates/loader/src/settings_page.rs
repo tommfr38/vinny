@@ -616,9 +616,14 @@ fn open_in_finder(name: &str) {
 }
 
 /// Opens a file, folder or web page.
-pub(crate) fn open_outside(what: &std::ffi::OsStr) {
+pub(crate) fn open_outside(what: &std::ffi::OsStr) { open_with(&[what]); }
+
+/// Shows a file in Finder.
+pub(crate) fn show_in_finder(file: &std::path::Path) { open_with(&["-R".as_ref(), file.as_os_str()]); }
+
+fn open_with(what: &[&std::ffi::OsStr]) {
     // Without Vinny's library, which the new process has no use for.
-    match std::process::Command::new("/usr/bin/open").arg(what).env_remove("DYLD_INSERT_LIBRARIES").spawn() {
+    match std::process::Command::new("/usr/bin/open").args(what).env_remove("DYLD_INSERT_LIBRARIES").spawn() {
         // Waited for elsewhere, so no finished process is left behind.
         Ok(mut child) => { std::thread::spawn(move || child.wait()); }
         Err(e) => crate::log(&format!("couldn't open it: {e}")),

@@ -280,6 +280,8 @@ fn start() {
     if !is_wanted() { return; }
     let Some(dir) = data_dir() else { return };
     let _ = std::fs::create_dir_all(&dir);
+    // What is in it (settings with keys, kept messages) is for this macOS account only.
+    let _ = std::fs::set_permissions(&dir, std::os::unix::fs::PermissionsExt::from_mode(0o700));
     if let Ok(mut p) = LOG_PATH.lock() { *p = Some(dir.join("loader.log")); }
     log(&format!("vinny-loader {} in pid {} ({})", env!("CARGO_PKG_VERSION"), std::process::id(), std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default()));
     if !is_main_process() { return; }
@@ -332,21 +334,24 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
             let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
             if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log(&format!("gateway.apply panicked: {}", why.chars().take(160).collect::<String>())); }
         }
-        // READY holds your token and more: only its reduced form leaves here.
-        // An event about a server you lost gets the server's name, read before it was applied.
-        let events = gateway::read_batch(batch);
-        if events.iter().any(|(name, _)| name == "READY") { panel::ready_applied(); }
-        let events = server_names::add(ready::settle(events));
-        // x0 is the client the batch came to: plugins learn whose events they are.
-        if !events.is_empty() {
-            let me = gateway::me_of(client);
-            // A friend you removed or a server or group you left says so.
-            let events = own_removal::mark(events, me);
-            // After its READY, an account's servers by name.
-            let events = server_names::with_names(events, client);
-            for (_, json) in events.iter().filter(|(name, _)| name == "SESSIONS_REPLACE") { gateway::note_sessions(me, json); }
-            native::send(native::Work::Gateway(events, me));
-        }
+        let handed_on = std::panic::catch_unwind(|| {
+            // READY holds your token and more: only its reduced form leaves here.
+            // An event about a server you lost gets the server's name, read before it was applied.
+            let events = gateway::read_batch(batch);
+            if events.iter().any(|(name, _)| name == "READY") { panel::ready_applied(); }
+            let events = server_names::add(ready::settle(events));
+            // x0 is the client the batch came to: plugins learn whose events they are.
+            if !events.is_empty() {
+                let me = gateway::me_of(client);
+                // A friend you removed or a server or group you left says so.
+                let events = own_removal::mark(events, me);
+                // After its READY, an account's servers by name.
+                let events = server_names::with_names(events, client);
+                for (_, json) in events.iter().filter(|(name, _)| name == "SESSIONS_REPLACE") { gateway::note_sessions(me, json); }
+                native::send(native::Work::Gateway(events, me));
+            }
+        });
+        if handed_on.is_err() { log("gateway.apply: plugins missed a batch, Vinny panicked"); }
     }
     if vinny_hook::points::POINTS.get(id as usize).is_some_and(|p| p.name == "ops.typing") {
         let regs = unsafe { &*regs };

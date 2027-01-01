@@ -143,7 +143,7 @@ pub fn export() {
         let home = std::env::var_os("HOME").ok_or("no home folder")?;
         let to = Path::new(&home).join("Downloads").join(format!("vinny-backup-{}.json", stamp(now())));
         write_backup(&dir, &to)?;
-        let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&to).spawn();
+        crate::settings_page::show_in_finder(&to);
         Ok(State::Exported(to))
     });
 }
