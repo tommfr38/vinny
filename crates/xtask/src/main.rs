@@ -166,6 +166,10 @@ fn icons() -> Result<(), String> {
         save(&image::imageops::resize(&logo, size, size, Lanczos3), assets.join(format!("logo-{size}.png")))?;
     }
 
+    // The Vinny Plugin Guide's logo. Its art isn't in the middle of the source: the crop puts it there.
+    let vpg = crop(&remove_black(&load("vpg.png")?), 0.06, true);
+    save(&image::imageops::resize(&vpg, 288, 288, Lanczos3), out.join("vpg-logo-288.png"))?;
+
     let mark = crop(&remove_black(&load("vinny.png")?), 0.03, false);
     save(&mark, out.join("vinny-wordmark.png"))?;
     let h = 48;

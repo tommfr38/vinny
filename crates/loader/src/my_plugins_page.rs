@@ -134,12 +134,13 @@ unsafe fn warning() -> Element {
     ui::finish(page)
 }
 
-/// Where the guide's logo goes.
-/// shortcut: the letters stand in for it; draw the picture with `ui::add_image` (as `banner` does) once the owner has made it.
+/// The guide's logo, in the middle of a black tile as the owner drew it.
 unsafe fn logo() -> ui::Div {
+    static PATH: std::sync::OnceLock<Option<ui::SharedPath>> = std::sync::OnceLock::new();
+    let file = PATH.get_or_init(|| picture("vpg-logo.png", include_bytes!("../../../icons/out/vpg-logo-288.png")));
     let mut logo = ui::div();
-    ui::style(&mut logo).size(72.0, 72.0).keep_size().flex_row().center().justify_center().radius(16.0).background(BANNER).text_color(BANNER_TEXT).bold().text_size(22.0);
-    ui::add_text(&mut logo, "VPG");
+    ui::style(&mut logo).size(88.0, 88.0).keep_size().flex_row().center().justify_center().radius(16.0).background(PANEL);
+    if let (Some(file), Some(v)) = (file, view()) { ui::add_image(&mut logo, file, 88.0, 88.0, v.app); }
     logo
 }
 

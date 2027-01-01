@@ -24,6 +24,8 @@ The warning, adding, a refused file, replacing, switching, removing; a changed, 
 
 Not seen: 64 plugins at once, two accounts, a plugin with Auto Translate on.
 
+## The guide's logo
+Made by the owner: `icons/vpg.png`. Its art isn't in the middle of the file, so `cargo xtask icons` crops it to the art and centers it (`icons/out/vpg-logo-288.png`).
+
 ## Later
-- The guide's logo: the owner makes it. `logo()` in `my_plugins_page.rs` shows the letters VPG until then.
 - Settings for a plugin, and changing how Discord looks.

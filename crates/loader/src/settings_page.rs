@@ -517,13 +517,16 @@ const WORDMARK: &[u8] = include_bytes!("../../../icons/out/vinny-wordmark-560.pn
 
 fn wordmark() -> Option<&'static ui::SharedPath> {
     static PATH: std::sync::OnceLock<Option<ui::SharedPath>> = std::sync::OnceLock::new();
-    PATH.get_or_init(|| {
-        let file = crate::data_dir()?.join("vinny-wordmark.png");
-        if std::fs::read(&file).ok().as_deref() != Some(WORDMARK) {
-            std::fs::write(&file, WORDMARK).map_err(|e| crate::log(&format!("couldn't save the logo: {e}"))).ok()?;
-        }
-        ui::SharedPath::new(file.as_os_str().as_encoded_bytes())
-    }).as_ref()
+    PATH.get_or_init(|| picture("vinny-wordmark.png", WORDMARK)).as_ref()
+}
+
+/// A picture of Vinny's own, written out for Discord to read.
+fn picture(name: &str, bytes: &[u8]) -> Option<ui::SharedPath> {
+    let file = crate::data_dir()?.join(name);
+    if std::fs::read(&file).ok().as_deref() != Some(bytes) {
+        std::fs::write(&file, bytes).map_err(|e| crate::log(&format!("couldn't save the logo: {e}"))).ok()?;
+    }
+    ui::SharedPath::new(file.as_os_str().as_encoded_bytes())
 }
 
 /// The banner's dark red, the light writing on it, the faint fill of a quick action

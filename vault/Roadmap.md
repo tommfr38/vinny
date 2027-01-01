@@ -15,7 +15,7 @@
   - [ ] The keychain prompt for Electron's key: does Phoenix need it, and can it be avoided for other users
   - [x] `vinny --own-app`, the Sunbird start and the build switcher taken out (2027-01-01)
   - [ ] A signature that stays the same on machines without a Developer ID
-- [x] 3. Mods by anybody (added 2026-12-29, built 2027-01-01): WebAssembly files added on the My Plugins page, with a guide for makers ([[Research/My Plugins]]). Left: the guide's logo, from the owner
+- [x] 3. Mods by anybody (added 2026-12-29, built 2027-01-01): WebAssembly files added on the My Plugins page, with a guide for makers ([[Research/My Plugins]])
 - [ ] 4. Everything on Linux
 - [ ] 5. Everything on Windows
 - [ ] 6. Release
