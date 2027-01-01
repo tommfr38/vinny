@@ -140,7 +140,12 @@ impl Say {
 }
 
 #[derive(Default)]
-pub struct RelationshipNotifier { state: RefCell<State> }
+pub struct RelationshipNotifier {
+    state: RefCell<State>,
+    /// The session of each account's last READY. Kept when the plugin stops: the loader gives a
+    /// restarted plugin the same READY again, which by then is older than what is saved.
+    sessions: RefCell<HashMap<u64, String>>,
+}
 
 impl RelationshipNotifier {
     /// `me`'s lists changed: saved for its next start. An account Vinny
@@ -153,8 +158,13 @@ impl RelationshipNotifier {
         vec![Effect::Remember { plugin: "RelationshipNotifier", value: json!({ "version": 1, "accounts": accounts }) }]
     }
 
-    fn ready(st: &mut State, d: &Value, me: Option<u64>, cfg: &Config) -> Vec<Effect> {
+    /// `again`: a READY it had before. What is saved has followed the account since then.
+    fn ready(st: &mut State, d: &Value, me: Option<u64>, again: bool, cfg: &Config) -> Vec<Effect> {
         let known = me.and_then(|id| st.saved.get(&id.to_string())).cloned();
+        if again && let Some(lists) = known {
+            st.accounts.insert(me, Account { label: d.get("user").and_then(unique_username), lists, unsure: vec![] });
+            return vec![];
+        }
         let mut lists = Lists::default();
         for g in d.get("guilds").and_then(Value::as_array).into_iter().flatten() {
             let Some(id) = s(g, "id") else { continue };
@@ -237,7 +247,10 @@ impl Plugin for RelationshipNotifier {
         // A removal you made in this Discord.
         let yours = d.get("vinny_yours").and_then(Value::as_bool) == Some(true);
         match event {
-            "READY" => Self::ready(st, d, me, cfg),
+            "READY" => {
+                let again = me.zip(s(d, "session_id")).is_some_and(|(me, now)| self.sessions.borrow_mut().insert(me, now.into()).as_deref() == Some(now));
+                Self::ready(st, d, me, again, cfg)
+            }
             "VINNY_SERVER_NAMES" => {
                 let Some(acc) = st.accounts.get_mut(&me) else { return vec![] };
                 let mut there = vec![];
@@ -387,6 +400,32 @@ mod tests {
         assert_eq!(of(&names(&p, left.clone())), ["You are no longer in the server Rust."]);
         p.on_gateway(0, "READY", &without, ME, &cfg());
         assert_eq!(of(&names(&p, left)), [""; 0]);
+    }
+
+    #[test]
+    fn the_same_ready_after_a_restart_takes_nothing_away() {
+        let mut host = FakeHost::default();
+        let mut rt = Runtime::new(vec![Box::new(RelationshipNotifier::default())]);
+        let go = |rt: &Runtime, host: &mut FakeHost, e: &str, d: Value| {
+            let fx = rt.on_gateway(encode_tag(0, 0), e, &d, ME);
+            for f in &fx { if let Effect::Remember { value, .. } = f { host.remembered = Some(value.clone()); } }
+            said(&fx)
+        };
+        let mut first = ready();
+        first["session_id"] = "a".into();
+        rt.set_enabled(&mut host, "RelationshipNotifier", true);
+        go(&rt, &mut host, "READY", first.clone());
+        // A friend made, and one lost, since Discord connected.
+        go(&rt, &mut host, "RELATIONSHIP_ADD", json!({"id": "50", "type": 1, "user": {"id": "50", "username": "dee"}}));
+        go(&rt, &mut host, "RELATIONSHIP_REMOVE", json!({"id": "42", "type": 1}));
+        rt.set_option(&mut host, "RelationshipNotifier", "duration", json!("10"));
+        assert_eq!(go(&rt, &mut host, "READY", first.clone()), [""; 0], "dee is still a friend");
+        assert_eq!(go(&rt, &mut host, "RELATIONSHIP_REMOVE", json!({"id": "50", "type": 1})), ["dee removed you as a friend."]);
+        // A new session is compared as ever, and amy isn't there again because of the old READY.
+        let mut second = first;
+        second["session_id"] = "b".into();
+        second["relationships"] = json!([]);
+        assert_eq!(go(&rt, &mut host, "READY", second), ["Friend request from bo has been revoked."]);
     }
 
     #[test]

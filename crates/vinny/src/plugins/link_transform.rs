@@ -107,7 +107,7 @@ pub fn links(text: &str) -> Vec<Link<'_>> {
                 None => { i += run; continue; }
             }
         }
-        if b[i] == b'\\' { i += 2; continue; }
+        if b[i] == b'\\' { i += 1 + text[i + 1..].chars().next().map_or(0, char::len_utf8); continue; }
         // [text](link)
         if b[i] == b'[' && let Some(close) = text[i + 1..].find("](") {
             let label_end = i + 1 + close;
@@ -294,6 +294,15 @@ mod tests {
     const EMOJI: &str = "https://cdn.discordapp.com/emojis/200.webp?size=48&quality=lossless&name=there&lossless=true";
     const GIF: &str = "https://cdn.discordapp.com/emojis/201.gif?size=48&name=dance";
     const STICKER: &str = "https://media.discordapp.net/stickers/300.png?size=160&name=weird+face&lossless=true";
+
+    #[test]
+    fn a_backslash_skips_one_whole_character() {
+        for c in ["é", "😀", "مر", "a"] {
+            let text = format!("\\{c} {EMOJI}");
+            assert_eq!(links(&text).iter().map(|l| l.url).collect::<Vec<_>>(), [EMOJI], "{c}");
+        }
+        assert!(links("\\").is_empty());
+    }
 
     #[test]
     fn an_emoji_link_alone_is_drawn_as_the_emoji() {

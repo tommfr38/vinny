@@ -3,6 +3,7 @@
 //! plugins, so Vinny reads your Spotify activity from your own sessions.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 use serde_json::Value;
 
@@ -26,7 +27,10 @@ pub fn spotify(activities: &Value) -> Option<Track> {
 }
 
 #[derive(Default)]
-pub struct SpotifyShareCommands { now: RefCell<Option<Track>> }
+pub struct SpotifyShareCommands {
+    /// By account: another one without Spotify says nothing about this one's.
+    now: RefCell<BTreeMap<Option<u64>, Track>>,
+}
 
 impl Plugin for SpotifyShareCommands {
     fn name(&self) -> &'static str { "SpotifyShareCommands" }
@@ -41,15 +45,16 @@ impl Plugin for SpotifyShareCommands {
         ctx.command(1, "album", "Share your current Spotify album in chat", &message)?;
         ctx.command(2, "artist", "Share your current Spotify artist in chat", &message)
     }
-    fn stop(&mut self) { *self.now.borrow_mut() = None; }
-    fn on_gateway(&self, _: u16, event: &str, d: &Value, _me: Option<u64>, _: &Config) -> Vec<Effect> {
+    fn stop(&mut self) { self.now.borrow_mut().clear(); }
+    fn on_gateway(&self, _: u16, event: &str, d: &Value, me: Option<u64>, _: &Config) -> Vec<Effect> {
         let sessions = if event == "READY" { d.get("sessions") } else { Some(d) };
         let found = sessions.and_then(Value::as_array).into_iter().flatten().find_map(|s| spotify(s.get("activities")?));
-        *self.now.borrow_mut() = found;
+        let mut now = self.now.borrow_mut();
+        match found { Some(t) => now.insert(me, t), None => now.remove(&me) };
         vec![]
     }
     fn on_command(&self, tag: u16, args: &Value, _: Place, _: &Config) -> Outcome {
-        let Some(t) = self.now.borrow().clone() else { return Outcome::Reply("You're not listening to any music.".into()) };
+        let Some(t) = self.now.borrow().values().next().cloned() else { return Outcome::Reply("You're not listening to any music.".into()) };
         let link = match tag {
             0 => Some(format!("https://open.spotify.com/track/{}", t.track)),
             1 => t.album.map(|a| format!("https://open.spotify.com/album/{a}")),
@@ -81,5 +86,19 @@ mod tests {
         assert_eq!(with, Outcome::Send("listen https://open.spotify.com/track/T1".into()));
         p.on_gateway(0, "SESSIONS_REPLACE", &json!([{"activities": []}]), None, &cfg);
         assert!(matches!(p.on_command(0, &Value::Null, Place::default(), &cfg), Outcome::Reply(_)), "stopped");
+    }
+
+    #[test]
+    fn an_account_without_spotify_leaves_the_others_track() {
+        let owned = SpotifyShareCommands::default();
+        let p: &dyn Plugin = &owned;
+        let cfg = Config::default();
+        let playing = json!([{"activities": [{"name": "Spotify", "type": 2, "sync_id": "T1"}]}]);
+        p.on_gateway(1, "READY", &json!({"sessions": playing}), Some(1), &cfg);
+        p.on_gateway(1, "READY", &json!({"sessions": []}), Some(2), &cfg);
+        let track = || p.on_command(0, &Value::Null, Place::default(), &cfg);
+        assert_eq!(track(), Outcome::Send("https://open.spotify.com/track/T1".into()));
+        p.on_gateway(2, "SESSIONS_REPLACE", &json!([]), Some(1), &cfg);
+        assert!(matches!(track(), Outcome::Reply(_)));
     }
 }

@@ -182,16 +182,15 @@ fn in_state(name: &str, state: &str) -> Option<String> {
 fn colour_in(value: &str) -> Option<(Colour, bool)> {
     if let Some(c) = colour(value) { return Some((c, false)); }
     let gradient = value.contains("gradient(");
-    let bytes: Vec<char> = value.chars().collect();
-    let mut i = 0;
-    while i < bytes.len() {
-        let rest: String = bytes[i..].iter().collect();
+    let mut before = None;
+    for (i, c) in value.char_indices() {
+        let rest = &value[i..];
         for f in ["rgba(", "rgb(", "hsla(", "hsl("] {
-            if rest.starts_with(f) && (i == 0 || !bytes[i - 1].is_alphanumeric() && bytes[i - 1] != '-') {
+            if rest.starts_with(f) && before.is_none_or(|b: char| !b.is_alphanumeric() && b != '-') {
                 if let Some(end) = rest.find(')') { if let Some(c) = colour(&rest[..=end]) { return Some((c, gradient)); } }
             }
         }
-        i += 1;
+        before = Some(c);
     }
     value.split(|c: char| c.is_whitespace() || c == ',' || c == '(' || c == ')')
         .find_map(|t| colour(t))
@@ -202,6 +201,8 @@ fn is_colour(name: &str) -> bool {
     OLD.iter().any(|o| o.0 == name) || DISCORD.lines().any(|line| line == name)
 }
 
+/// The longest selector nested rules may add up to.
+const SELECTOR: usize = 64 << 10;
 const BAD_SYNTAX: &str = "broken CSS";
 const IMPORT: &str = "an imported file couldn't be read";
 const PART: &str = "rules for a part of Discord's web page Vinny can't match yet";
@@ -363,7 +364,12 @@ impl Collected<'_> {
                     drop(body);
                     self.problem(file, line, kind, short(&prelude));
                 }
-                Node::Block { prelude, line: _, body } => {
+                Node::Block { prelude, line, body } => {
+                    // Each `&` takes in the whole selector around it: `&&` in `&&` doubles it every time.
+                    if prelude.len() + prelude.matches('&').count().max(1) * selector.len() > SELECTOR {
+                        self.problem(file, line, BAD_SYNTAX, "a selector that grows without end".into());
+                        continue;
+                    }
                     let inner = match (selector.is_empty(), prelude.contains('&')) {
                         (true, _) => prelude,
                         (false, true) => prelude.replace('&', selector),
@@ -811,6 +817,12 @@ mod tests {
         assert_eq!(kinds(&loops).iter().filter(|&&k| k == VALUE).count(), 1);
         let deep = "a{".repeat(100_000);
         assert!(!read_with(&deep, &[]).problems.is_empty());
+        let doubling = format!("a{{{}", "&&{".repeat(60));
+        assert!(read_with(&format!("{doubling}color:red{}", "}".repeat(61)), &[]).problems.iter().any(|p| p.detail.contains("grows without end")));
+        // A picture inside the theme: looked through once, not once per letter.
+        let start = std::time::Instant::now();
+        assert_eq!(colour_in(&format!("url(data:image/png;base64,{}) rgb(255, 0, 0)", "A".repeat(300_000))), Some((Colour(255, 0, 0, 1.0), false)));
+        assert!(start.elapsed().as_secs() < 2);
         let own = "@import 'https://x.test/me.css';";
         assert!(read_with(own, &[("https://x.test/me.css", own)]).problems.is_empty(), "read once");
     }
