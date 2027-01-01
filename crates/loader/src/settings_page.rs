@@ -936,7 +936,7 @@ unsafe fn updater_page() -> Element {
 
     let mut switches = card(OUTLINE);
     title_sized(&mut switches, "Updater Settings", 16.0);
-    switch_line(&mut switches, "vinny-update-notify", "Automatically check for updates", "When Discord starts, let me know if a new Vinny release is available.", o.notify, UPDATE_NOTIFY);
+    switch_line(&mut switches, "vinny-update-notify", "Automatically check for updates", "When Discord starts, let me know if a new Vinny release is available. If Discord has changed too much for this Vinny, the new one is installed without asking.", o.notify, UPDATE_NOTIFY);
     switch_line(&mut switches, "vinny-update-auto", "Automatically update", "When Discord starts, download and install a new release without asking. It applies at the next restart.", o.auto, UPDATE_AUTO);
     let mut preview = ui::div();
     ui::style(&mut preview).flex_row().gap(8.0);
