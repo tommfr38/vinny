@@ -46,7 +46,7 @@ No more plugin batches before that. After the release the owner updates Vinny wi
 - [x] Themes: theme files, QuickCSS, online themes (Sunbird's `appearance` takes CSS, so JSON tokens aren't needed)
 - [ ] Built-in Vinny themes
 - [x] Updater (signed GitHub releases, ed25519; can also rebuild from source)
-- [x] Installer in the website's style ([[Research/Installer]]); it still needs notarization before the release
+- [x] Installer in the website's style ([[Research/Installer]]), signed and notarized
 - [ ] Website + docs for plugin authors
 - [x] Branding: owner's logos, background removed, embedded in the menu and settings button
 
