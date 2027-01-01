@@ -98,6 +98,10 @@ static ACCOUNT: AtomicU64 = AtomicU64::new(0);
 /// Its Spotify accounts, once Discord has said, and the one in use with its token.
 static KNOWN: Mutex<Vec<String>> = Mutex::new(vec![]);
 static IN_USE: Mutex<Option<(String, String)>> = Mutex::new(None);
+/// When Discord said that it has none.
+static NONE: Mutex<Option<Instant>> = Mutex::new(None);
+/// One may be connected later: with Spotify events coming in, Discord is asked again after this.
+const ASK_AGAIN: Duration = Duration::from_secs(60);
 
 /// The view the player is drawn in, its window and app; how often it was drawn.
 static VIEW: AtomicU64 = AtomicU64::new(0);
@@ -129,6 +133,7 @@ fn forget_all(account: u64) {
     ACCOUNT.store(account, Ordering::Relaxed);
     *lock(&PLAYER) = None;
     lock(&KNOWN).clear();
+    *lock(&NONE) = None;
     *lock(&IN_USE) = None;
     *lock(&DRAGGED) = None;
 }
@@ -209,8 +214,13 @@ unsafe extern "C-unwind" fn events(text: *const u8, len: usize) -> Read {
 }
 
 fn heard(e: logic::Event) {
+    // Another signed-in account's connection is heard here too.
+    let none = *lock(&NONE);
+    if let Some(since) = none {
+        if since.elapsed() >= ASK_AGAIN { ask_state(); }
+        return;
+    }
     {
-        // Another signed-in account's connection is heard here too.
         let known = lock(&KNOWN);
         if e.account.as_ref().is_some_and(|a| !known.is_empty() && !known.contains(a)) { return; }
     }
@@ -309,6 +319,9 @@ fn learn_state(account: u64) -> Result<(), String> {
         known = logic::accounts(&answer.ok_or("Discord didn't say which accounts are connected")?);
         if !same() { return Ok(()); }
         *lock(&KNOWN) = known.clone();
+        *lock(&NONE) = known.is_empty().then(Instant::now);
+        // What another account's connection told before this was known.
+        if known.is_empty() { *lock(&PLAYER) = None; }
     }
     if known.is_empty() { return Err("no Spotify account is connected".into()); }
     let mut status = 0;
@@ -892,6 +905,20 @@ mod tests {
         assert_eq!(labels(&name_lines(link(part::ARTISTS, &t).unwrap())), ["vc-spotify-copy-name Copy Artist Name", "vc-spotify-copy-link Copy Artist Link", "vc-spotify-open Open Artist in Spotify"]);
         assert_eq!([part::NAME, part::ALBUM].map(|p| link(p, &t).unwrap().kind), ["track", "album"]);
         assert!([part::ARTISTS + 1, part::ARTISTS + 2, part::ROOT, part::PLAY].iter().all(|p| link(*p, &t).is_none()), "without an id, or no name at all");
+    }
+
+    #[test]
+    fn an_account_without_spotify_shows_nobody_elses() {
+        let plays = || heard(logic::Event { account: Some("another".into()), what: What::State(json!({"item": null})) });
+        forget_all(1);
+        *lock(&NONE) = Some(Instant::now());
+        plays();
+        assert!(lock(&PLAYER).is_none());
+        // Another account came on screen: not known yet.
+        forget_all(2);
+        plays();
+        assert!(lock(&PLAYER).is_some());
+        forget_all(0);
     }
 
     #[test]

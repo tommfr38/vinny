@@ -240,7 +240,7 @@ struct Face { user: u64, picture: String }
 
 /// What Vinny knows about a reaction.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Known { place: Place, count: u32, faces: Vec<Face>, server: Option<u64>, writable: bool, /** Listed, but blocked: neither shown nor counted. */ hidden: u32, /** Looked at a second time for this count. */ again: bool }
+struct Known { place: Place, count: u32, faces: Vec<Face>, server: Option<u64>, writable: bool, /** Listed, but blocked: neither shown nor counted. */ hidden: u32, /** Looked at a second time for this count. */ again: bool, /** Its turn to be asked about came while Discord couldn't be. */ missed: bool }
 
 /// Whom a click on a picture is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -500,11 +500,11 @@ unsafe fn read(props: *const u8, message: u64, session: u64) -> Option<(Reaction
 /// What is ready for a reaction; looks after this draw if that may have changed.
 fn ready(reaction: Reaction, count: u32, place: Place) -> Known {
     let (known, look) = STORE.with_borrow_mut(|s| {
-        if s.known.len() > MANY { s.known.clear(); s.people.clear(); }
+        if s.known.len() > MANY { s.known.clear(); s.people.clear(); s.asked.clear(); }
         let new = !s.known.contains_key(&reaction);
         let known = s.known.entry(reaction.clone()).or_insert_with(|| Known { writable: true, ..Known::default() });
         // A forum post is drawn in its card and in its bar, by two views.
-        let look = new || known.count != count || Place { view: place.view, ..known.place } != place;
+        let look = new || std::mem::take(&mut known.missed) || known.count != count || Place { view: place.view, ..known.place } != place;
         if known.count != count { known.again = false; }
         (known.place, known.count) = (place, count);
         let known = known.clone();
@@ -974,7 +974,13 @@ fn next() {
         Then::Nothing => {}
         Then::Wait(d) => next_soon(d),
         Then::Ask(reaction, place) => {
-            if wanted().is_none() || !unsafe { send(&reaction, &place) } { STORE.with_borrow_mut(|s| s.asking = None); }
+            if wanted().is_none() || !unsafe { send(&reaction, &place) } {
+                // Its view is gone, or the plugin is off: asked about when it is drawn again.
+                STORE.with_borrow_mut(|s| {
+                    (s.asking, _) = (None, s.asked.remove(&reaction));
+                    if let Some(k) = s.known.get_mut(&reaction) { k.missed = true; }
+                });
+            }
             next_soon(APART);
         }
     }
@@ -1304,6 +1310,21 @@ mod tests {
         ask(&r);
         ask(&r);
         STORE.with_borrow(|s| assert_eq!((s.queue.len(), s.asked.len()), (1, 1)));
+    }
+
+    #[test]
+    fn a_reaction_whose_turn_was_missed_is_asked_about_when_drawn_again() {
+        let r = reaction(None, "👍");
+        ready(r.clone(), 1, Place::default());
+        STORE.with_borrow_mut(|s| s.look.clear());
+        ask(&r);
+        // The plugin is off here, so nothing is sent.
+        next();
+        STORE.with_borrow(|s| assert!(s.queue.is_empty() && s.asked.is_empty() && s.asking.is_none()));
+        ready(r.clone(), 1, Place::default());
+        STORE.with_borrow(|s| assert_eq!(s.look, [r.clone()]));
+        ready(r.clone(), 1, Place::default());
+        STORE.with_borrow(|s| assert_eq!(s.look.len(), 1, "once"));
     }
 
     #[test]

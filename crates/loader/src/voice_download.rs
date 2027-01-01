@@ -7,6 +7,8 @@
 //! is used only if it is one of Discord's file addresses, else there is no icon.
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -33,26 +35,30 @@ pub fn set(on: bool) {
     if ON.swap(on, Ordering::Relaxed) != on { crate::platform_status::redraw(); }
 }
 
-/// Click tokens: this tag and the address's place in [`URLS`].
+/// Click tokens: this tag and the address's hash, which finds it in [`URLS`].
 const TAG: u64 = 0x564f_4943_0000_0000;
-static URLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static URLS: Mutex<Option<HashMap<u64, String>>> = Mutex::new(None);
 
 pub fn owns(action: u64) -> bool { action >> 32 == TAG >> 32 }
 
 fn token(url: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    url.hash(&mut h);
+    let token = TAG | h.finish() >> 32;
     let mut urls = URLS.lock().unwrap_or_else(|e| e.into_inner());
-    // An old icon's token after the list was emptied opens nothing: it is drawn anew first.
-    if urls.len() >= 1024 { urls.clear(); }
-    let at = urls.iter().position(|u| u == url).unwrap_or_else(|| { urls.push(url.to_string()); urls.len() - 1 });
-    TAG | at as u64
+    let urls = urls.get_or_insert_default();
+    // An icon still on screen from before opens nothing until it is drawn again, never another file.
+    if urls.len() >= 1024 && !urls.contains_key(&token) { urls.clear(); }
+    urls.entry(token).or_insert_with(|| url.to_string());
+    token
 }
+fn url_of(token: u64) -> Option<String> { URLS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(&token).cloned() }
 
 pub fn clicked(token: u64, app: u64) {
     if !matches!(crate::overlay::pressed_with(), crate::overlay::Button::Left { .. }) { return; }
     // SAFETY: the App of the event being handed out: the player under it isn't clicked.
     unsafe { ((app + crate::dearrow::PROPAGATE) as *mut u8).write(0) };
-    let url = URLS.lock().unwrap_or_else(|e| e.into_inner()).get((token & 0xffff_ffff) as usize).cloned();
-    let Some(url) = url else { return };
+    let Some(url) = url_of(token) else { return };
     std::thread::spawn(move || { let _ = std::process::Command::new("/usr/bin/open").arg(url).status(); });
 }
 
@@ -125,6 +131,10 @@ mod tests {
         let (a, b) = (token("https://cdn.discordapp.com/a.ogg"), token("https://cdn.discordapp.com/b.ogg"));
         assert!(owns(a) && a != b && a == token("https://cdn.discordapp.com/a.ogg"));
         assert!(!owns(0x7a11_0001));
+        // The list is emptied on the way: an old icon never opens another file.
+        for i in 0..1100 { token(&format!("https://cdn.discordapp.com/{i}.ogg")); }
+        assert!(url_of(a).is_none_or(|u| u.ends_with("/a.ogg")) && url_of(b).is_none_or(|u| u.ends_with("/b.ogg")));
+        assert!(URLS.lock().unwrap().as_ref().unwrap().len() <= 1024);
     }
 
     #[test]

@@ -353,13 +353,19 @@ fn tokens() -> MutexGuard<'static, HashMap<u64, Option<String>>> {
 
 /// Never on the main thread: the Keychain may ask for a password.
 fn token(account: u64) -> Option<String> {
+    let mut tokens = tokens();
+    // Only now: one that waited may find that the Keychain was just asked and refused.
     if !logged_in(account) { return None; }
-    tokens().entry(account).or_insert_with(|| match load_token(account) {
-        Ok(Some(token)) => Some(token),
-        // Deleted in Keychain Access: logged out.
-        Ok(None) => { remember(&mut state(), account, None); None }
-        Err(code) => { crate::log(&format!("reviewdb: couldn't read the Keychain ({code})")); state().refused.insert(account); None }
-    }).clone()
+    if let Some(known) = tokens.get(&account) { return known.clone(); }
+    let token = match load_token(account) {
+        Ok(token) => token,
+        // Not kept: the Keychain is asked again after the plugin was off and on.
+        Err(code) => { crate::log(&format!("reviewdb: couldn't read the Keychain ({code})")); state().refused.insert(account); return None }
+    };
+    // Deleted in Keychain Access: logged out.
+    if token.is_none() { remember(&mut state(), account, None); }
+    tokens.insert(account, token.clone());
+    token
 }
 
 /// The Keychain item the tokens are in.
@@ -389,7 +395,10 @@ fn load_token(_: u64) -> Result<Option<String>, i32> { Err(0) }
 #[cfg(all(not(target_os = "macos"), not(test)))]
 fn save_token(_: u64, _: &str) -> Result<(), i32> { Err(0) }
 #[cfg(test)]
-fn load_token(account: u64) -> Result<Option<String>, i32> { Ok(tests::KEYCHAIN.lock().unwrap().get(&account).cloned()) }
+fn load_token(account: u64) -> Result<Option<String>, i32> {
+    if tests::LOCKED.load(std::sync::atomic::Ordering::Relaxed) { return Err(-25308); }
+    Ok(tests::KEYCHAIN.lock().unwrap().get(&account).cloned())
+}
 #[cfg(test)]
 fn save_token(account: u64, token: &str) -> Result<(), i32> { tests::KEYCHAIN.lock().unwrap().insert(account, token.into()); Ok(()) }
 
@@ -534,6 +543,8 @@ mod tests {
 
     pub(super) static SERVER: Mutex<Option<String>> = Mutex::new(None);
     pub(super) static KEYCHAIN: Mutex<BTreeMap<u64, String>> = Mutex::new(BTreeMap::new());
+    /// The Keychain refuses to be read.
+    pub(super) static LOCKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     pub(super) static TOASTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
     /// The state is the process's: one test at a time.
     static ONE: Mutex<()> = Mutex::new(());
@@ -664,6 +675,19 @@ mod tests {
         assert!(state().me.is_empty());
         assert!(!logged_in(8) && token(8).is_none());
         assert!(!logged_in(ME) && token(ME).is_none(), "nor is the token used again");
+    }
+
+    #[test]
+    fn a_refusing_keychain_is_asked_again_after_off_and_on() {
+        let _one = fresh(true);
+        LOCKED.store(true, std::sync::atomic::Ordering::Relaxed);
+        let refused = (token(ME), logged_in(ME));
+        LOCKED.store(false, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(refused, (None, false));
+        assert_eq!(token(ME), None, "once a run of the plugin");
+        running(false);
+        follow(Some(SHOWN));
+        assert_eq!((token(ME).as_deref(), logged_in(ME)), (Some("tok"), true));
     }
 
     #[test]

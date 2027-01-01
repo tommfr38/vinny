@@ -86,7 +86,10 @@ fn set(which: &AtomicBool, on: bool) {
 }
 pub fn set_timeouts(on: bool) { set(&TIMEOUTS_ON, on); }
 pub fn set_paused(on: bool) { set(&PAUSED_ON, on); }
-pub fn set_mod_view(on: bool) { set(&MOD_VIEW_ON, on); }
+pub fn set_mod_view(on: bool) {
+    set(&MOD_VIEW_ON, on);
+    if !on { only_here(HashMap::clear); }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -135,10 +138,11 @@ unsafe extern "C-unwind" fn paused(cache: u64, server: *const u64, context: u64)
 /// Discord's image in memory.
 static BASE: AtomicU64 = AtomicU64::new(0);
 thread_local! { static ASKED: Cell<(u64, u64)> = const { Cell::new((0, 0)) }; }
-/// The servers where Mod View is there only because of this plugin; whether you may
-/// read their audit log.
-static ONLY_HERE: Mutex<Option<HashMap<u64, bool>>> = Mutex::new(None);
-fn only_here<R>(with: impl FnOnce(&mut HashMap<u64, bool>) -> R) -> R {
+/// An account (none: not known) and a server.
+type Place = (Option<u64>, u64);
+/// Where Mod View is there only because of this plugin; whether you may read the audit log there.
+static ONLY_HERE: Mutex<Option<HashMap<Place, bool>>> = Mutex::new(None);
+fn only_here<R>(with: impl FnOnce(&mut HashMap<Place, bool>) -> R) -> R {
     with(ONLY_HERE.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(HashMap::new))
 }
 
@@ -151,15 +155,18 @@ extern "C" fn before(_: u64, regs: *const [u64; 9]) {
 
 extern "C" fn after(_: u64, regs: *const [u64; 9]) {
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
-        if !MOD_VIEW_ON.load(Ordering::Relaxed) || !is_view(*(regs as *const u64).sub(1), BASE.load(Ordering::Relaxed)) { return; }
+        if !MOD_VIEW_ON.load(Ordering::Relaxed) { return; }
         let (cache, server) = ASKED.get();
+        let place = (crate::gateway::screen_account(), server);
         let result = regs as *mut u64;
+        // Whoever asks: you may have become a moderator with no menu open.
         if *result & 1 != 0 {
-            only_here(|s| s.remove(&server));
+            only_here(|s| s.remove(&place));
             return;
         }
+        if !is_view(*(regs as *const u64).sub(1), BASE.load(Ordering::Relaxed)) { return; }
         let permissions = f::<unsafe extern "C-unwind" fn(u64, u64) -> u64>(PERMISSIONS)(cache, server);
-        only_here(|s| s.insert(server, permissions & VIEW_AUDIT_LOG != 0));
+        only_here(|s| s.insert(place, permissions & VIEW_AUDIT_LOG != 0));
         *result = 1;
     }));
 }
@@ -185,8 +192,11 @@ static NOTHING: Future = Future { drop: no_drop, size: 0, align: 1, poll: empty_
 static AUDIT_ORIGINAL: AtomicUsize = AtomicUsize::new(0);
 type Audit = unsafe extern "C-unwind" fn(u64, u64, u64) -> Pair;
 
+/// Whether Discord's servers would refuse this account that audit log.
+fn held_back(place: Place) -> bool { only_here(|s| s.get(&place) == Some(&false)) }
+
 unsafe extern "C-unwind" fn audit_log(http: u64, server: u64, query: u64) -> Pair {
-    if catch_unwind(|| only_here(|s| s.get(&server) == Some(&false))).unwrap_or(false) {
+    if catch_unwind(|| held_back((if cfg!(test) { None } else { crate::gateway::screen_account() }, server))).unwrap_or(false) {
         return Pair { first: 1, second: &raw const NOTHING as u64 };
     }
     std::mem::transmute::<usize, Audit>(AUDIT_ORIGINAL.load(Ordering::Relaxed))(http, server, query)
@@ -267,16 +277,20 @@ mod tests {
     fn the_audit_log_is_not_asked_for_without_the_permission() {
         unsafe extern "C-unwind" fn discords(_: u64, _: u64, _: u64) -> Pair { Pair { first: 5, second: 6 } }
         AUDIT_ORIGINAL.store(discords as *const () as usize, Ordering::Relaxed);
-        only_here(|s| { s.insert(11, false); s.insert(12, true); });
+        only_here(|s| { s.insert((None, 11), false); s.insert((None, 12), true); s.insert((Some(1), 13), false); });
         let ask = |server| unsafe { audit_log(0, server, 0) };
         let asked = Pair { first: 5, second: 6 };
-        // 13: Mod View is there without the plugin.
+        // 13: Mod View is there without the plugin in this account, not in the other.
         assert_eq!((ask(12), ask(13)), (asked, asked));
         let held = ask(11);
         assert_eq!(held.second, &raw const NOTHING as u64);
         let table = unsafe { &*(held.second as *const Future) };
         assert_eq!((table.size, size_of::<Log>()), (0, 0xc0));
         assert_eq!(unsafe { (table.poll)(1 as *mut u8, std::ptr::null_mut()) }.0, [EMPTY; 8]);
+        assert!(held_back((Some(1), 13)) && !held_back((Some(2), 13)));
+        // Switched off, every request goes out again.
+        set_mod_view(false);
+        assert_eq!(ask(11), asked);
     }
 
     #[test]

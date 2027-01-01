@@ -62,9 +62,12 @@ thread_local! { static AS_ASKED: std::cell::Cell<bool> = const { std::cell::Cell
 
 /// Runs `f` with its replies started as they ask (QuickReply's own Enabled / Disabled).
 pub(crate) fn as_asked(f: impl FnOnce()) {
+    struct Back;
+    impl Drop for Back { fn drop(&mut self) { AS_ASKED.set(false); } }
+    // Also when `f` panics, which its caller catches.
+    let _back = Back;
     AS_ASKED.set(true);
     f();
-    AS_ASKED.set(false);
 }
 
 /// The plugin starts or stops.
@@ -184,6 +187,12 @@ mod tests {
         assert_eq!(flag_for(&rules, Some((1, vec![7])), 0), 0, "a listed role");
         assert_eq!(flag_for(&rules, Some((1, vec![])), 0), 1);
         assert_eq!(flag_for(&rules, None, 0), 1, "unknown: not listed");
+    }
+
+    #[test]
+    fn a_reply_that_panics_doesnt_switch_the_plugin_off() {
+        assert!(catch_unwind(|| as_asked(|| panic!("a test"))).is_err());
+        assert!(!AS_ASKED.get());
     }
 
     #[test]
