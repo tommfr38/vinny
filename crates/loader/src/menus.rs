@@ -755,8 +755,9 @@ unsafe fn line(f: &Fns, l: &Line) -> Option<Item> { unsafe {
             Some(item)
         }
         Line::Check(label, on, act) => {
-            let mut item = act_item(f, || string(label.as_ptr(), label.len()), act.clone())?;
-            // The entry anew, as one that has a box; its label is made again for it.
+            let mut item = act_item(f, || static_label(""), act.clone())?;
+            // The entry anew, as one that has a box. The one it replaces is never dropped,
+            // so its label owns nothing.
             let entry_new: EntryNew = std::mem::transmute(f.entry_new as usize);
             let entry = entry_new(&string(label.as_ptr(), label.len()), 1, u32::from(*on));
             item.0[4..4 + ENTRY / 8].copy_from_slice(&entry.0);

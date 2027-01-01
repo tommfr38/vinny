@@ -1218,8 +1218,7 @@ fn install_hooks() {
 }
 
 extern "C" fn on_load() {
-    // Never let a panic cross into Discord (release builds abort on panic, so this
-    // only helps in debug; the code above avoids panicking paths).
+    // Never let a panic cross into Discord: here it would end it.
     let _ = std::panic::catch_unwind(start);
 }
 

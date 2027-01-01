@@ -258,7 +258,11 @@ fn arguments(rest: &str, params: &[&str]) -> Value {
         let label = format!("{p}:");
         rest.match_indices(&label).find(|(i, _)| rest[..*i].chars().next_back().is_none_or(char::is_whitespace)).map(|(i, _)| (i, *p))
     }).collect();
-    labels.sort_unstable();
+    // One label can be part of another ("a b:" and "b:"), and a tag can have an argument called
+    // "ephemeral" beside Vinny's own: where two meet, the longer counts, once.
+    labels.sort_unstable_by_key(|(at, name)| (*at, std::cmp::Reverse(name.len())));
+    let mut free = 0;
+    labels.retain(|(at, name)| { let fits = *at >= free; if fits { free = at + name.len() + 1; } fits });
     let mut args = json!({});
     for (n, (at, name)) in labels.iter().enumerate() {
         let end = labels.get(n + 1).map_or(rest.len(), |next| next.0);
@@ -478,6 +482,9 @@ mod tests {
         assert_eq!(arguments("greet hello there", &two), json!({"name": "greet", "message": "hello there"}));
         assert_eq!(arguments("name: a b message: c: d ephemeral: true", &two), json!({"name": "a b", "message": "c: d", "ephemeral": "true"}));
         assert_eq!(arguments("hi message: yo", &two), json!({"name": "hi", "message": "yo"}));
+        assert_eq!(arguments("ephemeral: true", &["ephemeral", "ephemeral"]), json!({"ephemeral": "true"}));
+        assert_eq!(arguments("a b: 1", &["b", "a b"]), json!({"a b": "1"}));
+        assert_eq!(arguments("a:b: 1", &["a", "a:b"]), json!({"a:b": "1"}));
         assert_eq!(parse("zzshared"), None);
         for h in [9001, 9002, 9003] { remove(h); }
         assert_eq!(parse("zzshare"), None);

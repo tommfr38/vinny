@@ -2,12 +2,11 @@
 //! hooks: no Sunbird, no WebAssembly. One thread ("vinny") owns the runtime;
 //! hooks hand it work through a channel.
 //!
-//! What runs on Vinny's own hooks so far: gateway events (`gateway.apply`).
-//! Host calls for anything else (decorations, menus, commands, request hooks...)
-//! fail with "not on Vinny's own hooks yet", so those plugins report that and
-//! stay off, and effects that need Discord's UI are logged and skipped.
+//! Host calls no hook of Vinny's can do fail with "not on Vinny's own hooks yet":
+//! those plugins report that and stay off. Effects it can't do are logged and skipped.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -413,7 +412,7 @@ type Texts = BTreeMap<(&'static str, &'static str), String>;
 fn texts() -> std::sync::MutexGuard<'static, Texts> { TEXTS.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// Settings changed here that aren't on disk yet, once for each change on its way: what is on
-/// disk doesn't count for them.
+/// disk doesn't count for them. (plugin, "") is the plugin's own switch.
 static UNSAVED: Mutex<Vec<(&'static str, &'static str)>> = Mutex::new(Vec::new());
 
 fn unsaved() -> std::sync::MutexGuard<'static, Vec<(&'static str, &'static str)>> { UNSAVED.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -602,6 +601,7 @@ pub fn toggle_plugin(index: usize) -> Option<(&'static str, bool)> {
         let mut rows = shown();
         let row = rows.get_mut(index).filter(|r| r.works)?;
         row.enabled = !row.enabled;
+        unsaved().push((row.name, ""));
         if LIVE.contains(&row.name) { row.applied = row.enabled; }
         (row.name, row.enabled)
     };
@@ -706,15 +706,16 @@ type Held = BTreeSet<(&'static str, &'static str)>;
 fn refresh(rows: &mut [PluginRow], texts: &mut Texts, saved: &mut Value, held: &Held, unsaved: &[(&'static str, &'static str)]) {
     let defaults = DEFAULTS.lock().unwrap_or_else(|e| e.into_inner());
     for row in rows {
-        if let Some(on) = saved["enabled"][row.name].as_bool() { row.enabled = on; }
+        let on_its_way = unsaved.contains(&(row.name, ""));
+        if let Some(on) = saved["enabled"][row.name].as_bool() && !on_its_way { row.enabled = on; }
         if held.contains(&(row.name, "")) {
             saved["enabled"][row.name] = row.applied.into();
-        } else {
+        } else if !on_its_way {
             row.applied = row.enabled;
         }
         for s in &mut row.settings {
+            if unsaved.contains(&(row.name, s.key)) { continue; }
             if s.kind.holds_text() {
-                if unsaved.contains(&(row.name, s.key)) { continue; }
                 // A list of rules saved as nothing leaves what the page shows: an older Vinny's
                 // lines are read (and turned into JSON) when the settings are loaded, not here.
                 // Anything else not on disk is its default (`vinny reset`), as the plugin has it.
@@ -996,7 +997,8 @@ impl Host for NativeHost {
     fn log(&self, level: Level, text: &str) {
         // Plugin messages can name people (friends, servers), which no pattern
         // can reliably spot: they go to stderr only, never the log file.
-        if !self.quiet { eprintln!("[vinny] [{level:?}] {}", crate::scrub::scrub(text)); }
+        // Not eprintln!: that panics when stderr can't be written, and would end this thread.
+        if !self.quiet { let _ = writeln!(std::io::stderr(), "[vinny] [{level:?}] {}", crate::scrub::scrub(text)); }
     }
     fn now_ms(&self) -> u64 { SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }
     fn subscribe(&mut self, tag: u32, event: &str) -> Result<Handle, String> {
@@ -1200,7 +1202,7 @@ impl Host for NativeHost {
         Ok(h)
     }
     fn rewrite(&mut self, tag: u32, event: &str) -> Result<Handle, String> {
-        // Changed when Discord starts parsing a batch (`gateway.prepare`). The hook is
+        // Changed when Discord starts parsing a batch (`gateway::parse`). The hook is
         // installed after the plugins start; where it's refused the log says so.
         if !cfg!(all(target_os = "macos", target_arch = "aarch64")) { return Err(NOT_YET.into()); }
         let h = self.grant();
@@ -1472,7 +1474,7 @@ impl Vinny {
                 }
                 Effect::Toast(t) => crate::notifications::plugin("Vinny".into(), Some(t), Some(Duration::from_secs(3))),
                 Effect::Copy(t) => copy(&t),
-                Effect::OpenUrl(u) if u.starts_with("https://") || u.starts_with("http://") => { let _ = std::process::Command::new("/usr/bin/open").arg(&u).spawn(); }
+                Effect::OpenUrl(u) if u.starts_with("https://") || u.starts_with("http://") => crate::settings_page::open_outside(u.as_ref()),
                 Effect::Fetch { .. } | Effect::Post { .. } => {
                     let (by, url, sends, then) = match e {
                         Effect::Fetch { url, then } => ("", url, None, then),
@@ -1612,6 +1614,8 @@ impl Vinny {
 
     /// What running plugins make of outgoing text.
     pub fn outgoing(&self, kind: Outgoing, text: &str, place: Place, emoji: Option<&EmojiFacts>, sticker: Option<&StickerFacts>, again: &Again) -> Verdict {
+        // Said about an earlier message whose answer came too late, it isn't about this one.
+        crate::my_plugins::stopped_it();
         let offset_min = |at_ms: u64| crate::rpc::local_offset_s((at_ms / 1000) as i64).map(|s| (s / 60) as i32);
         let clock = Clock { now_ms: self.host.now_ms(), offset_min: &offset_min, place, emoji, sticker, confirmed: again.confirmed, answer: again.answer.as_ref(), cant_wait: again.cant_wait };
         self.rt.outgoing(kind, &self.host.tags_for_outgoing(kind), text, &clock)
@@ -1686,6 +1690,7 @@ impl Vinny {
                     self.rt.set_enabled(&mut self.host, name, on);
                     self.held.remove(&(name, ""));
                     let wrote = write_enabled(&self.store_path, name, on);
+                    written(name, [""].into_iter());
                     self.saved(wrote);
                 }
                 Ok(Work::Reset(name, values, live)) => {
@@ -1700,6 +1705,7 @@ impl Vinny {
                 Ok(Work::SetEnabled(name, on)) => {
                     self.held.insert((name, ""));
                     let wrote = write_enabled(&self.store_path, name, on);
+                    written(name, [""].into_iter());
                     self.saved(wrote);
                 }
                 Err(RecvTimeoutError::Timeout) => {}
@@ -1905,7 +1911,7 @@ pub fn start(store_path: PathBuf) -> std::sync::mpsc::Receiver<()> {
     answer
 }
 
-/// The signed-in user's ID from READY (whole payload or just "d"). Once a session.
+/// An effect's name, for the log: never what is in it.
 fn effect_name(e: &Effect) -> &'static str {
     match e {
         Effect::Copy(_) => "Copy", Effect::Toast(_) => "Toast", Effect::InsertComposer(_) => "InsertComposer", Effect::OpenUrl(_) => "OpenUrl",
@@ -1917,7 +1923,6 @@ fn effect_name(e: &Effect) -> &'static str {
 }
 
 fn copy(text: &str) {
-    use std::io::Write;
     // Without a locale, as in an app opened from the Dock, pbcopy reads the text as Mac Roman.
     if let Ok(mut c) = std::process::Command::new("/usr/bin/pbcopy").env("LC_CTYPE", "UTF-8").stdin(std::process::Stdio::piped()).spawn() {
         if let Some(mut i) = c.stdin.take() { let _ = i.write_all(text.as_bytes()); }
@@ -2594,6 +2599,20 @@ mod tests {
         assert_eq!(saved["options"]["RelationshipNotifier"]["friends"], true, "held back from the runtime");
         assert_eq!(rows[at].settings[friends].value, Some(false));
         assert!(restart_needed(&rows));
+    }
+
+    /// Something else was written before these two clicks were.
+    #[test]
+    fn a_switch_on_its_way_to_the_disk_keeps_what_it_shows() {
+        let mut rows = describe(&Runtime::new(vinny::plugins::all()));
+        let at = rows.iter().position(|r| r.name == "RelationshipNotifier").unwrap();
+        let friends = rows[at].settings.iter().position(|s| s.key == "friends").unwrap();
+        (rows[at].enabled, rows[at].applied, rows[at].settings[friends].value) = (true, false, Some(false));
+        let old = || serde_json::json!({"enabled": {"RelationshipNotifier": false}, "options": {"RelationshipNotifier": {"friends": true}}});
+        refresh(&mut rows, &mut Texts::new(), &mut old(), &BTreeSet::new(), &[("RelationshipNotifier", ""), ("RelationshipNotifier", "friends")]);
+        assert_eq!((rows[at].enabled, rows[at].applied, rows[at].settings[friends].value), (true, false, Some(false)));
+        refresh(&mut rows, &mut Texts::new(), &mut old(), &BTreeSet::new(), &[]);
+        assert_eq!((rows[at].enabled, rows[at].settings[friends].value), (false, Some(true)));
     }
 
     fn row(name: &'static str, settings: Vec<(&'static str, Kind, Option<bool>, bool)>) -> PluginRow {

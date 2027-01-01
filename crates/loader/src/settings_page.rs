@@ -10,8 +10,8 @@
 //!    while Vinny's page is open (see `sidebar_scroll`).
 //! 2. The small function wrapping the section renderer is hooked: while a Vinny
 //!    row is selected, the element it returns is swapped for Vinny's, built from
-//!    Discord's own UI pieces (see `ui`). So far: the Plugins page, laid out
-//!    like Vencord's; the other pages are a line of text and a test button.
+//!    Discord's own UI pieces (see `ui`). The Plugins page is laid
+//!    out like Vencord's.
 //! 3. Popups are drawn over the whole settings screen: while one is open, the
 //!    function drawing that screen is wrapped (see `layer`).
 //!
@@ -230,10 +230,10 @@ fn search() -> Option<ui::Entity> {
     *SEARCH.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Makes the search field's state, from a click (event, window, app).
 /// The window the settings screen last drew in (from `layer`).
 static SETTINGS_WINDOW: AtomicU64 = AtomicU64::new(0);
 
+/// Makes the search field's state, from a click (event, window, app).
 /// Which of the click's arguments are the window and the app differs between
 /// Discord builds (stable: the app is second). Both must be there, matched
 /// against what Vinny saw elsewhere, or no text field is made.
@@ -616,7 +616,7 @@ fn open_in_finder(name: &str) {
 }
 
 /// Opens a file, folder or web page.
-fn open_outside(what: &std::ffi::OsStr) {
+pub(crate) fn open_outside(what: &std::ffi::OsStr) {
     // Without Vinny's library, which the new process has no use for.
     match std::process::Command::new("/usr/bin/open").arg(what).env_remove("DYLD_INSERT_LIBRARIES").spawn() {
         // Waited for elsewhere, so no finished process is left behind.
@@ -853,7 +853,9 @@ fn themes_action(action: u64) -> bool {
     let saved = picker.saved();
     drop(guard);
     if let Some(path) = crate::theme::saved_path() {
-        if let Err(e) = std::fs::write(&path, serde_json::to_string_pretty(&saved).unwrap_or_default()) {
+        // Written beside it first: on a full disk the colours saved before stay.
+        let new = path.with_extension("new");
+        if let Err(e) = std::fs::write(&new, serde_json::to_string_pretty(&saved).unwrap_or_default()).and_then(|()| std::fs::rename(&new, &path)) {
             crate::log(&format!("colours: couldn't save: {e}"));
         }
     }
@@ -1060,7 +1062,7 @@ fn patch_action(action: u64) -> bool {
         PATCH_TABLES => {
             if let Some(d) = crate::data_dir().map(|d| d.join("builds")) {
                 let _ = std::fs::create_dir_all(&d);
-                let _ = std::process::Command::new("/usr/bin/open").arg(d).spawn();
+                open_outside(d.as_os_str());
             }
         }
         _ => return false,
@@ -1204,7 +1206,7 @@ fn backup_action(action: u64) -> bool {
         BACKUP_RESTORE => backup::restore(),
         BACKUP_UNDO => backup::undo(),
         BACKUP_FOLDER => {
-            if let Some(d) = crate::data_dir() { let _ = std::process::Command::new("/usr/bin/open").arg(d.join("backups")).spawn(); }
+            if let Some(d) = crate::data_dir() { open_outside(d.join("backups").as_os_str()); }
         }
         _ => return false,
     }
@@ -2147,7 +2149,7 @@ fn setting_action(action: u64, args: [u64; 3]) -> bool {
             ("VcNarrator", key) => crate::narrator::play(key),
             ("MessageLinkEmbeds", _) => crate::message_link_embeds::clear(),
             ("IgnoreActivities", _) => crate::ignore_activities::import(),
-            ("MusicRichPresence", _) => { let _ = std::process::Command::new("/usr/bin/open").arg(vinny::plugins::music_rich_presence::CREATE_KEY_URL).spawn(); }
+            ("MusicRichPresence", _) => open_outside(vinny::plugins::music_rich_presence::CREATE_KEY_URL.as_ref()),
             ("ReviewDB", key) => match click_context(args) {
                 Some((app, window)) => crate::review_dialog::settings_pressed(key, window, app),
                 None => crate::log("settings: ReviewDB's button did nothing (the window isn't known)"),
