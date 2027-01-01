@@ -2,7 +2,8 @@
 //!
 //!   cargo xtask test      core/plugin tests, hook engine tests, native core check
 //!   cargo xtask install   build the loader and the `vinny` launcher into ~/Library/Application Support/Vinny
-//!   cargo xtask installer build "Vinny Installer.app" and its zip into dist/
+//!   cargo xtask installer build "Vinny Installer.app" and its zip into dist/;
+//!                         --notarize also has Apple check it, so other Macs open it
 //!   cargo xtask icons     icons/*.png → transparent versions in icons/out and crates/vinny/assets
 
 use std::path::PathBuf;
@@ -15,11 +16,11 @@ fn main() -> ExitCode {
     let result = match task.as_str() {
         "test" => test(),
         "install" => install(),
-        "installer" => installer().map(|_| ()),
+        "installer" => installer(env::args().any(|a| a == "--notarize")).map(|_| ()),
         "icons" => icons(),
         "keygen" => keygen(),
         "release" => release(env::args().any(|a| a == "--dry-run")),
-        _ => Err("usage: cargo xtask <test|install|installer|icons|keygen|release [--dry-run]>".into()),
+        _ => Err("usage: cargo xtask <test|install|installer [--notarize]|icons|keygen|release [--dry-run]>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -205,8 +206,49 @@ fn app_icon(to: &std::path::Path) -> Result<(), String> {
     fs::remove_dir_all(&set).map_err(|e| e.to_string())
 }
 
+/// Vinny's own login for Apple's notary service, kept in the keychain.
+const NOTARY: &str = "vinny-notary";
+
+/// The Developer ID certificate in the keychain.
+fn developer_id() -> Option<String> {
+    let out = Command::new("/usr/bin/security").args(["find-identity", "-v", "-p", "codesigning"]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().find(|l| l.contains("\"Developer ID Application:"))
+        .and_then(|l| l.split_whitespace().nth(1).map(str::to_owned))
+}
+
+/// Signs `path` as `id`: with the Developer ID as Apple's notary wants it, or ad hoc without one.
+fn sign(path: &std::path::Path, id: &str) -> Result<(), String> {
+    let mut cmd = Command::new("/usr/bin/codesign");
+    cmd.args(["--force", "--identifier", id]);
+    match developer_id() {
+        Some(identity) => cmd.args(["--options", "runtime", "--timestamp", "--sign", &identity]),
+        None => cmd.args(["--sign", "-"]),
+    };
+    cmd.arg(path);
+    run(cmd)
+}
+
+fn zip_app(app: &std::path::Path, zip: &std::path::Path) -> Result<(), String> {
+    let mut cmd = Command::new("/usr/bin/ditto");
+    cmd.args(["-c", "-k", "--keepParent"]).arg(app).arg(zip);
+    run(cmd)
+}
+
+/// Has Apple check the app, and attaches its answer so that it opens without internet too.
+fn notarize(app: &std::path::Path, zip: &std::path::Path) -> Result<(), String> {
+    if developer_id().is_none() { return Err("notarizing needs a Developer ID Application certificate in the keychain".into()); }
+    let mut cmd = Command::new("/usr/bin/xcrun");
+    cmd.args(["notarytool", "submit", "--wait", "--keychain-profile", NOTARY]).arg(zip);
+    run(cmd).map_err(|e| format!("{e}\nVinny's notary login is made once with: xcrun notarytool store-credentials {NOTARY}"))?;
+    // A refused app has no ticket, so this fails for it.
+    let mut cmd = Command::new("/usr/bin/xcrun");
+    cmd.args(["stapler", "staple"]).arg(app);
+    run(cmd).map_err(|e| format!("{e}\nApple refused it if the status above isn't Accepted; see `xcrun notarytool log <id> --keychain-profile {NOTARY}`"))?;
+    zip_app(app, zip)
+}
+
 /// Builds `dist/Vinny Installer.app`, with Vinny's files in it, and the zip people download.
-fn installer() -> Result<PathBuf, String> {
+fn installer(notarized: bool) -> Result<PathBuf, String> {
     let mut cmd = cargo();
     cmd.args(["build", "--release", "--package", "vinny-loader", "--package", "vinny-launcher", "--package", "vinny-installer"]);
     run(cmd)?;
@@ -225,14 +267,13 @@ fn installer() -> Result<PathBuf, String> {
         ("CFBundleVersion", env!("CARGO_PKG_VERSION")), ("LSMinimumSystemVersion", "13.0"),
     ].iter().map(|(k, v)| format!("<key>{k}</key><string>{v}</string>\n")).collect();
     fs::write(app.join("Contents/Info.plist"), format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n{entries}<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n")).map_err(|e| e.to_string())?;
-    // shortcut: signed ad hoc, so macOS makes people allow it by hand; sign with a Developer ID and notarize before the public release.
-    let mut cmd = Command::new("/usr/bin/codesign");
-    cmd.args(["--force", "--sign", "-"]).arg(&app);
-    run(cmd)?;
+    // From the inside out: the app's signature covers the files in it.
+    sign(&resources.join("libvinny_loader.dylib"), "com.tommfr38.vinny.loader")?;
+    sign(&resources.join("vinny"), "com.tommfr38.vinny.command")?;
+    sign(&app, "com.tommfr38.vinny.installer")?;
     let zip = dist.join("Vinny-Installer.zip");
-    let mut cmd = Command::new("/usr/bin/ditto");
-    cmd.args(["-c", "-k", "--keepParent"]).arg(&app).arg(&zip);
-    run(cmd)?;
+    zip_app(&app, &zip)?;
+    if notarized { notarize(&app, &zip)?; }
     println!("made {}\nmade {}", app.display(), zip.display());
     Ok(zip)
 }
@@ -303,7 +344,7 @@ fn release(dry_run: bool) -> Result<(), String> {
     })).map_err(|e| e.to_string())?;
     fs::write(dist.join("vinny-release.json"), &manifest).map_err(|e| e.to_string())?;
     fs::write(dist.join("vinny-release.json.sig"), hex(&key.sign(&manifest).to_bytes())).map_err(|e| e.to_string())?;
-    fs::rename(installer()?, dist.join("Vinny-Installer.zip")).map_err(|e| e.to_string())?;
+    fs::rename(installer(!dry_run)?, dist.join("Vinny-Installer.zip")).map_err(|e| e.to_string())?;
     println!("release v{version} in {}", dist.display());
     if dry_run { return Ok(()); }
     let mut gh = Command::new("gh");

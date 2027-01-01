@@ -13,5 +13,7 @@ macOS refuses other apps that folder ("Operation not permitted", without asking)
 - On the real Discord, by the owner: choosing the folder, uninstall and install. The patched app is the same as before, down to its signature.
 - Not checked: a Mac that downloaded the zip, and Full Disk Access.
 
-## Before the public release
-The app is signed ad hoc, so macOS blocks a downloaded copy until its user allows it under Privacy & Security. Only a Developer ID with Apple's notarization prevents that; the signature then shows the owner's real name.
+## Signing
+`cargo xtask installer` signs with the Developer ID in the keychain (ad hoc without one), and `--notarize` has Apple check the app and attaches the answer. `cargo xtask release` always does. Vinny has its own app ids (`com.tommfr38.vinny.installer`, `.command`, `.loader`) and its own notary login, `vinny-notary`; nothing of the owner's other apps is used. The certificate itself belongs to the developer, not to an app, so Apple withdrawing it would hit all of the owner's apps.
+
+The login is made once, by the owner: `xcrun notarytool store-credentials vinny-notary`.
