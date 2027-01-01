@@ -137,3 +137,6 @@ It keeps Discord signed in across patches ([[Research/Official Phoenix]]). Its k
 
 ## D40: Backups leave out My Plugins (2027-01-01)
 Somebody else's backup would bring code along without the warning. The backup page says so.
+
+## D41: macOS counts as done (owner, 2027-01-01)
+The tests still missing don't hold up the next step: a call with somebody else, the camera, a real screen share, another Mac, and an update from a GitHub release. None of them has been run, so a bug there would be new. Next is Linux ([[Roadmap]]).

@@ -8,15 +8,15 @@
 
 ## Order until the release (owner, 2026-12-28)
 - [x] 1. The 15 most important of the plugins left (done 2026-12-29)
-- [ ] 2. **Now:** load into the official Discord Phoenix instead of an app of its own ([[Research/Official Phoenix]])
+- [x] 2. Done for macOS (owner, 2027-01-01, [[Decisions]] D41): load into the official Discord Phoenix instead of an app of its own ([[Research/Official Phoenix]])
   - [x] `vinny patch` / `vinny unpatch`, started by Discord's own launcher, kept through Discord's updates (2027-01-01)
   - [x] Seen signed in: plugins, voice joining, microphone, restart button (2027-01-01)
-  - [ ] A call with somebody else, camera, a real screen share
-  - [ ] The keychain prompt for Electron's key: does Phoenix need it, and can it be avoided for other users
+  - Not tested, and not needed to go on (owner): a call with somebody else, camera, a real screen share, another Mac, an update from a GitHub release
+  - Still unknown, doesn't hold up the next step: the keychain prompt for Electron's key: does Phoenix need it, and can it be avoided for other users
   - [x] `vinny --own-app`, the Sunbird start and the build switcher taken out (2027-01-01)
   - [x] A signature that stays the same on machines without a Developer ID: a certificate of its own (2027-01-01, real sign-in not tried)
 - [x] 3. Mods by anybody (added 2026-12-29, built 2027-01-01): WebAssembly files added on the My Plugins page, with a guide for makers ([[Research/My Plugins]])
-- [ ] 4. Everything on Linux
+- [ ] 4. **Next:** everything on Linux
 - [ ] 5. Everything on Windows
 - [ ] 6. Release
 
