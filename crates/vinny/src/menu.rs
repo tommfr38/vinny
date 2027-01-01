@@ -321,11 +321,11 @@ impl Menu {
         vec![
             View::Wordmark,
             text(format!("Vinny {}", crate::VERSION), TextStyle::Heading),
-            text("A client mod for Discord Phoenix, written in Rust. Runs on Sunbird.", TextStyle::Body),
+            text("A client mod for Discord Phoenix, written in Rust.", TextStyle::Body),
             text(format!("{total} plugins built in. {ported} are ports of Vencord's {VENCORD_PLUGIN_COUNT} plugins."), TextStyle::Muted),
             View::Divider,
             text("Credits", TextStyle::Label),
-            text("Inspired by Vencord, by Vendicated and contributors. Runs on Sunbird.", TextStyle::Muted),
+            text("Inspired by Vencord, by Vendicated and contributors.", TextStyle::Muted),
             text("Client mods break Discord's Terms of Service. Use at your own risk.", TextStyle::Muted),
         ]
     }

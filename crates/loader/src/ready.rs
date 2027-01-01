@@ -30,7 +30,7 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
@@ -238,6 +238,13 @@ fn name_friends(ready: &mut Value) {
     }
 }
 
+/// A reduced READY with its number. A plugin that starts again gets the same READY again, which
+/// it can tell from a new one by that.
+fn numbered(reduced: &str) -> String {
+    static READIES: AtomicU64 = AtomicU64::new(1);
+    format!("{{\"vinny_ready\":{},{}", READIES.fetch_add(1, Ordering::Relaxed), &reduced[1..])
+}
+
 /// Whether this is the build whose READY Vinny has followed.
 static ARMED: AtomicBool = AtomicBool::new(false);
 
@@ -250,7 +257,7 @@ fn settle_if(armed: bool, events: Vec<(String, String)>) -> Vec<(String, String)
         if !is_ready(&name) { return Some((name, json)); }
         if !armed { return None; }
         match std::panic::catch_unwind(|| reduce(&name, &json)).unwrap_or(Err("Vinny panicked")) {
-            Ok((reduced, line)) => { crate::log(&format!("ready: {line}")); Some((name, reduced)) }
+            Ok((reduced, line)) => { crate::log(&format!("ready: {line}")); let text = if name == "READY" { numbered(&reduced) } else { reduced }; Some((name, text)) }
             Err(why) => { crate::log(&format!("ready: plugins don't get this {name} ({} bytes): {why}", json.len())); None }
         }
     }).collect()
@@ -291,6 +298,17 @@ mod tests {
 
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn each_ready_has_a_number_of_its_own() {
+        let number = || {
+            let out = settle_if(true, vec![("READY".into(), r#"{"user":{"id":"1"},"guilds":[]}"#.into())]);
+            let v: Value = serde_json::from_str(&out[0].1).unwrap();
+            assert_eq!(v["user"]["id"], "1");
+            v["vinny_ready"].as_u64().unwrap()
+        };
+        assert_ne!(number(), number());
+    }
 
     /// Every made-up secret and every field that must not come out holds this.
     const SECRET: &str = "S3CRET";

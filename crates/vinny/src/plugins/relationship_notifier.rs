@@ -142,9 +142,9 @@ impl Say {
 #[derive(Default)]
 pub struct RelationshipNotifier {
     state: RefCell<State>,
-    /// The session of each account's last READY. Kept when the plugin stops: the loader gives a
+    /// The number of each account's last READY. Kept when the plugin stops: the loader gives a
     /// restarted plugin the same READY again, which by then is older than what is saved.
-    sessions: RefCell<HashMap<u64, String>>,
+    readies: RefCell<HashMap<u64, u64>>,
 }
 
 impl RelationshipNotifier {
@@ -248,7 +248,7 @@ impl Plugin for RelationshipNotifier {
         let yours = d.get("vinny_yours").and_then(Value::as_bool) == Some(true);
         match event {
             "READY" => {
-                let again = me.zip(s(d, "session_id")).is_some_and(|(me, now)| self.sessions.borrow_mut().insert(me, now.into()).as_deref() == Some(now));
+                let again = me.zip(d["vinny_ready"].as_u64()).is_some_and(|(me, now)| self.readies.borrow_mut().insert(me, now) == Some(now));
                 Self::ready(st, d, me, again, cfg)
             }
             "VINNY_SERVER_NAMES" => {
@@ -412,7 +412,7 @@ mod tests {
             said(&fx)
         };
         let mut first = ready();
-        first["session_id"] = "a".into();
+        first["vinny_ready"] = 1.into();
         rt.set_enabled(&mut host, "RelationshipNotifier", true);
         go(&rt, &mut host, "READY", first.clone());
         // A friend made, and one lost, since Discord connected.
@@ -421,9 +421,9 @@ mod tests {
         rt.set_option(&mut host, "RelationshipNotifier", "duration", json!("10"));
         assert_eq!(go(&rt, &mut host, "READY", first.clone()), [""; 0], "dee is still a friend");
         assert_eq!(go(&rt, &mut host, "RELATIONSHIP_REMOVE", json!({"id": "50", "type": 1})), ["dee removed you as a friend."]);
-        // A new session is compared as ever, and amy isn't there again because of the old READY.
+        // A new READY is compared as ever, and amy isn't there again because of the old READY.
         let mut second = first;
-        second["session_id"] = "b".into();
+        second["vinny_ready"] = 2.into();
         second["relationships"] = json!([]);
         assert_eq!(go(&rt, &mut host, "READY", second), ["Friend request from bo has been revoked."]);
     }
