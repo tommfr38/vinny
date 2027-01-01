@@ -47,7 +47,8 @@ No more plugin batches before that. After the release the owner updates Vinny wi
 - [ ] Built-in Vinny themes
 - [x] Updater (signed GitHub releases, ed25519; can also rebuild from source)
 - [x] Installer in the website's style ([[Research/Installer]]), signed and notarized
-- [ ] Website + docs for plugin authors
+- [x] Docs for plugin authors: the Vinny Plugin Guide
+- [ ] Website: the prototype is up to date, its download needs the first release
 - [x] Branding: owner's logos, background removed, embedded in the menu and settings button
 
 ## Phase 3: Independence (done another way: D12–D14, D18)

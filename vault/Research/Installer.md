@@ -14,6 +14,9 @@ macOS refuses other apps that folder ("Operation not permitted", without asking)
 - Notarized; Gatekeeper accepts a copy marked as downloaded.
 - Not checked: another Mac, and Full Disk Access.
 
+## The website
+The prototype's install page offers the installer and keeps the source build under it. Its button goes to `releases/latest/download/Vinny-Installer.zip` on GitHub, which works from the first release on: until then it finds nothing.
+
 ## Signing
 `cargo xtask installer` signs with the Developer ID in the keychain (ad hoc without one), and `--notarize` has Apple check the app and attaches the answer. `cargo xtask release` always does. Vinny has its own app ids (`com.tommfr38.vinny.installer`, `.command`, `.loader`) and its own notary login, `vinny-notary`; nothing of the owner's other apps is used. The certificate itself belongs to the developer, not to an app, so Apple withdrawing it would hit all of the owner's apps.
 
