@@ -400,7 +400,7 @@ fn hand(name: &'static str, account: Option<u64>, data: &Value) -> Result<(), St
             VINNYS_OWN.with(|o| o.set(true));
             while let Ok(job) = rx.recv() {
                 if let Err(e) = std::panic::catch_unwind(|| run(job)) {
-                    let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+                    let why = crate::panic_text(&*e);
                     crate::log(&format!("inject panicked: {}", why.chars().take(160).collect::<String>()));
                 }
             }

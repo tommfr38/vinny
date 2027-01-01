@@ -3,6 +3,7 @@
 //! A backup holds `storage.json` (plugins and their settings), `theme.json`
 //! (the colour picker), `updater.json` and every theme in `themes/`. Restoring
 //! first saves what's there now to `backups/`, so a restore can be undone.
+//! Plugins you added yourself aren't in it: a backup someone sends you must not bring code along.
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -14,8 +15,8 @@ const FILES: [&str; 3] = ["storage.json", "theme.json", "updater.json"];
 /// What a backup file says it is.
 const KIND: &str = "vinny-backup";
 const FORMAT: u64 = 1;
-/// A backup bigger than this is refused (themes are small).
-const MAX_BYTES: u64 = 16 * 1024 * 1024;
+/// A file bigger than this is refused. Themes with pictures in them can be large.
+const MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum State {

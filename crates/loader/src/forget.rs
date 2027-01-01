@@ -180,7 +180,7 @@ pub fn request(account: Option<u64>, channel: u64, message: u64) -> bool {
                 std::thread::sleep(std::time::Duration::from_millis(20));
                 all.extend(rx.try_iter());
                 if let Err(e) = std::panic::catch_unwind(|| forget(&all)) {
-                    let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+                    let why = crate::panic_text(&*e);
                     crate::log(&format!("forget panicked: {}", why.chars().take(160).collect::<String>()));
                 }
             }

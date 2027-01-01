@@ -1227,7 +1227,7 @@ unsafe fn backup_page() -> Element {
     let mut intro = card(OUTLINE);
     title_sized(&mut intro, "Backup & Restore", 16.0);
     ui::add_text(&mut intro, "Save Vinny's settings to a file, or bring them back from one.");
-    note(&mut intro, "A backup holds which plugins are on and their settings, your theme colours, your themes and the updater's settings. Keys you gave a plugin (Translate's DeepL key or Kagi session) are in it too: don't share it.");
+    note(&mut intro, "A backup holds which plugins are on and their settings, your theme colours, your themes and the updater's settings. Keys you gave a plugin (Translate's DeepL key or Kagi session) are in it too: don't share it. Plugins under My Plugins aren't in it: add their files again.");
     let mut warn = card(RED);
     ui::style(&mut warn).background(RED_DARK);
     ui::add_text(&mut warn, "Restoring replaces those settings with the backup's. Vinny saves the current ones first, so you can undo it.");

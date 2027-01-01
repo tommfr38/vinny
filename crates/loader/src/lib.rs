@@ -255,6 +255,21 @@ pub fn log(line: &str) {
     }
 }
 
+/// What a panic said, for the log: only up to its first quote. Rust quotes the text it was
+/// working on there, which can be someone's message.
+pub(crate) fn panic_text(e: &(dyn std::any::Any + Send)) -> String {
+    let said = e.downcast_ref::<&str>().copied().or_else(|| e.downcast_ref::<String>().map(String::as_str)).unwrap_or_default();
+    said.split(['`', '\'', '"']).next().unwrap_or_default().trim_end().to_string()
+}
+
+#[test]
+fn a_panic_never_logs_the_text_it_was_about() {
+    let text = String::from("\u{e9} my secret");
+    let e = std::panic::catch_unwind(|| text[1..].len()).unwrap_err();
+    let said = panic_text(&*e);
+    assert!(said.contains("byte index") && !said.contains("secret"), "{said}");
+}
+
 /// In `Contents/Resources` of a Discord that `vinny patch` put Vinny in.
 pub const PATCHED: &str = "vinny-patched";
 
@@ -317,7 +332,7 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
         let (step, run): (&str, fn(&[u64; 9])) = if id == GATEWAY_PARSE { ("parse", gateway::parse) } else { ("dispatch", gateway::dispatch) };
         if let Err(e) = std::panic::catch_unwind(|| run(&r)) {
             static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+            let why = crate::panic_text(&*e);
             if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log(&format!("gateway.{step} panicked: {}", why.chars().take(160).collect::<String>())); }
         }
         return;
@@ -331,7 +346,7 @@ extern "C" fn probe_hit(id: u64, regs: *const [u64; 9]) {
         let (client, batch) = unsafe { ((*regs)[0], (*regs)[1]) };
         if let Err(e) = std::panic::catch_unwind(|| gateway::apply(batch)) {
             static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-            let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
+            let why = crate::panic_text(&*e);
             if N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 5 { log(&format!("gateway.apply panicked: {}", why.chars().take(160).collect::<String>())); }
         }
         let handed_on = std::panic::catch_unwind(|| {
