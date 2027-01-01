@@ -38,6 +38,7 @@ type RowIcon = fn(&crate::builds::Icons) -> u16;
 pub(crate) const ROWS: &[(&str, &str, RowIcon)] = &[
     ("vinny-settings", "Vinny", |i| i.settings),
     ("vinny-plugins", "Plugins", |i| i.puzzle),
+    ("vinny-my-plugins", "My Plugins", |i| i.puzzle),
     ("vinny-themes", "Themes", |i| i.paintbrush),
     ("vinny-updater", "Updater", |i| i.download),
     ("vinny-backup", "Backup & Restore", |i| i.refresh),

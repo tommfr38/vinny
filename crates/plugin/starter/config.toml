@@ -1,0 +1,3 @@
+# Builds a plugin file (WebAssembly) instead of a normal program.
+[build]
+target = "wasm32-unknown-unknown"

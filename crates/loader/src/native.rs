@@ -54,6 +54,8 @@ pub enum Work {
     Outgoing(Outgoing, String, Place, Option<EmojiFacts>, Option<StickerFacts>, Again, std::sync::mpsc::SyncSender<Verdict>),
     /// What a click on a menu line of Vinny's own does.
     Clicked(Vec<Simple>),
+    /// The list of your own plugins changed (`my_plugins.rs`).
+    MyPlugins,
     /// The web's (status, body) for the [`Effect::Fetch`] of this number.
     Fetched(u64, u16, String),
 }
@@ -199,8 +201,9 @@ pub fn outgoing(kind: Outgoing, text: &str, place: Place, emoji: Option<EmojiFac
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     send(Work::Outgoing(kind, text.to_string(), place, emoji, sticker, again, tx));
     let said = rx.recv_timeout(Duration::from_millis(250));
-    // No plugin stops a message by itself: Translate failed (`Runtime::outgoing`).
-    if said == Ok(Verdict::Drop) && kind == Outgoing::Send && !cant_wait && must_translate() && !crate::send_wait::sending() { not_translated(); }
+    // Only one you added stops a message, and says so; else Translate failed (`Runtime::outgoing`).
+    let yours = said == Ok(Verdict::Drop) && crate::my_plugins::stopped_it();
+    if said == Ok(Verdict::Drop) && !yours && kind == Outgoing::Send && !cant_wait && must_translate() && !crate::send_wait::sending() { not_translated(); }
     said.unwrap_or_else(|_| {
         // With Auto Translate on, a message sent as written is what the user asked not to send.
         if kind == Outgoing::Send && !cant_wait && must_translate() {
@@ -664,7 +667,8 @@ fn describe(rt: &Runtime) -> Vec<PluginRow> {
     let leak = |s: String| &*Box::leak(s.into_boxed_str());
     let mut probe = Runtime::new(vinny::plugins::all());
     let mut host = NativeHost::probe();
-    let mut rows: Vec<PluginRow> = rt.plugins().map(|p| {
+    // Yours have a page of their own.
+    let mut rows: Vec<PluginRow> = rt.plugins().filter(|p| p.name != crate::my_plugins::NAME).map(|p| {
         probe.set_enabled(&mut host, p.name, true);
         let settings = p.options.iter().map(|o| {
             let value = p.config.get(o.key).and_then(Value::as_bool);
@@ -1261,7 +1265,9 @@ pub struct Vinny {
 
 impl Vinny {
     pub fn boot(store_path: PathBuf) -> Vinny {
-        let mut rt = Runtime::new(vinny::plugins::all());
+        let mut plugins = vinny::plugins::all();
+        plugins.push(Box::<crate::my_plugins::Community>::default());
+        let mut rt = Runtime::new(plugins);
         let store_seen = std::fs::metadata(&store_path).and_then(|m| m.modified()).ok();
         match load_store(&store_path) {
             Ok((_, saved)) => rt.load(&saved),
@@ -1690,6 +1696,7 @@ impl Vinny {
                     self.saved(wrote);
                 }
                 Ok(Work::SetValues(name, changes)) => self.set_values(name, changes),
+                Ok(Work::MyPlugins) => for on in [false, true] { self.rt.set_enabled(&mut self.host, crate::my_plugins::NAME, on); },
                 Ok(Work::SetEnabled(name, on)) => {
                     self.held.insert((name, ""));
                     let wrote = write_enabled(&self.store_path, name, on);

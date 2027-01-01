@@ -1,0 +1,10 @@
+# Written out in full, not taken from the workspace: Vinny also puts this folder
+# next to the starter plugin it makes, where there is no workspace.
+[package]
+name = "vinny-plugin"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Write plugins for Vinny, a client mod for Discord Phoenix"
+
+[dependencies]

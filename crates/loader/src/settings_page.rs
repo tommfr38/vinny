@@ -76,10 +76,14 @@ fn build() -> &'static PageBuild { &crate::builds::get().page }
 /// draws something, and leaves alone when settings are closed.
 const LAYER_DREW: u64 = 0x68;
 
+#[path = "my_plugins_page.rs"]
+mod my_plugins_page;
+
 /// What each row's page says for now, in the rows' order.
-const PLACEHOLDERS: [&str; 6] = [
+const PLACEHOLDERS: [&str; 7] = [
     "Vinny: this page isn't built yet",
     "Vinny Plugins: this page isn't built yet",
+    "My Plugins: this page isn't built yet",
     "Vinny Themes: this page isn't built yet",
     "Vinny Updater: this page isn't built yet",
     "Vinny Backup & Restore: this page isn't built yet",
@@ -324,10 +328,11 @@ const TAGS_PICKED: [&str; 6] = ["Filter by Tags", "1 tag", "2 tags", "3 tags", "
 /// The Plugins row's place in the sidebar rows.
 const VINNY_ROW: usize = 0;
 const PLUGINS_ROW: usize = 1;
-const THEMES_ROW: usize = 2;
-const UPDATER_ROW: usize = 3;
-const BACKUP_ROW: usize = 4;
-const PATCH_ROW: usize = 5;
+const MINE_ROW: usize = 2;
+const THEMES_ROW: usize = 3;
+const UPDATER_ROW: usize = 4;
+const BACKUP_ROW: usize = 5;
+const PATCH_ROW: usize = 6;
 /// The Updater page's buttons and switches.
 const UPDATE_CHECK: u64 = 0x40;
 const UPDATE_NOW: u64 = 0x41;
@@ -490,6 +495,7 @@ unsafe fn page(row: usize, line: &'static str) -> Element {
     if !ui::enabled() { return ui::text(line); }
     if row == VINNY_ROW { return vinny_page(); }
     if row == PLUGINS_ROW { return plugins_page(); }
+    if row == MINE_ROW { return my_plugins_page::page(); }
     if row == THEMES_ROW { return themes_page(); }
     if row == UPDATER_ROW { return updater_page(); }
     if row == BACKUP_ROW { return backup_page(); }
@@ -2247,9 +2253,9 @@ unsafe fn own_layer(state: u64, window: u64, cx: u64) -> Element {
     SETTINGS_WINDOW.store(window, Ordering::Relaxed);
     let open = POPUP.load(Ordering::Relaxed);
     // The Updater page keeps drawing while it has news (see `updater::wants_frames`).
-    let ticking = updater_ticking();
+    let (ticking, mine) = (updater_ticking(), crate::my_plugins::wants_frames());
     if open == 0 { dialogs_gone(window); }
-    if open == 0 && !ticking { return original(state, window, cx); }
+    if open == 0 && !ticking && !mine { return original(state, window, cx); }
     // Whether settings are on screen: see `LAYER_DREW`.
     let drew = (state + LAYER_DREW) as *mut u8;
     let before = drew.read();
@@ -2266,7 +2272,8 @@ unsafe fn own_layer(state: u64, window: u64, cx: u64) -> Element {
     // gpui's Context starts with the App.
     let app = words::<1>(cx).map(|w| w[0]).filter(|&app| next_frame != 0 && view().is_some_and(|v| v.app == app));
     if open == 0 {
-        if let (Some(app), Some(UPDATER_ROW | BACKUP_ROW | PATCH_ROW), Some(v)) = (app, row, view()) {
+        let wants = match row { Some(UPDATER_ROW | BACKUP_ROW | PATCH_ROW) => ticking, Some(MINE_ROW) => mine, _ => false };
+        if let (Some(app), true, Some(v)) = (app, wants, view()) {
             // The page is a view of its own, which Discord redraws only when it's
             // told it changed (a new frame alone repaints its last drawing). Measured:
             // frames came every second while the page stayed as it was.
@@ -2341,6 +2348,7 @@ pub(crate) fn clicked(action: u64, args: [u64; 3]) {
             crate::log("settings: popup opened");
         }
     } else if filter(action) {
+    } else if my_plugins_page::action(action) {
     } else if themes_action(action) {
     } else if updater_action(action) {
     } else if backup_action(action) {
@@ -2666,6 +2674,7 @@ mod tests {
             ("CHOICE_MENU", CHOICE_MENU, CHOICE_PICK),
             ("CHOICE_PICK", CHOICE_PICK, CHOICE_PICK + 0x1000 * 0x400),
             ("BUTTON_SETTING", BUTTON_SETTING, BUTTON_SETTING_END),
+            ("My Plugins", my_plugins_page::AGREE, my_plugins_page::END),
             ("the buttons of the other pages", 0x400, PICK_AREA + AREA_COLUMNS * AREA_ROWS),
             ("SILENT_TOGGLE", crate::composer::SILENT_TOGGLE, crate::composer::SILENT_TOGGLE + 1),
             ("SILENT_MESSAGE_TOGGLE", crate::composer::SILENT_MESSAGE_TOGGLE, crate::composer::SILENT_MESSAGE_TOGGLE + 1),

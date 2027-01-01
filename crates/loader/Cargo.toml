@@ -17,10 +17,13 @@ serde = { version = "1", default-features = false }
 serde_json = "1"
 vinny = { path = "../vinny" }
 vinny-hook = { path = "../hook" }
+vinny-plugin = { path = "../plugin" }
 ureq = { version = "2", default-features = false, features = ["tls"] }
 ed25519-dalek = "2"
 sha2 = "0.10"
 getrandom = "0.2"
+# `validate` is what makes it safe: without it a broken file is run as it is.
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
@@ -37,3 +40,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSRunLoop"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSBitmapImageRep", "NSImageRep", "NSGraphics"] }
+
+[dev-dependencies]
+wat = "1.264.0"

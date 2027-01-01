@@ -15,7 +15,7 @@
   - [ ] The keychain prompt for Electron's key: does Phoenix need it, and can it be avoided for other users
   - [x] `vinny --own-app`, the Sunbird start and the build switcher taken out (2027-01-01)
   - [ ] A signature that stays the same on machines without a Developer ID
-- [ ] 3. Mods by anybody (added 2026-12-29): a file you download and switch on, without building Vinny. Needs a plugin loader (a scripting language or WebAssembly), an API that stays the same across Vinny updates, limits on what a mod may touch (a bad one could steal a Discord token), and docs for authors. Today every plugin is compiled in
+- [x] 3. Mods by anybody (added 2026-12-29, built 2027-01-01): WebAssembly files added on the My Plugins page, with a guide for makers ([[Research/My Plugins]]). Left: the guide's logo, from the owner
 - [ ] 4. Everything on Linux
 - [ ] 5. Everything on Windows
 - [ ] 6. Release

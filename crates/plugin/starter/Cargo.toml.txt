@@ -1,0 +1,16 @@
+[package]
+name = "my-first-plugin"
+version = "1.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+vinny-plugin = { path = "../vinny-plugin" }
+
+# Makes the plugin file small.
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

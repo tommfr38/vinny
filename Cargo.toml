@@ -1,11 +1,17 @@
 [workspace]
 resolver = "3"
-members = ["crates/vinny", "crates/xtask", "crates/loader", "crates/launcher", "crates/hook"]
+members = ["crates/vinny", "crates/xtask", "crates/loader", "crates/launcher", "crates/hook", "crates/plugin"]
 
 [workspace.package]
 version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
+
+# Runs other people's plugins (My Plugins): quick enough to answer while you send.
+[profile.release.package.wasmi]
+opt-level = 3
+[profile.dev.package.wasmi]
+opt-level = 3
 
 [profile.release]
 opt-level = "s"

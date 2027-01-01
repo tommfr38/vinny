@@ -125,3 +125,6 @@ usrbg was taken out again, and decor's owner said no. Vinny gets a simpler alter
 
 ## D36: Vinny goes into Discord's own Phoenix (2027-01-01)
 `vinny patch` names Vinny's library in Phoenix's executable and signs the app again; `vinny unpatch` puts Discord's untouched build back ([[Research/Official Phoenix]]). This ends the rule that Discord's app is never changed: only the downloaded Phoenix is (owner's choice), never `/Applications/Discord.app`, and only after a checked copy is kept. Vinny doesn't hide from Discord's integrity labels.
+
+## D37: Plugins by anybody are closed-in WebAssembly files (2027-01-01)
+Written in Rust with Vinny's kit, run by an interpreter with nothing to call ([[Research/My Plugins]]). Native libraries would have Discord's full rights, login included. No internet for them, for now (owner). Nobody reviews them: each person adds plugins for themselves (owner), after a warning they accept once.

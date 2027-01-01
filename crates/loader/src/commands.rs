@@ -131,6 +131,8 @@ pub fn add(handle: u32, tag: u32, name: &str, description: &str, params: &[Param
     commands().push((handle, command));
 }
 
+pub fn exists(name: &str) -> bool { commands().iter().any(|(_, c)| c.name == name) }
+
 pub fn remove(handle: u32) { commands().retain(|(h, _)| *h != handle); }
 
 /// Removes every command with a handle of `first` or above.

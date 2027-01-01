@@ -69,6 +69,7 @@ mod status_shapes;
 mod suppress_embeds;
 mod commands;
 mod friend_invites;
+mod my_plugins;
 mod no_blocked;
 mod typing_dots;
 mod typing_list;
