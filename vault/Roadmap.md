@@ -8,7 +8,13 @@
 
 ## Order until the release (owner, 2026-12-28)
 - [x] 1. The 15 most important of the plugins left (done 2026-12-29)
-- [ ] 2. **Next:** load into the official Discord Phoenix instead of an app of its own
+- [ ] 2. **Now:** load into the official Discord Phoenix instead of an app of its own ([[Research/Official Phoenix]])
+  - [x] `vinny patch` / `vinny unpatch`, started by Discord's own launcher, kept through Discord's updates (2027-01-01)
+  - [x] Seen signed in: plugins, voice joining, microphone, restart button (2027-01-01)
+  - [ ] A call with somebody else, camera, a real screen share
+  - [ ] The keychain prompt for Electron's key: does Phoenix need it, and can it be avoided for other users
+  - [x] `vinny --own-app`, the Sunbird start and the build switcher taken out (2027-01-01)
+  - [ ] A signature that stays the same on machines without a Developer ID
 - [ ] 3. Mods by anybody (added 2026-12-29): a file you download and switch on, without building Vinny. Needs a plugin loader (a scripting language or WebAssembly), an API that stays the same across Vinny updates, limits on what a mod may touch (a bad one could steal a Discord token), and docs for authors. Today every plugin is compiled in
 - [ ] 4. Everything on Linux
 - [ ] 5. Everything on Windows
@@ -192,7 +198,7 @@ No more plugin batches before that. After the release the owner updates Vinny wi
 
 ## Build switcher (temporary)
 - [x] Starting Discord closes it and asks "Which build do you want to open?": Discord Electron, Discord Phoenix, Vinny. It asks at every start (2026-12-25, `crates/launcher/src/switcher.rs`, [[Code]])
-- [ ] Take it out again once Vinny is a menu that injects into Phoenix instead of an app of its own (owner, 2026-12-25)
+- [x] Taken out (2027-01-01), as planned: take it out again once Vinny is a menu that injects into Phoenix instead of an app of its own (owner, 2026-12-25)
 
 ## Vinny notifications
 - [x] Stack plugin and updater cards in the bottom-right corner of Discord. Use **Updater → Test Notification** for a timed card or **Preview Update** for an available-release card.

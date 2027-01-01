@@ -213,6 +213,7 @@ mod patch_helper;
 mod avatar_edit_menu;
 mod icon_clicks;
 mod image_viewer;
+mod discord_updates;
 mod view_icons;
 
 pub fn data_dir() -> Option<PathBuf> {
@@ -253,11 +254,21 @@ pub fn log(line: &str) {
     }
 }
 
+/// In `Contents/Resources` of a Discord that `vinny patch` put Vinny in.
+pub const PATCHED: &str = "vinny-patched";
+
+/// Started from a Discord Vinny was put in, or from a Vinny.app that an older Vinny made (it sets VINNY).
+/// Anywhere else Vinny stays silent.
+fn is_wanted() -> bool {
+    std::env::var_os("VINNY").is_some()
+        || std::env::current_exe().is_ok_and(|e| e.ancestors().nth(2).is_some_and(|contents| contents.join("Resources").join(PATCHED).exists()))
+}
+
 /// True in Discord's main process: not the CEF helpers or the crash handler,
 /// which inherit the insert. The crash handler is Discord's own executable run
 /// under another name.
 fn is_main_process() -> bool {
-    if std::env::var_os("VINNY").is_none() { return false; }
+    if !is_wanted() { return false; }
     let exe = std::env::current_exe().unwrap_or_default();
     let name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let called = std::env::args().next().unwrap_or_default();
@@ -265,8 +276,7 @@ fn is_main_process() -> bool {
 }
 
 fn start() {
-    // Only when started by vinny-launcher (it sets VINNY); stay silent anywhere else.
-    if std::env::var_os("VINNY").is_none() { return; }
+    if !is_wanted() { return; }
     let Some(dir) = data_dir() else { return };
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut p) = LOG_PATH.lock() { *p = Some(dir.join("loader.log")); }
@@ -275,6 +285,7 @@ fn start() {
     // Vinny's core first (so hooks have somewhere to send work), then the hooks.
     let started = native::start(dir.join("storage.json"));
     updater::on_start();
+    discord_updates::watch();
     #[cfg(target_os = "macos")]
     if std::env::var("VINNY_REQUEST_PERMISSIONS").as_deref() == Ok("1") {
         permissions::setup();

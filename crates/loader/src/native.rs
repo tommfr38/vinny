@@ -740,10 +740,15 @@ pub fn restart() {
     let Some(app) = std::env::current_exe().ok().and_then(|e| e.ancestors().nth(3).map(PathBuf::from)) else { return };
     let pid = std::process::id();
     // A shell of its own waits for this process to go, then opens the app.
-    let script = "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.2; done; /bin/sleep 1; /usr/bin/open -a \"$2\"";
+    // Discord's launcher, if it started this one, knows which Phoenix is the newest.
+    let launcher = std::env::var_os("DISCORD_LAUNCHER_BUNDLE_PATH").map(PathBuf::from).filter(|p| p.exists());
+    let script = match launcher {
+        Some(_) => "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.2; done; /bin/sleep 1; /usr/bin/open -a \"$2\" --args --distribution=phoenix",
+        None => "while /bin/kill -0 \"$1\" 2>/dev/null; do /bin/sleep 0.2; done; /bin/sleep 1; /usr/bin/open -a \"$2\"",
+    };
     let waiter = std::process::Command::new("/bin/sh")
         .args(["-c", script, "sh", &pid.to_string()])
-        .arg(app)
+        .arg(launcher.unwrap_or(app))
         .env_remove("DYLD_INSERT_LIBRARIES")
         .process_group(0)
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())

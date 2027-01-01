@@ -23,17 +23,19 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # xtask also finds it on its 
 cargo xtask test      # core/plugin tests, hook engine tests, native core check
 cargo xtask install   # the loader and the `vinny` launcher → ~/Library/Application Support/Vinny
 ```
-Start Discord with Vinny using `"$HOME/Library/Application Support/Vinny/vinny"`.
+Start Discord with Vinny using `"$HOME/Library/Application Support/Vinny/vinny"`. The first time, it puts Vinny in the Phoenix that Discord downloaded (`vinny patch`), and Discord asks you to sign in once more. `/Applications/Discord.app` isn't changed. To get Discord's own Phoenix back, run `vinny unpatch`.
+
+While Vinny is in it, Phoenix has Vinny's signature instead of Discord's: Krisp noise suppression is off, Discord's updates download in full, and Discord can tell that the app was changed.
 
 ### macOS permissions
 
-Vinny uses its own app ID (`com.tommfr38.vinny`) so macOS can grant it access independently of Discord. To request microphone, camera and screen sharing permissions, quit Vinny and run
+Discord keeps the macOS permissions it already had. To request microphone, camera and screen sharing permissions, quit Vinny and run
 
 ```sh
 "$HOME/Library/Application Support/Vinny/vinny" --request-permissions
 ```
 
-This requests consent without starting a recording. If you already declined a prompt, open **System Settings → Privacy & Security** and enable **Vinny** under the relevant category. macOS may require you to reopen Vinny after granting screen recording access.
+This requests consent without starting a recording. If you already declined a prompt, open **System Settings → Privacy & Security** and enable **Discord** under the relevant category. macOS may require you to reopen Vinny after granting screen recording access.
 
 ## Plugin settings
 
@@ -60,7 +62,7 @@ PinDMs puts DMs and group DMs in categories of your own above "Direct Messages":
 
 ShowHiddenChannels lists the channels you can't view as "No Access". Discord no longer sends their names, so neither Vencord nor Vinny can show them, and a click opens a locked page, never messages. The page shows what Discord does send: the channel's type, category, creation date and, for a voice channel, who is connected.
 
-Start command details: (`--rebuild` after a Discord update, `--probe` to count calls at Vinny's hook points). Logs: `~/Library/Application Support/Vinny/loader.log`.
+Start command details: (`--probe` to count calls at Vinny's hook points). Logs: `~/Library/Application Support/Vinny/loader.log`.
 
 Vinny is **not** a Sunbird plugin: it gets into Phoenix with its own loader and hooks (`crates/launcher`, `crates/loader`, `crates/hook`). Its features are being moved onto those hooks one at a time; see `vault/Roadmap.md`.
 

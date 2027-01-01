@@ -122,3 +122,6 @@ No more open-ended plugin batches: the 15 most important, then the official Disc
 
 ## D35: usrbg and decor aren't ported (owner, 2026-12-29)
 usrbg was taken out again, and decor's owner said no. Vinny gets a simpler alternative of its own for each, later.
+
+## D36: Vinny goes into Discord's own Phoenix (2027-01-01)
+`vinny patch` names Vinny's library in Phoenix's executable and signs the app again; `vinny unpatch` puts Discord's untouched build back ([[Research/Official Phoenix]]). This ends the rule that Discord's app is never changed: only the downloaded Phoenix is (owner's choice), never `/Applications/Discord.app`, and only after a checked copy is kept. Vinny doesn't hide from Discord's integrity labels.

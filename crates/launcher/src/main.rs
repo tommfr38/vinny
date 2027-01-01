@@ -1,19 +1,11 @@
-//! `vinny`: starts Discord Phoenix with vinny-loader injected. Vinny runs on its
-//! own: it starts Discord's own Phoenix (the newest `phoenix-*` that Discord keeps
-//! in ~/Library/Application Support/discord), without Sunbird.
-//! VINNY_SUNBIRD=1 starts the old way instead: the "Discord Development" build,
-//! with Sunbird's library loaded alongside Vinny's.
+//! `vinny`: starts Discord's own Phoenix (the newest `phoenix-*` that Discord keeps in
+//! ~/Library/Application Support/discord) with vinny-loader in it, through Discord's own
+//! launcher. How it gets in: see `official.rs`.
 //!
-//! macOS, like Sunbird's launcher: make an APFS clone of the Phoenix app (no disk
-//! cost), rename it Vinny, set `DYLD_INSERT_LIBRARIES` in its Info.plist, re-sign it
-//! ad hoc *without* the hardened runtime (dyld ignores inserted libraries under it),
-//! then open it. Vinny has its own identity for macOS privacy permissions.
-//! The original app is never modified.
-//!
-//!   vinny            start Discord with Vinny
-//!   vinny --rebuild  rebuild the clone first (after a Discord update it happens on its own)
-//!   vinny --request-permissions  after quitting Vinny, ask macOS for microphone, camera and screen sharing
-//!   vinny --where    print the paths it uses
+//!   vinny            start Discord with Vinny (patches it first if needed)
+//!   vinny patch      put Vinny in Discord's own Phoenix, and in its updates
+//!   vinny unpatch    put Discord's untouched Phoenix back
+//!   vinny --request-permissions  after quitting Discord, ask macOS for microphone, camera and screen sharing
 //!   vinny theme      say what Vinny understands of the themes folder's .css files
 //!                    (or of one file or https link), and log the rest
 //!   vinny theme use <file or link>   show a theme's colours from the next start
@@ -21,7 +13,6 @@
 //!   vinny menu       interactive plugin settings
 //!   vinny plugins    list plugins (on/off, and which run on Vinny's own hooks yet)
 //!   vinny enable <plugin> / vinny disable <plugin>
-//!   vinny switcher on / off   when Discord starts, close it and ask which build to open
 //!   vinny --probe    count calls at Vinny's own hook points, in loader.log
 
 use std::io::ErrorKind;
@@ -30,22 +21,23 @@ use std::process::{Command, ExitCode};
 use std::{env, fs};
 
 const LOADER_NAME: &str = "libvinny_loader.dylib";
-const NOT_INSTALLED: &str = "Discord Phoenix isn't installed: turn it on in Discord (Settings → Phoenix), or set VINNY_PHOENIX to its path.";
-// Keep this stable across rebuilds. Discord's signature and ours differ, so
-// sharing its identifier makes macOS check our app against the wrong grant.
-const BUNDLE_ID: &str = "com.tommfr38.vinny";
+const NOT_INSTALLED: &str = "Discord Phoenix isn't installed: turn it on in Discord (Settings → Phoenix).";
 
 fn home() -> PathBuf { PathBuf::from(env::var_os("HOME").unwrap_or_default()) }
 fn support() -> PathBuf { home().join("Library/Application Support/Vinny") }
-fn clone_path() -> PathBuf { support().join("Vinny.app") }
 
-fn sunbird_dir() -> PathBuf { home().join("Library/Application Support/Sunbird") }
-
-fn with_sunbird() -> bool { env::var_os("VINNY_SUNBIRD").is_some() }
+/// Research only: what the loader reads from its environment (see vinny-loader).
+/// MallocStackLogging=1 lets `malloc_history` show who allocated a block.
+const RESEARCH: [&str; 14] = ["VINNY_PROBE_ADDRS", "VINNY_PROBE_MATCH", "VINNY_PROBE_DUMP", "VINNY_MENU_DUMP", "VINNY_MENU_PAGE", "VINNY_TEST_ID", "VINNY_PROBE_LR", "VINNY_PAGE_LOG", "MallocStackLogging", "VINNY_GATEWAY_LOG", "VINNY_SCAN_ADDR", "VINNY_ROW_MAP", "VINNY_ROW_FAKE_EDITS", "VINNY_PREMIUM"];
 
 /// Discord's own Phoenix: the newest `phoenix-<version>/Discord.app` that Discord's
 /// updater keeps (the one "Switch to Phoenix" starts).
 fn discord_phoenix(dir: &Path) -> Result<PathBuf, String> {
+    discord_phoenixes(dir)?.pop().ok_or_else(|| NOT_INSTALLED.into())
+}
+
+/// Every Phoenix in Discord's folder, the newest last.
+fn discord_phoenixes(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let version = |name: &str| -> Option<Vec<u64>> { name.strip_prefix("phoenix-")?.split('.').map(|n| n.parse().ok()).collect() };
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -53,39 +45,18 @@ fn discord_phoenix(dir: &Path) -> Result<PathBuf, String> {
         Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(format!("macOS won't let Vinny read Discord's folder, {} ({e}). Allow the app you ran this from (such as Terminal) in System Settings → Privacy & Security → Full Disk Access, then open that app again.", dir.display())),
         Err(e) => return Err(format!("can't read Discord's folder, {}: {e}", dir.display())),
     };
-    entries
+    let mut found: Vec<_> = entries
         .filter_map(|e| e.ok())
         .filter_map(|e| Some((version(e.file_name().to_str()?)?, e.path().join("Discord.app"))))
         .filter(|(_, app)| app.join("Contents/Info.plist").exists())
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, app)| app)
-        .ok_or_else(|| NOT_INSTALLED.into())
-}
-
-/// Finds Discord Phoenix: VINNY_PHOENIX, else Discord's own (or, with
-/// VINNY_SUNBIRD, the "Discord Development" build or the copy Sunbird keeps).
-fn find_phoenix() -> Result<PathBuf, String> {
-    if let Some(p) = env::var_os("VINNY_PHOENIX") { return Ok(PathBuf::from(p)); }
-    if !with_sunbird() { return discord_phoenix(&home().join("Library/Application Support/discord")); }
-    [home().join("Applications").join("Discord Development.app"), PathBuf::from("/Applications/Discord Development.app"), sunbird_dir().join("Sunbird.app")]
-        .into_iter()
-        .find(|p| p.join("Contents/Info.plist").exists())
-        .ok_or_else(|| NOT_INSTALLED.into())
-}
-
-/// Sunbird's injected library, if asked for (VINNY_SUNBIRD) and installed.
-fn sunbird_library() -> Option<PathBuf> {
-    if !with_sunbird() { return None; }
-    Some(sunbird_dir().join("libphoenix.dylib")).filter(|p| p.exists())
+        .collect();
+    found.sort();
+    Ok(found.into_iter().map(|(_, app)| app).collect())
 }
 
 fn run(cmd: &mut Command) -> Result<(), String> {
     let out = cmd.output().map_err(|e| format!("{cmd:?}: {e}"))?;
     if out.status.success() { Ok(()) } else { Err(format!("{cmd:?} failed: {}", String::from_utf8_lossy(&out.stderr).trim())) }
-}
-
-fn plist(plist: &Path, args: &[&str]) -> Result<(), String> {
-    run(Command::new("/usr/bin/plutil").args(args).arg(plist))
 }
 
 fn executable(app: &Path) -> String {
@@ -100,24 +71,9 @@ fn executable(app: &Path) -> String {
         .unwrap_or_else(|| "Discord".into())
 }
 
-/// Identifies what the clone was made from: the Phoenix build (executable mtime +
-/// size) and the launch settings baked into it. Any change rebuilds the clone.
-fn stamp(app: &Path) -> String {
-    let exe = app.join("Contents/MacOS").join(executable(app));
-    let build = fs::metadata(&exe).map(|m| format!("{BUNDLE_ID}|media link|{:?} {}", m.modified().ok(), m.len())).unwrap_or_default();
-    format!("{build}|{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}", signing_identity(), sunbird_library(), probe_mode(), env::var("VINNY_PROBE_ADDRS").ok(), env::var("VINNY_PROBE_MATCH").ok(), env::var("VINNY_PROBE_DUMP").ok(), env::var("VINNY_MENU_DUMP").ok(), env::var("VINNY_MENU_PAGE").ok(), env::var("VINNY_TEST_ID").ok(), env::var("VINNY_PROBE_LR").ok(), env::var("VINNY_PAGE_LOG").ok(), env::var("MallocStackLogging").ok(), env::var("VINNY_GATEWAY_LOG").ok(), env::var("VINNY_SCAN_ADDR").ok(), env::var("VINNY_ROW_MAP").ok(), env::var("VINNY_ROW_FAKE_EDITS").ok(), env::var("VINNY_PREMIUM").ok())
-}
-
 /// `--inspect`, `--probe`, or nothing.
 fn probe_mode() -> &'static str {
     if env::args().any(|a| a == "--inspect") { "inspect" } else if env::args().any(|a| a == "--probe") { "1" } else { "" }
-}
-
-/// The loader to inject: next to this executable (installed), or in target/ (development).
-fn find_loader() -> Option<PathBuf> {
-    let exe = env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    [dir.join(LOADER_NAME), support().join(LOADER_NAME)].into_iter().find(|p| p.exists())
 }
 
 /// Copies of the Discord builds Vinny ran on, newest few. Discord's updater
@@ -135,16 +91,26 @@ fn to_drop(mut names: Vec<String>) -> Vec<String> {
     names.split_off(names.len().min(KEPT))
 }
 
-/// Keeps a copy of `phoenix` in `reference/stable-<version>/Discord.app` (an APFS
-/// clone: no disk space until Discord deletes its own). Start one again with
-/// `VINNY_PHOENIX=<that path> vinny`.
-fn keep(phoenix: &Path) -> Result<(), String> {
+/// Where the copy of this build goes: `reference/stable-<version>`.
+fn kept_folder(phoenix: &Path) -> Result<PathBuf, String> {
     let out = Command::new("/usr/bin/plutil").args(["-extract", "CFBundleVersion", "raw"]).arg(phoenix.join("Contents/Info.plist")).output().map_err(|e| e.to_string())?;
     let version = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if !version.contains('.') || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.') { return Err("this Discord has no version number".into()); }
-    let dir = support().join("reference");
-    let to = dir.join(format!("stable-{version}"));
+    Ok(support().join("reference").join(format!("stable-{version}")))
+}
+
+/// The kept copy of this build, if there is one.
+fn kept(phoenix: &Path) -> Result<PathBuf, String> {
+    let app = kept_folder(phoenix)?.join("Discord.app");
+    if app.exists() { Ok(app) } else { Err(format!("Vinny's copy of Discord's own build is missing: {}", app.display())) }
+}
+
+/// Keeps a copy of `phoenix` in `reference/stable-<version>/Discord.app` (an APFS
+/// clone: no disk space until Discord deletes its own). `vinny unpatch` puts it back.
+fn keep(phoenix: &Path) -> Result<(), String> {
+    let (dir, to) = (support().join("reference"), kept_folder(phoenix)?);
     if phoenix.starts_with(&dir) || to.join("Discord.app").exists() { return Ok(()); }
+    if official::patched(phoenix) { return Err("Vinny is in this one already".into()); }
     fs::create_dir_all(&to).map_err(|e| e.to_string())?;
     let tmp = to.join("Discord.app.copying");
     let _ = fs::remove_dir_all(&tmp);
@@ -169,86 +135,31 @@ mod kept_builds {
     }
 }
 
-/// Discord runs voice as a program of its own for some accounts. In an app with
-/// another bundle id it looks for that program as `MacOS/discord_media`, but ships it
-/// only as a helper app: without this link voice is off there and Discord says the
-/// installation is corrupt.
-fn link_media_helper(app: &Path) -> Result<(), String> {
-    const HELPER: &str = "Helpers/Discord Helper (Media Engine).app/Contents/MacOS/Discord Helper (Media Engine)";
-    let link = app.join("Contents/MacOS/discord_media");
-    if link.exists() || !app.join("Contents").join(HELPER).exists() { return Ok(()); }
-    std::os::unix::fs::symlink(Path::new("..").join(HELPER), &link).map_err(|e| format!("linking the voice helper: {e}"))
-}
-
-fn rebuild(phoenix: &Path, loader: &Path) -> Result<(), String> {
-    if let Err(e) = keep(phoenix) { eprintln!("vinny: couldn't keep a copy of this Discord build: {e}"); }
-    let dir = support();
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let tmp = dir.join("Vinny.app.building");
-    let _ = fs::remove_dir_all(&tmp);
-    // APFS clone (-c) costs no space until Discord updates; fall back to a plain copy.
-    if run(Command::new("/bin/cp").arg("-cR").arg(phoenix).arg(&tmp)).is_err() {
-        let _ = fs::remove_dir_all(&tmp);
-        run(Command::new("/usr/bin/ditto").arg(phoenix).arg(&tmp))?;
+/// Starts Discord's own Phoenix, patched, the way people do: through Discord's launcher.
+fn start(args: &[String]) -> Result<(), String> {
+    if let Some(unknown) = args.iter().find(|a| !matches!(a.as_str(), "--probe" | "--inspect" | "--request-permissions")) {
+        return Err(format!("{unknown} isn't something Vinny knows"));
     }
-    run(Command::new("/usr/bin/xattr").arg("-cr").arg(&tmp))?;
-
-    let info = tmp.join("Contents/Info.plist");
-    plist(&info, &["-replace", "CFBundleIdentifier", "-string", BUNDLE_ID])?;
-    plist(&info, &["-replace", "CFBundleName", "-string", "Vinny"])?;
-    plist(&info, &["-replace", "CFBundleDisplayName", "-string", "Vinny"])?;
-    plist(&info, &["-replace", "NSMicrophoneUsageDescription", "-string", "Vinny uses your microphone for voice channels and calls."])?;
-    plist(&info, &["-replace", "NSCameraUsageDescription", "-string", "Vinny uses your camera for video calls."])?;
-    plist(&info, &["-replace", "NSScreenCaptureUsageDescription", "-string", "Vinny uses screen recording to share a window or screen in a call."])?;
-    if plist(&info, &["-extract", "LSEnvironment", "xml1", "-o", "-"]).is_err() {
-        plist(&info, &["-insert", "LSEnvironment", "-xml", "<dict/>"])?;
-    }
-    let installed = dir.join(LOADER_NAME);
-    if loader != installed { fs::copy(loader, &installed).map_err(|e| format!("copying the loader: {e}"))?; }
-    // Sunbird's library first (as when Sunbird starts Discord), then Vinny's.
-    let inserts: Vec<String> = sunbird_library().into_iter().chain([installed.clone()]).map(|p| p.display().to_string()).collect();
-    plist(&info, &["-replace", "LSEnvironment.DYLD_INSERT_LIBRARIES", "-string", &inserts.join(":")])?;
-    plist(&info, &["-replace", "LSEnvironment.VINNY", "-string", env!("CARGO_PKG_VERSION")])?;
-    // `vinny --probe`: count calls at Vinny's own hook points (see loader.log).
-    match probe_mode() {
-        "" => { let _ = plist(&info, &["-remove", "LSEnvironment.VINNY_PROBE"]); }
-        mode => plist(&info, &["-replace", "LSEnvironment.VINNY_PROBE", "-string", mode])?,
-    }
-    // Research only: hook raw offsets / find a marker word (see vinny-loader).
-    // MallocStackLogging=1 lets `malloc_history` show who allocated a block.
-    for key in ["VINNY_PROBE_ADDRS", "VINNY_PROBE_MATCH", "VINNY_PROBE_DUMP", "VINNY_MENU_DUMP", "VINNY_MENU_PAGE", "VINNY_TEST_ID", "VINNY_PROBE_LR", "VINNY_PAGE_LOG", "MallocStackLogging", "VINNY_GATEWAY_LOG", "VINNY_SCAN_ADDR", "VINNY_ROW_MAP", "VINNY_ROW_FAKE_EDITS", "VINNY_PREMIUM"] {
-        match env::var(key) {
-            Ok(v) => plist(&info, &["-replace", &format!("LSEnvironment.{key}"), "-string", &v])?,
-            Err(_) => { let _ = plist(&info, &["-remove", &format!("LSEnvironment.{key}")]); }
-        }
-    }
-
-    // Vinny's icon, if `cargo xtask icons` made one.
-    let icon = dir.join("Vinny.icns");
-    if icon.exists() {
-        let _ = fs::copy(&icon, tmp.join("Contents/Resources/Vinny.icns"));
-        let _ = plist(&info, &["-remove", "CFBundleIconName"]);
-        plist(&info, &["-replace", "CFBundleIconFile", "-string", "Vinny"])?;
-    }
-
-    link_media_helper(&tmp)?;
-
-    // Ad hoc, without --options runtime: no hardened runtime, so dyld honors the insert.
-    // A stable identity (Developer ID) keeps keychain access across rebuilds;
-    // ad hoc changes identity every build, so macOS asks for the password again.
-    let identity = signing_identity().unwrap_or_else(|| "-".into());
-    run(Command::new("/usr/bin/codesign").args(["--force", "--identifier", BUNDLE_ID, "--sign", &identity]).arg(&tmp))?;
-    run(Command::new("/usr/bin/codesign").arg("--verify").arg(&tmp))?;
-
-    let clone = clone_path();
-    let _ = fs::remove_dir_all(&clone);
-    fs::rename(&tmp, &clone).map_err(|e| e.to_string())?;
-    fs::write(dir.join("stamp"), stamp(phoenix)).map_err(|e| e.to_string())?;
+    // With Electron open, macOS would only bring that one forward.
+    let electron = Command::new("/usr/bin/pgrep").args(["-f", "/discord/app-[0-9.]+/Discord.app/Contents/MacOS/Discord$"]).output().map_err(|e| e.to_string())?;
+    if electron.status.success() { return Err("the older Discord (Electron) is open. Quit it (Cmd+Q), then run vinny again".into()); }
+    let app = discord_phoenix(&official::discord_dir())?;
+    if !official::patched(&app) { official::run_command(&["patch".into()])?; }
+    let launcher = [PathBuf::from("/Applications/Discord.app"), home().join("Applications/Discord.app")].into_iter().find(|p| p.exists())
+        .ok_or("Discord isn't in your Applications folder")?;
+    let mut open = Command::new("/usr/bin/open");
+    open.arg("-a").arg(launcher);
+    let mut set = |key: &str, value: &str| { open.args(["--env", &format!("{key}={value}")]); };
+    for key in RESEARCH { if let Ok(v) = env::var(key) { set(key, &v); } }
+    if !probe_mode().is_empty() { set("VINNY_PROBE", probe_mode()); }
+    if args.iter().any(|a| a == "--request-permissions") { set("VINNY_REQUEST_PERMISSIONS", "1"); }
+    run(open.args(["--args", "--distribution=phoenix"]))?;
+    println!("started Discord with Vinny. Loader log: {}", support().join("loader.log").display());
     Ok(())
 }
 
+mod official;
 mod settings;
-mod switcher;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -264,32 +175,10 @@ fn main() -> ExitCode {
     if matches!(args.first().map(String::as_str), Some("plugins" | "enable" | "disable" | "settings" | "set" | "reset" | "menu")) {
         return match settings::run(&support(), &args) { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE } };
     }
-    if args.first().is_some_and(|arg| arg == "switcher") {
-        return match switcher::run(args.get(1).map(String::as_str)) { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE } };
+    if matches!(args.first().map(String::as_str), Some("patch" | "unpatch")) {
+        return match official::run_command(&args) { Ok(()) => ExitCode::SUCCESS, Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE } };
     }
-    let result = (|| -> Result<(), String> {
-        let phoenix = find_phoenix()?;
-        let loader = find_loader().ok_or(format!("{LOADER_NAME} not found next to the launcher or in {}", support().display()))?;
-        if args.iter().any(|a| a == "--where") {
-            println!("phoenix: {}\nclone:   {}\nloader:  {}\nlog:     {}", phoenix.display(), clone_path().display(), loader.display(), support().join("loader.log").display());
-            return Ok(());
-        }
-        let stale = fs::read_to_string(support().join("stamp")).ok().as_deref() != Some(stamp(&phoenix).as_str());
-        let loader_changed = fs::read(&loader).ok() != fs::read(support().join(LOADER_NAME)).ok();
-        if args.iter().any(|a| a == "--rebuild") || stale || loader_changed || !clone_path().exists() {
-            println!("building {} ...", clone_path().display());
-            rebuild(&phoenix, &loader)?;
-        }
-        let mut open = Command::new("/usr/bin/open");
-        open.arg("-a").arg(clone_path());
-        if args.iter().any(|a| a == "--request-permissions") {
-            open.args(["--env", "VINNY_REQUEST_PERMISSIONS=1"]);
-        }
-        run(&mut open)?;
-        println!("started Vinny. Loader log: {}", support().join("loader.log").display());
-        Ok(())
-    })();
-    match result {
+    match start(&args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => { eprintln!("vinny: {e}"); ExitCode::FAILURE }
     }
@@ -397,24 +286,6 @@ fn signing_identity() -> Option<String> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn the_voice_helper_is_found_under_the_name_discord_asks_for() {
-        let app = env::temp_dir().join(format!("vinny-media-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&app);
-        let link = app.join("Contents/MacOS/discord_media");
-        fs::create_dir_all(link.parent().unwrap()).unwrap();
-        link_media_helper(&app).unwrap();
-        assert!(fs::symlink_metadata(&link).is_err(), "no helper, no dead link");
-
-        let helper = app.join("Contents/Helpers/Discord Helper (Media Engine).app/Contents/MacOS");
-        fs::create_dir_all(&helper).unwrap();
-        fs::write(helper.join("Discord Helper (Media Engine)"), "voice").unwrap();
-        link_media_helper(&app).unwrap();
-        link_media_helper(&app).unwrap();
-        assert_eq!(fs::read_to_string(&link).unwrap(), "voice");
-        fs::remove_dir_all(&app).unwrap();
-    }
 
     #[test]
     fn a_blocked_discord_folder_isnt_called_missing() {

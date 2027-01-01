@@ -20,7 +20,7 @@ Goal: what Vencord gives Electron users (curated plugins, themes, a settings sec
 ```
 
 ## Starting
-1. `vinny` makes its own copy of Discord's Phoenix app (`Vinny.app`, id `com.tommfr38.vinny`), adds `DYLD_INSERT_LIBRARIES` to its Info.plist and signs it again without the hardened runtime. Discord's own app is never changed.
+1. `vinny` puts Vinny in Discord's own Phoenix (`official.rs`, [[Research/Official Phoenix]]) and starts it through Discord's launcher.
 2. `libvinny_loader.dylib` runs before Discord's `main()`, picks the address table for this build, puts the hooks in, and starts the core and plugins on a "vinny" thread.
 
 ## Hook engine
