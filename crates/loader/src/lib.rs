@@ -285,7 +285,6 @@ fn start() {
     if !is_main_process() { return; }
     // Vinny's core first (so hooks have somewhere to send work), then the hooks.
     let started = native::start(dir.join("storage.json"));
-    updater::on_start();
     discord_updates::watch();
     #[cfg(target_os = "macos")]
     if std::env::var("VINNY_REQUEST_PERMISSIONS").as_deref() == Ok("1") {
@@ -293,6 +292,7 @@ fn start() {
     }
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     install_hooks();
+    updater::on_start(builds::chosen().is_some());
     // Discord goes on when this returns, and soon picks the quote for its loading screen: the
     // plugins must have said theirs. They usually have by now; never waits long.
     let _ = started.recv_timeout(std::time::Duration::from_secs(1));

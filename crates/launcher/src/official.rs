@@ -10,7 +10,7 @@
 //! Discord's updates arrive as a new `phoenix-<version>` folder. Vinny's loader watches for
 //! those from inside Discord and has this patch them (`discord_updates.rs`): macOS keeps
 //! programs of their own, such as a LaunchAgent, out of Discord's folder.
-use crate::{home, keep, kept, run, signing_identity, support, LOADER_NAME};
+use crate::{home, keep, kept, run, support, LOADER_NAME};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -114,8 +114,7 @@ pub fn patch(app: &Path) -> Result<bool, String> {
         drop(file);
         fs::write(marker(&new), env!("CARGO_PKG_VERSION")).map_err(|e| e.to_string())?;
         // A stable identity keeps the sign-in and macOS's permissions across Discord's updates.
-        let identity = signing_identity().unwrap_or_else(|| "-".into());
-        run(Command::new("/usr/bin/codesign").args(["--force", "--identifier", DISCORD_ID, "--sign", &identity]).arg(&new))?;
+        run(Command::new("/usr/bin/codesign").args(["--force", "--identifier", DISCORD_ID]).args(crate::identity::codesign_args(&support())).arg(&new))?;
         run(Command::new("/usr/bin/codesign").arg("--verify").arg(&new))?;
         swap(&new, app)
     })();

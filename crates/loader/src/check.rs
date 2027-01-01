@@ -26,7 +26,7 @@ fn main() -> std::process::ExitCode {
     let fx = v.gateway("READY", ready, None);
     v.apply(fx);
     let fx = v.gateway("RELATIONSHIP_REMOVE", r#"{"t":"RELATIONSHIP_REMOVE","s":2,"op":0,"d":{"id":"42","type":1}}"#, None);
-    check(fx.iter().any(|e| matches!(e, Effect::Notify { body: Some(b), .. } if b.contains("Amy"))), "RELATIONSHIP_REMOVE → a notification naming Amy");
+    check(fx.iter().any(|e| matches!(e, Effect::Notify { body: Some(b), .. } if b.contains("amy"))), "RELATIONSHIP_REMOVE → a notification naming amy");
     check(v.gateway("UNSUBSCRIBED_EVENT", "{}", None).is_empty(), "events nobody subscribed to are ignored");
 
     let saved = load_store(&store).unwrap().0.get(STORE_PLUGINS).cloned().unwrap_or_default();

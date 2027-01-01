@@ -209,7 +209,9 @@ pub fn newer(candidate: &str, current: &str) -> bool {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(30)).user_agent(&format!("Vinny/{VERSION}")).build()
+    // For each step, not for the whole download: on a slow line that takes minutes.
+    let wait = std::time::Duration::from_secs(30);
+    ureq::AgentBuilder::new().timeout_connect(wait).timeout_read(wait).timeout_write(wait).user_agent(&format!("Vinny/{VERSION}")).build()
 }
 
 /// GitHub's answer for the newest release.
@@ -296,10 +298,10 @@ fn install_release(release: &Release) -> Result<(), String> {
     for (name, _, _) in &files {
         use std::os::unix::fs::PermissionsExt;
         let to = dir.join(name);
-        // Discord has the old library loaded: replace the file, never write into it.
-        let _ = std::fs::remove_file(&to);
-        std::fs::rename(staging.join(name), &to).map_err(|e| format!("{name}: {e}"))?;
-        let _ = std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755));
+        let new = staging.join(name);
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("{name}: {e}"))?;
+        // Discord has the old library loaded: this replaces the file, and never writes into it.
+        std::fs::rename(&new, &to).map_err(|e| format!("{name}: {e}"))?;
     }
     let _ = std::fs::remove_dir_all(&staging);
     Ok(())
@@ -432,14 +434,22 @@ pub fn set_options(o: Options) {
     if let Err(e) = std::fs::write(&p, text) { crate::log(&format!("updater: couldn't save its options: {e}")); }
 }
 
-/// At Discord's start: check (and maybe update) as the switches say.
-pub fn on_start() {
+/// Whether to install a new release without being asked. On a Discord this Vinny doesn't know
+/// there is no Updater page to ask on.
+fn installs_itself(o: Options, known_discord: bool) -> bool { o.auto || (o.notify && !known_discord) }
+
+/// At Discord's start, once Vinny knows which Discord this is: check (and maybe update) as the switches say.
+pub fn on_start(known_discord: bool) {
     // One-launch preview for checking the in-app overlay without a release.
     if std::env::var_os("VINNY_PREVIEW_UPDATE").as_deref() == Some(std::ffi::OsStr::new("1")) {
         notifications::update(Update::Available);
     }
     let o = options();
-    if o.notify || o.auto { check(o.auto); }
+    if !known_discord {
+        let body = "This Vinny doesn't know this Discord version yet, so most of it stays off until Vinny updates.";
+        notifications::plugin("Discord has changed".into(), Some(body.into()), Some(std::time::Duration::from_secs(15)));
+    }
+    if o.notify || o.auto { check(installs_itself(o, known_discord)); }
 }
 
 #[cfg(test)]
@@ -457,6 +467,15 @@ mod tests {
         }
         assert_eq!(popup(&State::Updated("0.3.0".into())), Some(Update::Installed));
         assert_eq!(popup(&State::Updated("the source folder's".into())), Some(Update::Installed));
+    }
+
+    #[test]
+    fn an_unknown_discord_gets_the_new_vinny_unless_checks_are_off() {
+        let o = |notify, auto| Options { notify, auto };
+        assert!(!installs_itself(o(true, false), true));
+        assert!(installs_itself(o(true, false), false));
+        assert!(installs_itself(o(false, true), true));
+        assert!(!installs_itself(o(false, false), false), "both off: Vinny never contacts GitHub");
     }
 
     #[test]

@@ -158,6 +158,7 @@ fn start(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+mod identity;
 mod official;
 mod settings;
 
@@ -272,14 +273,6 @@ fn theme_off() -> Result<(), String> {
     }
     println!("theme off. Restart Vinny to get Discord's colours back.");
     Ok(())
-}
-
-/// The SHA-1 of the first "Developer ID Application" signing identity, if any.
-fn signing_identity() -> Option<String> {
-    let out = Command::new("/usr/bin/security").args(["find-identity", "-v", "-p", "codesigning"]).output().ok()?;
-    String::from_utf8_lossy(&out.stdout).lines()
-        .find(|l| l.contains("\"Developer ID Application:"))
-        .and_then(|l| l.split_whitespace().nth(1).map(str::to_owned))
 }
 
 #[cfg(test)]
