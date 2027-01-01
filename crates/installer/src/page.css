@@ -1,0 +1,23 @@
+/* The website's colours and shapes (site/style.css). */
+:root{color-scheme:dark;--dim:#141617;--bar:#1d2021;--bg:#282828;--card:#3c3836;--line:#504945;--ink:#d4be98;--bright:#ddc7a1;--soft:#b8a88e;--red:#ff5a52;--fill:#e3201b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;display:grid;grid-template-rows:1fr auto;background:var(--bg);color:var(--ink);font:15px/1.6 Inter,system-ui,sans-serif;overflow:hidden;cursor:default;-webkit-user-select:none}
+main{display:grid;grid-template-columns:300px 1fr;gap:48px;align-items:center;padding:0 44px}
+img{display:block;width:100%}
+h1{margin:0 0 10px;color:var(--bright);font-size:26px;line-height:1.2;letter-spacing:-.01em;text-wrap:balance}
+p{margin:0}
+p+p{margin-top:10px}
+.error{max-height:130px;overflow:auto;overflow-wrap:anywhere;padding:12px 14px;border-radius:12px;background:var(--dim);font-size:13px;-webkit-user-select:text;cursor:text}
+.buttons{display:flex;flex-wrap:wrap;gap:12px;margin-top:24px}
+.buttons a{padding:10px 20px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;text-decoration:none;-webkit-user-drag:none}
+.buttons a:hover{border-color:var(--red)}
+.buttons .main{background:var(--fill);border-color:var(--fill);color:#fff}
+.buttons .main:hover{background:#c81a16;border-color:#c81a16}
+:focus-visible{outline:3px solid var(--red);outline-offset:3px;border-radius:8px}
+.bar{height:8px;margin-top:24px;border-radius:4px;background:var(--dim);overflow:hidden}
+.bar i{display:block;width:35%;height:100%;border-radius:4px;background:var(--fill);animation:move 1.2s ease-in-out infinite alternate}
+@keyframes move{to{transform:translateX(186%)}}
+@media(prefers-reduced-motion:reduce){.bar i{width:100%;animation:none}}
+footer{display:flex;gap:24px;justify-content:space-between;padding:14px 44px;background:var(--bar);color:var(--soft);font-size:12px}
+footer span{white-space:nowrap}

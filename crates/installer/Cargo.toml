@@ -1,0 +1,21 @@
+[package]
+name = "vinny-installer"
+description = "A window that installs and uninstalls Vinny"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+block2 = "0.6"
+dispatch2 = { version = "0.3", default-features = false, features = ["std"] }
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSURLRequest", "NSGeometry", "NSNotification", "NSObject"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std", "objc2-core-foundation", "NSApplication", "NSRunningApplication", "NSWindow", "NSResponder", "NSView", "NSColor",
+    "NSMenu", "NSMenuItem", "NSPanel", "NSSavePanel", "NSOpenPanel", "NSAppearance", "NSGraphics",
+] }
+objc2-web-kit = { version = "0.3", default-features = false, features = [
+    "std", "objc2-app-kit", "objc2-core-foundation", "block2", "WKWebView", "WKWebViewConfiguration", "WKPreferences", "WKWebpagePreferences",
+    "WKNavigation", "WKNavigationAction", "WKNavigationDelegate",
+] }
+vinny = { path = "../vinny" }

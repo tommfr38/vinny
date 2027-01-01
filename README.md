@@ -23,6 +23,7 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"   # xtask also finds it on its 
 ```sh
 cargo xtask test      # core/plugin tests, hook engine tests, native core check
 cargo xtask install   # the loader and the `vinny` launcher → ~/Library/Application Support/Vinny
+cargo xtask installer # "Vinny Installer.app" and its zip → dist/
 ```
 Start Discord with Vinny using `"$HOME/Library/Application Support/Vinny/vinny"`. The first time, it puts Vinny in the Phoenix that Discord downloaded (`vinny patch`), and Discord asks you to sign in once more. `/Applications/Discord.app` isn't changed. To get Discord's own Phoenix back, run `vinny unpatch`.
 
@@ -72,6 +73,7 @@ Vinny is **not** a Sunbird plugin: it gets into Phoenix with its own loader and 
 - `crates/vinny/src/core.rs`: plugin runtime behind a `Host` trait (tested natively)
 - `crates/launcher/src/`: `main.rs` makes and starts the Vinny copy of Discord, `settings.rs` handles the terminal menu and settings commands
 - `crates/loader/src/`: the part that runs inside Discord. `settings_menu.rs` and `settings_page.rs` draw Vinny Settings; most other files are one hook or feature each (see `vault/Code.md`)
+- `crates/installer/src/`: the window that installs and uninstalls Vinny
 - `crates/hook/src/`: finds Discord's functions and hooks them
 - `crates/vinny/src/plugins/`: built-in plugins; register new ones in `mod.rs`
 - `crates/vinny/src/menu.rs`, `themes.rs`: the Vinny menu and theme settings (pure, tested)

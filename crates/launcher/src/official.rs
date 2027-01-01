@@ -159,7 +159,9 @@ pub fn run_command(args: &[String]) -> Result<(), String> {
         ["patch", "--wait"] => patch_when_complete(&crate::discord_phoenix(&discord_dir())?).map(|_| ()),
         ["unpatch"] => {
             let mut any = false;
-            for app in crate::discord_phoenixes(&discord_dir())? { any |= unpatch(&app)?; }
+            // Without Discord's folder there is nothing to put back.
+            let gone = discord_dir().try_exists().is_ok_and(|there| !there);
+            for app in if gone { Vec::new() } else { crate::discord_phoenixes(&discord_dir())? } { any |= unpatch(&app)?; }
             println!("{}", if any { "Discord's own Phoenix is back. Restart Discord if it is open." } else { "Vinny isn't in Discord's Phoenix." });
             Ok(())
         }

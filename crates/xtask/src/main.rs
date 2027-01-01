@@ -2,6 +2,7 @@
 //!
 //!   cargo xtask test      core/plugin tests, hook engine tests, native core check
 //!   cargo xtask install   build the loader and the `vinny` launcher into ~/Library/Application Support/Vinny
+//!   cargo xtask installer build "Vinny Installer.app" and its zip into dist/
 //!   cargo xtask icons     icons/*.png → transparent versions in icons/out and crates/vinny/assets
 
 use std::path::PathBuf;
@@ -14,10 +15,11 @@ fn main() -> ExitCode {
     let result = match task.as_str() {
         "test" => test(),
         "install" => install(),
+        "installer" => installer().map(|_| ()),
         "icons" => icons(),
         "keygen" => keygen(),
         "release" => release(env::args().any(|a| a == "--dry-run")),
-        _ => Err("usage: cargo xtask <test|install|icons|keygen|release [--dry-run]>".into()),
+        _ => Err("usage: cargo xtask <test|install|installer|icons|keygen|release [--dry-run]>".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -178,6 +180,63 @@ fn icons() -> Result<(), String> {
     Ok(())
 }
 
+/// The installer's icon: the logo on a rounded tile of the website's grey, as macOS wants it (824 of 1024 px).
+fn app_icon(to: &std::path::Path) -> Result<(), String> {
+    use image::imageops::{overlay, resize, FilterType::Lanczos3};
+    let logo = image::open(root().join("icons/out/vinny-logo.png")).map_err(|e| format!("vinny-logo.png: {e}"))?.to_rgba8();
+    let mut icon = image::RgbaImage::from_fn(1024, 1024, |x, y| {
+        // How far the pixel is outside a 824 px square with 185 px corners.
+        let side = |v: u32| ((v as f32 + 0.5 - 512.0).abs() - (412.0 - 185.0)).max(0.0);
+        let out = side(x).hypot(side(y)) - 185.0;
+        image::Rgba([0x28, 0x28, 0x28, ((0.5 - out).clamp(0.0, 1.0) * 255.0) as u8])
+    });
+    overlay(&mut icon, &resize(&logo, 620, 620, Lanczos3), 202, 202);
+    let set = to.with_extension("iconset");
+    let _ = fs::remove_dir_all(&set);
+    fs::create_dir_all(&set).map_err(|e| e.to_string())?;
+    for size in [16, 32, 128, 256, 512] {
+        for (px, name) in [(size, format!("icon_{size}x{size}.png")), (size * 2, format!("icon_{size}x{size}@2x.png"))] {
+            resize(&icon, px, px, Lanczos3).save(set.join(name)).map_err(|e| e.to_string())?;
+        }
+    }
+    let mut cmd = Command::new("/usr/bin/iconutil");
+    cmd.args(["-c", "icns", "-o"]).arg(to).arg(&set);
+    run(cmd)?;
+    fs::remove_dir_all(&set).map_err(|e| e.to_string())
+}
+
+/// Builds `dist/Vinny Installer.app`, with Vinny's files in it, and the zip people download.
+fn installer() -> Result<PathBuf, String> {
+    let mut cmd = cargo();
+    cmd.args(["build", "--release", "--package", "vinny-loader", "--package", "vinny-launcher", "--package", "vinny-installer"]);
+    run(cmd)?;
+    let (target, dist) = (root().join("target/release"), root().join("dist"));
+    let app = dist.join("Vinny Installer.app");
+    let _ = fs::remove_dir_all(&app);
+    let (program, resources) = (app.join("Contents/MacOS"), app.join("Contents/Resources"));
+    for d in [&program, &resources] { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+    let copy = |name: &str, to: PathBuf| fs::copy(target.join(name), to).map(|_| ()).map_err(|e| format!("{name}: {e}"));
+    copy("vinny-installer", program.join("vinny-installer"))?;
+    for name in RELEASE_FILES { copy(name, resources.join(name))?; }
+    app_icon(&resources.join("icon.icns"))?;
+    let entries: String = [
+        ("CFBundleName", "Vinny Installer"), ("CFBundleIdentifier", "com.tommfr38.vinny.installer"), ("CFBundleExecutable", "vinny-installer"),
+        ("CFBundlePackageType", "APPL"), ("CFBundleIconFile", "icon"), ("CFBundleShortVersionString", env!("CARGO_PKG_VERSION")),
+        ("CFBundleVersion", env!("CARGO_PKG_VERSION")), ("LSMinimumSystemVersion", "13.0"),
+    ].iter().map(|(k, v)| format!("<key>{k}</key><string>{v}</string>\n")).collect();
+    fs::write(app.join("Contents/Info.plist"), format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\n{entries}<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n")).map_err(|e| e.to_string())?;
+    // shortcut: signed ad hoc, so macOS makes people allow it by hand; sign with a Developer ID and notarize before the public release.
+    let mut cmd = Command::new("/usr/bin/codesign");
+    cmd.args(["--force", "--sign", "-"]).arg(&app);
+    run(cmd)?;
+    let zip = dist.join("Vinny-Installer.zip");
+    let mut cmd = Command::new("/usr/bin/ditto");
+    cmd.args(["-c", "-k", "--keepParent"]).arg(&app).arg(&zip);
+    run(cmd)?;
+    println!("made {}\nmade {}", app.display(), zip.display());
+    Ok(zip)
+}
+
 /// Where the release signing key is kept: outside the repo, readable only by you.
 /// VINNY_SIGNING_KEY overrides it.
 fn signing_key_path() -> Result<PathBuf, String> {
@@ -244,11 +303,12 @@ fn release(dry_run: bool) -> Result<(), String> {
     })).map_err(|e| e.to_string())?;
     fs::write(dist.join("vinny-release.json"), &manifest).map_err(|e| e.to_string())?;
     fs::write(dist.join("vinny-release.json.sig"), hex(&key.sign(&manifest).to_bytes())).map_err(|e| e.to_string())?;
+    fs::rename(installer()?, dist.join("Vinny-Installer.zip")).map_err(|e| e.to_string())?;
     println!("release v{version} in {}", dist.display());
     if dry_run { return Ok(()); }
     let mut gh = Command::new("gh");
     gh.current_dir(root()).args(["release", "create", &format!("v{version}"), "--title", &format!("Vinny {version}"), "--generate-notes"]);
-    for f in RELEASE_FILES.iter().copied().chain(["vinny-release.json", "vinny-release.json.sig"]) { gh.arg(dist.join(f)); }
+    for f in RELEASE_FILES.iter().copied().chain(["vinny-release.json", "vinny-release.json.sig", "Vinny-Installer.zip"]) { gh.arg(dist.join(f)); }
     run(gh)?;
     println!("published v{version}");
     Ok(())
