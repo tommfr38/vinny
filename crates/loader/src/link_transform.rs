@@ -290,11 +290,16 @@ unsafe fn read_text(text: *const [u64; 2]) -> Option<String> {
     String::from_utf8(safe_read(at, len as usize)?).ok()
 }
 
+/// Cheap first: nothing to do in a text without a link to an emoji, a sticker or an attachment
+/// (the GIF a sticker was sent as).
+fn new_text(old: &str, t: Transforms, drawn: impl FnOnce() -> Vec<u64>) -> Option<String> {
+    if !["/emojis/", "/stickers/", "/attachments/"].iter().any(|p| old.contains(p)) { return None; }
+    transform_text(old, t, &drawn())
+}
+
 unsafe fn rewritten(text: *const [u64; 2], t: Transforms) -> Option<&'static str> {
     let old = read_text(text)?;
-    // Cheap first: nothing to do in a text without a link to an emoji or sticker.
-    if !(old.contains("/emojis/") || old.contains("/stickers/")) { return None; }
-    let new = transform_text(&old, t, &drawn_stickers(&old, t))?;
+    let new = new_text(&old, t, || drawn_stickers(&old, t))?;
     let mut interned = INTERNED.lock().unwrap_or_else(|e| e.into_inner());
     let map = interned.get_or_insert_with(HashMap::new);
     if let Some(s) = map.get(&new) { return Some(s); }
@@ -364,6 +369,14 @@ mod tests {
         assert_eq!(a.as_ptr(), b.as_ptr(), "the same text is handed out again");
         let plain = "no links here";
         assert_eq!(unsafe { rewritten(&[plain.as_ptr() as u64, plain.len() as u64], t) }, None);
+    }
+
+    #[test]
+    fn a_link_to_a_stickers_gif_goes_once_the_sticker_is_drawn() {
+        let t = Transforms { emojis: true, stickers: true, compound: false };
+        let gif = "https://cdn.discordapp.com/attachments/1/2/300.gif";
+        assert_eq!(new_text(gif, t, || vec![300]).as_deref().map(str::trim), Some(""));
+        assert_eq!(new_text(gif, t, Vec::new), None, "no sticker drawn: the link stays");
     }
 
     #[test]

@@ -6,7 +6,7 @@
 //! change. Discord signs the request; Vinny never sees the token. D15: no ids or names are logged.
 
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Wake, Waker};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -51,9 +51,9 @@ const SOON: i64 = 60;
 static HERE: Location = Location::of(b"vinny/new_guild_settings.rs\0");
 static ON: AtomicBool = AtomicBool::new(false);
 static READY: AtomicBool = AtomicBool::new(false);
-/// When a join was last asked for here, and the last server that came of one.
+/// When a join was last asked for here, and the last one that came of it: account, server, and when it says.
 static ASKED: AtomicI64 = AtomicI64::new(0);
-static LAST: AtomicU64 = AtomicU64::new(0);
+static LAST: Mutex<Option<(u64, u64, String)>> = Mutex::new(None);
 
 const ID: &str = "vc-newguildsettings-apply";
 const LABEL: &str = "Apply NewGuildSettings";
@@ -95,6 +95,13 @@ pub fn requesting(at: u64) {
     if url.is_some_and(|u| joins(method, &u)) { ASKED.store(now(), Ordering::Relaxed); }
 }
 
+/// Whether this join wasn't told of before. The event comes again after an outage, with the same
+/// time in it; another account, or you after leaving, joins at another time.
+fn is_new(last: &mut Option<(u64, u64, String)>, me: u64, server: u64, d: &Value) -> bool {
+    let join = Some((me, server, d["joined_at"].as_str().unwrap_or_default().to_owned()));
+    std::mem::replace(last, join.clone()) != join
+}
+
 /// An event came for account `me`. On the vinny thread.
 pub fn seen(event: &str, json: &str, me: Option<u64>) {
     if !ON.load(Ordering::Relaxed) || !matches!(event, "GUILD_CREATE" | "GUILD_JOIN_REQUEST_UPDATE") { return; }
@@ -102,7 +109,7 @@ pub fn seen(event: &str, json: &str, me: Option<u64>) {
     if event == "GUILD_CREATE" && now() - ASKED.load(Ordering::Relaxed) > SOON { return; }
     let (Some(me), Ok(data)) = (me, serde_json::from_str::<Value>(json)) else { return };
     let d = if data.get("op").is_some() && data.get("d").is_some() { &data["d"] } else { &data };
-    let server = if event == "GUILD_CREATE" { rules::joined(d, me, now()).filter(|s| LAST.swap(*s, Ordering::Relaxed) != *s) } else { rules::approved(d, me) };
+    let server = if event == "GUILD_CREATE" { rules::joined(d, me, now()).filter(|s| is_new(&mut LAST.lock().unwrap_or_else(|e| e.into_inner()), me, *s, d)) } else { rules::approved(d, me) };
     let Some(server) = server else { return };
     crate::log("NewGuildSettings: a server was joined");
     // The event is applied to the cache after this returns.
@@ -200,6 +207,15 @@ mod tests {
     use super::*;
 
     const ALL_ON: Choice = Choice { muted: true, everyone: true, role: true, events: true, highlights: true, messages: None, show_all: true };
+
+    #[test]
+    fn a_join_counts_once_but_joining_again_counts() {
+        let (mut last, at) = (None, |t: &str| serde_json::json!({"joined_at": t}));
+        assert!(is_new(&mut last, 1, 5, &at("a")));
+        assert!(!is_new(&mut last, 1, 5, &at("a")), "the same event again");
+        assert!(is_new(&mut last, 1, 5, &at("b")), "left and joined again");
+        assert!(is_new(&mut last, 2, 5, &at("b")), "another account");
+    }
 
     #[test]
     fn the_patch_is_as_discord_lays_it_out() {

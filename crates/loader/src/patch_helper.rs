@@ -246,6 +246,11 @@ fn diff(at: &str, a: &serde_json::Value, b: &serde_json::Value, out: &mut Vec<St
 
 fn fnv(bytes: &[u8]) -> u64 { bytes.iter().fold(0xcbf29ce484222325u64, |h, &x| (h ^ x as u64).wrapping_mul(0x100000001b3)) }
 
+/// Whether the table at `path` was checked by someone, whose work a new draft would undo.
+fn is_reviewed(path: &Path) -> bool {
+    std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).is_some_and(|v| v["reviewed"] == true)
+}
+
 /// A draft table for the running Discord, from the reference build's table and
 /// the matcher: functions moved, check ranges moved and hashed again, numbers
 /// inside Discord's data copied for a developer to check. Saved to
@@ -330,9 +335,26 @@ pub fn save_table() {
         let dir = crate::data_dir().ok_or("no home folder")?.join("builds");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join(format!("draft-{:016x}.json", b.menu.check.2));
+        if is_reviewed(&path) { return Err(format!("{} is reviewed already and stays as it is: move it away first to make a new draft", path.file_name().unwrap_or_default().to_string_lossy())); }
         std::fs::write(&path, serde_json::to_vec_pretty(&v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         crate::settings_page::show_in_finder(&path);
         crate::log(&format!("patch helper: saved a draft table ({} not found, {} to check)", red.len(), yellow.len()));
         Ok(State::Saved { path, missing: red.len(), to_check: yellow.len(), known, differs })
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reviewed_table_is_told_from_a_draft() {
+        let path = std::env::temp_dir().join(format!("vinny-patch-helper-{}.json", std::process::id()));
+        assert!(!is_reviewed(&path), "none yet");
+        for (text, reviewed) in [(r#"{"reviewed": false}"#, false), ("{", false), (r#"{"reviewed": true}"#, true)] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(is_reviewed(&path), reviewed, "{text}");
+        }
+        std::fs::remove_file(&path).unwrap();
+    }
 }

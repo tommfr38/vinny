@@ -28,6 +28,13 @@ pub fn action(bar: usize) -> u64 { TAG | (bar as u64 & 0xffff) }
 enum Picture { Bytes(Arc<Vec<u8>>), Path(PathBuf) }
 
 impl Picture {
+    /// The start of it, where its size is: a waiting video can be larger than is good to read while the window waits.
+    fn head(&self) -> Option<Arc<Vec<u8>>> {
+        let Picture::Path(p) = self else { return self.read() };
+        let mut head = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(p).ok()?, HEAD), &mut head).ok()?;
+        Some(Arc::new(head))
+    }
     fn read(&self) -> Option<Arc<Vec<u8>>> {
         match self { Picture::Bytes(b) => Some(b.clone()), Picture::Path(p) => std::fs::read(p).ok().map(Arc::new) }
     }
@@ -37,6 +44,8 @@ impl Picture {
 // shortcut: a preview older than the last 32 pictures loses them; Vencord keeps them until dismissed.
 static SERVED: Mutex<Vec<(String, Picture)>> = Mutex::new(Vec::new());
 const KEPT: usize = 32;
+/// More than a photo has before its size (its thumbnail and colour profile).
+const HEAD: u64 = 4 << 20;
 /// EditUsers' pictures, which stay served while Vinny runs.
 static LASTING: Mutex<Vec<(String, Picture)>> = Mutex::new(Vec::new());
 static PORT: OnceLock<u16> = OnceLock::new();
@@ -139,7 +148,7 @@ fn files(id: u64, waiting: Vec<Copied>) -> Vec<Value> {
             Data::Staged | Data::None => None,
         };
         let shown = picture.and_then(|p| {
-            let (w, h, _) = size_of(&p.read()?)?;
+            let (w, h, _) = size_of(&p.head()?)?;
             Some(((w, h), serve(p)?))
         });
         attachment(id + i, &f.name, f.size, shown)
@@ -197,6 +206,16 @@ unsafe fn preview(bar: usize, window: u64, app: u64) -> Result<(), &'static str>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_start_of_a_large_file_is_read_for_its_size() {
+        let path = std::env::temp_dir().join(format!("vinny-preview-{}.gif", std::process::id()));
+        std::fs::write(&path, b"GIF89a\x03\0\x04\0").unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap().set_len(HEAD * 4).unwrap();
+        let head = Picture::Path(path.clone()).head().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!((head.len() as u64, size_of(&head)), (HEAD, Some((3, 4, "image/gif"))));
+    }
 
     #[test]
     fn a_preview_is_your_message_that_only_you_see() {

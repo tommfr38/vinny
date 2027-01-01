@@ -103,8 +103,15 @@ fn save(s: &mut State, record: Record) {
     if s.saved == Some(record) { return; }
     s.saved = Some(record);
     let Some(path) = file() else { return };
-    let written = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, to_json(record)));
-    if let Err(e) = written { crate::log(&format!("KeepCurrentChannel: not saved: {e}")); }
+    if let Err(e) = write(&path, record) { crate::log(&format!("KeepCurrentChannel: not saved: {e}")); }
+}
+
+/// Written beside it, then moved into place: a crash halfway leaves the last channel saved.
+fn write(path: &std::path::Path, record: Record) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir)?; }
+    let half = path.with_extension(format!("{}.tmp", std::process::id()));
+    std::fs::write(&half, to_json(record))?;
+    std::fs::rename(half, path)
 }
 
 fn load(s: &mut State) {
@@ -262,6 +269,22 @@ mod tests {
 
     const DM: Record = Record { server: Server::None, channel: Some(5) };
     const IN_SERVER: Record = Record { server: Server::Id(1), channel: Some(2) };
+
+    #[test]
+    fn a_save_that_fails_leaves_the_last_one() {
+        let dir = std::env::temp_dir().join(format!("vinny-keep-channel-{}", std::process::id()));
+        let path = dir.join("KeepCurrentChannel.json");
+        write(&path, DM).unwrap();
+        // The file beside it can't be written: what was saved is untouched.
+        let half = path.with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::create_dir(&half).unwrap();
+        assert!(write(&path, IN_SERVER).is_err());
+        assert_eq!(from_json(&std::fs::read_to_string(&path).unwrap()), Some(DM));
+        std::fs::remove_dir(&half).unwrap();
+        write(&path, IN_SERVER).unwrap();
+        assert_eq!(from_json(&std::fs::read_to_string(&path).unwrap()), Some(IN_SERVER));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn places_and_the_saved_record() {
