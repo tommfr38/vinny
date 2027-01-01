@@ -136,10 +136,11 @@ fn state() -> MutexGuard<'static, Option<State>> { STATE.lock().unwrap_or_else(|
 /// The plugin was switched on (with its settings) or off. Any thread.
 pub fn set(settings: Option<Settings>) {
     let mut state = state();
-    ON.store(settings.is_some(), Ordering::Relaxed);
+    let was_on = ON.swap(settings.is_some(), Ordering::Relaxed);
     match settings {
         Some(settings) => match state.as_mut() {
-            Some(s) if s.settings == settings => return,
+            // Switched on again: what is on screen was drawn without it, so it is drawn afresh.
+            Some(s) if s.settings == settings => if was_on { return },
             Some(s) => {
                 s.settings = settings;
                 s.generation += 1;

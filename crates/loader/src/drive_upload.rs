@@ -436,7 +436,7 @@ unsafe extern "C-unwind" fn show_error(workspace: u64, error: u64, cx: u64) {
         say(|| "the window of Discord's popup isn't known; Discord shows its own".into());
         return original(workspace, error, cx);
     };
-    if !crate::question::can_ask() || crate::question::is_open_in(window) || DIALOG_OPEN.load(Ordering::Relaxed) {
+    if !crate::question::can_ask() || crate::question::is_open_in(window) || popup_in(window) {
         say(|| "Vinny can't show its popup here now; Discord shows its own".into());
         return original(workspace, error, cx);
     }
@@ -459,7 +459,7 @@ unsafe extern "C-unwind" fn show_error(workspace: u64, error: u64, cx: u64) {
     say(|| format!("Vinny's popup in place of Discord's {which} ({} file(s), limit {limit} bytes; window {})", batch.files.len(), if exact { "by its root" } else { "the only one" }));
     *lock(&DIALOG) = Some(Dialog {
         window, app, title: keep(&title), body: keep(&body), dismiss, batch, limit, at_send: false,
-        state: State::Idle, put_back: false, since: Instant::now(), going: None,
+        state: State::Idle, put_back: false, taken: None, since: Instant::now(), going: None,
     });
     DIALOG_OPEN.store(true, Ordering::Relaxed);
     // Not now: the root is the Workspace, which is being updated right here.
@@ -580,7 +580,7 @@ unsafe fn open_for_send(title: *mut Owned, body: *mut Owned, cx: u64) -> bool {
         say(|| "the window of Discord's alert isn't known; Discord shows its own".into());
         return false;
     };
-    if !crate::question::can_ask() || crate::question::is_open_in(window) || DIALOG_OPEN.load(Ordering::Relaxed) {
+    if !crate::question::can_ask() || crate::question::is_open_in(window) || popup_in(window) {
         say(|| "Vinny can't show its popup here now; Discord shows its own".into());
         return false;
     }
@@ -588,7 +588,7 @@ unsafe fn open_for_send(title: *mut Owned, body: *mut Owned, cx: u64) -> bool {
     say(|| format!("Vinny's popup in place of Discord's alert at Enter ({} of {} file(s) over the limit of {limit} bytes; window {})", dq::over_limit(&refused, limit).len(), batch.files.len(), if exact { "by its root" } else { "the only one" }));
     *lock(&DIALOG) = Some(Dialog {
         window, app, title: keep(&title), body: keep(&body), dismiss: "Okay", batch, limit, at_send: true,
-        state: State::Idle, put_back: false, since: Instant::now(), going: None,
+        state: State::Idle, put_back: false, taken: None, since: Instant::now(), going: None,
     });
     DIALOG_OPEN.store(true, Ordering::Relaxed);
     // Not now: the root is the Workspace, which is being updated right here.
@@ -644,6 +644,8 @@ struct Dialog {
     state: State,
     /// The smaller files were put back in Discord's tray (on the first press only).
     put_back: bool,
+    /// At Enter: what the first press took off Discord's tray, for another try if Google fails.
+    taken: Option<(Vec<Copied>, Held)>,
     since: Instant,
     going: Option<Instant>,
 }
@@ -672,7 +674,8 @@ pub fn draws_in(window: u64) -> bool {
     lock(&DIALOG).as_ref().is_some_and(|d| d.window == window) || lock(&QUEUE).entries.iter().any(|e| e.place.window == window)
 }
 
-/// Whether its popup, not only the chip, is over `window`.
+/// Whether its popup, not only the chip, is over `window`. One in another window doesn't stop a new
+/// one: that window may be gone, and nothing else would end its popup.
 pub fn popup_in(window: u64) -> bool { DIALOG_OPEN.load(Ordering::Relaxed) && lock(&DIALOG).as_ref().is_some_and(|d| d.window == window) }
 
 /// Draws the chip and the popup over `screen`. True: draw the next frame too (a fade, or the
@@ -824,11 +827,11 @@ unsafe fn press_upload(window: u64, app: u64) {
         let mut d = lock(&DIALOG);
         let Some(dlg) = d.as_mut().filter(|d| d.window == window && d.going.is_none() && !matches!(d.state, State::Starting(_))) else { return };
         dlg.state = State::Starting(Instant::now());
-        (dlg.batch.clone(), dlg.limit, std::mem::replace(&mut dlg.put_back, true), dlg.at_send)
+        (dlg.batch.clone(), dlg.limit, std::mem::replace(&mut dlg.put_back, true), dlg.at_send, dlg.taken.clone())
     };
-    let (batch, limit, put_back, at_send) = job;
+    let (batch, limit, put_back, at_send, taken) = job;
     crate::question::redraw(window, app);
-    if at_send { return press_upload_at_send(window, app, batch, limit); }
+    if at_send { return press_upload_at_send(window, app, batch, limit, taken); }
     let refused: Vec<Refused> = batch.files.iter().map(Copied::refused).collect();
     let (to_drive, back) = dq::split(&refused, limit);
     // Back to the tray, as if Discord had never refused them: its own add of a pasted file.
@@ -860,12 +863,14 @@ unsafe fn press_upload(window: u64, app: u64) {
 
 /// The press, for a send Discord refused: the files over the limit are taken out of Discord's
 /// tray (its own remove, the tile's ✕) and go to Drive; the rest stay. The message, its text back
-/// in the box, goes by itself once the uploads are done.
-unsafe fn press_upload_at_send(window: u64, app: u64, batch: Batch, limit: u64) {
+/// in the box, goes by itself once the uploads are done. `taken`: an earlier press took them out
+/// already, and its upload failed.
+unsafe fn press_upload_at_send(window: u64, app: u64, batch: Batch, limit: u64, taken: Option<(Vec<Copied>, Held)>) {
     let refused: Vec<Refused> = batch.files.iter().map(Copied::refused).collect();
     let ids: Vec<u64> = dq::over_limit(&refused, limit).into_iter().map(|i| batch.files[i].id).collect();
     let remove = at(F_TRAY_REMOVE);
-    let mut got: Option<(Vec<Copied>, Held)> = None;
+    let again = taken.is_some();
+    let mut got = taken;
     let mut take = |pane: u64, cx: &[u64; 5]| {
         let Some(now) = staged(cx, batch.waiting.channel, &ids) else { return };
         let files: Vec<Copied> = ids.iter().filter_map(|id| now.iter().find(|f| f.id == *id && matches!(f.data, Data::Path(_) | Data::Bytes(_))).cloned()).collect();
@@ -879,7 +884,7 @@ unsafe fn press_upload_at_send(window: u64, app: u64, batch: Batch, limit: u64) 
         let held = dq::held_for(box_text(pane, app).is_some_and(|t| dq::blank(&t)));
         got = Some((files, held));
     };
-    let done = crate::question::with_pane(app, &batch.waiting, &mut take);
+    let done = if again { Ok(()) } else { crate::question::with_pane(app, &batch.waiting, &mut take) };
     let why = match (&done, &got) {
         (Err(why), _) => Some(*why),
         (Ok(()), None) => Some("Discord's list of files changed; nothing was uploaded."),
@@ -893,6 +898,7 @@ unsafe fn press_upload_at_send(window: u64, app: u64, batch: Batch, limit: u64) 
         return;
     }
     let Some((files, held)) = got else { return };
+    if let Some(d) = lock(&DIALOG).as_mut().filter(|d| d.window == window && d.at_send) { d.taken = Some((files.clone(), held)); }
     let jobs: Vec<Job> = files.iter().map(Job::start).collect();
     let queued = jobs.iter().zip(&files).map(|(j, f)| dq::File { upload: j.clone(), size: f.size }).collect();
     let place = Place { waiting: batch.waiting, window, app };
@@ -1384,6 +1390,20 @@ mod tests {
         assert!(!active() && lock(&QUEUE).is_empty());
         assert_eq!(dq::Upload::state(&j), dq::Up::Failed("Stopped.".into()), "its upload stopped");
         assert!(!draws_in(2));
+
+        // In one test, since they share the queue. Google failed after Enter: the files are off
+        // Discord's tray, and another press uploads them again.
+        let file = Copied { name: "x".into(), size: 9, data: Data::None, id: 5 };
+        *lock(&DIALOG) = Some(Dialog {
+            window: 2, app: 0, title: "", body: "", dismiss: "", batch: Batch { at: Instant::now(), waiting: w, app: 0, files: vec![file.clone()] }, limit: 1, at_send: true,
+            state: State::Failed(""), put_back: true, taken: Some((vec![file], Held::Message)), since: Instant::now(), going: None,
+        });
+        DIALOG_OPEN.store(true, Ordering::Relaxed);
+        assert!(popup_in(2) && !popup_in(4), "a popup left in a closed window doesn't stop one in another");
+        unsafe { press_upload(2, 0) };
+        assert!(lock(&DIALOG).as_ref().is_some_and(|d| matches!(d.state, State::Starting(_))));
+        assert_eq!(lock(&QUEUE).get(7).map(|e| (e.files.len(), e.held)), Some((1, Held::Message)));
+        stop_all("the test is over");
     }
 
     /// `cargo test -p vinny-loader -- --ignored`: the guards against the frozen copy of stable
